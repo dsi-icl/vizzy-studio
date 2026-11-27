@@ -132,6 +132,7 @@ test.describe('media asset persistence', () => {
         const cancelStarted = new Promise<void>((resolve) => (signalCancelStarted = resolve));
         const keepCanContinue = new Promise<void>((resolve) => (releaseKeep = resolve));
         const cancelCanContinue = new Promise<void>((resolve) => (releaseCancel = resolve));
+        let cancelUploadUrl: string | undefined;
 
         await page.route('**/api/uploads/**', async (route) => {
             if (route.request().method() !== 'PATCH') {
@@ -144,9 +145,10 @@ test.describe('media asset persistence', () => {
                 await keepCanContinue;
                 await route.continue().catch(() => {});
             } else if (bytes === cancelImage.byteLength) {
+                cancelUploadUrl = route.request().url();
                 signalCancelStarted();
                 await cancelCanContinue;
-                await route.abort().catch(() => {});
+                await route.continue().catch(() => {});
             } else {
                 await route.continue();
             }
@@ -171,8 +173,14 @@ test.describe('media asset persistence', () => {
             await page.keyboard.press('Escape');
             await expect(dialog).toBeHidden();
             await uploadTrigger.click();
+            const termination = page.waitForResponse(
+                (response) =>
+                    response.request().method() === 'DELETE' && response.url() === cancelUploadUrl,
+                { timeout: 15_000 }
+            );
             await dialog.getByRole('button', { name: `Cancel upload of ${cancelName}` }).click();
             await expect(dialog.getByText('Canceled', { exact: true })).toBeVisible();
+            expect((await termination).status()).toBe(204);
         } finally {
             releaseCancel();
             releaseKeep();
