@@ -41,6 +41,7 @@ function makeHarness() {
 
     function makeVideo(numericId: number) {
         let currentTime = 0;
+        let ended = false;
         let nextFrameId = 0;
         let loadCount = 0;
         let playCount = 0;
@@ -54,6 +55,10 @@ function makeHarness() {
             set currentTime(value: number) {
                 seeks.push(value);
                 currentTime = value;
+                if (value < video.duration) ended = false;
+            },
+            get ended() {
+                return ended;
             },
             readyState: 4,
             duration: 10,
@@ -130,6 +135,10 @@ function makeHarness() {
                 frameCallbacks.delete(id);
                 callback(elapsed, {} as VideoFrameCallbackMetadata);
             },
+            finish() {
+                currentTime = video.duration;
+                ended = true;
+            },
             finishLoad() {
                 video.readyState = 4;
                 for (const listener of [...loadListeners]) {
@@ -159,6 +168,76 @@ function makeHarness() {
 }
 
 describe('wall video recovery', () => {
+    test('keeps a non-looping clip on its final frame until a new play command', () => {
+        const harness = makeHarness();
+        const screen = harness.makeVideo(1);
+        const layer = harness.engine.layers.get(1);
+        if (layer?.type !== 'video') throw new Error('Expected video layer');
+        layer.loop = false;
+        harness.runAnimationFrames();
+        harness.setElapsed(10_000);
+        screen.finish();
+        const playCount = screen.playCount;
+        const seekCount = screen.seeks.length;
+
+        harness.checkStalls();
+        harness.engine['handlePlaybackStateChange'](layer);
+        harness.runAnimationFrames();
+        harness.setElapsed(30_000);
+        harness.checkStalls();
+        expect(screen.video.currentTime).toBe(10);
+        expect(screen.playCount).toBe(playCount);
+        expect(screen.loadCount).toBe(0);
+        expect(screen.seeks).toHaveLength(seekCount);
+        expect(screen.pendingFrameCount).toBe(0);
+
+        layer.playback = {
+            status: 'playing',
+            anchorMediaTime: 0,
+            anchorServerTime: 130_000
+        };
+        harness.engine['handlePlaybackStateChange'](layer);
+        harness.runAnimationFrames();
+        expect(screen.seeks.at(-1)).toBe(0);
+        expect(screen.playCount).toBe(playCount + 1);
+    });
+
+    test('still recovers a non-looping clip that stalls before its end', () => {
+        const harness = makeHarness();
+        const screen = harness.makeVideo(1);
+        const layer = harness.engine.layers.get(1);
+        if (layer?.type !== 'video') throw new Error('Expected video layer');
+        layer.loop = false;
+        harness.runAnimationFrames();
+        harness.setElapsed(5_000);
+        harness.checkStalls();
+        expect(screen.seeks).toEqual([5]);
+    });
+
+    test('a new play command can restart immediately after a non-looping clip ends', () => {
+        const harness = makeHarness();
+        const screen = harness.makeVideo(1);
+        const layer = harness.engine.layers.get(1);
+        if (layer?.type !== 'video') throw new Error('Expected video layer');
+        layer.loop = false;
+        harness.runAnimationFrames();
+        harness.setElapsed(10_000);
+        screen.finish();
+        const playCount = screen.playCount;
+
+        layer.playback = {
+            status: 'playing',
+            anchorMediaTime: 0,
+            anchorServerTime: 110_000
+        };
+        harness.engine['handlePlaybackStateChange'](layer);
+        harness.checkStalls();
+        expect(screen.loadCount).toBe(0);
+        harness.runAnimationFrames();
+        expect(screen.seeks.at(-1)).toBe(0);
+        expect(screen.playCount).toBe(playCount + 1);
+    });
+
     test('detects a missing first frame without waiting for a frame callback', () => {
         const harness = makeHarness();
         const video = harness.makeVideo(1);

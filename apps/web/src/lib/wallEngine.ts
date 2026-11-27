@@ -23,6 +23,9 @@ const VIDEO_HARD_SEEK_SECONDS = 0.25;
 
 type VideoRecoveryState = {
     video: HTMLVideoElement;
+    playbackAnchor: { anchorMediaTime: number; anchorServerTime: number };
+    completed: boolean;
+    ignoreStaleEnded: boolean;
     lastFrameAt: number;
     lastSeekAt: number;
     frameIntervalMs: number | null;
@@ -393,6 +396,12 @@ export class WallEngine {
 
         const state: VideoRecoveryState = {
             video,
+            playbackAnchor: {
+                anchorMediaTime: layer.playback.anchorMediaTime,
+                anchorServerTime: layer.playback.anchorServerTime
+            },
+            completed: false,
+            ignoreStaleEnded: false,
             lastFrameAt: this.monotonicNow(),
             lastSeekAt: -Infinity,
             frameIntervalMs: null,
@@ -483,6 +492,52 @@ export class WallEngine {
         return false;
     }
 
+    private hasVideoFinished(
+        layer: Extract<LayerWithWallEngineState, { type: 'video' }>,
+        state: VideoRecoveryState
+    ) {
+        if ((layer.loop ?? true) || layer.playback.status !== 'playing') return false;
+        if (
+            state.playbackAnchor.anchorMediaTime !== layer.playback.anchorMediaTime ||
+            state.playbackAnchor.anchorServerTime !== layer.playback.anchorServerTime
+        ) {
+            state.playbackAnchor = {
+                anchorMediaTime: layer.playback.anchorMediaTime,
+                anchorServerTime: layer.playback.anchorServerTime
+            };
+            state.completed = false;
+            state.ignoreStaleEnded = state.video.ended;
+            state.lastFrameAt = this.monotonicNow();
+            state.lastSeekAt = -Infinity;
+            state.hasFrame = false;
+            state.frameIntervalMs = null;
+            state.phase = 'watching';
+            state.recoveryFrames = 0;
+        }
+        // A new play command can arrive while the element still reports the
+        // previous command's end. Wait for its seek to clear that stale flag.
+        if (state.ignoreStaleEnded) {
+            if (!state.video.ended) state.ignoreStaleEnded = false;
+            return false;
+        }
+        if (state.completed) return true;
+        if (!state.video.ended) return false;
+
+        state.completed = true;
+        state.active = false;
+        state.phase = 'watching';
+        state.recoveryFrames = 0;
+        if (state.frameCallbackId !== null) {
+            state.video.cancelVideoFrameCallback?.(state.frameCallbackId);
+            state.frameCallbackId = null;
+        }
+        const pendingDriftRaf = this.playbackDriftRafs.get(layer.numericId);
+        if (pendingDriftRaf !== undefined) cancelAnimationFrame(pendingDriftRaf);
+        this.playbackDriftRafs.delete(layer.numericId);
+        layer.rvfcActive = false;
+        return true;
+    }
+
     private checkForStalledVideos() {
         const now = this.monotonicNow();
         for (const [layerId, state] of this.videoRecovery) {
@@ -491,6 +546,7 @@ export class WallEngine {
                 this.forgetVideoRecovery(layerId);
                 continue;
             }
+            if (this.hasVideoFinished(layer, state)) continue;
             if (
                 !state.active ||
                 layer.playback.status !== 'playing' ||
@@ -577,6 +633,8 @@ export class WallEngine {
             this.playbackDriftRafs.delete(layerId);
         }
 
+        if (this.hasVideoFinished(layer, state)) return;
+
         if (layer.playback.status === 'paused') {
             state.active = false;
             state.phase = 'watching';
@@ -600,6 +658,7 @@ export class WallEngine {
             if (!state.active) {
                 state.active = true;
                 state.lastFrameAt = this.monotonicNow();
+                state.lastSeekAt = -Infinity;
                 state.hasFrame = false;
                 state.frameIntervalMs = null;
                 state.phase = 'watching';
@@ -710,6 +769,8 @@ export class WallEngine {
         }
 
         const video = layer.el as HTMLVideoElement;
+        const state = this.videoRecovery.get(layer.numericId);
+        if (state && this.hasVideoFinished(layer, state)) return;
         if (video.seeking || video.readyState < 2) return;
         const expectedDisplayTime = metadata?.expectedDisplayTime;
         const atServerTime =
@@ -728,7 +789,6 @@ export class WallEngine {
         }
 
         const seekTarget = this.expectedMediaTime(layer);
-        const state = this.videoRecovery.get(layer.numericId);
         const seekSettled =
             !state || this.monotonicNow() - state.lastSeekAt >= VIDEO_SEEK_COOLDOWN_MS;
         if (

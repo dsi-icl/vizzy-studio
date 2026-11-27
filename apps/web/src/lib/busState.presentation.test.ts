@@ -59,13 +59,15 @@ afterEach(() => {
     scopedState.delete(scopeId);
 });
 
-test('starts both screens together only after current presentation is ready', () => {
+test('starts both screens together only after current presentation is ready', async () => {
     const { first, second } = setup();
-    expect(prepareWallPresentation(wallId, scopeId)).toBe(true);
+    const staleStart = prepareWallPresentation(wallId, scopeId);
+    expect(staleStart).not.toBeNull();
     const staleId = first[0]?.presentationId as string;
     expect(second[0]?.presentationId).toBe(staleId);
 
-    expect(prepareWallPresentation(wallId, scopeId)).toBe(true);
+    const currentStart = prepareWallPresentation(wallId, scopeId);
+    expect(currentStart).not.toBeNull();
     const currentId = first[1]?.presentationId as string;
     expect(currentId).not.toBe(staleId);
 
@@ -76,7 +78,11 @@ test('starts both screens together only after current presentation is ready', ()
 
     expect(first[2]).toMatchObject({ type: 'wall_slide_start', presentationId: currentId });
     expect(second[2]).toEqual(first[2]);
-    expect(first[2]?.startAt).toBeGreaterThan(Date.now());
+    const startAt = first[2]?.startAt;
+    if (typeof startAt !== 'number') throw new Error('Missing reveal time');
+    expect(startAt).toBeGreaterThan(Date.now());
+    expect(await staleStart).toBeNull();
+    expect(await currentStart).toBe(startAt);
 });
 
 test('a disconnected screen no longer holds the ready barrier', () => {

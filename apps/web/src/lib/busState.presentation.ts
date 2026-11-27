@@ -16,6 +16,8 @@ type PendingPresentation = {
     expectedPeers: Set<string>;
     readyPeers: Set<string>;
     timer: ReturnType<typeof setTimeout>;
+    startAt: Promise<number | null>;
+    resolveStartAt: (startAt: number | null) => void;
 };
 
 const pendingByWall = new Map<string, PendingPresentation>();
@@ -25,12 +27,17 @@ export function cancelWallPresentation(wallId: string) {
     if (!pending) return;
     clearTimeout(pending.timer);
     pendingByWall.delete(wallId);
+    pending.resolveStartAt(null);
 }
 
 function startWallPresentation(wallId: string, pending: PendingPresentation) {
     if (pendingByWall.get(wallId) !== pending) return;
-    cancelWallPresentation(wallId);
-    if (wallBindings.get(wallId) !== pending.scopeId) return;
+    clearTimeout(pending.timer);
+    pendingByWall.delete(wallId);
+    if (wallBindings.get(wallId) !== pending.scopeId) {
+        pending.resolveStartAt(null);
+        return;
+    }
 
     // Every wall receives the same future start time after the ready barrier.
     const startAt = Date.now() + Math.max(500, estimatePlaybackLeadMs(pending.scopeId) + 250);
@@ -50,13 +57,17 @@ function startWallPresentation(wallId: string, pending: PendingPresentation) {
         }
     }
     markOutgoing(sent, 0);
+    pending.resolveStartAt(sent > 0 ? startAt : null);
 }
 
-/** Prepare video slides on every connected wall before choosing a common reveal time. */
-export function prepareWallPresentation(wallId: string, scopeId: ScopeId): boolean {
+/** Prepare video slides and report the shared reveal time, or null if canceled. */
+export function prepareWallPresentation(
+    wallId: string,
+    scopeId: ScopeId
+): Promise<number | null> | null {
     cancelWallPresentation(wallId);
     const wallPeers = wallsByWallId.get(wallId);
-    if (!wallPeers?.size) return false;
+    if (!wallPeers?.size) return null;
 
     const hydrate = JSON.parse(getWallHydratePayload(scopeId, wallId)) as Extract<
         GSMessage,
@@ -66,17 +77,23 @@ export function prepareWallPresentation(wallId: string, scopeId: ScopeId): boole
         hydrate.type !== 'hydrate' ||
         !hydrate.layers.some((layer) => layer.type === 'video' && layer.config.visible)
     ) {
-        return false;
+        return null;
     }
 
     const id = crypto.randomUUID();
     const payload = JSON.stringify({ ...hydrate, presentationId: id } satisfies GSMessage);
+    let resolveStartAt!: (startAt: number | null) => void;
+    const startAt = new Promise<number | null>((resolve) => {
+        resolveStartAt = resolve;
+    });
     const pending: PendingPresentation = {
         id,
         scopeId,
         hydratePayload: payload,
         expectedPeers: new Set(),
         readyPeers: new Set(),
+        startAt,
+        resolveStartAt,
         timer: setTimeout(() => {
             startWallPresentation(wallId, pending);
         }, WALL_READY_TIMEOUT_MS)
@@ -95,9 +112,9 @@ export function prepareWallPresentation(wallId: string, scopeId: ScopeId): boole
     markOutgoing(sent, 0);
     if (!pending.expectedPeers.size) {
         cancelWallPresentation(wallId);
-        return false;
+        return null;
     }
-    return true;
+    return pending.startAt;
 }
 
 /** A wall joining during preparation participates in the same start barrier. */

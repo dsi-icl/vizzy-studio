@@ -108,18 +108,18 @@ function sendBlankFrame(wallId: string) {
 
 async function applyRuntimeToWall(runtime: Runtime, wallId: string) {
     if (!isCurrentRuntime(runtime) || targetOwnerByWall.get(wallId) !== runtime.slideshow.id) {
-        return;
+        return null;
     }
-    if (suppressedWalls.has(wallId)) return;
+    if (suppressedWalls.has(wallId)) return null;
     if (runtime.phase === 'gap' && runtime.slideshow.gapMode === 'blank') {
         sendBlankFrame(wallId);
         runtime.lastBindErrors.delete(wallId);
-        return;
+        return null;
     }
     if (!runtime.current) {
         sendBlankFrame(wallId);
         runtime.lastBindErrors.delete(wallId);
-        return;
+        return null;
     }
     const { projectId, commitId, slideId } = runtime.current;
     const result = await performLiveBind(wallId, projectId, commitId, slideId, 'signage');
@@ -128,25 +128,36 @@ async function applyRuntimeToWall(runtime: Runtime, wallId: string) {
     if (!isCurrentRuntime(runtime) && !targetOwnerByWall.has(wallId)) {
         await clearSignageBinding(wallId);
     }
+    if (!result.ok || !isCurrentRuntime(runtime)) return null;
+    return (await result.presentationStartAt) ?? null;
 }
 
 async function applyRuntime(runtime: Runtime) {
-    await Promise.all(
+    const starts = await Promise.all(
         runtime.slideshow.targetWallIds.map((wallId) => applyRuntimeToWall(runtime, wallId))
+    );
+    return starts.reduce<number | null>(
+        (latest, startAt) =>
+            startAt !== null && (latest === null || startAt > latest) ? startAt : latest,
+        null
     );
 }
 
-function schedule(runtime: Runtime, delayMs: number, callback: () => Promise<void>) {
+function scheduleAt(runtime: Runtime, at: number, callback: () => Promise<void>) {
     if (!isCurrentRuntime(runtime)) return;
     const generation = runtime.generation;
-    runtime.nextTransitionAt = Date.now() + Math.max(1, delayMs);
+    runtime.nextTransitionAt = at;
     runtime.timer = setTimeout(
         () => {
             if (runtime.generation !== generation || !isCurrentRuntime(runtime)) return;
             void callback();
         },
-        Math.max(1, delayMs)
+        Math.max(1, at - Date.now())
     );
+}
+
+function schedule(runtime: Runtime, delayMs: number, callback: () => Promise<void>) {
+    scheduleAt(runtime, Date.now() + Math.max(1, delayMs), callback);
 }
 
 async function beginDisplay(runtime: Runtime, startIndex: number) {
@@ -167,10 +178,11 @@ async function beginDisplay(runtime: Runtime, startIndex: number) {
     runtime.current = next.resolved;
     runtime.phase = 'display';
     runtime.nextTransitionAt = null;
-    await applyRuntime(runtime);
+    const startAt = await applyRuntime(runtime);
+    if (!isCurrentRuntime(runtime)) return;
     const displayDuration =
         next.resolved.entry.displayDurationMs ?? runtime.slideshow.defaultDisplayDurationMs;
-    schedule(runtime, displayDuration, () => beginGap(runtime));
+    scheduleAt(runtime, (startAt ?? Date.now()) + displayDuration, () => beginGap(runtime));
 }
 
 async function beginGap(runtime: Runtime) {
