@@ -83,11 +83,21 @@ export function buildForwardedHeaders(
     return headers;
 }
 
-export function buildRelayedHeaders(upstream: Response, request?: Request): Headers {
+export function buildRelayedHeaders(
+    upstream: Response,
+    request?: Request,
+    { rawBody = false }: { rawBody?: boolean } = {}
+): Headers {
     const headers = new Headers();
     for (const name of RELAYED_RESPONSE_HEADERS) {
         const value = upstream.headers.get(name);
         if (value !== null) headers.set(name, value);
+    }
+    // node:http streams the upstream bytes unchanged. Bun fetch decodes compressed
+    // responses, so only the raw transport may relay Content-Encoding.
+    if (rawBody) {
+        const encoding = upstream.headers.get('content-encoding');
+        if (encoding !== null) headers.set('content-encoding', encoding);
     }
     if (request && serveRest(request).startsWith('/api/uploads/')) {
         for (const name of TUS_RESPONSE_HEADERS) {

@@ -311,7 +311,7 @@ export async function handleServeRequest(request: Request): Promise<Response> {
         },
         logSample || upstream.status >= 500
     );
-    const headers = buildRelayedHeaders(upstream, request);
+    const headers = buildRelayedHeaders(upstream, request, { rawBody: isolatedControl });
     headers.set(
         'Server-Timing',
         `vizzy_setup;dur=${Math.round(setupMs)}, vizzy_upstream;dur=${Math.round(upstreamMs)}`
