@@ -19,6 +19,16 @@ export interface Viewport {
 
 type LayoutUpdateCallback = (data: GSMessage) => void;
 
+function playbackDuration(
+    layer: Extract<LayerWithWallEngineState, { type: 'video' }>,
+    video: HTMLVideoElement
+): number {
+    if (Number.isFinite(layer.duration) && layer.duration > 0) return layer.duration;
+    // Gallery and signage can show a legacy slide without opening the editor,
+    // which is the only place that persists a missing video duration.
+    return Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+}
+
 export class WallEngine {
     private bus: BusClient;
     private pingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -356,8 +366,9 @@ export class WallEngine {
                     let expectedTime =
                         layer.playback.anchorMediaTime +
                         (now - layer.playback.anchorServerTime) / 1000;
-                    if ((layer.loop ?? true) && layer.duration) {
-                        expectedTime = expectedTime % layer.duration;
+                    const duration = playbackDuration(layer, video);
+                    if ((layer.loop ?? true) && duration > 0) {
+                        expectedTime = expectedTime % duration;
                     }
 
                     if (Math.abs(video.currentTime - expectedTime) > 0.5) {
@@ -421,8 +432,9 @@ export class WallEngine {
         let expectedTime =
             layer.playback.anchorMediaTime +
             (currentServerTime - layer.playback.anchorServerTime) / 1000;
-        if ((layer.loop ?? true) && layer.duration) {
-            expectedTime = expectedTime % layer.duration;
+        const duration = playbackDuration(layer, video);
+        if ((layer.loop ?? true) && duration > 0) {
+            expectedTime = expectedTime % duration;
         }
         // Use element currentTime (same strategy as editor); metadata.mediaTime can diverge
         // across browser implementations and loop boundaries.
