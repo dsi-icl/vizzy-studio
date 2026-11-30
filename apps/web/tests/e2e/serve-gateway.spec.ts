@@ -25,6 +25,7 @@ test('@cross-browser Serve gateway loads wall, controller, and both admin previe
 }) => {
     test.setTimeout(120_000);
     const manifest = readHarnessManifest();
+    test.skip(new URL(manifest.baseUrl).protocol !== 'https:', 'Serve pilot requires HTTPS');
     const projectId = manifest.fixtures.serveDemoProjectId;
     const wallId = manifest.fixtures.galleryWallId;
     const wallContext = await browser.newContext({
@@ -109,6 +110,7 @@ test('Serve gateway restores a wall and signed preview after a web restart', asy
     test.skip(!process.env.SERVE_PILOT_RESTART, 'Run only in the isolated Serve pilot stack');
     test.setTimeout(120_000);
     const manifest = readHarnessManifest();
+    test.skip(new URL(manifest.baseUrl).protocol !== 'https:', 'Serve pilot requires HTTPS');
     const projectId = manifest.fixtures.serveDemoProjectId;
     const wallId = manifest.fixtures.galleryWallId;
     const wallContext = await browser.newContext({
