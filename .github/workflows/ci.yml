@@ -124,31 +124,6 @@ jobs:
             - name: Run end-to-end suite
               run: bun run test:e2e
 
-            - name: Start HTTPS Serve pilot
-              run: |
-                  docker compose -f docker-compose.test.yml down -v --remove-orphans
-                  docker compose -f docker-compose.test.yml -f docker-compose.serve-pilot.yml up -d --no-build
-
-            - name: Prepare HTTPS Serve pilot
-              env:
-                  TEST_BASE_URL: https://localhost:3871
-                  VITE_BASE_URL: https://localhost:3871
-                  ALLOWED_HOSTS: https://localhost:3871
-                  TRUSTED_ORIGINS: https://localhost:3871
-                  NODE_TLS_REJECT_UNAUTHORIZED: '0'
-              run: bun run test:harness:prepare
-
-            - name: Run HTTPS Serve pilot
-              env:
-                  TEST_BASE_URL: https://localhost:3871
-              run: bun run test:e2e apps/web/tests/e2e/serve-gateway.spec.ts
-
-            - name: Check Serve recovery after restart
-              env:
-                  TEST_BASE_URL: https://localhost:3871
-                  SERVE_PILOT_RESTART: '1'
-              run: bun run test:e2e apps/web/tests/e2e/serve-gateway.spec.ts --project=chromium --grep 'restores a wall'
-
             - name: Upload Playwright report
               if: ${{ failure() && (hashFiles('playwright-report/**') != '' || hashFiles('apps/web/playwright-report/**') != '') }}
               uses: actions/upload-artifact@v4

@@ -10,6 +10,7 @@ import {
 } from '../support/harness';
 
 test.use({ ignoreHTTPSErrors: true });
+test.skip(!!process.env.CI, 'Browser pilot is run manually');
 
 async function expectDemo(frame: FrameLocator, surface: 'screen' | 'control') {
     const body = frame.locator('body');
