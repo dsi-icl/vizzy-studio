@@ -22,6 +22,7 @@ import {
     wallBindingSources,
     wallsByWallId
 } from '~/lib/busState';
+import { prepareWallPresentation } from '~/lib/busState.presentation';
 import { makeScopeLabel, type GSMessage } from '~/lib/types';
 import { dbCol } from '~/server/collections';
 
@@ -289,7 +290,12 @@ async function performLiveBindNow(
     requestedSlideId: string,
     source: 'live' | 'gallery' | 'signage' = 'live',
     signageLease = false
-): Promise<{ ok: boolean; resolvedSlideId?: string; error?: string }> {
+): Promise<{
+    ok: boolean;
+    resolvedSlideId?: string;
+    error?: string;
+    presentationStartAt?: Promise<number | null>;
+}> {
     try {
         cancelWallUnbindGrace(wallId);
         if (source !== 'signage' && (await isWallTargetedBySignage(wallId))) {
@@ -356,8 +362,13 @@ async function performLiveBindNow(
             resolvedSlideId,
             scope.customRenderUrl
         );
+        let presentationStartAt: Promise<number | null> | undefined;
         try {
-            hydrateWallNodes(wallId);
+            const preparedStartAt = prepareWallPresentation(wallId, scopeId);
+            if (!preparedStartAt) hydrateWallNodes(wallId);
+            if (source === 'signage') {
+                presentationStartAt = preparedStartAt ?? Promise.resolve(Date.now());
+            }
             broadcastToControllersByWallRaw(wallId, getWallHydratePayload(scopeId, wallId));
             void broadcastSlidesSnapshotToControllersByWall(wallId, commitId);
         } catch (err) {
@@ -374,7 +385,7 @@ async function performLiveBindNow(
         console.log(
             `[WS] Wall ${wallId} bound to scope=${makeScopeLabel(projectId, commitId, resolvedSlideId)}`
         );
-        return { ok: true, resolvedSlideId };
+        return { ok: true, resolvedSlideId, presentationStartAt };
     } catch (err) {
         console.error(
             `[WS] bind_wall failed for ${wallId} (${makeScopeLabel(projectId, commitId, requestedSlideId)}):`,
@@ -392,7 +403,12 @@ export async function performLiveBind(
     requestedSlideId: string,
     source: 'live' | 'gallery' | 'signage' = 'live',
     signageLease = false
-): Promise<{ ok: boolean; resolvedSlideId?: string; error?: string }> {
+): Promise<{
+    ok: boolean;
+    resolvedSlideId?: string;
+    error?: string;
+    presentationStartAt?: Promise<number | null>;
+}> {
     const previous = wallBindQueues.get(wallId) ?? Promise.resolve();
     const next = previous
         .catch(() => undefined)
