@@ -551,6 +551,7 @@ async function seed() {
     const mediaProjectId = new ObjectId('000000000000000000000108');
     const interactionProjectId = new ObjectId('000000000000000000000109');
     const customRenderProjectId = new ObjectId('000000000000000000000110');
+    const serveDemoProjectId = new ObjectId('000000000000000000000114');
     const privatePublishedProjectId = new ObjectId('000000000000000000000113');
     const galleryAlpha2ProjectId = new ObjectId('000000000000000000000111');
     const galleryAlpha10ProjectId = new ObjectId('000000000000000000000112');
@@ -564,6 +565,7 @@ async function seed() {
     const mediaCommitId = new ObjectId('000000000000000000000208');
     const interactionCommitId = new ObjectId('000000000000000000000209');
     const customRenderCommitId = new ObjectId('000000000000000000000210');
+    const serveDemoCommitId = new ObjectId('000000000000000000000214');
     const privatePublishedCommitId = new ObjectId('000000000000000000000213');
     const galleryAlpha2CommitId = new ObjectId('000000000000000000000211');
     const galleryAlpha10CommitId = new ObjectId('000000000000000000000212');
@@ -752,12 +754,31 @@ async function seed() {
             tags: ['harness', 'custom-render'],
             visibility: 'private',
             heroImages: [],
-            customRenderUrl: 'https://render.example.test/display',
+            customPort: 3008,
             customRenderCompat: false,
-            customRenderProxy: false,
             collaborators: [{ email: actors.user_editor.email, role: 'owner' }],
             defaultStageId: 'main',
             stages: [createMainStage(customRenderCommitId)],
+            createdBy: actors.user_editor.email,
+            createdAt: now,
+            updatedAt: now,
+            _version: 2
+        },
+        {
+            _id: serveDemoProjectId,
+            name: 'Harness Serve Demo',
+            authorOrganisation: 'Harness Org',
+            description: 'Browser fixture for the Serve gateway',
+            tags: ['harness', 'serve'],
+            visibility: 'public',
+            heroImages: [],
+            customPort: 8080,
+            customHost: '203.0.113.10',
+            customStripPrefix: false,
+            customRenderCompat: false,
+            collaborators: [{ email: actors.user_editor.email, role: 'owner' }],
+            defaultStageId: 'main',
+            stages: [createMainStage(serveDemoCommitId, serveDemoCommitId)],
             createdBy: actors.user_editor.email,
             createdAt: now,
             updatedAt: now,
@@ -1072,6 +1093,21 @@ async function seed() {
                 slides: [
                     { id: 'slide-custom-render-1', order: 0, name: 'Custom render', layers: [] }
                 ]
+            },
+            isAutoSave: false,
+            isMutableHead: true,
+            createdAt: now,
+            _version: 3
+        },
+        {
+            _id: serveDemoCommitId,
+            projectId: serveDemoProjectId,
+            stageId: 'main',
+            parentId: null,
+            authorId: new ObjectId(),
+            message: 'Harness Serve demo',
+            content: {
+                slides: [{ id: 'slide-serve-1', order: 0, name: 'Serve demo', layers: [] }]
             },
             isAutoSave: false,
             isMutableHead: true,
@@ -1413,6 +1449,7 @@ async function seed() {
             interactionCommitId: interactionCommitId.toHexString(),
             interactionSlideId: 'slide-interaction-1',
             customRenderProjectId: customRenderProjectId.toHexString(),
+            serveDemoProjectId: serveDemoProjectId.toHexString(),
             multiWallId: 'test-wall-grid',
             multiWallProjectId: multiWallProjectId.toHexString(),
             multiWallCommitId: multiWallCommitId.toHexString(),

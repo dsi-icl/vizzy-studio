@@ -1,0 +1,18 @@
+services:
+    web:
+        environment:
+            VITE_BASE_URL: https://localhost:3871
+            ALLOWED_HOSTS: https://localhost:3871
+            TRUSTED_ORIGINS: https://localhost:3871
+
+    serve-pilot-tls:
+        image: caddy:2
+        depends_on:
+            web:
+                condition: service_healthy
+        ports:
+            - '3871:3871'
+        volumes:
+            - ./tooling/testing/serve-pilot.Caddyfile:/etc/caddy/Caddyfile:ro
+        networks:
+            - vizzy_network

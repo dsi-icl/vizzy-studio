@@ -56,6 +56,7 @@ export interface HarnessManifest {
         interactionCommitId: string;
         interactionSlideId: string;
         customRenderProjectId: string;
+        serveDemoProjectId: string;
         multiWallId: string;
         multiWallProjectId: string;
         multiWallCommitId: string;
