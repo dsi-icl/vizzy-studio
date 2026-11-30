@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
+import { gzipSync, gunzipSync } from 'node:zlib';
 
+import { buildRelayedHeaders } from '../lib/serveHeaders';
 import { fetchServeControlDocument } from './serveControlHttp';
 
 test('forwards a control document and preserves its redirect', async () => {
@@ -42,6 +44,39 @@ test('forwards a control document and preserves its redirect', async () => {
     }
 });
 
+test('relays a precompressed control document with its content encoding', async () => {
+    const html = '<h1>Compressed control</h1>';
+    const compressed = gzipSync(html);
+    const server = createServer((_request, response) => {
+        response.writeHead(200, {
+            'content-type': 'text/html',
+            'content-encoding': 'gzip',
+            'content-length': compressed.length
+        });
+        response.end(compressed);
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+        const address = server.address();
+        if (!address || typeof address === 'string') throw new Error('Missing test port');
+        const upstream = await fetchServeControlDocument(
+            `http://127.0.0.1:${address.port}/control`,
+            new Headers(),
+            new AbortController().signal
+        );
+        const headers = buildRelayedHeaders(upstream, undefined, { rawBody: true });
+        const relayed = new Response(upstream.body, { status: upstream.status, headers });
+
+        assert.equal(relayed.headers.get('content-encoding'), 'gzip');
+        assert.equal(relayed.headers.get('content-length'), null);
+        const bytes = Buffer.from(await relayed.arrayBuffer());
+        assert.deepEqual(bytes, compressed);
+        assert.equal(gunzipSync(bytes).toString(), html);
+    } finally {
+        server.close();
+    }
+});
 test('cancels a control request when its client disconnects', async () => {
     let requestReceived!: () => void;
     const received = new Promise<void>((resolve) => {

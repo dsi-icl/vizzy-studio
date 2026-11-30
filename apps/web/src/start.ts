@@ -10,7 +10,7 @@ import {
     checkRateLimit,
     getClientIpFromHeaders
 } from '~/server/rateLimit';
-import { resolveRequestAuthContext } from '~/server/requestAuthContext';
+import { resolveRequestAuthContext, type AuthContext } from '~/server/requestAuthContext';
 import { touchUserLastSeenThrottled } from '~/server/user-last-seen';
 
 const lastRateLimitAuditSeen = new Map<string, number>();
@@ -171,9 +171,14 @@ const csrfMiddleware = createCsrfMiddleware({
 });
 
 const authContextMiddleware = createMiddleware().server(async ({ next, request, context }) => {
-    // Serve validates its own launch ticket or per-route cookie and wall binding.
+    // Serve validates its own per-route cookie and wall binding.
     // Its screen and asset requests do not use the app's session context.
-    if (new URL(request.url).pathname.startsWith('/serve/')) return next();
+    if (new URL(request.url).pathname.startsWith('/serve/')) {
+        const authContext: AuthContext = { guest: true };
+        return next({
+            context: { nonce: undefined, ...(context ?? {}), authContext }
+        });
+    }
     const { authContext } = await resolveRequestAuthContext(request);
     touchUserLastSeenThrottled(authContext.user?.email);
     return next({

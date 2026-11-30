@@ -9,9 +9,8 @@ or per-project JSON environment mapping is required.
 
 Use the same public FQDN in `VITE_BASE_URL` for Vizzy and custom demos. Route
 `/serve/*` to the Vizzy app on that host, preserving path, query, `Host`, and
-WebSocket upgrades. Production requires HTTPS. For local browser testing, use
-`http://localhost` for `VITE_BASE_URL`; Chromium accepted the Secure demo cookie
-there but rejected it on `http://127.0.0.1`.
+WebSocket upgrades. Production requires HTTPS. The local production-mode test
+uses the HTTPS proxy in `docker-compose.serve-pilot.yml`.
 
 Set `DEMOS_HOSTS` to the comma-separated allowlist of upstream hosts. Configure
 `customHost` on each custom project to one of those hosts and `customPort` to its
@@ -20,32 +19,33 @@ port. Set `customStripPrefix` when the demo process expects `/screen` and
 and `/serve/<projectId>/assets/...`. Demo upstreams should only be reachable
 through the gateway.
 
-The app issues a 60-second one-use launch ticket for a bound wall or controller,
-or a signed-in admin preview. Ticket IDs are stored in MongoDB with a TTL index.
-Vizzy consumes the ticket, sets an HttpOnly, Secure, SameSite=None signed cookie
-for that launch at `Path=/serve/<projectId>`, and redirects to `/screen` or
-`/control` below that path. Each launch uses a distinct cookie name, so
-simultaneous screen and controller launches for one project cannot overwrite
-each other's grants. `__vizzySession` in the entry URL selects a grant; its
-cookie is still required. The gateway removes the selector before forwarding a
-request upstream. Existing signed cookies containing several grants remain
-readable during the transition.
+An authenticated ServerFn checks the wall or Gallery device identity and current
+wall binding, or the signed-in admin identity for a preview. Its response directly
+sets an HttpOnly, Secure, SameSite=None signed cookie at
+`Path=/serve/<projectId>` and returns the final `/screen` or `/control` URL.
+There is no launch ticket, MongoDB ticket write, or `/_launch` redirect. Wall
+tiles on one binding share a route ID; the controller gets a separate route ID.
+Admin previews use a random route ID. Each route has its own cookie name, so
+simultaneous screen and controller launches cannot overwrite one another.
+`__vizzySession` in the entry URL selects a grant; its cookie is still required.
+The gateway removes the selector before forwarding a request upstream. Existing
+signed cookies containing several grants remain readable during the transition.
 
-Wall and controller grants last up to two hours and are checked against the live
-wall binding on each HTTP request and WebSocket handshake. Admin previews last
-at most 15 minutes. Signed cookies survive a web process restart. A wall
+Wall and controller cookies have a two-hour lifetime from each issue or renewal.
+The wall and Gallery call `/_keepalive` every minute to renew a live grant; a
+failed refresh starts a new authorization request. Each private HTTP request and
+WebSocket handshake also checks the current wall binding. Admin previews expire
+after 15 minutes and are not renewed. Signed cookies survive a web process restart. A wall
 reconnect restores its binding from the wall record and obtains a new launch.
 Each bind has a random generation that invalidates grants from an earlier bind.
 The Gallery waits for the server's matching wall-binding event before requesting
 a custom controller launch, so it cannot launch against the binding being replaced.
-Wall and gallery clients refresh grants every minute with `/_keepalive`; a
-failed refresh starts a new launch.
 
 ### Public demo paths
 
 Every custom project has a public namespace at `/serve/<projectId>/public`.
-Requests to that path and its descendants do not require a Vizzy launch ticket,
-`__vizzySession`, or serve cookie. There is no project setting or gateway route
+Requests to that path and its descendants do not require `__vizzySession` or a
+Serve cookie. There is no project setting or gateway route
 allowlist for this namespace. Vizzy still requires a configured custom project,
 an allowed upstream host, and an allowed request origin. It strips browser
 cookies and authorization headers before forwarding and marks the request with
@@ -133,6 +133,10 @@ The proxy also forwards client cancellation to the upstream fetch. When a wall
 navigates away, its pending Socket.IO poll should end promptly and log
 `errorCode: client-aborted` with internal status `499`; these cancellations
 are expected and do not generate an upstream failure audit or a 502.
+Serve requests get a 65-second Bun idle timeout so the 30-second proxy timeout
+and 55-second Socket.IO polling timeout can complete. Concurrent reads of the
+same project are coalesced only while they are in flight; later requests still
+see project edits.
 
 For a comparable wall switch, inspect `[ServeTiming]` samples for one trace ID.
 `proxy-upstream` includes the time Bun may spend waiting for a fetch slot and
@@ -145,16 +149,43 @@ old `socket-io-polling` requests remain pending after each wall switch.
 
 `[ServeTimingSummary]` separates `completed`, `canceled`, and `failed`
 `proxy-upstream` requests; a canceled wall navigation must not inflate the
-completed screen p95. Screen entry documents use a fresh upstream TCP connection
-by default to test for stale connection reuse in the long-lived Web process;
-set `SERVE_SCREEN_FRESH_CONNECTION=0` to restore pooled connections without a
-rebuild. The per-request log includes `freshConnection` so the test mode is
-visible. `[ServeRuntime]` reports Web event loop stalls over 500 ms.
+completed screen p95. Screen and control entry documents use fresh upstream TCP
+connections by default. Control document GETs use a separate Node HTTP transport
+so screen fetch traffic cannot hold their connection slots. Set
+`SERVE_ENTRY_FRESH_CONNECTION=0` to restore pooled screen connections without a
+rebuild (`SERVE_SCREEN_FRESH_CONNECTION` remains a fallback). The per-request log
+includes `freshConnection` and `transport`. `[ServeRuntime]` reports Web event
+loop stalls over 500 ms.
 If a slow proxy request coincides with no such stall and low Serve in-flight
 counts, inspect that request's upstream connection and response path next.
 
 Run `bun test tooling/testing/serve-merge-smoke.test.ts
-apps/web/src/server/serveCookie.test.ts apps/web/src/lib/galleryBindAck.test.ts
+tooling/testing/serve-direct-grant.test.ts
+apps/web/src/server/serveCookie.test.ts apps/web/src/server/serveControlHttp.test.ts
+apps/web/src/lib/coalesceInFlight.test.ts apps/web/src/lib/galleryBindAck.test.ts
 apps/web/tests/unit/iframeSandbox.test.ts`.
-Deployment still needs a pilot with rebuilt demos and a restart test with the
-actual load balancer, MongoDB, and wall reconnection flow.
+
+For a local browser pilot, use the HTTPS test proxy:
+
+```sh
+COMPOSE_PROJECT_NAME=vizzy_serve_pilot docker compose -f docker-compose.test.yml -f docker-compose.serve-pilot.yml up -d --build
+NODE_TLS_REJECT_UNAUTHORIZED=0 TEST_BASE_URL=https://localhost:3871 VITE_BASE_URL=https://localhost:3871 COMPOSE_PROJECT_NAME=vizzy_serve_pilot bun run test:harness:prepare
+TEST_BASE_URL=https://localhost:3871 bun run test:e2e apps/web/tests/e2e/serve-gateway.spec.ts --project=chromium --project=webkit-smoke
+SERVE_PILOT_RESTART=1 COMPOSE_PROJECT_NAME=vizzy_serve_pilot TEST_BASE_URL=https://localhost:3871 bun run test:e2e apps/web/tests/e2e/serve-gateway.spec.ts --project=chromium --grep 'restores a wall'
+```
+
+The proxy uses a local certificate; the test accepts that certificate only in
+the harness. The browser test covers wall, controller, both admin previews,
+static assets, API, WebSocket, and sandboxed storage on an HTTPS production
+build. The restart test keeps MongoDB and the proxy running while it restarts
+the Web process, then checks wall and Gallery recovery and the existing signed
+admin preview. Chromium and WebKit passed locally on 30 November 2026. Firefox
+could not start on the macOS test host but passed the same test in the official
+Playwright Linux container.
+
+Before switching production traffic, rebuild each real demo for its
+`/serve/<projectId>/` base and test it on staging with the actual load balancer.
+Check all four surfaces in every supported browser, then restart the Vizzy web
+process and reconnect the wall and Gallery to check grant renewal and binding
+recovery. Keep the existing route available until those checks pass; monitor 403s,
+502s, and Serve timing during the switch.
