@@ -9,9 +9,8 @@ or per-project JSON environment mapping is required.
 
 Use the same public FQDN in `VITE_BASE_URL` for Vizzy and custom demos. Route
 `/serve/*` to the Vizzy app on that host, preserving path, query, `Host`, and
-WebSocket upgrades. Production requires HTTPS. For local browser testing, use
-`http://localhost` for `VITE_BASE_URL`; Chromium accepted the Secure demo cookie
-there but rejected it on `http://127.0.0.1`.
+WebSocket upgrades. Production requires HTTPS. The local production-mode test
+uses the HTTPS proxy in `docker-compose.serve-pilot.yml`.
 
 Set `DEMOS_HOSTS` to the comma-separated allowlist of upstream hosts. Configure
 `customHost` on each custom project to one of those hosts and `customPort` to its
@@ -165,5 +164,28 @@ tooling/testing/serve-direct-grant.test.ts
 apps/web/src/server/serveCookie.test.ts apps/web/src/server/serveControlHttp.test.ts
 apps/web/src/lib/coalesceInFlight.test.ts apps/web/src/lib/galleryBindAck.test.ts
 apps/web/tests/unit/iframeSandbox.test.ts`.
-Deployment still needs a pilot with rebuilt demos and a restart test with the
-actual load balancer, MongoDB, and wall reconnection flow.
+
+For a local browser pilot, use the HTTPS test proxy:
+
+```sh
+COMPOSE_PROJECT_NAME=vizzy_serve_pilot docker compose -f docker-compose.test.yml -f docker-compose.serve-pilot.yml up -d --build
+NODE_TLS_REJECT_UNAUTHORIZED=0 TEST_BASE_URL=https://localhost:3871 VITE_BASE_URL=https://localhost:3871 COMPOSE_PROJECT_NAME=vizzy_serve_pilot bun run test:harness:prepare
+TEST_BASE_URL=https://localhost:3871 bun run test:e2e apps/web/tests/e2e/serve-gateway.spec.ts --project=chromium --project=webkit-smoke
+SERVE_PILOT_RESTART=1 COMPOSE_PROJECT_NAME=vizzy_serve_pilot TEST_BASE_URL=https://localhost:3871 bun run test:e2e apps/web/tests/e2e/serve-gateway.spec.ts --project=chromium --grep 'restores a wall'
+```
+
+The proxy uses a local certificate; the test accepts that certificate only in
+the harness. The browser test covers wall, controller, both admin previews,
+static assets, API, WebSocket, and sandboxed storage on an HTTPS production
+build. The restart test keeps MongoDB and the proxy running while it restarts
+the Web process, then checks wall and Gallery recovery and the existing signed
+admin preview. Chromium and WebKit passed locally on 30 November 2026. Firefox
+could not start on the macOS test host but passed the same test in the official
+Playwright Linux container.
+
+Before switching production traffic, rebuild each real demo for its
+`/serve/<projectId>/` base and test it on staging with the actual load balancer.
+Check all four surfaces in every supported browser, then restart the Vizzy web
+process and reconnect the wall and Gallery to check grant renewal and binding
+recovery. Keep the existing route available until those checks pass; monitor 403s,
+502s, and Serve timing during the switch.

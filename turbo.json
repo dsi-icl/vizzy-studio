@@ -37,6 +37,7 @@
         "DEMOS_HOSTS",
         "SERVE_FETCH_TIMEOUT_MS",
         "SERVE_WS_CONNECT_TIMEOUT_MS",
+        "SERVE_PILOT_RESTART",
         "FFMPEG_PATH",
         "TRUSTED_ORIGINS",
         "STRICT_BLOCKING",
