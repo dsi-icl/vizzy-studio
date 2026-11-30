@@ -658,7 +658,6 @@ export class WallEngine {
             if (!state.active) {
                 state.active = true;
                 state.lastFrameAt = this.monotonicNow();
-                state.lastSeekAt = -Infinity;
                 state.hasFrame = false;
                 state.frameIntervalMs = null;
                 state.phase = 'watching';

@@ -372,13 +372,15 @@ try {
     await delay(5000);
     let from = Date.now();
     await delay(5000);
-    measure('cold-load-different-latencies-and-clocks', await snapshots(), from, Date.now());
+    let to = Date.now();
+    measure('cold-load-different-latencies-and-clocks', await snapshots(), from, to);
     await pages[1].evaluate(() => window.probe.drift(-0.12));
     await pages[2].evaluate(() => window.probe.drift(0.12));
     await delay(5000);
     from = Date.now();
     await delay(5000);
-    measure('recover-plus-minus-120ms-drift', await snapshots(), from, Date.now());
+    to = Date.now();
+    measure('recover-plus-minus-120ms-drift', await snapshots(), from, to);
     // Real buffering interruption: stop network bytes until the screen drains its buffer.
     console.log('Starving screen 3 of network bytes');
     const holdAt = Date.now();
@@ -403,6 +405,7 @@ try {
     await delay(10000);
     from = Date.now();
     await delay(5000);
+    to = Date.now();
     const data = await snapshots();
     results.push({
         name: 'loading-and-recovery-timing',
@@ -414,7 +417,7 @@ try {
         stalledAt,
         recoveryAt
     });
-    measure('network-starvation-recovery', data, from, Date.now());
+    measure('network-starvation-recovery', data, from, to);
     check(
         data
             .slice(0, 3)
@@ -457,8 +460,9 @@ try {
     await delay(3000);
     from = Date.now();
     await delay(5000);
+    to = Date.now();
     const warm = await snapshots();
-    measure('warm-http-cache-reload', warm, from, Date.now());
+    measure('warm-http-cache-reload', warm, from, to);
     const warmBytes = requests.slice(beforeWarm).reduce((n, r) => n + r.sent, 0);
     results.push({ name: 'warm-cache-transfer', bytes: warmBytes });
     check(warmBytes === 0, `Warm reload transferred ${warmBytes} media bytes`);
@@ -466,8 +470,11 @@ try {
     const clocksBefore = await clockOffsets();
     from = Date.now();
     await delay(60_000);
+    // Collecting four long traces takes time. End the measured interval before
+    // that read so its tail cannot be mistaken for missing browser frames.
+    to = Date.now();
     const continuous = await snapshots();
-    measure('continuous-playback-60s', continuous, from, Date.now());
+    measure('continuous-playback-60s', continuous, from, to);
     const clocksAfter = await clockOffsets();
     const clockDiscontinuityMsByScreen = clocksAfter.map((offset, i) => offset - clocksBefore[i]);
     results.push({ name: 'host-clock-continuity', clockDiscontinuityMsByScreen });
@@ -543,8 +550,9 @@ try {
     results.push({ name: 'cache-miss-alignment-time', milliseconds: Date.now() - rejoinAt });
     from = Date.now();
     await delay(5000);
+    to = Date.now();
     const cacheMiss = await snapshots();
-    measure('cache-miss-late-join', cacheMiss, from, Date.now());
+    measure('cache-miss-late-join', cacheMiss, from, to);
     const missBytes = requests.slice(beforeMiss).reduce((n, r) => n + r.sent, 0);
     results.push({ name: 'cache-miss-transfer', bytes: missBytes });
     check(missBytes > 0, 'Cache-miss case did not fetch any media bytes');
