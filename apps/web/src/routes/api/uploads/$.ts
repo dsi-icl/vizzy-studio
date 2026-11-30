@@ -7,6 +7,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { FileStore } from '@tus/file-store';
 import { Server } from '@tus/server';
 
+import { acceptUpload, readAcceptedUpload } from '~/lib/acceptedUploads';
 import {
     ASSET_MIME_TYPES,
     SUPPORTED_FONT_EXTS,
@@ -136,7 +137,12 @@ const tusServer = new Server({
         if (!tokenData) {
             throw { status_code: 401, body: 'Invalid or expired upload token' };
         }
-        return { metadata: upload.metadata };
+        // Tus persists this server-signed decision with the upload. The short-lived
+        // token only gates creation; it is not needed for later PATCH requests.
+        const metadata = { ...upload.metadata };
+        delete metadata.uploadToken;
+        metadata.acceptedUpload = acceptUpload(upload.id, tokenData);
+        return { metadata };
     },
     async onUploadFinish(req, upload) {
         const tusFilePath = join(UPLOAD_DIR, upload.id);
@@ -157,35 +163,35 @@ const tusServer = new Server({
             const numericId = parseInt(upload.metadata?.numericId ?? '0') || 0;
             const duration = parseFloat(upload.metadata?.duration ?? '0') || 0;
 
-            // Resolve project identity from the upload token only.
-            const uploadToken = upload.metadata?.uploadToken;
-            if (!uploadToken) {
+            // The acceptance was signed when Tus created this specific upload.
+            const acceptance = upload.metadata?.acceptedUpload;
+            if (!acceptance) {
                 await logAuditDenied({
                     action: 'UPLOAD_FINALIZE_DENIED',
-                    resourceType: 'upload_token',
+                    resourceType: 'asset',
                     resourceId: upload.id,
-                    reasonCode: 'MISSING_UPLOAD_TOKEN',
+                    reasonCode: 'MISSING_UPLOAD_ACCEPTANCE',
                     authContext: { guest: true },
                     executionContext: auditExecutionContext
                 });
-                console.warn('[Tus] Upload rejected: missing upload token');
-                throw new Error('Missing upload token');
+                console.warn('[Tus] Upload rejected: missing acceptance');
+                throw new Error('Missing upload acceptance');
             }
-            const tokenData = validateUploadToken(uploadToken);
-            if (!tokenData) {
+            const accepted = readAcceptedUpload(upload.id, acceptance);
+            if (!accepted) {
                 await logAuditDenied({
                     action: 'UPLOAD_FINALIZE_DENIED',
-                    resourceType: 'upload_token',
+                    resourceType: 'asset',
                     resourceId: upload.id,
-                    reasonCode: 'INVALID_UPLOAD_TOKEN',
+                    reasonCode: 'INVALID_UPLOAD_ACCEPTANCE',
                     authContext: { guest: true },
                     executionContext: auditExecutionContext
                 });
-                console.warn('[Tus] Upload rejected: invalid or expired token');
-                throw new Error('Invalid or expired upload token');
+                console.warn('[Tus] Upload rejected: invalid acceptance');
+                throw new Error('Invalid upload acceptance');
             }
-            const projectId = tokenData.projectId;
-            const userEmail = tokenData.userEmail;
+            const projectId = accepted.projectId;
+            const userEmail = accepted.userEmail;
 
             const uploadFinalizeRate = checkRateLimit({
                 subjectKey: buildRateLimitSubjectKey({
