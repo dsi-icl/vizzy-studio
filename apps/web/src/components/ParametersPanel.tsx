@@ -1,4 +1,5 @@
-import { CaretDownIcon, SlidersHorizontalIcon } from '@phosphor-icons/react';
+import { ArrowsOutIcon, CaretDownIcon, SlidersHorizontalIcon } from '@phosphor-icons/react';
+import { Button } from '@repo/ui/components/button';
 import { Input } from '@repo/ui/components/input';
 import { Label } from '@repo/ui/components/label';
 import SideButtonNumberField from '@repo/ui/components/number-field';
@@ -38,6 +39,7 @@ export function ParametersPanel({
 }: ParametersPanelProps) {
     const layers = useEditorStore((s) => s.layers);
     const selectedLayerIds = useEditorStore((s) => s.selectedLayerIds);
+    const stageLayout = useEditorStore((s) => s.stageLayout);
     const markDirty = useEditorStore((s) => s.markDirty);
 
     const selectedLayer =
@@ -96,7 +98,7 @@ export function ParametersPanel({
     );
 
     const updateConfig = useCallback(
-        (field: keyof LayerWithEditorState['config'], value: number) => {
+        (patch: Partial<LayerWithEditorState['config']>) => {
             if (!selectedLayer || selectedLayer.config.locked) return;
             let updatedLayer: LayerWithEditorState | null = null;
             useEditorStore.setState((s) => {
@@ -104,7 +106,7 @@ export function ParametersPanel({
                 if (!current || current.config.locked) return s;
                 updatedLayer = {
                     ...current,
-                    config: { ...current.config, [field]: value }
+                    config: { ...current.config, ...patch }
                 };
                 const newLayers = new Map(s.layers);
                 newLayers.set(selectedLayer.numericId, updatedLayer);
@@ -121,6 +123,12 @@ export function ParametersPanel({
         },
         [selectedLayer]
     );
+
+    const fitToCanvas = useCallback(() => {
+        const width = stageLayout.columns * stageLayout.screenWidth;
+        const height = stageLayout.rows * stageLayout.screenHeight;
+        updateConfig({ width, height, cx: width / 2, cy: height / 2, rotation: 0 });
+    }, [stageLayout, updateConfig]);
 
     const updateMapView = useCallback(
         (field: MapViewField, value: number) => {
@@ -192,7 +200,9 @@ export function ParametersPanel({
                                         value={selectedLeftX ?? 0}
                                         onValueChange={(v) => {
                                             if (v === null || !selectedLayer) return;
-                                            updateConfig('cx', v + selectedLayer.config.width / 2);
+                                            updateConfig({
+                                                cx: v + selectedLayer.config.width / 2
+                                            });
                                         }}
                                     />
                                     <SideButtonNumberField
@@ -202,7 +212,9 @@ export function ParametersPanel({
                                         value={selectedTopY ?? 0}
                                         onValueChange={(v) => {
                                             if (v === null || !selectedLayer) return;
-                                            updateConfig('cy', v + selectedLayer.config.height / 2);
+                                            updateConfig({
+                                                cy: v + selectedLayer.config.height / 2
+                                            });
                                         }}
                                     />
                                 </div>
@@ -217,7 +229,7 @@ export function ParametersPanel({
                                         disabled={isSelectedLayerLocked}
                                         value={selectedLayer.config.width}
                                         onValueChange={(v) => {
-                                            if (v !== null) updateConfig('width', v);
+                                            if (v !== null) updateConfig({ width: v });
                                         }}
                                     />
                                     <SideButtonNumberField
@@ -226,7 +238,7 @@ export function ParametersPanel({
                                         disabled={isSelectedLayerLocked}
                                         value={selectedLayer.config.height}
                                         onValueChange={(v) => {
-                                            if (v !== null) updateConfig('height', v);
+                                            if (v !== null) updateConfig({ height: v });
                                         }}
                                     />
                                 </div>
@@ -241,11 +253,21 @@ export function ParametersPanel({
                                         disabled={isSelectedLayerLocked}
                                         value={selectedLayer.config.rotation}
                                         onValueChange={(v) => {
-                                            if (v !== null) updateConfig('rotation', v);
+                                            if (v !== null) updateConfig({ rotation: v });
                                         }}
                                     />
                                 </div>
                             </fieldset>
+
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="w-full text-xs"
+                                disabled={isSelectedLayerLocked}
+                                onClick={fitToCanvas}
+                            >
+                                <ArrowsOutIcon size={14} weight="bold" /> Fit to Canvas
+                            </Button>
 
                             {selectedLayer.type === 'web' && (
                                 <>
