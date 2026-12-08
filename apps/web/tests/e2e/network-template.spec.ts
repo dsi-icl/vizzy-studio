@@ -169,6 +169,96 @@ async function save(page: Page) {
     });
 }
 
+test('closing the network editor saves a draft until Add or Apply', async ({ page }) => {
+    await openEditor(page);
+    const addNetwork = page
+        .locator('#titlebar')
+        .getByRole('button', { name: 'Add network', exact: true });
+    const layerIds = () =>
+        page.evaluate(() => [
+            ...(window as unknown as RuntimeWindow).__EDITOR_STORE__.getState().layers.keys()
+        ]);
+    const selectedNetwork = () =>
+        page.evaluate(() => {
+            const store = (window as unknown as RuntimeWindow).__EDITOR_STORE__.getState();
+            const layer = store.layers.get(Number(store.selectedLayerIds[0]));
+            return layer?.type === 'graph' ? layer : undefined;
+        });
+    const dismiss = () =>
+        page.locator('[data-slot="dialog-backdrop"]').click({ position: { x: 10, y: 10 } });
+    const before = await layerIds();
+    let createdId: number | undefined;
+    try {
+        await addNetwork.click();
+        await dismiss();
+        await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeHidden();
+        expect(await layerIds()).toEqual(before);
+
+        await addNetwork.click();
+        await page.getByLabel('Node name Vizzy', { exact: true }).fill('Changed node');
+        await dismiss();
+        await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeHidden();
+        expect(await layerIds()).toEqual(before);
+
+        await addNetwork.click();
+        await expect(page.getByLabel('Node name Vizzy', { exact: true })).toHaveValue(
+            'Changed node'
+        );
+        await page.getByRole('button', { name: 'Add', exact: true }).click();
+        const created = (await selectedNetwork())!;
+        createdId = created.numericId;
+        expect(created.network?.data.nodes[0]?.label).toBe('Changed node');
+
+        await page.getByRole('button', { name: 'Edit network', exact: true }).click();
+        await page.getByRole('tab', { name: 'Motion', exact: true }).click();
+        await page.getByRole('slider', { name: 'Link distance' }).fill('160');
+        await dismiss();
+        await expect(page.getByRole('button', { name: 'Apply', exact: true })).toBeHidden();
+        expect((await selectedNetwork())?.network?.settings.linkDistance).toBe(
+            created.network?.settings.linkDistance
+        );
+
+        // The edit tool unmounts when selection changes; its draft still survives.
+        await page.evaluate(() => {
+            (window as unknown as RuntimeWindow).__EDITOR_STORE__.setState({
+                selectedLayerIds: []
+            });
+        });
+        await expect(page.getByRole('button', { name: 'Edit network', exact: true })).toBeHidden();
+        await page.evaluate((id) => {
+            (window as unknown as RuntimeWindow).__EDITOR_STORE__.setState({
+                selectedLayerIds: [String(id)]
+            });
+        }, createdId);
+        await page.getByRole('button', { name: 'Edit network', exact: true }).click();
+        await page.getByRole('tab', { name: 'Motion', exact: true }).click();
+        await expect(page.getByRole('slider', { name: 'Link distance' })).toHaveValue('160');
+        await page.getByRole('button', { name: 'Apply', exact: true }).click();
+        expect((await selectedNetwork())?.network?.settings.linkDistance).toBe(160);
+
+        await page.getByRole('button', { name: 'Edit network', exact: true }).click();
+        await page.getByRole('tab', { name: 'Motion', exact: true }).click();
+        await page.getByRole('slider', { name: 'Link distance' }).fill('200');
+        await dismiss();
+        await page.getByRole('button', { name: 'Edit network', exact: true }).click();
+        await page.getByRole('tab', { name: 'Motion', exact: true }).click();
+        await expect(page.getByRole('slider', { name: 'Link distance' })).toHaveValue('200');
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await page.getByRole('button', { name: 'Edit network', exact: true }).click();
+        await page.getByRole('tab', { name: 'Motion', exact: true }).click();
+        await expect(page.getByRole('slider', { name: 'Link distance' })).toHaveValue('160');
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        expect((await selectedNetwork())?.network?.settings.linkDistance).toBe(160);
+    } finally {
+        if (createdId !== undefined) {
+            await page.evaluate((id) => {
+                (window as unknown as RuntimeWindow).__EDITOR_STORE__.getState().removeLayer(id);
+            }, createdId);
+            await save(page);
+        }
+    }
+});
+
 test('network example, import, edit, save and reload use native layers', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -225,7 +315,12 @@ test('network example, import, edit, save and reload use native layers', async (
         await expect.poll(async () => (await colours()).coloured).toBeGreaterThan(100);
         await page.getByLabel('Colour nodes by group', { exact: true }).uncheck();
         await expect.poll(async () => (await colours()).coloured).toBe(0);
-        await expect(page.getByLabel('Show labels', { exact: true })).not.toBeChecked();
+        await expect(page.getByLabel('Show labels', { exact: true })).toHaveText('None');
+        await page.getByLabel('Show labels', { exact: true }).click();
+        await page.getByRole('option', { name: 'All nodes' }).click();
+        await expect(page.getByLabel('Label font')).toBeVisible();
+        await page.getByLabel('Show labels', { exact: true }).click();
+        await page.getByRole('option', { name: 'None' }).click();
         await expect(page.getByRole('slider', { name: 'Node size' })).toHaveCount(0);
         await expect(page.getByRole('slider', { name: 'Line width' })).toHaveCount(0);
         await page.getByRole('tab', { name: 'Motion', exact: true }).click();
@@ -280,7 +375,8 @@ test('network example, import, edit, save and reload use native layers', async (
             w.__RESTORE_NETWORK_FRAMES__ = () => {
                 frames.sample = sample;
             };
-            frames.sample = (...args) => (args[0] === id ? null : sample(...args));
+            frames.sample = (...args: Parameters<NetworkFrameBuffer['sample']>) =>
+                args[0] === id ? null : sample(...args);
         }, first.numericId);
         await page.getByRole('button', { name: 'Edit network', exact: true }).click();
         await page.getByRole('tab', { name: 'Motion', exact: true }).click();
@@ -455,8 +551,10 @@ test('custom topology edits the example and imported data, persists and keeps an
         await page.getByLabel('Node name node-1', { exact: true }).fill('My new node');
         await page.getByRole('button', { name: /^Links \d+$/ }).click();
         await page.getByRole('button', { name: 'Add link', exact: true }).click();
-        await page.getByLabel('From node', { exact: true }).selectOption('Vizzy');
-        await page.getByLabel('To node', { exact: true }).selectOption('node-1');
+        await page.getByLabel('From node', { exact: true }).click();
+        await page.getByRole('button', { name: 'My hub', exact: true }).click();
+        await page.getByLabel('To node', { exact: true }).click();
+        await page.getByRole('button', { name: 'My new node', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Nodes 13', exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Links 18', exact: true })).toBeVisible();
         await page.screenshot({ path: test.info().outputPath('custom-network-links.png') });
@@ -464,9 +562,9 @@ test('custom topology edits the example and imported data, persists and keeps an
         const created = (await selectedNetwork())!;
         ids.push(created.numericId);
         expect(created.network!.source).toBe('custom');
-        expect(created.network!.data.nodes.find((node) => node.id === 'Vizzy')?.label).toBe(
-            'My hub'
-        );
+        expect(
+            created.network!.data.nodes.find((node: { id: string }) => node.id === 'Vizzy')?.label
+        ).toBe('My hub');
         expect(created.network!.data.edges.at(-1)).toEqual({ source: 'Vizzy', target: 'node-1' });
         await expectEditorNetworkMotion(page, created.numericId);
 
@@ -478,11 +576,14 @@ test('custom topology edits the example and imported data, persists and keeps an
         await page.getByRole('button', { name: 'Delete link 1', exact: true }).click();
         await page.getByRole('button', { name: 'Apply', exact: true }).click();
         const modified = (await selectedNetwork())!;
-        expect(modified.network!.data.nodes.some((node) => node.id === 'Research')).toBe(false);
+        expect(
+            modified.network!.data.nodes.some((node: { id: string }) => node.id === 'Research')
+        ).toBe(false);
         expect(modified.network!.data.edges).toHaveLength(14);
         expect(
             modified.network!.data.edges.some(
-                (edge) => edge.source === 'Research' || edge.target === 'Research'
+                (edge: { source: string; target: string }) =>
+                    edge.source === 'Research' || edge.target === 'Research'
             )
         ).toBe(false);
         await save(page);
@@ -610,12 +711,22 @@ test('canvas selection locates nodes and links in the panel and keeps draft shor
             'aria-pressed',
             'true'
         );
-        await expect(page.getByLabel('From node', { exact: true })).toHaveValue('n0');
-        await expect(page.getByLabel('To node', { exact: true })).toHaveValue('n7');
-        await page.getByLabel('To node', { exact: true }).selectOption('n6');
+        await expect(page.getByLabel('From node', { exact: true })).toHaveAttribute(
+            'data-value',
+            'n0'
+        );
+        await expect(page.getByLabel('To node', { exact: true })).toHaveAttribute(
+            'data-value',
+            'n7'
+        );
+        await page.getByLabel('To node', { exact: true }).click();
+        await page.getByRole('button', { name: 'n6', exact: true }).click();
         // The revised link is immediately selectable at its new position.
         await clickPreview(page, [0, 6]);
-        await expect(page.getByLabel('To node', { exact: true })).toHaveValue('n6');
+        await expect(page.getByLabel('To node', { exact: true })).toHaveAttribute(
+            'data-value',
+            'n6'
+        );
         await preview.press('Escape');
         await expect(page.getByLabel('To node', { exact: true })).toBeHidden();
         await expect(preview).toBeVisible();
@@ -643,8 +754,14 @@ test('canvas selection locates nodes and links in the panel and keeps draft shor
             'aria-pressed',
             'true'
         );
-        await expect(page.getByLabel('From node', { exact: true })).toHaveValue('n1');
-        await expect(page.getByLabel('To node', { exact: true })).toHaveValue('n2');
+        await expect(page.getByLabel('From node', { exact: true })).toHaveAttribute(
+            'data-value',
+            'n1'
+        );
+        await expect(page.getByLabel('To node', { exact: true })).toHaveAttribute(
+            'data-value',
+            'n2'
+        );
         await page.getByRole('button', { name: 'Resume', exact: true }).click();
         await page.getByRole('button', { name: 'Add', exact: true }).click();
         const created = await page.evaluate(() => {
@@ -656,10 +773,12 @@ test('canvas selection locates nodes and links in the panel and keeps draft shor
         });
         ids.push(created.numericId);
         expect(created.network!.source).toBe('custom');
-        expect(created.network!.data.nodes.some((node) => node.id === 'n0')).toBe(false);
-        expect(created.network!.data.nodes.find((node) => node.id === 'n7')?.label).toBe(
-            'Canvas chosen node'
+        expect(created.network!.data.nodes.some((node: { id: string }) => node.id === 'n0')).toBe(
+            false
         );
+        expect(
+            created.network!.data.nodes.find((node: { id: string }) => node.id === 'n7')?.label
+        ).toBe('Canvas chosen node');
         expect(created.network!.data.edges).toEqual([
             { source: 'n6', target: 'n6' },
             { source: 'n1', target: 'n2' }
@@ -691,8 +810,9 @@ test('pausing a network keeps the preview layout on the editor stage', async ({ 
                 { type: 'graph' }
             >;
         });
-        numericId = created.numericId;
-        await expectEditorNetworkMotion(page, numericId);
+        const networkId = created.numericId;
+        numericId = networkId;
+        await expectEditorNetworkMotion(page, networkId);
 
         await page.getByRole('button', { name: 'Edit network', exact: true }).click();
         const preview = page.getByLabel('Network preview', { exact: true });
@@ -721,7 +841,7 @@ test('pausing a network keeps the preview layout on the editor stage', async ({ 
                 .getState()
                 .layers.get(id);
             return layer?.type === 'graph' ? layer.network : undefined;
-        }, numericId);
+        }, networkId);
         expect(paused?.settings.paused).toBe(true);
         expect(paused?.positions).toEqual(frozen);
         const key = networkDocumentKey(paused!);
@@ -737,7 +857,7 @@ test('pausing a network keeps the preview layout on the editor stage', async ({ 
         await expect.poll(stagePositions).toBeTruthy();
         expect(
             (await stagePositions())!.every(
-                (position, i) =>
+                (position: { x: number; y: number }, i: number) =>
                     Math.hypot(position.x - frozen[i]!.x, position.y - frozen[i]!.y) < 0.01
             )
         ).toBe(true);
