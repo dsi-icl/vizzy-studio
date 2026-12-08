@@ -135,17 +135,19 @@ export function ParametersPanel({
     const fitToCanvasWidth = useCallback(() => {
         if (!selectedLayer) return;
         const wallWidth = stageLayout.columns * stageLayout.screenWidth;
+        const wallHeight = stageLayout.rows * stageLayout.screenHeight;
         const source =
             selectedLayer.type === 'image' && selectedLayer.deepZoom
                 ? selectedLayer.deepZoom
                 : selectedLayer.config;
         if (source.width <= 0 || source.height <= 0) return;
         const height = Math.round(wallWidth * (source.height / source.width));
+        const top = Math.max(0, (wallHeight - height) / 2);
         updateConfig({
             width: wallWidth,
             height,
             cx: wallWidth / 2,
-            cy: height / 2,
+            cy: top + height / 2,
             rotation: 0,
             scaleX: 1,
             scaleY: 1
