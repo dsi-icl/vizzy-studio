@@ -1,4 +1,8 @@
-import { ArrowsOutIcon, CaretDownIcon, SlidersHorizontalIcon } from '@phosphor-icons/react';
+import {
+    ArrowsOutLineHorizontalIcon,
+    CaretDownIcon,
+    SlidersHorizontalIcon
+} from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import { Input } from '@repo/ui/components/input';
 import { Label } from '@repo/ui/components/label';
@@ -45,6 +49,10 @@ export function ParametersPanel({
     const selectedLayer =
         selectedLayerIds.length === 1 ? (layers.get(parseInt(selectedLayerIds[0])) ?? null) : null;
     const isSelectedLayerLocked = Boolean(selectedLayer?.config.locked);
+    const canFitToCanvasWidth =
+        selectedLayer !== null &&
+        selectedLayer.type !== 'line' &&
+        selectedLayer.type !== 'background';
 
     const toggleCollapse = () => {
         if (collapsed) onExpand?.();
@@ -124,11 +132,25 @@ export function ParametersPanel({
         [selectedLayer]
     );
 
-    const fitToCanvas = useCallback(() => {
-        const width = stageLayout.columns * stageLayout.screenWidth;
-        const height = stageLayout.rows * stageLayout.screenHeight;
-        updateConfig({ width, height, cx: width / 2, cy: height / 2, rotation: 0 });
-    }, [stageLayout, updateConfig]);
+    const fitToCanvasWidth = useCallback(() => {
+        if (!selectedLayer) return;
+        const wallWidth = stageLayout.columns * stageLayout.screenWidth;
+        const source =
+            selectedLayer.type === 'image' && selectedLayer.deepZoom
+                ? selectedLayer.deepZoom
+                : selectedLayer.config;
+        if (source.width <= 0 || source.height <= 0) return;
+        const height = Math.round(wallWidth * (source.height / source.width));
+        updateConfig({
+            width: wallWidth,
+            height,
+            cx: wallWidth / 2,
+            cy: height / 2,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1
+        });
+    }, [selectedLayer, stageLayout, updateConfig]);
 
     const updateMapView = useCallback(
         (field: MapViewField, value: number) => {
@@ -259,15 +281,18 @@ export function ParametersPanel({
                                 </div>
                             </fieldset>
 
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                className="w-full text-xs"
-                                disabled={isSelectedLayerLocked}
-                                onClick={fitToCanvas}
-                            >
-                                <ArrowsOutIcon size={14} weight="bold" /> Fit to Canvas
-                            </Button>
+                            {canFitToCanvasWidth && (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="w-full text-xs"
+                                    disabled={isSelectedLayerLocked}
+                                    onClick={fitToCanvasWidth}
+                                >
+                                    <ArrowsOutLineHorizontalIcon size={14} weight="bold" /> Fit to
+                                    Canvas Width
+                                </Button>
+                            )}
 
                             {selectedLayer.type === 'web' && (
                                 <>
