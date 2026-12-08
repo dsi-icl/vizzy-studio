@@ -23,6 +23,8 @@ type DrawNode = {
     radius: number;
 };
 export const NETWORK_COLORS = ['#60a5fa', '#34d399', '#fbbf24', '#c084fc', '#fb7185', '#22d3ee'];
+const UNFOCUSED_COLOR = '#94a3b8';
+const UNFOCUSED_ALPHA = 0.35;
 
 /** Signed matrix values encode relationship strength; the sign is encoded by colour. */
 export function networkEdgeWidth(edge: NetworkData['edges'][number], settings: NetworkSettings) {
@@ -134,6 +136,13 @@ export function drawNetwork(
     const selectedEdge =
         selection && 'edgeIndex' in selection ? data.edges[selection.edgeIndex] : undefined;
     const selectedNode = selection && 'nodeId' in selection ? selection.nodeId : undefined;
+    const requestedFocus =
+        selectedNode ??
+        (!selection && network.influence?.highlighted ? network.influence.activeNodeId : undefined);
+    const focusedNode =
+        requestedFocus && indices.has(requestedFocus) && (!visible || visible.has(requestedFocus))
+            ? requestedFocus
+            : undefined;
     const drawNodes: DrawNode[] = [];
     data.nodes.forEach((node, index) => {
         if (visible && !visible.has(node.id)) return;
@@ -163,20 +172,27 @@ export function drawNetwork(
         )
             continue;
         const selected = edge === selectedEdge;
-        const active =
-            edge.source === network.influence?.activeNodeId ||
-            edge.target === network.influence?.activeNodeId;
-        ctx.globalAlpha = network.influence ? (active ? 0.9 : 0.32) : 1;
-        ctx.strokeStyle = selected
-            ? '#a5b4fc'
-            : edge.influence === undefined
-              ? settings.edgeColor
-              : edge.influence > 0
-                ? settings.relationshipColors.positive
-                : edge.influence < 0
-                  ? settings.relationshipColors.negative
-                  : settings.relationshipColors.neutral;
-        ctx.lineWidth = selected ? Math.max(3, edgeWidth + 1) : edgeWidth;
+        const connected =
+            focusedNode !== undefined &&
+            (edge.source === focusedNode || edge.target === focusedNode);
+        ctx.globalAlpha = focusedNode !== undefined && !connected ? UNFOCUSED_ALPHA : 1;
+        ctx.strokeStyle =
+            focusedNode !== undefined && !connected
+                ? UNFOCUSED_COLOR
+                : selected
+                  ? '#a5b4fc'
+                  : edge.influence === undefined
+                    ? settings.edgeColor
+                    : edge.influence > 0
+                      ? settings.relationshipColors.positive
+                      : edge.influence < 0
+                        ? settings.relationshipColors.negative
+                        : settings.relationshipColors.neutral;
+        ctx.lineWidth = connected
+            ? Math.max(2.5, edgeWidth + 1.5)
+            : selected
+              ? Math.max(3, edgeWidth + 1)
+              : edgeWidth;
         ctx.beginPath();
         if (loop)
             ctx.arc(
@@ -197,7 +213,7 @@ export function drawNetwork(
     ctx.textBaseline = 'middle';
     for (const node of drawNodes) {
         const selected =
-            node.id === selectedNode ||
+            node.id === focusedNode ||
             node.id === selectedEdge?.source ||
             node.id === selectedEdge?.target;
         const value = influenceValues.get(node.id) ?? 50;
@@ -233,7 +249,7 @@ export function drawNetwork(
     ctx.fillStyle = settings.labelColor;
     for (const node of drawNodes) {
         const selected =
-            node.id === selectedNode ||
+            node.id === focusedNode ||
             node.id === selectedEdge?.source ||
             node.id === selectedEdge?.target;
         if (
@@ -255,5 +271,6 @@ export function drawNetwork(
             continue;
         ctx.fillText(node.label, x, node.y);
     }
+    ctx.globalAlpha = 1;
     ctx.restore();
 }

@@ -69,6 +69,7 @@ import {
 type NetworkNodeDrag = {
     pointerId: number;
     sourceId: string;
+    toggleOnClick: boolean;
     startX: number;
     startY: number;
     active: boolean;
@@ -96,10 +97,12 @@ const networkEditorDrafts = new Map<string, NetworkEditorDraft>();
 
 function NetworkInfluenceControls({
     network,
-    onChange
+    onChange,
+    onSelectNode
 }: {
     network: Network;
     onChange: (next: NonNullable<Network['influence']>) => void;
+    onSelectNode?: (nodeId: string | null) => void;
 }) {
     const [nodeSearch, setNodeSearch] = useState('');
     const influence = network.influence;
@@ -110,7 +113,7 @@ function NetworkInfluenceControls({
     const activeIsDisplayed = influence ? visible.has(influence.activeNodeId) : true;
     useEffect(() => {
         if (influence && !activeIsDisplayed && firstDisplayedId)
-            onChange({ ...influence, activeNodeId: firstDisplayedId });
+            onChange({ ...influence, activeNodeId: firstDisplayedId, highlighted: false });
     }, [influence, activeIsDisplayed, firstDisplayedId, onChange]);
     if (!influence) return null;
     const matchingNodes = network.data.nodes.filter((node) =>
@@ -121,6 +124,7 @@ function NetworkInfluenceControls({
         const nextIds = allIds.filter((id) => nextVisible.has(id));
         onChange({
             ...influence,
+            highlighted: Boolean(influence.highlighted && nextVisible.has(influence.activeNodeId)),
             activeNodeId: nextVisible.has(influence.activeNodeId)
                 ? influence.activeNodeId
                 : (nextIds[0] ?? influence.activeNodeId),
@@ -147,12 +151,16 @@ function NetworkInfluenceControls({
     return (
         <div className="space-y-4 text-xs">
             <div className="grid gap-1.5 font-medium">
-                <span>Selected node</span>
+                <span>Value node</span>
                 <NetworkNodeSelect
                     label="Influence node"
                     nodes={displayedNodes}
                     value={selected?.id ?? ''}
-                    onValueChange={(activeNodeId) => onChange({ ...influence, activeNodeId })}
+                    onValueChange={(activeNodeId) =>
+                        onSelectNode
+                            ? onSelectNode(activeNodeId)
+                            : onChange({ ...influence, activeNodeId, highlighted: true })
+                    }
                 />
             </div>
             {selected ? (
@@ -201,17 +209,32 @@ function NetworkInfluenceControls({
                     }
                 />
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground">
                     {connected.length} relationships · 0 is neutral
                 </span>
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onChange({ ...influence, values: {}, propagation: 1 })}
-                >
-                    Reset
-                </Button>
+                <div className="flex items-center gap-1">
+                    {influence.highlighted && (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                                onSelectNode
+                                    ? onSelectNode(null)
+                                    : onChange({ ...influence, highlighted: false })
+                            }
+                        >
+                            Clear selection
+                        </Button>
+                    )}
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => onChange({ ...influence, values: {}, propagation: 1 })}
+                    >
+                        Reset
+                    </Button>
+                </div>
             </div>
             <details className="border-t pt-3">
                 <summary className="cursor-pointer font-medium">
@@ -371,15 +394,27 @@ function NetworkEditor({
     const hitView = useRef<NetworkView | undefined>(undefined);
     const nodeDrag = useRef<NetworkNodeDrag | null>(null);
     const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
-    const changeInfluence = (next: NonNullable<Network['influence']>) => {
-        setInfluence(next);
+    const changeInfluence = (next: NonNullable<Network['influence']>) => setInfluence(next);
+    useEffect(() => {
         // An existing network's Values are live while its topology remains unchanged.
         // New or edited topology is still applied by the dialog's Add/Apply action.
-        if (numericId === undefined || data !== initial?.data) return;
-        useEditorStore.getState().updateNetworkInfluence(numericId, next);
-    };
+        if (
+            numericId === undefined ||
+            data !== initial?.data ||
+            !influence ||
+            !initial.data.nodes.some((node) => node.id === influence.activeNodeId)
+        )
+            return;
+        useEditorStore.getState().updateNetworkInfluence(numericId, influence);
+    }, [numericId, data, initial, influence]);
     const [tab, setTab] = useState(savedDraft?.tab ?? 'custom');
-    const [selection, setSelection] = useState<NetworkSelection>(savedDraft?.selection ?? null);
+    const [selection, setSelection] = useState<NetworkSelection>(
+        savedDraft
+            ? savedDraft.selection
+            : initial?.influence?.highlighted
+              ? { nodeId: initial.influence.activeNodeId }
+              : null
+    );
     const [navigation, setNavigation] = useState<NetworkTopologyNavigation>(
         savedDraft?.navigation ?? { section: 'nodes', page: 0 }
     );
@@ -501,11 +536,21 @@ function NetworkEditor({
         const point = canvasPoint(event);
         return point ? hitTestNetwork(hitView.current, settings, point, draft) : null;
     };
-    const selectFromCanvas = (target: NetworkSelection) => {
+    const selectNetwork = (target: NetworkSelection) => {
         setSelection(target);
+        setInfluence((current) => {
+            if (!current) return current;
+            const nodeId = target && 'nodeId' in target ? target.nodeId : undefined;
+            return {
+                ...current,
+                activeNodeId: nodeId ?? current.activeNodeId,
+                highlighted: nodeId !== undefined
+            };
+        });
+    };
+    const selectFromCanvas = (target: NetworkSelection) => {
+        selectNetwork(target);
         if (!target) return;
-        if ('nodeId' in target && influence)
-            changeInfluence({ ...influence, activeNodeId: target.nodeId });
         const index =
             'nodeId' in target
                 ? data.nodes.findIndex((node) => node.id === target.nodeId)
@@ -549,7 +594,11 @@ function NetworkEditor({
             event.currentTarget.releasePointerCapture(event.pointerId);
         const target = canvasTarget(event);
         event.currentTarget.style.cursor = target ? 'pointer' : 'default';
-        if (!drag.active || !drag.point) return;
+        if (!drag.active) {
+            if (drag.toggleOnClick) selectNetwork(null);
+            return;
+        }
+        if (!drag.point) return;
         if (!target || !('nodeId' in target) || target.nodeId === drag.sourceId) {
             setNodeMove((previous) => ({
                 nodeId: drag.sourceId,
@@ -562,7 +611,7 @@ function NetworkEditor({
             const next = appendNetworkLink(data, drag.sourceId, target.nodeId);
             changeTopology(next);
             const edgeIndex = next.edges.length - 1;
-            setSelection({ edgeIndex });
+            selectNetwork({ edgeIndex });
             setTab('custom');
             setNavigation({
                 section: 'links',
@@ -600,6 +649,7 @@ function NetworkEditor({
                 setInfluence(imported.influence);
                 setSettings((previous) => ({
                     ...previous,
+                    showLabels: true,
                     nodeRadius: 14,
                     collisionRadius: 25,
                     charge: -350,
@@ -671,25 +721,35 @@ function NetworkEditor({
             setSettings((previous) => ({ ...previous, labelGroup: undefined }));
         if (influence) {
             const ids = new Set(next.nodes.map((node) => node.id));
-            setInfluence({
-                ...influence,
-                activeNodeId: ids.has(influence.activeNodeId)
-                    ? influence.activeNodeId
-                    : next.nodes[0]!.id,
-                values: Object.fromEntries(
-                    Object.entries(influence.values).filter(([id]) => ids.has(id))
-                ),
-                visibleNodeIds: influence.visibleNodeIds
-                    ? [
-                          ...influence.visibleNodeIds.filter((id) => ids.has(id)),
-                          ...next.nodes
-                              .filter(
-                                  (node) => !data.nodes.some((original) => original.id === node.id)
-                              )
-                              .map((node) => node.id)
-                      ]
-                    : undefined
-            });
+            setInfluence((current) =>
+                current
+                    ? {
+                          ...current,
+                          highlighted: Boolean(
+                              current.highlighted && ids.has(current.activeNodeId)
+                          ),
+                          activeNodeId: ids.has(current.activeNodeId)
+                              ? current.activeNodeId
+                              : next.nodes[0]!.id,
+                          values: Object.fromEntries(
+                              Object.entries(current.values).filter(([id]) => ids.has(id))
+                          ),
+                          visibleNodeIds: current.visibleNodeIds
+                              ? [
+                                    ...current.visibleNodeIds.filter((id) => ids.has(id)),
+                                    ...next.nodes
+                                        .filter(
+                                            (node) =>
+                                                !data.nodes.some(
+                                                    (original) => original.id === node.id
+                                                )
+                                        )
+                                        .map((node) => node.id)
+                                ]
+                              : undefined
+                      }
+                    : current
+            );
         }
         setSource('custom');
     };
@@ -806,11 +866,19 @@ function NetworkEditor({
                                 onPointerDown={(event) => {
                                     if (event.button !== 0) return;
                                     const target = canvasTarget(event);
-                                    selectFromCanvas(target);
+                                    const toggleOnClick = Boolean(
+                                        target &&
+                                        'nodeId' in target &&
+                                        selection &&
+                                        'nodeId' in selection &&
+                                        target.nodeId === selection.nodeId
+                                    );
+                                    if (!toggleOnClick) selectFromCanvas(target);
                                     if (target && 'nodeId' in target) {
                                         nodeDrag.current = {
                                             pointerId: event.pointerId,
                                             sourceId: target.nodeId,
+                                            toggleOnClick,
                                             startX: event.clientX,
                                             startY: event.clientY,
                                             active: false,
@@ -855,7 +923,7 @@ function NetworkEditor({
                                             );
                                         nodeDrag.current = null;
                                         event.currentTarget.style.cursor = 'default';
-                                        setSelection(null);
+                                        selectNetwork(null);
                                     } else if (
                                         event.key === 'Delete' ||
                                         event.key === 'Backspace'
@@ -875,7 +943,7 @@ function NetworkEditor({
                                                 )
                                             });
                                         }
-                                        setSelection(null);
+                                        selectNetwork(null);
                                     }
                                 }}
                                 className="absolute inset-0 h-full w-full touch-none object-contain"
@@ -920,6 +988,9 @@ function NetworkEditor({
                                 <NetworkInfluenceControls
                                     network={draft}
                                     onChange={changeInfluence}
+                                    onSelectNode={(nodeId) =>
+                                        selectNetwork(nodeId ? { nodeId } : null)
+                                    }
                                 />
                             )}
                         </div>
@@ -927,7 +998,7 @@ function NetworkEditor({
                             value={tab}
                             onValueChange={(value) => {
                                 setTab(String(value));
-                                setSelection(null);
+                                selectNetwork(null);
                             }}
                             className="gap-0"
                         >
@@ -983,7 +1054,7 @@ function NetworkEditor({
                                     navigation={navigation}
                                     onNavigate={setNavigation}
                                     onChange={changeTopology}
-                                    onSelect={setSelection}
+                                    onSelect={selectNetwork}
                                 />
                                 <div className="border-t pt-4">
                                     <Button
