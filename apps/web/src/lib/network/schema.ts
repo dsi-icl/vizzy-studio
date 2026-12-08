@@ -110,6 +110,7 @@ export const NetworkInfluenceSchema = z.object({
     activeNodeId: Id,
     values: z.record(Id, z.number().min(0).max(100)),
     propagation: z.number().min(0).max(1),
+    highlighted: z.boolean().optional(),
     visibleNodeIds: z.array(Id).max(MAX_NETWORK_NODES).optional()
 });
 

@@ -704,6 +704,14 @@ test('canvas selection locates nodes and links in the panel and keeps draft shor
         await expect(
             page.getByLabel('Network nodes').locator('[data-selected=true] input')
         ).toHaveValue('n7');
+        await clickPreview(page, 7);
+        await expect(page.getByLabel('Network nodes').locator('[data-selected=true]')).toHaveCount(
+            0
+        );
+        await clickPreview(page, 7);
+        await expect(
+            page.getByLabel('Network nodes').locator('[data-selected=true] input')
+        ).toHaveValue('n7');
         await page.getByLabel('Node name n7', { exact: true }).fill('Canvas chosen node');
 
         await clickPreview(page, [0, 7]);

@@ -6,8 +6,8 @@ import JSZip from 'jszip';
 import { networkDocumentKey } from './document';
 import { networkInfluenceValues, networkNodeRadius } from './influence';
 import { hitTestNetwork } from './interaction';
-import { drawNetwork } from './render';
-import { DEFAULT_NETWORK_SETTINGS, NetworkSchema } from './schema';
+import { drawNetwork, type NetworkSelection } from './render';
+import { DEFAULT_NETWORK_SETTINGS, NetworkSchema, type Network } from './schema';
 import { networkFromMatrixCells, parseNetworkXlsx } from './xlsx';
 
 describe('Excel relationship matrix', () => {
@@ -81,9 +81,109 @@ describe('Excel relationship matrix', () => {
                 { source: 'C', target: 'A', influence: -2 }
             ]);
             expect(result.influence.activeNodeId).toBe('A');
+            expect(result.influence.highlighted).toBeUndefined();
         } finally {
             globalThis.DOMParser = previous;
         }
+    });
+
+    it('shows every matrix relationship normally until a node is selected, then grays and fades unrelated marks', () => {
+        const network = NetworkSchema.parse({
+            name: 'Matrix focus',
+            source: 'import',
+            data: {
+                nodes: [{ id: 'A' }, { id: 'B' }, { id: 'C' }],
+                edges: [
+                    { source: 'A', target: 'B', influence: 2 },
+                    { source: 'B', target: 'C', influence: -1 }
+                ]
+            },
+            settings: { ...DEFAULT_NETWORK_SETTINGS, showLabels: true },
+            influence: { activeNodeId: 'A', values: {}, propagation: 1 }
+        });
+        const view = {
+            data: network.data,
+            positions: [
+                { x: 100, y: 100 },
+                { x: 300, y: 100 },
+                { x: 500, y: 100 }
+            ]
+        };
+        const paint = (input: Network, selection: NetworkSelection = null) => {
+            const strokes: { color: string; alpha: number; width: number }[] = [];
+            const nodes: { color: string; alpha: number }[] = [];
+            const labels: { color: string; alpha: number }[] = [];
+            const noop = () => {};
+            const ctx = {
+                globalAlpha: 1,
+                strokeStyle: '',
+                fillStyle: '',
+                lineWidth: 1,
+                save: noop,
+                restore: noop,
+                beginPath: noop,
+                rect: noop,
+                clip: noop,
+                translate: noop,
+                scale: noop,
+                setLineDash: noop,
+                moveTo: noop,
+                lineTo: noop,
+                arc: noop,
+                measureText: () => ({ width: 0 }),
+                stroke: () =>
+                    strokes.push({
+                        color: ctx.strokeStyle as string,
+                        alpha: ctx.globalAlpha,
+                        width: ctx.lineWidth
+                    }),
+                fill: () => nodes.push({ color: ctx.fillStyle as string, alpha: ctx.globalAlpha }),
+                fillText: () =>
+                    labels.push({ color: ctx.fillStyle as string, alpha: ctx.globalAlpha })
+            } as unknown as CanvasRenderingContext2D;
+            drawNetwork(ctx, input, 1000, 650, undefined, view, selection);
+            return { strokes, nodes, labels };
+        };
+
+        const normal = paint(network);
+        expect(normal.strokes.slice(0, 2).map((stroke) => stroke.alpha)).toEqual([1, 1]);
+        expect(normal.strokes.slice(0, 2).map((stroke) => stroke.color)).toEqual([
+            '#22c55e',
+            '#ef4444'
+        ]);
+        expect(normal.nodes.map((node) => node.alpha)).toEqual([1, 1, 1]);
+        expect(normal.labels.map((label) => label.alpha)).toEqual([1, 1, 1]);
+
+        const focused = paint({
+            ...network,
+            influence: { ...network.influence!, highlighted: true }
+        });
+        expect(focused.strokes[0]!.alpha).toBe(1);
+        expect(focused.strokes[0]!.width).toBeGreaterThan(normal.strokes[0]!.width);
+        expect(focused.strokes[1]).toMatchObject({ color: '#94a3b8', alpha: 0.35 });
+        expect(focused.nodes.map((node) => node.color)).toEqual([
+            normal.nodes[0]!.color,
+            '#94a3b8',
+            '#94a3b8'
+        ]);
+        expect(focused.labels.map((label) => label.color)).toEqual([
+            normal.labels[0]!.color,
+            '#94a3b8',
+            '#94a3b8'
+        ]);
+        expect(focused.nodes.map((node) => node.alpha)).toEqual([1, 0.35, 0.35]);
+        expect(focused.labels.map((label) => label.alpha)).toEqual([1, 0.35, 0.35]);
+
+        const selected = paint(network, { nodeId: 'B' });
+        expect(selected.strokes.slice(0, 2).map((stroke) => stroke.alpha)).toEqual([1, 1]);
+        expect(selected.strokes[0]!.width).toBeGreaterThan(normal.strokes[0]!.width);
+        expect(selected.strokes[1]!.width).toBeGreaterThan(normal.strokes[1]!.width);
+        expect(selected.nodes.map((node) => node.color)).toEqual([
+            '#94a3b8',
+            normal.nodes[1]!.color,
+            '#94a3b8'
+        ]);
+        expect(selected.nodes.map((node) => node.alpha)).toEqual([0.35, 1, 0.35]);
     });
 
     it('uses independently chosen colours for positive, negative and zero links', () => {
