@@ -87,7 +87,7 @@ describe('Excel relationship matrix', () => {
         }
     });
 
-    it('shows every matrix relationship normally until a node is selected, then grays and fades unrelated marks', () => {
+    it('shows every matrix relationship normally until a node is selected, then grays and fades only unrelated links', () => {
         const network = NetworkSchema.parse({
             name: 'Matrix focus',
             source: 'import',
@@ -161,29 +161,15 @@ describe('Excel relationship matrix', () => {
         expect(focused.strokes[0]!.alpha).toBe(1);
         expect(focused.strokes[0]!.width).toBeGreaterThan(normal.strokes[0]!.width);
         expect(focused.strokes[1]).toMatchObject({ color: '#94a3b8', alpha: 0.35 });
-        expect(focused.nodes.map((node) => node.color)).toEqual([
-            normal.nodes[0]!.color,
-            '#94a3b8',
-            '#94a3b8'
-        ]);
-        expect(focused.labels.map((label) => label.color)).toEqual([
-            normal.labels[0]!.color,
-            '#94a3b8',
-            '#94a3b8'
-        ]);
-        expect(focused.nodes.map((node) => node.alpha)).toEqual([1, 0.35, 0.35]);
-        expect(focused.labels.map((label) => label.alpha)).toEqual([1, 0.35, 0.35]);
+        expect(focused.nodes).toEqual(normal.nodes);
+        expect(focused.labels).toEqual(normal.labels);
 
         const selected = paint(network, { nodeId: 'B' });
         expect(selected.strokes.slice(0, 2).map((stroke) => stroke.alpha)).toEqual([1, 1]);
         expect(selected.strokes[0]!.width).toBeGreaterThan(normal.strokes[0]!.width);
         expect(selected.strokes[1]!.width).toBeGreaterThan(normal.strokes[1]!.width);
-        expect(selected.nodes.map((node) => node.color)).toEqual([
-            '#94a3b8',
-            normal.nodes[1]!.color,
-            '#94a3b8'
-        ]);
-        expect(selected.nodes.map((node) => node.alpha)).toEqual([0.35, 1, 0.35]);
+        expect(selected.nodes).toEqual(normal.nodes);
+        expect(selected.labels).toEqual(normal.labels);
     });
 
     it('uses independently chosen colours for positive, negative and zero links', () => {

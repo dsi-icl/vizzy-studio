@@ -226,19 +226,15 @@ export function drawNetwork(
                 node.y - radius - (selected ? 4 : 0) > viewport.y + viewport.h)
         )
             continue;
-        const unfocused = focusedNode !== undefined && node.id !== focusedNode;
-        ctx.globalAlpha = unfocused ? UNFOCUSED_ALPHA : 1;
-        ctx.fillStyle = unfocused
-            ? UNFOCUSED_COLOR
-            : settings.colorByGroup
-              ? NETWORK_COLORS[groups.indexOf(node.group ?? '') % NETWORK_COLORS.length]!
-              : network.influence && settings.nodeColor.toLowerCase() === '#ffffff'
-                ? value > 52
-                    ? '#ef4444'
-                    : value < 48
-                      ? '#3b82f6'
-                      : '#e2e8f0'
-                : settings.nodeColor;
+        ctx.fillStyle = settings.colorByGroup
+            ? NETWORK_COLORS[groups.indexOf(node.group ?? '') % NETWORK_COLORS.length]!
+            : network.influence && settings.nodeColor.toLowerCase() === '#ffffff'
+              ? value > 52
+                  ? '#ef4444'
+                  : value < 48
+                    ? '#3b82f6'
+                    : '#e2e8f0'
+              : settings.nodeColor;
         ctx.beginPath();
         ctx.arc(node.x, node.y, radius, 0, Math.PI * 2);
         ctx.fill();
@@ -273,9 +269,6 @@ export function drawNetwork(
                 node.y - halfHeight > viewport.y + viewport.h)
         )
             continue;
-        const unfocused = focusedNode !== undefined && node.id !== focusedNode;
-        ctx.globalAlpha = unfocused ? UNFOCUSED_ALPHA : 1;
-        ctx.fillStyle = unfocused ? UNFOCUSED_COLOR : settings.labelColor;
         ctx.fillText(node.label, x, node.y);
     }
     ctx.globalAlpha = 1;
