@@ -19,6 +19,7 @@ import { useCallback, useRef } from 'react';
 
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
+import { MIN_LAYER_DIMENSION } from '~/lib/fitSizeToViewport';
 import {
     DEFAULT_MAP_STYLE_ID,
     MAP_STYLE_OPTIONS,
@@ -141,7 +142,10 @@ export function ParametersPanel({
                 ? selectedLayer.deepZoom
                 : selectedLayer.config;
         if (source.width <= 0 || source.height <= 0) return;
-        const height = Math.round(wallWidth * (source.height / source.width));
+        const height = Math.max(
+            MIN_LAYER_DIMENSION,
+            Math.round(wallWidth * (source.height / source.width))
+        );
         const top = Math.max(0, (wallHeight - height) / 2);
         updateConfig({
             width: wallWidth,
