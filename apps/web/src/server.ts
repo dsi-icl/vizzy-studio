@@ -9,6 +9,7 @@ import { MongoClient } from 'mongodb';
 import { startMediaWorker } from '~/lib/jobs/mediaWorker';
 import { UPLOAD_DIR, TMP_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { getBootstrapStatus } from '~/server/bootstrap';
+import { startServerRegistry } from '~/server/serverRegistry';
 import { startSignageRunner } from '~/server/signageRunner';
 
 const bootIssues: string[] = [...bootHealth.issues];
@@ -175,6 +176,7 @@ async function runStartupChecksOnce(): Promise<void> {
             await getBootstrapStatus();
             await startMediaWorker();
             startSignageRunner();
+            await startServerRegistry();
         })();
     }
     await startupChecksPromise;

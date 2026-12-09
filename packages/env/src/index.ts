@@ -11,6 +11,8 @@ const RawEnvSchema = z.object({
     BOOT_NETWORK_CHECK_PORT: z.coerce.number().int().positive().optional(),
     BOOT_NETWORK_CHECK_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
 
+    SERVER_ADDRESS: z.string().optional(),
+
     SERVER_DATABASE_URL: z.string().min(1).optional(),
     SERVER_AUTH_SECRET: z.string().min(1).optional(),
     SERVER_CONFIG_ENCRYPTION_KEY: z.string().min(1).optional(),
@@ -80,6 +82,8 @@ export const env = {
     BOOT_NETWORK_CHECK_HOST: raw.BOOT_NETWORK_CHECK_HOST ?? 'example.com',
     BOOT_NETWORK_CHECK_PORT: raw.BOOT_NETWORK_CHECK_PORT ?? 443,
     BOOT_NETWORK_CHECK_TIMEOUT_MS: raw.BOOT_NETWORK_CHECK_TIMEOUT_MS ?? 5000,
+
+    SERVER_ADDRESS: raw.SERVER_ADDRESS ?? '',
 
     SERVER_DATABASE_URL: raw.SERVER_DATABASE_URL ?? '',
     SERVER_AUTH_SECRET: raw.SERVER_AUTH_SECRET ?? '',

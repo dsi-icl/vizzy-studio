@@ -56,6 +56,7 @@ declare global {
             __VSYNC_INTERVAL__?: ReturnType<typeof setInterval>;
             __AUTO_SAVE_INTERVAL__?: ReturnType<typeof setInterval>;
             __REAPER_INTERVAL__?: ReturnType<typeof setInterval>;
+            __SERVER_REGISTRY_INTERVAL__?: ReturnType<typeof setInterval>;
             __MEDIA_WORKER_STARTED__?: boolean;
         }
     }
