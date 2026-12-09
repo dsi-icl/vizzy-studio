@@ -137,14 +137,11 @@ export function ParametersPanel({
         if (!selectedLayer) return;
         const wallWidth = stageLayout.columns * stageLayout.screenWidth;
         const wallHeight = stageLayout.rows * stageLayout.screenHeight;
-        const source =
-            selectedLayer.type === 'image' && selectedLayer.deepZoom
-                ? selectedLayer.deepZoom
-                : selectedLayer.config;
-        if (source.width <= 0 || source.height <= 0) return;
+        const { width: sourceWidth, height: sourceHeight } = selectedLayer.config;
+        if (sourceWidth <= 0 || sourceHeight <= 0) return;
         const height = Math.max(
             MIN_LAYER_DIMENSION,
-            Math.round(wallWidth * (source.height / source.width))
+            Math.round(wallWidth * (sourceHeight / sourceWidth))
         );
         const top = Math.max(0, (wallHeight - height) / 2);
         updateConfig({
