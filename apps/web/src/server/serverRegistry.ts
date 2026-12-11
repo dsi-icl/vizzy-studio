@@ -38,10 +38,7 @@ async function writeHeartbeat(): Promise<void> {
     try {
         await collections.servers.updateOne(
             { address },
-            {
-                $set: { lastSeenAt: Date.now(), peerCount: peers.size },
-                $setOnInsert: { startedAt }
-            },
+            { $set: { lastSeenAt: Date.now(), peerCount: peers.size, startedAt } },
             { upsert: true }
         );
         if (consecutiveFailures > 0) {
