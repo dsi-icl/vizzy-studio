@@ -99,12 +99,9 @@ export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => voi
     });
 
     const unsubSave = engine.subscribeToSaveResponse((data) => {
-        const s = store.getState();
+        if (store.getState().saveStatus !== 'saving') return;
         if (data.success) {
-            store.setState({
-                saveStatus: 'saved',
-                headCommitId: data.commitId ?? s.headCommitId
-            });
+            store.setState({ saveStatus: 'saved' });
             setTimeout(() => {
                 if (store.getState().saveStatus === 'saved') {
                     store.setState({ saveStatus: 'idle' });

@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { BusClient } from './busClient';
 import { type ConnectionStatus } from './reconnectingWs';
+import { SaveTracker } from './saveTracker';
 import { GSMessageSchema, type GSMessage, type Layer, type LayerWithEditorState } from './types';
 
 /** How often the local pointer is put on the wire while it keeps moving. */
@@ -52,6 +53,7 @@ export class EditorEngine {
     private playbackCallbacks = new Set<PlaybackCallback>();
     private playbackStates = new Map<number, Extract<Layer, { type: 'video' }>['playback']>();
     private pointerCallbacks = new Set<PointerCallback>();
+    private readonly saves = new SaveTracker();
     private saveCallbacks = new Set<SaveResponseCallback>();
     private connectionStatusCallbacks = new Set<ConnectionStatusCallback>();
     private bindOverrideResultCallbacks = new Set<BindOverrideResultCallback>();
@@ -186,7 +188,7 @@ export class EditorEngine {
             }
 
             if (data.type === 'stage_save_response') {
-                this.saveCallbacks.forEach((cb) => cb(data));
+                if (this.saves.accept(data.requestId)) this.saveCallbacks.forEach((cb) => cb(data));
                 return;
             }
 
@@ -284,6 +286,7 @@ export class EditorEngine {
         // has already navigated away from.
         for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
         this.pendingLayerCreates.clear();
+        this.saves.cancel();
         this.bus.destroy();
         this.messageCallbacks.clear();
         this.binaryCallbacks.clear();
@@ -394,6 +397,7 @@ export class EditorEngine {
             this.binaryMoveThrottler.cancel();
             for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
             this.pendingLayerCreates.clear();
+            this.saves.cancel();
         }
         this.currentProjectId = projectId;
         this.currentCommitId = commitId;
@@ -454,6 +458,7 @@ export class EditorEngine {
     public leaveScope() {
         for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
         this.pendingLayerCreates.clear();
+        this.saves.cancel();
         if (!this.currentProjectId) return;
         this.sendJSON({ type: 'leave_scope' });
         this.currentProjectId = null;
@@ -463,12 +468,19 @@ export class EditorEngine {
     }
 
     /** Request the bus to save the current scope state */
-    public requestSave(message: string, isAutoSave = false) {
-        this.sendJSON({ type: 'stage_save', message, isAutoSave });
+    public requestSave(message: string) {
+        this.saves.start(
+            (requestId) => this.sendJSON({ type: 'stage_save', message, requestId }),
+            (error) =>
+                this.saveCallbacks.forEach((cb) =>
+                    cb({ type: 'stage_save_response', success: false, error })
+                )
+        );
     }
 
     /** Notify the bus that the scope is dirty */
     public sendDirty() {
+        this.saves.cancel();
         this.sendJSON({ type: 'stage_dirty' });
     }
 
