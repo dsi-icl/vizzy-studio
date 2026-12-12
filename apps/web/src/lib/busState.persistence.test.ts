@@ -187,3 +187,78 @@ describe('map save and reload', () => {
         expect(scope.layers.get(MAP.numericId)).toEqual(newerMap);
     });
 });
+
+const { persistSlideMetadata, executeScopeCleanup, cancelScopeCleanup } =
+    await import('./busState.persistence');
+
+describe('slide persistence regressions', () => {
+    test('an empty edited slide stays empty on reconnect', async () => {
+        scope.layers.clear();
+        await seedScopeFromDb(SCOPE_ID);
+        expect([scope.dirty, scope.layers.size]).toEqual([true, 0]);
+    });
+
+    test('an old scope cannot recreate a removed slide', async () => {
+        await commits.updateSlides(headId, [
+            { id: 'other-slide', order: 0, name: 'Other', layers: [] }
+        ]);
+        await saveScope(SCOPE_ID, 'Auto-save', true);
+        expect((await commits.findById(headId))?.content.slides.map((s) => s.id)).toEqual([
+            'other-slide'
+        ]);
+    });
+
+    test('a missing head cannot be acknowledged as saved', async () => {
+        documents.clear();
+        const result = await saveScope(SCOPE_ID, 'Auto-save', true);
+        expect([result.success, scope.dirty]).toEqual([false, true]);
+    });
+
+    test('a rename and an overlapping autosave both survive reload', async () => {
+        const update = commits.updateSlides.bind(commits);
+        let saving: ReturnType<typeof saveScope> | undefined;
+        spyOn(commits, 'updateSlides').mockImplementationOnce(async (...args) => {
+            saving = saveScope(SCOPE_ID, 'Auto-save', true);
+            // Let a competing writer run without waiting for a queued task inside its own queue.
+            await Bun.sleep(0);
+            await update(...args);
+        });
+        expect(
+            await persistSlideMetadata(headId, [{ id: 'map-slide', order: 0, name: 'Renamed' }])
+        ).toBe(true);
+        expect((await saving)?.success).toBe(true);
+        const slide = (await commits.findById(headId))?.content.slides[0];
+        expect(slide?.name).toBe('Renamed');
+        expect(slide?.layers).toEqual([EDITED_MAP]);
+    });
+
+    test('failed cleanup retains the dirty slide for retry', async () => {
+        spyOn(raw, 'updateOne').mockRejectedValueOnce(new Error('simulated write failure'));
+        spyOn(console, 'error').mockImplementation(() => {});
+        await executeScopeCleanup(SCOPE_ID);
+        cancelScopeCleanup(SCOPE_ID);
+        expect(scopedState.get(SCOPE_ID)).toBe(scope);
+        expect(scope.dirty).toBe(true);
+    });
+
+    test('a manual project snapshot includes another dirty slide', async () => {
+        scopedState.set(SCOPE_ID + 1, {
+            ...scope,
+            slideId: 'other-slide',
+            layers: new Map([[MAP.numericId, MAP]])
+        });
+        try {
+            const result = await saveScope(SCOPE_ID, 'Project checkpoint', false);
+            expect(result.success).toBe(true);
+            const snapshot = await commits.findById(result.commitId!);
+            expect(snapshot?.content.slides[1].layers).toEqual([MAP]);
+        } finally {
+            scopedState.delete(SCOPE_ID + 1);
+        }
+    });
+});
+test('only explicit add can introduce a missing slide', async () => {
+    const slides = [{ id: 'new', order: 2, name: 'New' }];
+    expect(await persistSlideMetadata(headId, slides)).toBe(false);
+    expect(await persistSlideMetadata(headId, slides, 'new')).toBe(true);
+});

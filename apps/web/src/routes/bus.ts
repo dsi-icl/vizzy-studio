@@ -657,7 +657,7 @@ const AUTO_SAVE_INTERVAL = 30_000;
 if (process.__AUTO_SAVE_INTERVAL__) clearInterval(process.__AUTO_SAVE_INTERVAL__);
 process.__AUTO_SAVE_INTERVAL__ = setInterval(() => {
     for (const [scopeId, scope] of scopedState) {
-        if (scope.dirty) {
+        if (scope.dirty && !scope.retired) {
             saveScope(scopeId, 'Auto-save', true).then((result) => {
                 if (result.success) {
                     broadcastToEditors(scopeId, {

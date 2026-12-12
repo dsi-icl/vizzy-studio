@@ -120,7 +120,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         id: string | ObjectId,
         slides: CommitDocument['content']['slides']
     ): Promise<void> {
-        await this.raw.updateOne(
+        const result = await this.raw.updateOne(
             { _id: new OID(id) },
             {
                 $set: {
@@ -130,5 +130,6 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                 }
             }
         );
+        if (!result.matchedCount) throw new Error('Commit not found');
     }
 }

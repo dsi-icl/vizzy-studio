@@ -456,6 +456,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('seed_scope'), layers: LayerSchema.array() }),
     z.object({
         type: z.literal('update_slides'),
+        createSlideId: z.string().optional(),
         commitId: z.string(),
         slides: z.array(z.object({ id: z.string(), order: z.number(), name: z.string() }))
     }),
@@ -582,6 +583,7 @@ export function makeScopeLabel(projectId: string, commitId: string, slideId: str
 }
 
 export interface ScopeState {
+    retired?: boolean;
     layers: Map<number, Layer>;
     projectId: string;
     commitId: string;
