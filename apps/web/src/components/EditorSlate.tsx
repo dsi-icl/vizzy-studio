@@ -829,14 +829,26 @@ export function EditorSlate() {
 
             // First time this layer reaches the server, so it goes through the
             // acknowledged path and a failed write surfaces to the user.
-            engine.createLayer('editor:handle_upload', {
+            const media = {
                 numericId,
-                type: finalizedLayer.type,
                 name: layerName,
-                playback: defaultPlayback,
                 url: assetUrl,
                 config: freshestLayer.config
-            } as LayerWithEditorState);
+            };
+            engine.createLayer(
+                'editor:handle_upload',
+                finalizedLayer.type === 'video'
+                    ? {
+                          ...media,
+                          type: 'video',
+                          playback: defaultPlayback,
+                          duration: Number.isFinite(duration) ? duration : 0,
+                          loop: finalizedLayer.loop,
+                          rvfcActive: false,
+                          stillImage: stillImageFilename
+                      }
+                    : { ...media, type: 'image' }
+            );
             // Without this the project never looks dirty after an upload, so the
             // manual save shortcut silently does nothing.
             useEditorStore.getState().markDirty();

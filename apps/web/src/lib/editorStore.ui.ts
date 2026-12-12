@@ -138,12 +138,8 @@ export function createUiSlice(set: SliceSet, get: SliceGet, helpers: SliceHelper
             }),
 
         markDirty: () => {
-            const { saveStatus } = get();
-            if (saveStatus !== 'saving') {
-                set({ saveStatus: 'dirty' });
-                const engine = EditorEngine.getInstance();
-                engine.sendDirty();
-            }
+            set({ saveStatus: 'dirty' });
+            EditorEngine.getInstance().sendDirty();
         },
 
         saveProject: (message: string) => {
