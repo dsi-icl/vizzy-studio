@@ -14,7 +14,13 @@ export class SlideUpdates {
         current: () => boolean
     ) {
         clearTimeout(this.timer);
-        const message = { ...update, requestId: crypto.randomUUID() };
+        // An offline add followed by a rename must retain the explicit creation intent.
+        const additions = new Set(
+            this.pending?.commitId === update.commitId ? this.pending.createSlideIds : []
+        );
+        if (update.createSlideId) additions.add(update.createSlideId);
+        const createSlideIds = update.slides.map((s) => s.id).filter((id) => additions.has(id));
+        const message = { ...update, createSlideIds, requestId: crypto.randomUUID() };
         this.pending = message;
         const retry = () => {
             if (this.pending === message && current()) this.send(update, send, failed, current);

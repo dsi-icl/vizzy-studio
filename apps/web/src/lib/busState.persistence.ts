@@ -388,7 +388,7 @@ export function persistScopeNow(
 export async function persistSlideMetadata(
     commitId: string,
     slides: Array<{ id: string; order: number; name: string }>,
-    createSlideId?: string
+    createSlideId?: string | string[]
 ): Promise<boolean> {
     return runCommitPersistenceTask(commitId, async () => {
         try {
@@ -404,6 +404,10 @@ export async function persistSlideMetadata(
 
             // Build a lookup of new metadata by slide id
             const metaById = new Map(slides.map((s) => [s.id, s]));
+            if (metaById.size !== slides.length) return false;
+            const additions = new Set(
+                Array.isArray(createSlideId) ? createSlideId : [createSlideId]
+            );
 
             // Update existing slides' metadata, preserve layers
             const updatedSlides = existingSlides.map((s) => {
@@ -418,7 +422,7 @@ export async function persistSlideMetadata(
             const existingSlideIds = new Set(existingSlides.map((s) => s.id));
             for (const meta of slides) {
                 if (!existingSlideIds.has(meta.id)) {
-                    if (meta.id !== createSlideId) return false;
+                    if (!additions.has(meta.id)) return false;
                     updatedSlides.push({
                         id: meta.id,
                         order: meta.order,

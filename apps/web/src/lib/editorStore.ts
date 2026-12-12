@@ -73,6 +73,7 @@ export const useEditorStore =
                   const engine = EditorEngine.getInstance();
                   const commitId = get().commitId;
                   if (!commitId) return;
+                  toast.dismiss('slide-list-save');
                   engine.slideUpdates.send(
                       {
                           type: 'update_slides',

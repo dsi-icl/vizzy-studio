@@ -47,3 +47,25 @@ test('old retries cannot overwrite a newer list or another project', () => {
     retry();
     expect(calls).toBe(2);
 });
+
+test('unconfirmed adds survive a later rename, excluding removed entries', () => {
+    const updates = new SlideUpdates();
+    const a = { id: 'a', name: 'A', order: 0 },
+        b = { id: 'b', name: 'B', order: 1 };
+    const send = (slides: (typeof a)[], createSlideId?: string) => {
+        let ids: string[] | undefined;
+        updates.send(
+            { ...update, slides, createSlideId },
+            (m) => {
+                ids = m.createSlideIds;
+                return false;
+            },
+            () => {},
+            () => true
+        );
+        return ids;
+    };
+    expect(send([a], 'a')).toEqual(['a']);
+    expect(send([a, b], 'b')).toEqual(['a', 'b']);
+    expect(send([{ ...b, name: 'Changed' }])).toEqual(['b']);
+});

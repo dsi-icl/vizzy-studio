@@ -463,6 +463,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         type: z.literal('update_slides'),
         requestId: z.string().optional(),
         createSlideId: z.string().optional(),
+        createSlideIds: z.array(z.string()).optional(),
         commitId: z.string(),
         slides: z.array(z.object({ id: z.string(), order: z.number(), name: z.string() }))
     }),
