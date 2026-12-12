@@ -917,7 +917,7 @@ export async function copySlideInCommit(
             if (
                 scope.commitId === commitId &&
                 scope.slideId === sourceSlideId &&
-                scope.layers.size > 0
+                (scope.dirty || scope.layers.size > 0)
             ) {
                 sourceLayers = Array.from(scope.layers.values()) as Array<Record<string, unknown>>;
                 break;
@@ -1027,6 +1027,13 @@ export async function deleteSlideFromCommit(
             updatedSlides as CommitDocument['content']['slides']
         );
 
+        // Do not retry persistence for an intentionally removed slide.
+        for (const scope of scopedState.values()) {
+            if (scope.commitId === commitId && scope.slideId === slideId) {
+                scope.retired = true;
+                scope.dirty = false;
+            }
+        }
         await logAuditSuccess({
             action: 'COMMIT_SLIDE_DELETED',
             actorId: actorEmail,

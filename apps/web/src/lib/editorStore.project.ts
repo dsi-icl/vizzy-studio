@@ -80,24 +80,9 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
                 }
             }
 
-            if (hydrate.layers.length > 0) {
-                get().hydrate(hydrate.layers as LayerWithEditorState[]);
-                set({ activeSlideId: slideId });
-            } else {
-                const commitSlides = commit?.content?.slides as unknown as
-                    | Array<{ id: string; order: number; layers: LayerWithEditorState[] }>
-                    | undefined;
-                const activeSlide = commitSlides?.find((s) => s.id === slideId);
-                if (activeSlide) {
-                    get().hydrate(activeSlide.layers as LayerWithEditorState[]);
-                    set({ activeSlideId: slideId });
-                    engine.sendJSON({
-                        type: 'seed_scope',
-                        layers: activeSlide.layers as LayerWithEditorState[]
-                    });
-                }
-            }
-            set({ loading: false });
+            // An empty live slide is authoritative even if the last saved copy has layers.
+            get().hydrate(hydrate.layers as LayerWithEditorState[]);
+            set({ activeSlideId: slideId, loading: false });
         },
 
         switchSlide: async (slideId: string) => {
@@ -118,23 +103,9 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
             engine.joinScope(projectId, commitId, slideId);
             const hydrate = await engine.waitForHydrate();
 
-            if (hydrate.layers.length > 0) {
-                get().hydrate(hydrate.layers as LayerWithEditorState[]);
-            } else {
-                const commit = await $getCommit({ data: { id: commitId } });
-                const commitSlides = commit?.content?.slides as unknown as
-                    | Array<{ id: string; order: number; layers: LayerWithEditorState[] }>
-                    | undefined;
-                const activeSlide = commitSlides?.find((s) => s.id === slideId);
-                if (activeSlide) {
-                    get().hydrate(activeSlide.layers as LayerWithEditorState[]);
-                    engine.sendJSON({
-                        type: 'seed_scope',
-                        layers: activeSlide.layers as LayerWithEditorState[]
-                    });
-                }
-            }
-            set({ loading: false });
+            // An empty live slide is authoritative even if the last saved copy has layers.
+            get().hydrate(hydrate.layers as LayerWithEditorState[]);
+            set({ activeSlideId: slideId, loading: false });
         }
     };
 }

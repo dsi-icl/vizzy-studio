@@ -65,12 +65,16 @@ export const useEditorStore =
               };
 
               /** Broadcast slide metadata — needs get() for commitId */
-              function broadcastSlides(slides: Parameters<SliceHelpers['broadcastSlides']>[0]) {
+              function broadcastSlides(
+                  slides: Parameters<SliceHelpers['broadcastSlides']>[0],
+                  createSlideId?: string
+              ) {
                   const engine = EditorEngine.getInstance();
                   const commitId = get().commitId;
                   if (!commitId) return;
                   engine.sendJSON({
                       type: 'update_slides',
+                      createSlideId,
                       commitId,
                       slides: slides.map((s) => ({ id: s.id, order: s.order, name: s.name }))
                   });

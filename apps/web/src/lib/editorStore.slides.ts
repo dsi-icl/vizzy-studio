@@ -23,7 +23,7 @@ export function createSlideSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
                 { id: generateSlideId(), name: 'New Slide', order: get().slides.length }
             ];
             set({ slides: newSlides });
-            helpers.broadcastSlides(newSlides);
+            helpers.broadcastSlides(newSlides, newSlides[newSlides.length - 1].id);
             get().markDirty();
         },
 

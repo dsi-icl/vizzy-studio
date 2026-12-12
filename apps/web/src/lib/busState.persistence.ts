@@ -64,7 +64,7 @@ export function cancelScopeCleanup(scopeId: ScopeId) {
 }
 
 /** Execute scope garbage collection: auto-save if dirty, then purge all state. */
-async function executeScopeCleanup(scopeId: ScopeId) {
+export async function executeScopeCleanup(scopeId: ScopeId) {
     // Re-check: someone may have reconnected during the grace period
     const editors = editorsByScope.get(scopeId);
     if (editors && editors.size > 0) return;
@@ -89,8 +89,18 @@ async function executeScopeCleanup(scopeId: ScopeId) {
     console.log(`[Bus] Cleaning up scope ${scopeLabel(scopeId)}`);
 
     // Auto-save if dirty
-    if (scope.dirty) {
-        await saveScope(scopeId, 'Auto-save before scope cleanup', true);
+    if (scope.dirty && !scope.retired) {
+        const result = await saveScope(scopeId, 'Auto-save before scope cleanup', true);
+        if (
+            scopedState.get(scopeId) !== scope ||
+            editorsByScope.get(scopeId)?.size ||
+            scopeWatchers.get(scopeId)?.size
+        )
+            return;
+        if (!scope.retired && (!result.success || scope.dirty)) {
+            scheduleScopeCleanup(scopeId);
+            return;
+        }
     }
 
     // Purge active videos
@@ -162,16 +172,25 @@ export function logPeerCounts() {
  */
 export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
     const scope = scopedState.get(scopeId);
-    if (!scope || scope.layers.size > 0) return false;
+    if (!scope || scope.dirty || scope.layers.size > 0) return false;
+    const revision = captureScopeRevision(scope);
 
-    try {
+    return runCommitPersistenceTask(scope.commitId, async () => {
         const commit = await dbCol.commits.findById(scope.commitId);
-        if (!commit?.content?.slides) return false;
+        if (!commit?.content?.slides) throw new Error('Commit unavailable during hydration');
 
         const slide = (commit.content.slides as Array<{ id: string; layers: any[] }>).find(
             (s) => s.id === scope.slideId
         );
-        if (!slide?.layers?.length) return false;
+        if (!slide) throw new Error('Slide unavailable during hydration');
+        if (
+            !slide.layers?.length ||
+            scopedState.get(scopeId) !== scope ||
+            scope.dirty ||
+            scope.layers.size ||
+            captureScopeRevision(scope) !== revision
+        )
+            return false;
 
         for (const layer of slide.layers) {
             if (typeof layer?.numericId === 'number') {
@@ -181,50 +200,42 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
         scope.dirty = false;
         invalidateHydrateCache(scopeId);
         return true;
-    } catch (err) {
-        console.error(`[Bus] seedScopeFromDb failed for ${scopeLabel(scopeId)}:`, err);
-        return false;
-    }
+    });
 }
 
 // DB snapshotting
 export async function buildSlidesSnapshot(
     scope: ScopeState,
-    headCommitId: string | null
+    headCommitId: string | null,
+    checkpoint?: Map<ScopeState, number>
 ): Promise<Array<{ id: string; order: number; name: string; layers: Layer[] }>> {
     let existingSlides: Array<{ id: string; order: number; name: string; layers: Layer[] }> = [];
 
     if (headCommitId) {
         const headCommit = await dbCol.commits.findById(headCommitId);
-        if (headCommit?.content?.slides) {
-            existingSlides = headCommit.content.slides.map((s, i) => ({
-                ...s,
-                name: s.name ?? `Slide ${i + 1}`,
-                layers: s.layers as Layer[]
-            }));
-        }
+        if (!headCommit?.content?.slides) throw new Error('HEAD commit not found');
+        existingSlides = headCommit.content.slides.map((s, i) => ({
+            ...s,
+            name: s.name ?? `Slide ${i + 1}`,
+            layers: s.layers as Layer[]
+        }));
     }
 
-    const currentLayers = Array.from(scope.layers.values());
-    let slideFound = false;
-    const updatedSlides = existingSlides.map((slide) => {
-        if (slide.id === scope.slideId) {
-            slideFound = true;
-            return { ...slide, layers: currentLayers };
+    if (!existingSlides.some((s) => s.id === scope.slideId))
+        throw new Error('Slide no longer exists');
+    const live = new Map([[scope.slideId, scope]]);
+    if (checkpoint) {
+        for (const other of scopedState.values()) {
+            if (other.commitId === headCommitId && other.dirty && other !== scope)
+                live.set(other.slideId, other);
         }
-        return slide;
+    }
+    return existingSlides.map((slide) => {
+        const source = live.get(slide.id);
+        if (!source) return slide;
+        checkpoint?.set(source, captureScopeRevision(source));
+        return { ...slide, layers: structuredClone(Array.from(source.layers.values())) };
     });
-
-    if (!slideFound) {
-        updatedSlides.push({
-            id: scope.slideId,
-            order: updatedSlides.length,
-            name: `Slide ${updatedSlides.length + 1}`,
-            layers: currentLayers
-        });
-    }
-
-    return updatedSlides;
 }
 
 /**
@@ -271,6 +282,7 @@ async function writeScope(
 ): Promise<{ success: boolean; commitId?: string; error?: string }> {
     // Captured before the snapshot is read, so a mutation arriving afterwards is
     // never mistaken for one this write included.
+    if (scope.retired) return { success: false, error: 'Slide deleted' };
     const persistedRevision = captureScopeRevision(scope);
 
     try {
@@ -285,15 +297,17 @@ async function writeScope(
             headId = stage.headCommitId;
         }
 
-        const updatedSlides = await buildSlidesSnapshot(scope, headId);
+        const checkpoint = isAutoSave ? undefined : new Map<ScopeState, number>();
+        const updatedSlides = await buildSlidesSnapshot(scope, headId, checkpoint);
 
         if (isAutoSave) {
             // Update the mutable HEAD in place
-            await dbCol.commits.update(headId, {
+            const updated = await dbCol.commits.update(headId, {
                 message,
                 content: { slides: updatedSlides as CommitDocument['content']['slides'] }
             });
 
+            if (!updated) throw new Error('HEAD commit not found');
             markScopePersisted(scope, persistedRevision);
             return { success: true };
         }
@@ -321,7 +335,7 @@ async function writeScope(
         // the new content and a fresh scope restores the old map/layer values.
         await dbCol.commits.saveHeadSnapshot(headId, snapshot.id, updatedSlides);
 
-        markScopePersisted(scope, persistedRevision);
+        for (const [saved, revision] of checkpoint ?? []) markScopePersisted(saved, revision);
         return { success: true, commitId: snapshot.id };
     } catch (err) {
         console.error(`[Bus] saveScope failed for ${scopeLabel(scopeId)}:`, err);
@@ -373,50 +387,59 @@ export function persistScopeNow(
  */
 export async function persistSlideMetadata(
     commitId: string,
-    slides: Array<{ id: string; order: number; name: string }>
+    slides: Array<{ id: string; order: number; name: string }>,
+    createSlideId?: string
 ): Promise<boolean> {
-    try {
-        const commit = await dbCol.commits.findById(commitId);
-        if (!commit?.content?.slides) return false;
+    return runCommitPersistenceTask(commitId, async () => {
+        try {
+            const commit = await dbCol.commits.findById(commitId);
+            if (!commit?.content?.slides) return false;
 
-        const existingSlides: Array<{
-            id: string;
-            order: number;
-            name?: string;
-            layers: unknown[];
-        }> = commit.content.slides;
+            const existingSlides: Array<{
+                id: string;
+                order: number;
+                name?: string;
+                layers: unknown[];
+            }> = commit.content.slides;
 
-        // Build a lookup of new metadata by slide id
-        const metaById = new Map(slides.map((s) => [s.id, s]));
+            // Build a lookup of new metadata by slide id
+            const metaById = new Map(slides.map((s) => [s.id, s]));
 
-        // Update existing slides' metadata, preserve layers
-        const updatedSlides = existingSlides.map((s) => {
-            const meta = metaById.get(s.id);
-            if (meta) {
-                return { ...s, order: meta.order, name: meta.name };
+            // Update existing slides' metadata, preserve layers
+            const updatedSlides = existingSlides.map((s) => {
+                const meta = metaById.get(s.id);
+                if (meta) {
+                    return { ...s, order: meta.order, name: meta.name };
+                }
+                return s;
+            });
+
+            // Add any new slides that don't exist yet (empty layers)
+            const existingSlideIds = new Set(existingSlides.map((s) => s.id));
+            for (const meta of slides) {
+                if (!existingSlideIds.has(meta.id)) {
+                    if (meta.id !== createSlideId) return false;
+                    updatedSlides.push({
+                        id: meta.id,
+                        order: meta.order,
+                        name: meta.name,
+                        layers: []
+                    });
+                }
             }
-            return s;
-        });
 
-        // Add any new slides that don't exist yet (empty layers)
-        const existingSlideIds = new Set(existingSlides.map((s) => s.id));
-        for (const meta of slides) {
-            if (!existingSlideIds.has(meta.id)) {
-                updatedSlides.push({ id: meta.id, order: meta.order, name: meta.name, layers: [] });
-            }
+            // Sort by order
+            updatedSlides.sort((a, b) => a.order - b.order);
+
+            await dbCol.commits.updateSlides(
+                commitId,
+                updatedSlides as CommitDocument['content']['slides']
+            );
+
+            return true;
+        } catch (err) {
+            console.error(`[Bus] persistSlideMetadata failed for commit ${commitId}:`, err);
+            return false;
         }
-
-        // Sort by order
-        updatedSlides.sort((a, b) => a.order - b.order);
-
-        await dbCol.commits.updateSlides(
-            commitId,
-            updatedSlides as CommitDocument['content']['slides']
-        );
-
-        return true;
-    } catch (err) {
-        console.error(`[Bus] persistSlideMetadata failed for commit ${commitId}:`, err);
-        return false;
-    }
+    });
 }
