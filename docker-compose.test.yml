@@ -77,6 +77,8 @@ services:
                 '
 
     web:
+        # The pinned test FFmpeg archive is amd64, including on ARM developer hosts.
+        platform: linux/amd64
         build:
             context: .
             dockerfile: Dockerfile
@@ -101,6 +103,9 @@ services:
             TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-http://localhost:${WEB_HOST_PORT:-3870}}
             WEB_SCREENSHOT_ALLOWLIST: ${WEB_SCREENSHOT_ALLOWLIST:-external-site}
             APP_DATA_DIR: /app/data
+            # Pin the test-volume install; production keeps its own persistent FFmpeg.
+            FFMPEG_STATIC_URL: https://johnvansickle.com/ffmpeg/releases/ffmpeg-7.0.2-amd64-static.tar.xz
+            FFMPEG_STATIC_SHA256: abda8d77ce8309141f83ab8edf0596834087c52467f6badf376a6a2a4c87cf67
         ports:
             - '${WEB_HOST_PORT:-3870}:3000'
         volumes:
