@@ -1,5 +1,6 @@
 import { DEFAULT_STAGE_LAYOUT } from '@repo/db/schema';
 import { Throttler, throttle } from '@tanstack/pacer';
+import { toast } from 'sonner';
 import { create } from 'zustand';
 
 import { EditorEngine } from './editorEngine';
@@ -72,12 +73,26 @@ export const useEditorStore =
                   const engine = EditorEngine.getInstance();
                   const commitId = get().commitId;
                   if (!commitId) return;
-                  engine.sendJSON({
-                      type: 'update_slides',
-                      createSlideId,
-                      commitId,
-                      slides: slides.map((s) => ({ id: s.id, order: s.order, name: s.name }))
-                  });
+                  engine.slideUpdates.send(
+                      {
+                          type: 'update_slides',
+                          createSlideId,
+                          commitId,
+                          slides: slides.map((s) => ({ id: s.id, order: s.order, name: s.name }))
+                      },
+                      (message) => engine.sendJSON(message),
+                      (retry) => {
+                          toast.error(
+                              'Slide list changes were not confirmed. Retry or reload to check the saved list.',
+                              {
+                                  id: 'slide-list-save',
+                                  duration: Infinity,
+                                  action: { label: 'Retry', onClick: retry }
+                              }
+                          );
+                      },
+                      () => get().commitId === commitId && get().slides === slides
+                  );
               }
 
               const helpers: SliceHelpers = {

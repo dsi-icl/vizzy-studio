@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { BusClient } from './busClient';
 import { type ConnectionStatus } from './reconnectingWs';
+import { SlideUpdates } from './slideUpdates';
 import { GSMessageSchema, type GSMessage, type Layer, type LayerWithEditorState } from './types';
 
 /** How often the local pointer is put on the wire while it keeps moving. */
@@ -51,6 +52,7 @@ export class EditorEngine {
     private binaryCallbacks = new Set<BinaryMessageCallback>();
     private playbackCallbacks = new Set<PlaybackCallback>();
     private playbackStates = new Map<number, Extract<Layer, { type: 'video' }>['playback']>();
+    public readonly slideUpdates = new SlideUpdates();
     private pointerCallbacks = new Set<PointerCallback>();
     private saveCallbacks = new Set<SaveResponseCallback>();
     private connectionStatusCallbacks = new Set<ConnectionStatusCallback>();
@@ -187,6 +189,11 @@ export class EditorEngine {
 
             if (data.type === 'stage_save_response') {
                 this.saveCallbacks.forEach((cb) => cb(data));
+                return;
+            }
+
+            if (data.type === 'slide_update_response') {
+                this.slideUpdates.settle(data.requestId, data.success);
                 return;
             }
 
