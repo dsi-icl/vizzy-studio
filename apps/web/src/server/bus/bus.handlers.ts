@@ -404,7 +404,13 @@ handlers.set('update_slides', ({ entry, data }) => {
     if (!commitId || !Array.isArray(slides)) return;
 
     // Persist metadata to DB (no layer changes)
-    persistSlideMetadata(commitId, slides, data.createSlideId).then((ok) => {
+    persistSlideMetadata(commitId, slides, data.createSlideIds ?? data.createSlideId).then((ok) => {
+        if (data.requestId)
+            sendJSON(entry.peer, {
+                type: 'slide_update_response',
+                requestId: data.requestId,
+                success: ok
+            });
         if (!ok) {
             console.error(`[Bus] Failed to persist slide metadata for commit ${commitId}`);
             return;

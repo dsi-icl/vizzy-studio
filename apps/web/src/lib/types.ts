@@ -483,8 +483,15 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({ type: z.literal('seed_scope'), layers: LayerSchema.array() }),
     z.object({
+        type: z.literal('slide_update_response'),
+        requestId: z.string(),
+        success: z.boolean()
+    }),
+    z.object({
         type: z.literal('update_slides'),
+        requestId: z.string().optional(),
         createSlideId: z.string().optional(),
+        createSlideIds: z.array(z.string()).optional(),
         commitId: z.string(),
         slides: z.array(z.object({ id: z.string(), order: z.number(), name: z.string() }))
     }),
