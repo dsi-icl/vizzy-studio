@@ -262,3 +262,12 @@ test('only explicit add can introduce a missing slide', async () => {
     expect(await persistSlideMetadata(headId, slides)).toBe(false);
     expect(await persistSlideMetadata(headId, slides, 'new')).toBe(true);
 });
+
+test('a failed hydration read cannot masquerade as an empty slide', async () => {
+    scope.layers.clear();
+    scope.dirty = false;
+    spyOn(raw, 'findOne').mockRejectedValueOnce(new Error('temporary outage'));
+    await expect(seedScopeFromDb(SCOPE_ID)).rejects.toThrow('temporary outage');
+    expect(await seedScopeFromDb(SCOPE_ID)).toBe(true);
+    expect(scope.layers.get(MAP.numericId)).toEqual(MAP);
+});
