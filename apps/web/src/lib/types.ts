@@ -436,11 +436,13 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('reboot'), immediate: z.boolean().optional() }),
     z.object({
         type: z.literal('stage_save'),
+        requestId: z.string().optional(),
         message: z.string(),
         isAutoSave: z.boolean().optional()
     }),
     z.object({
         type: z.literal('stage_save_response'),
+        requestId: z.string().optional(),
         success: z.boolean(),
         commitId: z.string().optional(),
         error: z.string().optional()

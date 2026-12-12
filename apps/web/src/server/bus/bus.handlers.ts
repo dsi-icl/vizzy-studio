@@ -481,6 +481,7 @@ handlers.set('stage_save', ({ entry, data, scopeId }) => {
     if (scopeId === null) {
         sendJSON(entry.peer, {
             type: 'stage_save_response',
+            requestId: data.requestId,
             success: false,
             error: 'Not in a scope'
         });
@@ -498,6 +499,7 @@ handlers.set('stage_save', ({ entry, data, scopeId }) => {
     ).then((result) => {
         const response: GSMessage = {
             type: 'stage_save_response',
+            requestId: data.requestId,
             success: result.success,
             commitId: result.commitId,
             error: result.error
