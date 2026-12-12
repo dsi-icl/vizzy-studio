@@ -175,15 +175,16 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
     if (!scope || scope.dirty || scope.layers.size > 0) return false;
     const revision = captureScopeRevision(scope);
 
-    try {
+    return runCommitPersistenceTask(scope.commitId, async () => {
         const commit = await dbCol.commits.findById(scope.commitId);
-        if (!commit?.content?.slides) return false;
+        if (!commit?.content?.slides) throw new Error('Commit unavailable during hydration');
 
         const slide = (commit.content.slides as Array<{ id: string; layers: any[] }>).find(
             (s) => s.id === scope.slideId
         );
+        if (!slide) throw new Error('Slide unavailable during hydration');
         if (
-            !slide?.layers?.length ||
+            !slide.layers?.length ||
             scopedState.get(scopeId) !== scope ||
             scope.dirty ||
             scope.layers.size ||
@@ -199,10 +200,7 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
         scope.dirty = false;
         invalidateHydrateCache(scopeId);
         return true;
-    } catch (err) {
-        console.error(`[Bus] seedScopeFromDb failed for ${scopeLabel(scopeId)}:`, err);
-        return false;
-    }
+    });
 }
 
 // DB snapshotting
