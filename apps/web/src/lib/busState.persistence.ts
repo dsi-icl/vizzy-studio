@@ -175,15 +175,16 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
     if (!scope || scope.dirty || scope.layers.size > 0) return false;
     const revision = captureScopeRevision(scope);
 
-    try {
+    return runCommitPersistenceTask(scope.commitId, async () => {
         const commit = await dbCol.commits.findById(scope.commitId);
-        if (!commit?.content?.slides) return false;
+        if (!commit?.content?.slides) throw new Error('Commit unavailable during hydration');
 
         const slide = (commit.content.slides as Array<{ id: string; layers: any[] }>).find(
             (s) => s.id === scope.slideId
         );
+        if (!slide) throw new Error('Slide unavailable during hydration');
         if (
-            !slide?.layers?.length ||
+            !slide.layers?.length ||
             scopedState.get(scopeId) !== scope ||
             scope.dirty ||
             scope.layers.size ||
@@ -199,10 +200,7 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
         scope.dirty = false;
         invalidateHydrateCache(scopeId);
         return true;
-    } catch (err) {
-        console.error(`[Bus] seedScopeFromDb failed for ${scopeLabel(scopeId)}:`, err);
-        return false;
-    }
+    });
 }
 
 // DB snapshotting
@@ -390,7 +388,7 @@ export function persistScopeNow(
 export async function persistSlideMetadata(
     commitId: string,
     slides: Array<{ id: string; order: number; name: string }>,
-    createSlideId?: string
+    createSlideId?: string | string[]
 ): Promise<boolean> {
     return runCommitPersistenceTask(commitId, async () => {
         try {
@@ -406,6 +404,10 @@ export async function persistSlideMetadata(
 
             // Build a lookup of new metadata by slide id
             const metaById = new Map(slides.map((s) => [s.id, s]));
+            if (metaById.size !== slides.length) return false;
+            const additions = new Set(
+                Array.isArray(createSlideId) ? createSlideId : [createSlideId]
+            );
 
             // Update existing slides' metadata, preserve layers
             const updatedSlides = existingSlides.map((s) => {
@@ -420,7 +422,7 @@ export async function persistSlideMetadata(
             const existingSlideIds = new Set(existingSlides.map((s) => s.id));
             for (const meta of slides) {
                 if (!existingSlideIds.has(meta.id)) {
-                    if (meta.id !== createSlideId) return false;
+                    if (!additions.has(meta.id)) return false;
                     updatedSlides.push({
                         id: meta.id,
                         order: meta.order,

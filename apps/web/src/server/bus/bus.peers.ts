@@ -180,73 +180,51 @@ export async function registerEditorPeer(
         });
     }
 
+    const stillViewing = () => {
+        const meta = peers.get(peer.id)?.meta;
+        return meta?.specimen === 'editor' && meta.scope?.scopeId === scopeId;
+    };
     if (scope.layers.size === 0) {
-        // Fresh scope — auto-seed from DB so the editor gets layers immediately
-        seedScopeFromDb(scopeId).then(() => {
-            peer.send(getEditorHydratePayload(scopeId));
-            const allWallIds = new Set<string>(wallsByWallId.keys());
-            for (const wallId of allWallIds) {
-                const assignedConnectedNodes = getWallNodeCount(wallId);
-                peer.send(
-                    JSON.stringify({
-                        type: 'wall_node_count',
-                        wallId,
-                        connectedNodes: assignedConnectedNodes
-                    } satisfies GSMessage)
-                );
-                const boundScope = wallBindings.get(wallId);
-                const bound = boundScope !== undefined;
-                const s = bound ? scopedState.get(boundScope) : null;
-                peer.send(
-                    JSON.stringify({
-                        type: 'wall_binding_status',
-                        wallId,
-                        bound,
-                        ...(s
-                            ? {
-                                  projectId: s.projectId,
-                                  commitId: s.commitId,
-                                  slideId: s.slideId,
-                                  customRenderUrl: s.customRenderUrl,
-                                  boundSource: wallBindingSources.get(wallId)
-                              }
-                            : {})
-                    } satisfies GSMessage)
-                );
-            }
-        });
-    } else {
-        peer.send(getEditorHydratePayload(scopeId));
-        const allWallIds = new Set<string>(wallsByWallId.keys());
-        for (const wallId of allWallIds) {
-            const assignedConnectedNodes = getWallNodeCount(wallId);
-            peer.send(
-                JSON.stringify({
-                    type: 'wall_node_count',
-                    wallId,
-                    connectedNodes: assignedConnectedNodes
-                } satisfies GSMessage)
-            );
-            const boundScope = wallBindings.get(wallId);
-            const bound = boundScope !== undefined;
-            const s = bound ? scopedState.get(boundScope) : null;
-            peer.send(
-                JSON.stringify({
-                    type: 'wall_binding_status',
-                    wallId,
-                    bound,
-                    ...(s
-                        ? {
-                              projectId: s.projectId,
-                              commitId: s.commitId,
-                              slideId: s.slideId,
-                              customRenderUrl: s.customRenderUrl,
-                              boundSource: wallBindingSources.get(wallId)
-                          }
-                        : {})
-                } satisfies GSMessage)
-            );
+        try {
+            await seedScopeFromDb(scopeId);
+        } catch (error) {
+            // A failed read must never be presented as a writable blank slide.
+            console.error('[Bus] Failed to load editor slide', error);
+            if (stillViewing()) peer.close();
+            return false;
         }
+    }
+    if (!stillViewing()) return false;
+    peer.send(getEditorHydratePayload(scopeId));
+    const allWallIds = new Set<string>(wallsByWallId.keys());
+    for (const wallId of allWallIds) {
+        const assignedConnectedNodes = getWallNodeCount(wallId);
+        peer.send(
+            JSON.stringify({
+                type: 'wall_node_count',
+                wallId,
+                connectedNodes: assignedConnectedNodes
+            } satisfies GSMessage)
+        );
+        const boundScope = wallBindings.get(wallId);
+        const bound = boundScope !== undefined;
+        const s = bound ? scopedState.get(boundScope) : null;
+        peer.send(
+            JSON.stringify({
+                type: 'wall_binding_status',
+                wallId,
+                bound,
+                ...(s
+                    ? {
+                          projectId: s.projectId,
+                          commitId: s.commitId,
+                          slideId: s.slideId,
+                          customRenderUrl: s.customRenderUrl,
+                          boundSource: wallBindingSources.get(wallId)
+                      }
+                    : {})
+            } satisfies GSMessage)
+        );
     }
     return true;
 }
