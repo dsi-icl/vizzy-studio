@@ -23,6 +23,8 @@ import {
 } from '~/server/bus/bus.binding';
 import { dbCol } from '~/server/collections';
 
+import { runTransition } from './signageTransition';
+
 type Slideshow = PublicDoc<SignageSlideshowDocument>;
 
 type ResolvedEntry = {
@@ -35,6 +37,7 @@ type ResolvedEntry = {
 type Runtime = {
     slideshow: Slideshow;
     generation: number;
+    failures: number;
     index: number;
     phase: 'display' | 'gap';
     current: ResolvedEntry | null;
@@ -136,6 +139,26 @@ async function applyRuntime(runtime: Runtime) {
     );
 }
 
+async function transition(runtime: Runtime, callback: () => Promise<void>) {
+    const generation = runtime.generation;
+    const ok = await runTransition(
+        callback,
+        () => isCurrentRuntime(runtime) && runtime.generation === generation,
+        (delay, error) => {
+            runtime.failures++;
+            console.error(
+                '[Signage] Transition failed, retrying',
+                runtime.slideshow.id,
+                delay,
+                error
+            );
+            schedule(runtime, delay, callback);
+        },
+        runtime.failures
+    );
+    if (ok) runtime.failures = 0;
+}
+
 function schedule(runtime: Runtime, delayMs: number, callback: () => Promise<void>) {
     if (!isCurrentRuntime(runtime)) return;
     const generation = runtime.generation;
@@ -143,7 +166,7 @@ function schedule(runtime: Runtime, delayMs: number, callback: () => Promise<voi
     runtime.timer = setTimeout(
         () => {
             if (runtime.generation !== generation || !isCurrentRuntime(runtime)) return;
-            void callback();
+            void transition(runtime, callback);
         },
         Math.max(1, delayMs)
     );
@@ -261,6 +284,7 @@ export async function reconcileSignageRuntimes() {
         const runtime: Runtime = {
             slideshow,
             generation: 1,
+            failures: 0,
             index: -1,
             phase: 'display',
             current: null,
@@ -269,7 +293,7 @@ export async function reconcileSignageRuntimes() {
             lastBindErrors: new Map()
         };
         runtimes.set(slideshow.id, runtime);
-        void beginDisplay(runtime, 0);
+        void transition(runtime, () => beginDisplay(runtime, 0));
     }
 }
 
@@ -282,7 +306,11 @@ export function resumeSignageWall(wallId: string) {
     suppressedWalls.delete(wallId);
     const slideshowId = targetOwnerByWall.get(wallId);
     const runtime = slideshowId ? runtimes.get(slideshowId) : null;
-    if (runtime) void applyRuntimeToWall(runtime, wallId);
+    if (runtime)
+        void applyRuntimeToWall(runtime, wallId).catch((error) => {
+            if (isCurrentRuntime(runtime)) runtime.lastBindErrors.set(wallId, 'resume_failed');
+            console.error('[Signage] Resume failed', wallId, error);
+        });
 }
 
 export function getSignageRuntimeStatus(
@@ -320,7 +348,7 @@ export function getSignageRuntimeStatus(
     }
 
     return {
-        state: runtime.current ? 'running' : 'waiting',
+        state: runtime.current && !runtime.failures ? 'running' : 'waiting',
         phase: runtime.phase,
         currentEntryId: runtime.current?.entry.id ?? null,
         currentIndex: runtime.current ? runtime.index : null,
@@ -328,7 +356,8 @@ export function getSignageRuntimeStatus(
         walls: runtime.slideshow.targetWallIds.map((wallId) => ({
             wallId,
             suppressed: suppressedWalls.has(wallId),
-            lastBindError: runtime.lastBindErrors.get(wallId) ?? null
+            lastBindError:
+                runtime.lastBindErrors.get(wallId) ?? (runtime.failures ? 'transition_retry' : null)
         }))
     };
 }
