@@ -100,6 +100,7 @@ import {
     applyControllerTransientLayer,
     relayControllerTransientLayer
 } from './bus.transientLayers';
+import { classifyCreation, forgetCreation } from './layerCreation';
 
 export interface HandlerCtx {
     entry: PeerEntry;
@@ -185,6 +186,7 @@ handlers.set('clear_stage', ({ entry, scopeId }) => {
         for (const numericId of scope.layers.keys()) {
             clearPlaybackCommand(scopeId, numericId);
         }
+        forgetCreation(scope.layers);
         scope.layers.clear();
         markScopeDirty(scope);
     }
@@ -221,6 +223,35 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                 });
                 return;
             } else {
+                const createRequestId =
+                    typeof data.createRequestId === 'string' ? data.createRequestId : null;
+                const numericId = layer.numericId;
+                if (createRequestId) {
+                    const action = classifyCreation(scope.layers, numericId, createRequestId);
+                    if (action === 'conflict') {
+                        sendJSON(entry.peer, {
+                            type: 'layer_create_response',
+                            createRequestId,
+                            numericId,
+                            success: false,
+                            error: 'Another layer already uses this ID. Reloading the slide. Please retry your addition.'
+                        });
+                        return;
+                    }
+                    if (action === 'retry') {
+                        // Confirm durability without replaying the possibly stale layer payload.
+                        persistScopeNow(scopeId, 'Confirm layer creation', (result) => {
+                            sendJSON(entry.peer, {
+                                type: 'layer_create_response',
+                                createRequestId,
+                                numericId,
+                                success: result.success,
+                                error: result.error
+                            });
+                        });
+                        return;
+                    }
+                }
                 const resourceLayer = preserveImageDeepZoom(
                     scope.layers.get(layer.numericId),
                     layer
@@ -256,10 +287,6 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                 // Anything reading it from the commit — the Yjs text session
                 // does — would fail for that whole window, so make it durable
                 // now. Updates to an existing layer can wait for the tick.
-                const createRequestId =
-                    typeof data.createRequestId === 'string' ? data.createRequestId : null;
-                const numericId = layer.numericId;
-
                 if (isNewLayer) {
                     persistScopeNow(scopeId, 'Layer added', (result) => {
                         if (!createRequestId) return;
@@ -270,18 +297,6 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                             success: result.success,
                             error: result.error
                         });
-                    });
-                } else if (createRequestId) {
-                    // Already present, so this is a resend after a reconnect or
-                    // a scope reseeded from the commit. The layer is durable
-                    // either way. Without this the editor waits out its timeout
-                    // and rehydrates the slide, discarding unsaved work over a
-                    // create that actually succeeded.
-                    sendJSON(entry.peer, {
-                        type: 'layer_create_response',
-                        createRequestId,
-                        numericId,
-                        success: true
                     });
                 }
             }
@@ -321,6 +336,7 @@ handlers.set('delete_layer', ({ entry, data, scopeId, rawText }) => {
         } else {
             deletedPersistentLayer = scope.layers.delete(data.numericId);
             if (deletedPersistentLayer) {
+                forgetCreation(scope.layers, data.numericId);
                 clearPlaybackCommand(scopeId, data.numericId);
                 markScopeDirty(scope);
                 deleteYDocForLayer(scopeId, data.numericId);
@@ -355,6 +371,7 @@ handlers.set('seed_scope', ({ entry, data, scopeId }) => {
         preserveImageDeepZoom(scope.layers.get(layer.numericId), layer)
     );
     // Replace membership wholesale while preserving known image resource metadata.
+    forgetCreation(scope.layers);
     scope.layers.clear();
     for (const layer of layers) {
         if (typeof layer?.numericId === 'number') {
