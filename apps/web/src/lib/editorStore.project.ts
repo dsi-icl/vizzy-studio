@@ -109,6 +109,7 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
             const engine = EditorEngine.getInstance();
             set({
                 loading: true,
+                saveStatus: 'idle',
                 layers: new Map(),
                 hoveredLayerId: null,
                 activeSlideId: slideId
