@@ -1,0 +1,139 @@
+import { createHash } from 'node:crypto';
+
+import type { Collection } from 'mongodb';
+
+import type { ObjectStore } from '~/lib/assetStorage';
+
+export type FileEntry = { path: string; hash: string; size: number; draft?: string; seed?: string };
+export type Head = {
+    _id: string;
+    version: number;
+    commit: string;
+    pack: string;
+    files: FileEntry[];
+    dirty: boolean;
+};
+export type Access = { _id: string; project: string; email: string; expires: Date };
+export type Stored = { _id: string; data: string };
+export type WorkspaceDB = {
+    heads: Collection<Head>;
+    objects: Collection<Stored>;
+    access: Collection<Access>;
+};
+export class WorkspaceError extends Error {
+    constructor(
+        message: string,
+        readonly status = 400
+    ) {
+        super(message);
+    }
+}
+export const conflict = () => new WorkspaceError('Workspace changed. Refresh before saving.', 409);
+export const digest = (bytes: Uint8Array | string) =>
+    createHash('sha256').update(bytes).digest('hex');
+export function checkPath(path: string) {
+    if (
+        !path ||
+        path.length > 220 ||
+        path
+            .split('/')
+            .some(
+                (part) =>
+                    !/^[-.a-zA-Z0-9_]+$/.test(part) ||
+                    part.endsWith('.') ||
+                    /^(\.git|\.gitmodules|\.gitattributes|\.env|node_modules|con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(
+                        part
+                    )
+            )
+    )
+        throw new WorkspaceError('Use a relative source path without reserved filenames');
+    return path;
+}
+export function validateTree(files: FileEntry[]) {
+    if (
+        files.length > 200 ||
+        files.reduce((n, f) => n + f.size, 0) > 2_000_000 ||
+        files.some((f) => f.size > 256000) ||
+        JSON.stringify(files).length > 6000000
+    )
+        throw new WorkspaceError('Source workspace exceeds its limit', 413);
+    const seen = new Set<string>();
+    for (const { path } of files) {
+        const key = checkPath(path).toLowerCase();
+        if (
+            seen.has(key) ||
+            [...seen].some((p) => p.startsWith(key + '/') || key.startsWith(p + '/'))
+        )
+            throw new WorkspaceError('Conflicting file paths');
+        seen.add(key);
+    }
+}
+const majority = { writeConcern: { w: 'majority' as const } };
+export function repository(db: WorkspaceDB, storage: ObjectStore | null, id: string) {
+    if (!/^[a-f0-9]{24}$/.test(id)) throw new WorkspaceError('Invalid project');
+    async function put(data: Uint8Array) {
+        const hash = digest(data);
+        const key = 'workspaces/' + id + '/objects/' + hash;
+        if (data.length > 10000000) throw new WorkspaceError('Object exceeds 10 MB', 413);
+        if (storage) await storage.put(key, new Blob([new Uint8Array(data)]));
+        else
+            await db.objects.updateOne(
+                { _id: key },
+                { $setOnInsert: { data: Buffer.from(data).toString('base64') } },
+                { upsert: true, ...majority }
+            );
+        return hash;
+    }
+    async function read(hash: string) {
+        const key = 'workspaces/' + id + '/objects/' + hash;
+        const bytes = storage
+            ? Buffer.from(await (await storage.read(key)).arrayBuffer())
+            : Buffer.from((await db.objects.findOne({ _id: key }))?.data ?? '', 'base64');
+        if (digest(bytes) !== hash) throw new WorkspaceError('Workspace object unavailable', 503);
+        return bytes;
+    }
+    async function entry(path: string, text: string): Promise<FileEntry> {
+        checkPath(path);
+        const data = Buffer.from(text);
+        if (data.length > 256000 || text.includes('\0') || data.toString() !== text)
+            throw new WorkspaceError('Use UTF-8 source files up to 256 kB');
+        return { path, hash: await put(data), size: data.length };
+    }
+    async function head() {
+        const found = await db.heads.findOne({ _id: id }, { readConcern: { level: 'majority' } });
+        return (
+            found ??
+            ({ _id: id, version: 0, files: [], dirty: false, pack: '', commit: '' } as Head)
+        );
+    }
+    async function save(
+        base: Head,
+        patch: Partial<Pick<Head, 'files' | 'pack' | 'commit' | 'dirty'>>
+    ) {
+        const next = { ...base, ...patch, version: base.version + 1 };
+        validateTree(next.files);
+        try {
+            const result = await db.heads.replaceOne({ _id: id, version: base.version }, next, {
+                upsert: base.version === 0,
+                ...majority
+            });
+            if (!result.matchedCount && !result.upsertedCount) throw conflict();
+            return next;
+        } catch (e) {
+            if ((e as { code: number }).code === 11000) throw conflict();
+            throw e;
+        }
+    }
+    async function source(files: FileEntry[]) {
+        const tree = new Map<string, string>();
+        for (let i = 0; i < files.length; i += 8)
+            await Promise.all(
+                files
+                    .slice(i, i + 8)
+                    .map(async (f) => tree.set(f.path, (await read(f.hash)).toString()))
+            );
+        return tree;
+    }
+    return { id, head, save, put, read, entry, source };
+}
+export type Repository = ReturnType<typeof repository>;

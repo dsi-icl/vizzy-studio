@@ -53,6 +53,7 @@ export interface SessionDocument {
 // The collection layer normalises legacy string / Date values on read via fromDB().
 
 export interface ProjectDocument {
+    workspaceVersion?: 1;
     _id: ObjectId;
     id: string;
     name: string;

@@ -22,7 +22,7 @@ function stageToRaw(stage: ProjectStage): Record<string, unknown> {
 
 export class ProjectsCollection extends BaseCollection<ProjectDocument> {
     readonly collectionName = 'projects';
-    readonly currentVersion = 2;
+    readonly currentVersion = 3;
 
     protected readonly migrations: MigrationMap = {
         0: (doc) => ({
@@ -31,7 +31,8 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
             updatedAt: toEpoch(doc.updatedAt ?? Date.now()),
             ...(doc.deletedAt != null ? { deletedAt: toEpoch(doc.deletedAt) } : {})
         }),
-        1: migrateProjectV1ToV2
+        1: migrateProjectV1ToV2,
+        2: (doc) => ({ ...doc, workspaceVersion: 1 })
     };
 
     constructor(db: Db) {
@@ -53,6 +54,7 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
     protected toRaw(data: ProjectInsertData): Record<string, unknown> {
         return {
             ...data,
+            workspaceVersion: 1,
             stages: data.stages.map(stageToRaw)
         };
     }

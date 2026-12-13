@@ -18,6 +18,8 @@ type SecretEnvelope = {
 
 type ConfigDoc = {
     key: string;
+    scope?: 'workspace';
+    projectId?: string;
     value?: unknown;
     encrypted?: boolean;
     secret?: SecretEnvelope;
@@ -69,6 +71,59 @@ function decryptValue(envelope: SecretEnvelope): unknown {
     decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     return JSON.parse(plaintext.toString('utf8'));
+}
+
+// Workspace settings share the existing configuration collection but have their
+// own namespace. The key index makes competing first writes mutually exclusive.
+export type WorkspaceSettings = { sdk: 1; schedules: Record<string, number> };
+const workspaceFilter = (projectId: string) => ({
+    scope: 'workspace' as const,
+    projectId,
+    key: 'workspace.' + projectId
+});
+export async function getWorkspaceSettings(projectId: string) {
+    const row = await configCollection().findOne(workspaceFilter(projectId), {
+        readConcern: { level: 'majority' }
+    });
+    return row ? { version: row.version, value: row.value as WorkspaceSettings } : null;
+}
+let workspaceIndex: Promise<string> | undefined;
+export async function saveWorkspaceSettings(
+    projectId: string,
+    value: WorkspaceSettings,
+    version: number,
+    updatedBy: string
+) {
+    const rows = configCollection();
+    workspaceIndex ??= rows
+        .createIndex(
+            { projectId: 1 },
+            {
+                unique: true,
+                partialFilterExpression: { scope: 'workspace' },
+                name: 'workspace_config'
+            }
+        )
+        .catch((error) => {
+            workspaceIndex = undefined;
+            throw error;
+        });
+    await workspaceIndex;
+    const filter = workspaceFilter(projectId);
+    try {
+        const result = await rows.updateOne(
+            { ...filter, version },
+            {
+                $set: { value, updatedBy, updatedAt: new Date().toISOString(), encrypted: false },
+                $inc: { version: 1 }
+            },
+            { upsert: version === 0, writeConcern: { w: 'majority' } }
+        );
+        return !!(result.matchedCount || result.upsertedCount);
+    } catch (error) {
+        if ((error as { code?: number }).code === 11000) return false;
+        throw error;
+    }
 }
 
 export async function getConfigValue<T>(key: string): Promise<T | null> {
@@ -139,7 +194,10 @@ export async function listConfigEntries(): Promise<
         version: number;
     }>
 > {
-    const config = await configCollection().find().sort({ key: 1 }).toArray();
+    const config = await configCollection()
+        .find({ scope: { $ne: 'workspace' } })
+        .sort({ key: 1 })
+        .toArray();
     return config.map((configRecord) => ({
         key: configRecord.key,
         encrypted: !!configRecord.encrypted,
