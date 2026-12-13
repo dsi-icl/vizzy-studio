@@ -99,6 +99,7 @@ import {
     relayControllerTransientLayer
 } from './bus.transientLayers';
 import { classifyCreation, forgetCreation } from './layerCreation';
+import { forgetTransforms, recordTransform, replayTransform } from './transformHistory';
 
 export interface HandlerCtx {
     entry: PeerEntry;
@@ -185,6 +186,7 @@ handlers.set('clear_stage', ({ entry, scopeId }) => {
             clearPlaybackCommand(scopeId, numericId);
         }
         forgetCreation(scope.layers);
+        forgetTransforms(scope.layers);
         scope.layers.clear();
         markScopeDirty(scope);
     }
@@ -196,6 +198,36 @@ handlers.set('clear_stage', ({ entry, scopeId }) => {
     broadcastToScope(scopeId, clearPayload, entry);
     relayScope(scopeId, JSON.stringify(clearPayload));
     broadcastToControllersByScopeRaw(scopeId, JSON.stringify(clearPayload));
+});
+
+handlers.set('transform_history', ({ entry, data, scopeId }) => {
+    const editor = entry.meta.specimen === 'editor' ? entry.meta.scope : undefined;
+    if (
+        !editor ||
+        editor.scopeId !== scopeId ||
+        editor.projectId !== data.projectId ||
+        editor.commitId !== data.commitId ||
+        editor.slideId !== data.slideId ||
+        (data.direction !== 'undo' && data.direction !== 'redo')
+    )
+        return;
+    const scope = scopedState.get(editor.scopeId);
+    if (!scope) return;
+    const layer = replayTransform(editor, scope.layers, data.direction);
+    if (typeof layer === 'string') {
+        sendJSON(entry.peer, { type: 'transform_history_notice', reason: layer });
+        return;
+    }
+    markScopeDirty(scope);
+    invalidateHydrateCache(editor.scopeId);
+    const payload = JSON.stringify({
+        type: 'upsert_layer',
+        origin: 'editor:transform_' + data.direction,
+        layer
+    } satisfies GSMessage);
+    broadcastToScopeRaw(editor.scopeId, payload);
+    broadcastToControllersByScopeRaw(editor.scopeId, payload);
+    relayScope(editor.scopeId, payload);
 });
 
 handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
@@ -279,6 +311,18 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                     }
                 }
                 const isNewLayer = !scope.layers.has(layer.numericId);
+                if (
+                    entry.meta.specimen === 'editor' &&
+                    entry.meta.scope &&
+                    !createRequestId &&
+                    [
+                        'editor:keyboard_arrow',
+                        'editor:handle_transform_end',
+                        'editor:parameters'
+                    ].includes(data.origin)
+                ) {
+                    recordTransform(entry.meta.scope, scope.layers, layer);
+                }
                 scope.layers.set(layer.numericId, layer);
                 markScopeDirty(scope);
                 invalidateHydrateCache(scopeId);
@@ -335,6 +379,7 @@ handlers.set('delete_layer', ({ entry, data, scopeId, rawText }) => {
                 data.numericId
             );
         } else {
+            forgetTransforms(scope.layers, data.numericId);
             deletedPersistentLayer = scope.layers.delete(data.numericId);
             if (deletedPersistentLayer) {
                 forgetCreation(scope.layers, data.numericId);
@@ -376,6 +421,7 @@ handlers.set('seed_scope', ({ entry, data, scopeId }) => {
     );
     // Replace membership wholesale while preserving known image resource metadata.
     forgetCreation(scope.layers);
+    forgetTransforms(scope.layers);
     scope.layers.clear();
     for (const layer of layers) {
         if (typeof layer?.numericId === 'number') {

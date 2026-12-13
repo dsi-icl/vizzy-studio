@@ -23,6 +23,9 @@ export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => voi
             store.setState({ recentColours: data.recentColours });
         } else if (data.type === 'upsert_layer') {
             s.upsertLayer(data.layer);
+            // The gateway already dirtied the scope. Avoid echoing stage_dirty back.
+            if (data.origin === 'editor:transform_undo' || data.origin === 'editor:transform_redo')
+                store.setState({ saveStatus: 'dirty' });
         } else if (data.type === 'delete_layer') {
             store.setState((st) => {
                 const newLayers = new Map(st.layers);

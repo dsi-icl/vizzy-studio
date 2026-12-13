@@ -144,10 +144,35 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await expect(first.x).toHaveValue('760');
         await expect(second.x).toHaveValue('760', { timeout: 15_000 });
 
+        // A's undo reverses the held key in one step. B's vertical move survives.
+        await firstPage.keyboard.press('ControlOrMeta+z');
+        await expect(first.x).toHaveValue('560');
+        await expect(second.x).toHaveValue('560');
+        await expect(second.y).toHaveValue('280');
+        await firstPage.getByRole('button', { name: 'Redo transform', exact: true }).click();
+        await expect(first.x).toHaveValue('760');
+        await expect(second.x).toHaveValue('760');
+        await secondPage.getByRole('button', { name: 'Undo transform', exact: true }).click();
+        await expect(first.y).toHaveValue('270');
+        await expect(first.x).toHaveValue('760');
+        await secondPage.getByRole('button', { name: 'Parameters' }).focus();
+        await secondPage.keyboard.press('ArrowRight');
+        await expect(first.x).toHaveValue('770');
+        await firstPage.getByRole('button', { name: 'Undo transform', exact: true }).click();
+        await expect(firstPage.getByText(/Skipped this change/)).toBeVisible();
+        await expect(first.x).toHaveValue('770');
+        await expect(second.x).toHaveValue('770');
+
         await setNumberField(first.x, '550');
         await expect(second.x).toHaveValue('550', { timeout: 15_000 });
         await setNumberField(first.y, '270');
         await expect(second.y).toHaveValue('270', { timeout: 15_000 });
+        await forceRuntimeReconnect(firstPage, '__EDITOR_ENGINE__');
+        await firstPage.getByRole('button', { name: 'Undo transform', exact: true }).click();
+        await expect(
+            firstPage.getByText('No more transforms in this slide session.')
+        ).toBeVisible();
+        await expect(second.x).toHaveValue('550');
     } finally {
         await Promise.all(contexts.map((context) => context.close()));
     }

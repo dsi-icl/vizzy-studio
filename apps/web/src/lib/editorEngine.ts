@@ -209,6 +209,14 @@ export class EditorEngine {
                 return;
             }
 
+            if (data.type === 'transform_history_notice') {
+                toast.info(
+                    data.reason === 'empty'
+                        ? 'No more transforms in this slide session.'
+                        : 'Skipped this change because the layer was changed, removed or locked.'
+                );
+                return;
+            }
             if (data.type === 'layer_create_response') {
                 this.settleLayerCreate(data);
                 return;
@@ -594,6 +602,21 @@ export class EditorEngine {
             );
         });
     };
+
+    public transformHistory(direction: 'undo' | 'redo') {
+        const {
+            currentProjectId: projectId,
+            currentCommitId: commitId,
+            currentSlideId: slideId
+        } = this;
+        if (
+            !projectId ||
+            !commitId ||
+            !slideId ||
+            !this.sendJSON({ type: 'transform_history', direction, projectId, commitId, slideId })
+        )
+            toast.error('Reconnect to edit this slide.');
+    }
 
     /** Returns whether the message reached the socket. */
     public sendJSON = (data: GSMessage): boolean => {

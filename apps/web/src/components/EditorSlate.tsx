@@ -557,6 +557,24 @@ export function EditorSlate() {
             const shortcutKey = e.key.toLowerCase();
             const isClipboardShortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
 
+            if (
+                !e.defaultPrevented &&
+                !e.isComposing &&
+                isClipboardShortcut &&
+                (shortcutKey === 'z' || shortcutKey === 'y')
+            ) {
+                if (
+                    store.loading ||
+                    !engine ||
+                    document.querySelector('[role="dialog"][data-state="open"]')
+                )
+                    return;
+                e.preventDefault();
+                flush();
+                if (e.repeat) return;
+                engine.transformHistory(e.shiftKey || shortcutKey === 'y' ? 'redo' : 'undo');
+                return;
+            }
             if (isClipboardShortcut && shortcutKey === 'c') {
                 const browserSelection = window.getSelection();
                 if (browserSelection && !browserSelection.isCollapsed) return;
