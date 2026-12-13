@@ -6,6 +6,10 @@ Vizzy Studio lets multiple users edit decks in real time and publish synchronize
 
 ## Architecture Docs
 
+- [Deploying Vizzy with APT](./docs/DEBIAN.md) covers signed releases, rootless Podman setup, activation and rollback.
+
+- [Staging the cluster prototype](./docs/CLUSTER_STAGING.md) covers discovery, wall routing, signage failover, shared Portal grants, Yjs and job recovery tests.
+
 - [Architecture Overview](./docs/ARCHITECTURE_OVERVIEW.md): high-level system structure, ownership boundaries, and onboarding path.
 - [Realtime Protocol](./docs/REALTIME_PROTOCOL.md): `/bus` and `/yjs` transport/message semantics.
 - [Bus Piping](./docs/BUS_PIPING.md): detailed topology for the realtime bus, scope model, YJS co-bus integration, and naming/refactor proposals.
@@ -190,8 +194,10 @@ for coverage, determinism rules, product-intent triage, and planned increments.
 
 ### Image Deep Zoom worker
 
-Web accepts image uploads; a separate worker consumes image tile jobs from MongoDB,
-and Martin serves the generated MBTiles. Ordinary image/video jobs continue to run in Web.
+Web accepts image uploads. A separate worker consumes image tile jobs from MongoDB.
+In [shared storage mode](./docs/SHARED_STORAGE.md) the worker publishes WebP tiles to a private S3 bucket
+and Vizzy serves them directly. The filesystem setup below uses Martin and MBTiles.
+Ordinary image/video jobs continue to run in Web.
 
 For local development, configure `apps/web/.env` with
 `IMAGE_DEEP_ZOOM_UPLOADS_ENABLED=true`, a stable `IMAGE_DEEP_ZOOM_NODE_ID`, and
@@ -208,7 +214,7 @@ The worker requires Node 26+ and reads `apps/web/.env`. Restart its command afte
 worker code; it rebuilds the bundle before starting.
 
 The Dockerfile builds Web with target `production` and the worker with target `image-worker`.
-Use the existing server's container service configuration to run them. Web and worker need
+In filesystem mode Web and worker need
 the same database, data mount and stable `IMAGE_DEEP_ZOOM_NODE_ID`. Set `IMAGE_MARTIN_URL`
 to the image Martin service. Martin reads `image-tiles/`; keep that directory, `previews/`
 and `image-tile-work/` on one filesystem for hard-link publication.
