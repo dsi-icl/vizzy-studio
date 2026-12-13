@@ -5,6 +5,7 @@ import type { ImageDeepZoomLayer } from '@repo/db/schema';
 
 import { imagePreviewUrl, imageTileUrl } from './mediaUtils';
 import { predictTileEdge } from './tilePrediction';
+import { visibleTile } from './visibleTile';
 
 export const MAX_TILE_ATLAS_SIDE = 8192;
 export const MAX_TILE_ATLAS_PIXELS = 16 * 1024 * 1024;
@@ -342,12 +343,15 @@ export class ImageTileController {
             },
             onTileError: () => {
                 if (this.lifetime.signal.aborted || this.retry) return;
-                this.retry = setTimeout(() => {
-                    this.retry = undefined;
-                    for (const tile of this.tileset.tiles)
-                        if (!tile.content && !tile.isLoading) tile.setNeedsReload();
-                    this.refresh();
-                }, this.retryDelay);
+                this.retry = setTimeout(
+                    () => {
+                        this.retry = undefined;
+                        for (const tile of this.tileset.tiles)
+                            if (!tile.content && !tile.isLoading) tile.setNeedsReload();
+                        this.refresh();
+                    },
+                    this.retryDelay * (0.8 + Math.random() * 0.4)
+                );
                 this.retryDelay = Math.min(30_000, this.retryDelay * 2);
             }
         });
@@ -368,11 +372,7 @@ export class ImageTileController {
                 predicted && predicted.expires > performance.now() ? await predicted.result : null;
             signal.throwIfAborted();
             if (!blob) {
-                const response = await fetch(url, {
-                    signal,
-                    credentials: 'same-origin',
-                    priority: 'high'
-                });
+                const response = await visibleTile(url, signal);
                 if (!response.ok) {
                     await response.body?.cancel();
                     throw new Error('Image temporarily unavailable');
