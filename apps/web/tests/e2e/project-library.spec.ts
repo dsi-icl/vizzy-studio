@@ -49,6 +49,9 @@ test.describe('project library pilot', () => {
         await page.goto('/admin/projects');
         const b = (name: string) => page.getByRole('button', { name, exact: true });
         await expect(page.getByLabel('Select this page')).toBeEnabled({ timeout: 30000 });
+        const rows = page.locator('tbody tr');
+        const originalCount = await rows.count();
+        expect(originalCount).toBeGreaterThan(3);
         await b('Tags').click();
         const input = page.getByRole('searchbox', { name: 'Find tags' });
         await input.fill('regress');
@@ -61,7 +64,7 @@ test.describe('project library pilot', () => {
         await page.keyboard.press('Escape');
         await expect(b('Harness Public Project')).toBeVisible();
         await b('Reset filters').click();
-        await expect(page.locator('tbody tr')).toHaveCount(13);
+        await expect(rows).toHaveCount(originalCount);
     });
     test('searches slides, exports filtered results and remembers display settings', async ({
         page
