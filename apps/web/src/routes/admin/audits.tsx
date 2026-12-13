@@ -255,9 +255,9 @@ function AdminAudits() {
             <Link to="/admin/stats" className="hover:underline">
                 Statistics ↗
             </Link>
-            <span className="text-muted-foreground" role="status">
+            <output className="text-muted-foreground">
                 Loaded {items.length} event{items.length === 1 ? '' : 's'}
-            </span>
+            </output>
         </div>
     );
 
