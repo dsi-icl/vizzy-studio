@@ -5,7 +5,7 @@ These are product directions and engineering proposals, not a record of deployed
 ## Authoring
 
 - **A1, A4 approved.** One optional full-stage background plus ordinary layers and reusable programmable elements. No fixed element count in the authoring model. Resource budgets still apply. TypeScript declares editable parameters, defaults and constraints. Generate Studio controls from the declaration, validate values against the selected build and save values with each placement. No separate author configuration file.
-- **A2, A3 open.** Using the same program on two slides can mean either continuing the running view or starting again. The simpler proposal is to continue automatically when navigating between placements of the same background within one launch. Provide a restart option. A different background or a plain slide ends the instance. Keeping an invisible view alive through unrelated slides is a separate decision. Test resource consumption first.
+- **A2 approved, A3 deferred.** Continue the running background automatically when navigating to the same program within one launch. Offer restart on entry. Dispose of the background on a different program or a plain slide. Do not retain hidden instances across unrelated slides.
 - **A5, A6 declined.** Use the project controller with slide events and parameters. No new controller inheritance system or automatic conversion of experimental web layers. Preserve existing prototype rendering for compatibility.
 
 ## Releases
@@ -23,9 +23,9 @@ These are product directions and engineering proposals, not a record of deployed
 ## Collaboration and operations
 
 - **D17–D18 approved.** Recover per-editor history after reconnect and gateway failover. Include slide creation, deletion, duplication and ordering. Restore against stable identities and preserve intervening edits by others. Define retention and conflict handling before implementation.
-- **D19 open.** Proposed behavior is one undo per gesture. Dragging five selected layers together requires one undo. Five independent drags require five.
+- **D19 approved.** Use one undo per gesture. Dragging five selected layers together requires one undo. Five independent drags require five.
 - **D20 deferred.** Retain temporary reconnect support. Durable offline browser editing is out of scope for now.
 - **D21 approved.** Separate durable entity identity from compact transport addresses. Uniqueness comes from allocation and conflict handling. A larger integer alone does not solve competing writers. Keep an explicit mapping and reject stale packets after address reuse.
 - **E22 approved.** Design rolling upgrades with compatible peer messages, schema transitions and rollback. Protocol 5 still requires coordinated deployment today.
-- **E23 open.** The checkpoint here is compressed Yjs editing state used to reopen a slide. It is separate from programmable backend data. Measure size and latency first. Consider separate MongoDB documents before offloading large immutable blobs to SeaweedFS. If offloaded, write and verify the object before atomically changing its MongoDB pointer. Test backup, restore and delayed cleanup.
+- **E23 deferred.** Keep Yjs checkpoints in MongoDB alongside the working copy. Revisit storage only if actual projects show size pressure. See [C04 measurements](PRESENTATION_LIMITATIONS.md#checkpoint-size-experiment).
 - **E24 preferred.** Define per-presentation budgets for CPU, memory, elapsed execution and outbound traffic. Measure representative workloads before choosing limits and show authors which budget was reached.
