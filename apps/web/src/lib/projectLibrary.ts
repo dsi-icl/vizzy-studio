@@ -30,6 +30,13 @@ export const projectFilters = z.object({
     sort: z.enum(['name', 'updatedAt', 'createdAt', 'authorOrganisation']).optional(),
     ascending: z.boolean().optional()
 });
+export const reportOptions = z.object({
+    section: z.enum(['health', 'storage', 'duplicates', 'bulk history']),
+    group: z.enum(['owner', 'organisation', 'project']),
+    page: z.number().int().min(0).max(100000),
+    term: z.string().trim().max(200)
+});
+export type ReportOptions = z.infer<typeof reportOptions>;
 export const reviewLabels = {
     missing: 'Broken references',
     failed: 'Processing failures',

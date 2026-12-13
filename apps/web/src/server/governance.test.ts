@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
 import { MongoClient, ObjectId } from 'mongodb';
 
-import { projectReport, recentActivity, operationHistory } from './governance';
+import { reportPage, projectReport, recentActivity, operationHistory } from './governance';
+import { jobCounts } from './jobCounts';
 import { claimMaintenance, inspectAssets, inspectProjects } from './libraryMaintenance';
 import { libraryReader } from './libraryStorage';
 import { processingPage, retryJob } from './operations';
@@ -128,6 +129,31 @@ test.skipIf(!uri)(
                 }))
             );
             expect((await operationHistory(other))[0]).toMatchObject({ total: 3, skipped: 2 });
+            const grouped = await reportPage(db, admin, {
+                section: 'storage',
+                group: 'owner',
+                term: '',
+                page: 0
+            });
+            expect(grouped.groups).toHaveLength(2);
+            expect(grouped.rows).toEqual([]);
+            expect(grouped.summary.bytes).toBe(10);
+            await projectLibraryCollections(db).projects.insertMany(
+                Array.from({ length: 22 }, (_, n) => ({ name: 'Page ' + n }))
+            );
+            const reportQuery = {
+                section: 'health' as const,
+                group: 'project' as const,
+                term: 'Page',
+                page: 0
+            };
+            const first = await reportPage(db, admin, reportQuery);
+            const second = await reportPage(db, admin, { ...reportQuery, page: 1 });
+            expect(first.rows).toHaveLength(20);
+            expect(first.more).toBe(true);
+            expect(second.rows).toHaveLength(2);
+            expect(second.more).toBe(false);
+            expect(new Set([...first.rows, ...second.rows].map((p) => p.id)).size).toBe(22);
             const failed = await operationsCollections(db).jobs.findOneAndUpdate(
                 {},
                 { $set: { status: 'failed', error: 'private path', attempts: 3 } }
@@ -139,6 +165,29 @@ test.skipIf(!uri)(
                 retryJob(other, String(failed!._id))
             ]);
             expect(retries.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+            const now = Date.now();
+            const jobs = operationsCollections(db).jobs;
+            await jobs.insertMany(
+                [0, 1, 2].map((i) => ({
+                    status: 'completed',
+                    type: 'process_image_asset',
+                    completedAt: new Date(now - i * 60000)
+                }))
+            );
+            expect((await jobCounts(db, {}, now)).get('completed')).toBe(3);
+            await jobs.insertOne({
+                status: 'completed',
+                type: 'process_video_asset',
+                completedAt: new Date(now + 1)
+            });
+            expect((await jobCounts(db, {}, now + 100)).get('completed')).toBe(4);
+            expect(
+                (await jobCounts(db, { type: 'process_video_asset' }, now + 130000)).get(
+                    'completed'
+                )
+            ).toBe(1);
+            expect((await jobCounts(db, {}, now + 135000)).get('completed')).toBe(4);
+            expect((await jobCounts(db, { _id: failed!._id })).get('queued')).toBe(1);
             expect(
                 await operationsCollections(db).jobs.findOne({ _id: failed!._id })
             ).toMatchObject({

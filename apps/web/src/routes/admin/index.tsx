@@ -1,7 +1,7 @@
 import { ArrowUpRightIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import { useDebouncedValue } from '@tanstack/react-pacer';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 
@@ -15,7 +15,7 @@ import {
     tab
 } from '~/components/library/Operations';
 import { ResourceTable, SearchBox } from '~/components/ResourceTable';
-import { reviewLabels } from '~/lib/projectLibrary';
+import { type ReportOptions, reviewLabels } from '~/lib/projectLibrary';
 import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
 import { $report, $history } from '~/server/operations.fns';
 
@@ -23,7 +23,7 @@ export const Route = createFileRoute('/admin/')({
     component: Overview,
     head: () => ({ meta: [{ title: 'Overview · Admin · Vizzy Studio' }] })
 });
-type Project = Awaited<ReturnType<typeof $report>>[number];
+type Project = Awaited<ReturnType<typeof $report>>['rows'][number];
 const flags = Object.keys(reviewLabels) as (keyof typeof reviewLabels)[];
 function bytes(n: number) {
     if (n < 1024) return Math.round(n) + ' B';
@@ -33,58 +33,29 @@ function bytes(n: number) {
 function Overview() {
     const { user } = Route.useRouteContext();
     const account = [user?.email, user?.role];
-    const [section, setSection] = useState('health');
-    const [group, setGroup] = useState('project');
+    const [section, setSection] = useState<ReportOptions['section']>('health');
+    const [group, setGroup] = useState<ReportOptions['group']>('project');
     const [page, move] = useState(0);
     const [input, type] = useState('');
     const [term] = useDebouncedValue(input, { wait: 200 });
-    const report = useQuery({ queryKey: ['governance', ...account], queryFn: () => $report() });
+    const options = {
+        section,
+        group,
+        page: section === 'bulk history' ? 0 : page,
+        term: term.slice(0, 200)
+    };
+    const report = useQuery({
+        queryKey: ['governance', ...account, options],
+        queryFn: () => $report({ data: options }),
+        placeholderData: keepPreviousData
+    });
     const history = useQuery({
         queryKey: ['operations', ...account],
         queryFn: () => $history(),
         enabled: section === 'bulk history'
     });
-    const projects = report.data ?? [];
-    const affected = projects.filter((p) => p.flags.length > 0);
-    const storage = projects.reduce((s, p) => s + p.bytes, 0);
-    const inactive = projects.filter((p) => p.flags.includes('inactive'));
-    const needsWork = affected.filter((p) => p.missing || p.failed);
-    const source =
-        section === 'health'
-            ? affected
-            : section === 'duplicates'
-              ? projects.filter((p) => p.duplicates.length)
-              : projects;
-    const search = term.trim().toLowerCase();
-    const list = source.filter((p) =>
-        [
-            p.name,
-            p.organisation,
-            ...p.owners,
-            ...p.duplicates,
-            ...p.details,
-            ...p.flags.map((flag) => reviewLabels[flag])
-        ].some((value) => value.toLowerCase().includes(search))
-    );
-    const grouped = new Map<
-        string,
-        { label: string; projects: number; bytes: number; assets: number }
-    >();
-    if (section === 'storage' && group !== 'project')
-        for (const p of list) {
-            const keys =
-                group === 'owner' ? (p.owners.length ? p.owners : ['No owner']) : [p.organisation];
-            for (const key of keys) {
-                const row = grouped.get(key) ?? { label: key, bytes: 0, projects: 0, assets: 0 };
-                row.projects++;
-                row.bytes += p.bytes / keys.length;
-                row.assets += p.assets / keys.length;
-                grouped.set(key, row);
-            }
-        }
-    const totals = [...grouped.values()].sort((a, b) => b.bytes - a.bytes);
     const slice = <T,>(items: T[]) => items.slice(page * 20, page * 20 + 20);
-    const go = (value: string) => {
+    const go = (value: ReportOptions['section']) => {
         setSection(value);
         move(0);
         type('');
@@ -118,12 +89,14 @@ function Overview() {
                 retry={() => void report.refetch()}
             />
         );
+    const { summary, rows: list, groups: totals, more } = report.data;
+    const storage = summary.bytes;
     return (
-        <div className="space-y-5">
+        <div className="space-y-5" aria-busy={report.isFetching}>
             <div className="grid grid-cols-2 overflow-hidden rounded-xl border md:grid-cols-4 md:divide-x">
                 <button className="hover:bg-muted/50" onClick={() => go('storage')}>
-                    <Metric title="Active projects" value={projects.length}>
-                        {projects.filter((p) => p.checked).length} checked within your access
+                    <Metric title="Active projects" value={summary.projects}>
+                        {summary.checked} checked within your access
                     </Metric>
                 </button>
                 <button className="hover:bg-muted/50" onClick={() => go('storage')}>
@@ -132,7 +105,7 @@ function Overview() {
                     </Metric>
                 </button>
                 <button className="hover:bg-muted/50" onClick={() => go('health')}>
-                    <Metric title="Media issues" value={needsWork.length}>
+                    <Metric title="Media issues" value={summary.media}>
                         Projects needing repair
                     </Metric>
                 </button>
@@ -141,7 +114,7 @@ function Overview() {
                     to="/admin/projects"
                     search={{ review: 'inactive' }}
                 >
-                    <Metric title="Inactive projects" value={inactive.length}>
+                    <Metric title="Inactive projects" value={summary.counts.inactive}>
                         No changes in 180 days ↗
                     </Metric>
                 </Link>
@@ -158,7 +131,7 @@ function Overview() {
                         >
                             {reviewLabels[key]}
                             <span className="ml-auto font-mono text-xs text-muted-foreground">
-                                {projects.filter((p) => p.flags.includes(key)).length}
+                                {summary.counts[key]}
                             </span>
                         </Link>
                     ))}
@@ -169,7 +142,7 @@ function Overview() {
                 </aside>
                 <section className="min-w-0 space-y-4">
                     <div className="flex gap-5 overflow-x-auto border-b">
-                        {['health', 'storage', 'duplicates', 'bulk history'].map((s) => (
+                        {(['health', 'storage', 'duplicates', 'bulk history'] as const).map((s) => (
                             <button
                                 key={s}
                                 className={tab}
@@ -245,7 +218,7 @@ function Overview() {
                                         value={group}
                                         onChange={(e) => {
                                             move(0);
-                                            setGroup(e.target.value);
+                                            setGroup(e.target.value as ReportOptions['group']);
                                         }}
                                     >
                                         <option value="project">By project</option>
@@ -263,7 +236,7 @@ function Overview() {
                             </p>
                             {group !== 'project' ? (
                                 <ResourceTable
-                                    data={slice(totals)}
+                                    data={totals}
                                     getId={(row) => row.label}
                                     empty="No storage matches."
                                     columns={[
@@ -295,10 +268,10 @@ function Overview() {
                                 />
                             ) : (
                                 <ResourceTable<Project>
-                                    data={slice(list)}
+                                    data={list}
                                     getId={(row) => row.id}
                                     empty={
-                                        projects.length
+                                        summary.projects
                                             ? 'No projects match this list.'
                                             : 'No active projects.'
                                     }
@@ -401,14 +374,7 @@ function Overview() {
                                     ]}
                                 />
                             )}
-                            <Pages
-                                page={page}
-                                change={move}
-                                more={
-                                    (group === 'project' ? list.length : totals.length) >
-                                    (page + 1) * 20
-                                }
-                            />
+                            <Pages page={page} change={move} more={more} />
                         </>
                     )}
                 </section>
