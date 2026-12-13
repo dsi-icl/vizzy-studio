@@ -13,7 +13,7 @@ Studio owns the ordered list of slide instances. The workspace supplies reusable
 | 3        | Discussion    | None               | Video and captions                 |
 | 4        | Closing view  | Globe              | Closing message                    |
 
-Slides 2 and 4 have different slide IDs, overlays and local view state. Both resolve to the same compiled Globe program in a release. A correction to the shared source affects both on the next release. Removing slide 2 leaves the source and slide 4 intact.
+Slides 2 and 4 have different slide IDs and overlays. By default each has independent local view state. Both resolve to the same compiled Globe program in a release. A correction to the shared source affects both on the next release. Removing slide 2 leaves the source and slide 4 intact.
 
 ## Authoring interactions
 
@@ -30,9 +30,44 @@ Keep the existing slide ID, title, order and layers. Add one optional typed fiel
 
 Store the optional binding in the stage’s collaborative slide index keyed by slide ID. Apply changes as explicit attach, replace or detach operations with the expected prior binding. An older client omitting the field must preserve it. Reject concurrent replacements with a visible conflict. Preserve the field through metadata writes, hydration, checkpoints, copy, branch and immutable snapshots. Deletion wins over a delayed attach. Keep canvas history separate until there is an explicit undo design for slide-level commands.
 
-Project a single full-stage surface below the layer stack. Render the existing project screen overlay in its separate role. Resolve the active slide’s controller by binding name, then the project controller, then the standard controls. An element never selects the slide controller. Expose the slide instance ID to the SDK and use it to distinguish local state on repeat placements. Keep shared data subscriptions in the existing wall backend. A slide change must not start a second feed. Unmount the outgoing view and dispose of its subscriptions.
+Project a single full-stage surface below the layer stack. Render the existing project screen overlay in its separate role. Resolve the active slide’s controller by binding name, then the project controller, then the standard controls. An element never selects the slide controller. Expose the slide instance ID to the SDK and use it to distinguish local state on repeat placements. Keep shared data subscriptions in the existing wall backend. A slide change must not start a second feed. Dispose of the outgoing view and its subscriptions when its background instance changes.
 
 **Migration.** Read old slides unchanged. Offer conversion of one visible, untransformed, stage-sized, bottommost `vizzy:slide/…` layer after checking the layout and entry. Atomically replace that layer with the binding. Require an author to resolve multiple, hidden, transformed or interleaved legacy layers before conversion. Preserve the old renderer for historical snapshots and pinned releases. Never rewrite Git history. For Git renames, flag unresolved references and offer explicit relinking by stage. Never guess by a similar filename.
+
+## Continuous backgrounds across slides
+
+**Proposed for Phase 10.** In **Slide settings → Background**, choose **Continue previous background** to reuse a program already on the stage. Show a linked strip across the thumbnails, the program name and an optional cue for each slide. **Start fresh** breaks the link. Ordinary duplication creates an independent instance. Offer **Duplicate and continue** for storytelling.
+
+For example, start Globe on a world view, move to London on the second slide and show a live data layer on the third. The author changes text and images independently on each slide. The same globe keeps its camera, GPU resources and local interaction state while the SDK receives the new destination. Jumping directly to London must work without visiting the world view first.
+
+### Identity and lifetime
+
+- Studio assigns a stable optional `instanceId` to the linked placements in the stage index and stores an optional per-slide `cue` such as `london` in each binding. Linking the first pair assigns the same ID to both in one guarded operation. A missing ID means a private instance keyed by slide ID. No file changes are needed.
+- Validate that an instance ID maps to one entry within a stage revision. Reordering never silently links a slide to a new neighbor. Warn when a reorder splits a group. An author can unlink a slide without affecting the others.
+- Compare the outgoing and incoming placements on actual navigation, including jumps, reverse navigation and loops. Within the same wall launch and pinned release, keep the frame mounted on each screen when both entry and instance match. Replace only the foreground. Never mount the same background twice for a crossfade. Keep controller selection tied to the active slide.
+- Leaving the group, entering a plain slide, stopping the launch or switching release disposes the instance. Returning later mounts it fresh. A temporary transition mask or reconnect to the same launch does not itself end the group. A browser restart loses local state. Preview has its own isolated lifetime.
+
+### Proposed SDK contract
+
+```ts
+// Proposed API, available to a screen program and its controller.
+const unsubscribe = vizzy.onSlideChange(({ current, reason, effectiveAt }) => {
+    const view = views[current.cue ?? 'world'] ?? views.world;
+    globe.setView(view, { animate: reason === 'navigate', effectiveAt });
+});
+``
+
+On subscription, deliver the current slide immediately. Subsequent events include previous and current slide IDs and cues, launch ID, monotonic navigation sequence, effective server time and reason (mount, navigate or resync). A fresh mount has no previous slide. Re-entering a slide after another visit is a new navigation. Metadata refreshes and duplicate or stale sequences do not restart animations. After a gap, reconcile to the latest destination and time. Cancel superseded transitions. Return an unsubscribe function and clear listeners on disposal.
+
+The gateway supplies authoritative navigation metadata through the existing wall bus. The wall host owns the frame outside the slide-keyed subtree and forwards updates over its existing MessagePort after the guest subscribes. Buffer the latest state during startup. A late screen uses synchronized time to catch up. Use the same contract in preview. No extra WebSocket per background.
+
+Each screen receives the event independently. A 64-screen wall can run 64 visual callbacks. For shared actions such as starting a feed or updating a counter, deliver one logical navigation command to the leased wall backend, deduplicate by launch and sequence and checkpoint the result. Screen callbacks must never assume exactly-once delivery. External effects require their own idempotency strategy.
+
+### Release and acceptance
+
+Freeze instance IDs and cues with the presentation snapshot. Changing a cue or a link can reuse the verified build. Changing program code requires a new build. Preview the exact group transitions before pinning. A new launch starts from its current slide even on rollback. Never carry guest memory across releases.
+
+Test forward, backward, direct entry, rapid skipping, repeated hydration, reconnect, late screen join and an interrupted animation. Assert a single mount per linked run, fresh state for unlinked duplicates, correct foreground changes and disposal across a plain slide or release switch. Verify multiple screens produce a single logical backend action.
 
 ## Release lifecycle
 
@@ -52,3 +87,4 @@ Project a single full-stage surface below the layer stack. Render the existing p
 2. Add the Studio picker, background row, usage list and explicit relinking. Verify a designer can build the four-slide example without editing configuration.
 3. Exercise stage and controller preview, repeated mounts, cleanup and wall projection across gateways. Verify one shared feed and two independent Globe instances.
 4. Enforce release validation and retries before enabling the new publication workflow. Test a missing entry, concurrent Git push, stale preview, failed pin, double click, code-only change, canvas-only change and rollback with a wall still running the previous release.
+```
