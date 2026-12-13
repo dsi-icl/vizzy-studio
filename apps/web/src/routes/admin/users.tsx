@@ -9,7 +9,6 @@ import {
     UserIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
-import { Button } from '@repo/ui/components/button';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import {
     DropdownMenu,
@@ -26,9 +25,10 @@ import {
     SelectTrigger
 } from '@repo/ui/components/select';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router';
+import { createFileRoute, useHydrated, useNavigate, useRouter } from '@tanstack/react-router';
 import { toast } from 'sonner';
 
+import { useAdminRows } from '~/components/ResourceTable';
 import {
     $adminImpersonateUser,
     $adminSetUserBanStatus,
@@ -40,7 +40,7 @@ import { adminUsersQueryOptions } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/users')({
     loader: ({ context }) => {
-        context.queryClient.ensureQueryData(adminUsersQueryOptions());
+        return context.queryClient.ensureQueryData(adminUsersQueryOptions());
     },
     component: AdminUsers,
     head: () => ({
@@ -49,6 +49,7 @@ export const Route = createFileRoute('/admin/users')({
 });
 
 function AdminUsers() {
+    const hydrated = useHydrated();
     const { data: users } = useSuspenseQuery(adminUsersQueryOptions());
     const { data: currentUser } = useSuspenseQuery(authQueryOptions());
     const isAdminActor = currentUser?.role === 'admin';
@@ -174,9 +175,17 @@ function AdminUsers() {
         { value: 'trusted', label: 'Trusted' }
     ];
 
+    const filteredRows = useAdminRows(users, 'Search users by email', (u) => u.email, [
+        { title: 'roles', options: ['admin', 'operator', 'user'], key: (u) => u.role ?? 'user' },
+        {
+            title: 'statuses',
+            options: ['Active', 'Banned'],
+            key: (u) => (u.banned ? 'Banned' : 'Active')
+        }
+    ]);
     return (
         <div>
-            <div className="overflow-hidden rounded-lg border border-border">
+            <div className="overflow-x-auto rounded-lg border border-border">
                 <table className="w-full text-sm">
                     <thead className="bg-muted/50 text-muted-foreground">
                         <tr>
@@ -191,7 +200,14 @@ function AdminUsers() {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                        {users.map((user: any) => {
+                        {filteredRows.length === 0 && (
+                            <tr>
+                                <td colSpan={8} className="p-8 text-center text-muted-foreground">
+                                    No matching users. Clear the search or change the role filter.
+                                </td>
+                            </tr>
+                        )}
+                        {filteredRows.map((user) => {
                             const roleView = getRoleView(user.role);
                             const publishingView = getPublishingView(user.trustedPublisher);
                             const signageAccess = user.canManageSignage === true;
@@ -262,7 +278,10 @@ function AdminUsers() {
                                                 })
                                             }
                                         >
-                                            <SelectTrigger className="h-7 min-w-28 rounded-full border-0 bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                                            <SelectTrigger
+                                                aria-label={'Publishing for ' + user.email}
+                                                className="h-7 min-w-28 rounded-full border-0 bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                                            >
                                                 <span className="inline-flex items-center gap-1">
                                                     {publishingIcon(publishingView.value)}
                                                     {publishingView.label}
@@ -299,7 +318,10 @@ function AdminUsers() {
                                                 !isAdminActor || signageAccessMutation.isPending
                                             }
                                         >
-                                            <SelectTrigger className="h-7 min-w-24 rounded-full border-0 bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                                            <SelectTrigger
+                                                aria-label={'Signage for ' + user.email}
+                                                className="h-7 min-w-24 rounded-full border-0 bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                                            >
                                                 {signageAccess ? 'Manager' : 'None'}
                                             </SelectTrigger>
                                             <SelectContent>
@@ -312,10 +334,14 @@ function AdminUsers() {
                                         </Select>
                                     </td>
                                     <td className="px-4 py-3 text-muted-foreground">
-                                        <DateDisplay value={user.createdAt} />
+                                        <DateDisplay title={hydrated} value={user.createdAt} />
                                     </td>
                                     <td className="px-4 py-3 text-muted-foreground">
-                                        <DateDisplay value={user.lastSeen} fallback="Never" />
+                                        <DateDisplay
+                                            title={hydrated}
+                                            value={user.lastSeen}
+                                            fallback="Never"
+                                        />
                                     </td>
                                     <td className="px-4 py-3">
                                         {user.banned ? (
@@ -372,7 +398,7 @@ function AdminUsers() {
                                                         disabled={
                                                             isCurrentUser ||
                                                             roleView.value === 'admin' ||
-                                                            user.banned
+                                                            user.banned === true
                                                         }
                                                     >
                                                         <PersonSimpleRunIcon size={14} />

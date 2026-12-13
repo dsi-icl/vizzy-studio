@@ -15,9 +15,9 @@ import {
 } from '@repo/ui/components/resizable';
 import { Separator } from '@repo/ui/components/separator';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { createFileRoute, Link, useHydrated, useNavigate } from '@tanstack/react-router';
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Stage, Layer as KonvaLayer, Rect, Ellipse } from 'react-konva';
 import { toast } from 'sonner';
 
@@ -61,7 +61,7 @@ function CommitViewer() {
     const navigate = useNavigate();
     const stageSlot = useRef<HTMLDivElement>(null);
     const [stageScaleFactor, setStageScaleFactor] = useState(DEFAULT_STAGE_SCALE_FACTOR);
-    const [activeSlideId, setActiveSlideId] = useState<string | null>(null);
+    const [selection, setActiveSlideId] = useState<string | null>(null);
     const [branching, setBranching] = useState(false);
     const impersonatedBy =
         sessionData?.session && typeof sessionData.session === 'object'
@@ -71,10 +71,13 @@ function CommitViewer() {
 
     const slides = useMemo(() => commit.content?.slides ?? [], [commit]);
 
-    // Default to first slide
-    useEffect(() => {
-        setActiveSlideId((current) => current ?? slides[0]?.id ?? null);
-    }, [slides]);
+    // A library preview can start at a specific slide without changing normal viewer navigation.
+    const hydrated = useHydrated();
+    const requested = hydrated
+        ? new URLSearchParams(window.location.hash.slice(1)).get('slide')
+        : null;
+    const activeSlideId =
+        slides.find((s) => s.id === (selection ?? requested))?.id ?? slides[0]?.id ?? null;
 
     const activeLayers = useMemo(() => {
         const slide = slides.find((s) => s.id === activeSlideId);
@@ -426,6 +429,9 @@ function CommitViewer() {
                                 .map((slide, idx) => (
                                     <button
                                         key={slide.id}
+                                        aria-current={
+                                            activeSlideId === slide.id ? 'true' : undefined
+                                        }
                                         onClick={() => setActiveSlideId(slide.id)}
                                         className={`w-full cursor-pointer rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-card/50 ${
                                             activeSlideId === slide.id

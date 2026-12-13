@@ -35,6 +35,7 @@ import {
     cleanImageTileScratch,
     readImageTileSettings
 } from '../lib/jobs/imageTileRuntime';
+import { startWorkerPresence } from '../lib/jobs/mediaPool';
 import { publishTiles } from '../lib/jobs/publishTiles';
 import {
     claimNextJob,
@@ -275,6 +276,7 @@ async function startImageTileQueue(
                 polling = undefined;
             });
     };
+    const leave = startWorkerPresence('tiles', settings.nodeId, settings.workers);
     const timer = setInterval(poll, 5000);
     poll();
     let stopping: Promise<void> | undefined;
@@ -282,6 +284,7 @@ async function startImageTileQueue(
         stop() {
             if (stopping) return stopping;
             clearInterval(timer);
+            leave();
             const idle = drain.stop();
             shutdown.abort(new Error('Image worker is shutting down.'));
             const closed = stream

@@ -103,6 +103,8 @@ try {
                 '-master=' + master,
                 '-dir=v' + n,
                 '-max=12',
+                // Reserve a fixed amount on large development disks for this bounded fixture.
+                '-minFreeSpace=3GiB',
                 '-rack=rack' + n
             )
         );
@@ -330,6 +332,40 @@ try {
                     deepZoom: { status: 'queued', schemaVersion: 1, width: 1200, height: 800 }
                 });
                 const jobs = testDb.collection('jobs');
+                // The gateway has no local original. Queue the legacy hostname job
+                // and verify adoption into the shared pool before acknowledging it.
+                await store.put('assets/library.png', new Blob([png], { type: 'image/png' }));
+                await assets.insertOne({
+                    _version: 1,
+                    projectId,
+                    url: 'library.png',
+                    public: true
+                });
+                const media = new ObjectId();
+                await jobs.insertOne({
+                    _id: media,
+                    nodeId: 'retired-gateway',
+                    type: 'process_image_asset',
+                    status: 'queued',
+                    attempts: 0,
+                    maxAttempts: 1,
+                    runAfter: new Date(),
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                    payload: {
+                        sourceFilename: 'library.png',
+                        sourceExt: '.png',
+                        uploadId: 'library'
+                    }
+                });
+                await wait(async () =>
+                    ['completed', 'failed'].includes((await jobs.findOne({ _id: media }))?.status)
+                );
+                const published = await jobs.findOne({ _id: media });
+                assert.equal(published?.status, 'completed', published?.error);
+                assert.ok(published?.nodeId.startsWith('media:'));
+                assert.ok(await store.size('assets/library_1200.webp'));
+                console.log('Shared media adoption and staged publication passed');
                 await jobs.insertOne({
                     _id: asset,
                     nodeId: 'shared',

@@ -1,380 +1,381 @@
-import { ArchiveIcon, MagnifyingGlassIcon, PlusIcon, XIcon } from '@phosphor-icons/react';
-import type { Collaborator, CollaboratorRole } from '@repo/db/schema';
-import { Badge } from '@repo/ui/components/badge';
+import { BookmarkIcon, PlusIcon, SidebarIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
-import { DateDisplay } from '@repo/ui/components/date-display';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@repo/ui/components/dialog';
-import { Input } from '@repo/ui/components/input';
-import {
-    Select,
-    SelectContent,
-    SelectGroup,
-    SelectItem,
-    SelectLabel,
-    SelectTrigger,
-    SelectValue
-} from '@repo/ui/components/select';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow
-} from '@repo/ui/components/table';
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
-import { toast } from 'sonner';
+import { useLocalStorageValue } from '@repo/ui/hooks/use-localstorage-value';
+import { useDebouncedValue } from '@tanstack/react-pacer';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { ClientOnly, createFileRoute } from '@tanstack/react-router';
+import { useState } from 'react';
 
-import { $adminUpdateProjectCollaborators } from '~/server/admin.fns';
-import { adminProjectsQueryOptions } from '~/server/admin.queries';
+import { SkeletonRows, Notice } from '~/components/library/AdminFeedback';
+import { useAdminState } from '~/components/library/AdminMemory';
+import { BulkActions } from '~/components/library/BulkActions';
+import { ExportProjects } from '~/components/library/ExportProjects';
+import { ImageScan } from '~/components/library/ImageScan';
+import { ProjectLibrary } from '~/components/library/ProjectLibrary';
+import {
+    Sidebar,
+    DefinitionDialog,
+    type Editor,
+    ProjectDrawer,
+    Labels
+} from '~/components/library/StaffTools';
+import { useTableDisplay } from '~/components/TableDisplay';
+import {
+    reviewLabels,
+    reviewFilter,
+    libraryId,
+    projectFilters,
+    selectedLabels,
+    toggleLabel
+} from '~/lib/projectLibrary';
+import type { StaffFilters, StaffRow, LibraryPage } from '~/lib/projectLibrary';
+import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
+import { $libraryPage, $libraryOptions } from '~/server/projectLibrary.fns';
 
 export const Route = createFileRoute('/admin/projects')({
-    loader: ({ context }) => {
-        context.queryClient.ensureQueryData(adminProjectsQueryOptions());
-    },
+    validateSearch: (input: Record<string, unknown>): Pick<StaffFilters, 'review' | 'project'> => ({
+        review: reviewFilter.safeParse(input.review).data,
+        project: libraryId.safeParse(input.project).data
+    }),
     component: AdminProjects,
-    head: () => ({
-        meta: [{ title: 'Projects · Admin · Vizzy Studio' }]
-    })
+    head: () => ({ meta: [{ title: 'Projects · Admin · Vizzy Studio' }] })
 });
-
 function AdminProjects() {
-    const { data: projects } = useSuspenseQuery(adminProjectsQueryOptions());
-    const queryClient = useQueryClient();
-    const [editingProject, setEditingProject] = useState<{
-        id: string;
-        name: string;
-        createdBy: string;
-    } | null>(null);
-    const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
-    const [email, setEmail] = useState('');
-    const [role, setRole] = useState<CollaboratorRole>('viewer');
-    const [projectFilter, setProjectFilter] = useState('');
-    const [showArchived, setShowArchived] = useState(true);
-
-    const roleItems = [
-        { label: 'Viewer', value: 'viewer' },
-        { label: 'Editor', value: 'editor' },
-        { label: 'Owner', value: 'owner' }
-    ];
-
-    const ownerCount = useMemo(
-        () => collaborators.filter((entry) => entry.role === 'owner').length,
-        [collaborators]
-    );
-    const filteredProjects = useMemo(() => {
-        const search = projectFilter.trim().toLowerCase();
-        return projects.filter((project: any) => {
-            if (!showArchived && project?.deletedAt) return false;
-            const name = String(project?.name ?? '').toLowerCase();
-            const owner = String(project?.createdBy ?? '').toLowerCase();
-            const organisation = String(project?.authorOrganisation ?? '').toLowerCase();
-            const tags = Array.isArray(project?.tags)
-                ? project.tags.some((tag: unknown) => String(tag).toLowerCase().includes(search))
-                : false;
-            if (!search) return true;
-            return (
-                name.includes(search) ||
-                owner.includes(search) ||
-                organisation.includes(search) ||
-                tags
-            );
-        });
-    }, [projects, projectFilter, showArchived]);
-
-    const mutation = useMutation({
-        mutationFn: async (nextCollaborators: Collaborator[]) => {
-            if (!editingProject) return;
-            await $adminUpdateProjectCollaborators({
-                data: {
-                    projectId: editingProject.id,
-                    collaborators: nextCollaborators
-                }
-            });
-        },
-        onSuccess: async () => {
-            await queryClient.invalidateQueries({ queryKey: adminProjectsQueryOptions().queryKey });
-            toast.success('Collaborators updated');
-        },
-        onError: (error) => toast.error(error.message)
-    });
-
-    const persist = (nextCollaborators: Collaborator[]) => {
-        setCollaborators(nextCollaborators);
-        mutation.mutate(nextCollaborators);
-    };
-
-    const openEditor = (project: {
-        id: string;
-        name: string;
-        createdBy: string;
-        collaborators?: Collaborator[];
-    }) => {
-        setEditingProject({
-            id: project.id,
-            name: project.name,
-            createdBy: project.createdBy
-        });
-        setCollaborators(Array.isArray(project.collaborators) ? project.collaborators : []);
-        setEmail('');
-        setRole('viewer');
-    };
-
-    const closeEditor = () => {
-        setEditingProject(null);
-        setCollaborators([]);
-        setEmail('');
-        setRole('viewer');
-    };
-
-    const addCollaborator = () => {
-        const trimmed = email.trim().toLowerCase();
-        if (!trimmed) return;
-        if (collaborators.some((entry) => entry.email === trimmed)) return;
-        persist([...collaborators, { email: trimmed, role }]);
-        setEmail('');
-    };
-
-    const removeCollaborator = (emailToRemove: string) => {
-        const target = collaborators.find((entry) => entry.email === emailToRemove);
-        if (!target) return;
-        if (target.role === 'owner' && ownerCount <= 1) return;
-        persist(collaborators.filter((entry) => entry.email !== emailToRemove));
-    };
-
-    const changeRole = (emailToChange: string, newRole: CollaboratorRole) => {
-        const target = collaborators.find((entry) => entry.email === emailToChange);
-        if (!target) return;
-        if (target.role === 'owner' && newRole !== 'owner' && ownerCount <= 1) return;
-        persist(
-            collaborators.map((entry) =>
-                entry.email === emailToChange ? { ...entry, role: newRole } : entry
-            )
-        );
-    };
-
+    const { user } = Route.useRouteContext();
+    const initial = Route.useSearch();
+    if (!user || (user.role !== 'admin' && user.role !== 'operator')) return null;
+    // Display preferences are browser-local. Keep the shell rendered while they hydrate.
     return (
-        <div className="space-y-4">
-            <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                    <MagnifyingGlassIcon className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                        placeholder="Search projects..."
-                        value={projectFilter}
-                        onChange={(e) => setProjectFilter(e.target.value)}
-                        className="pl-9"
-                    />
-                </div>
-                <Button
-                    variant={showArchived ? 'secondary' : 'outline'}
-                    size="sm"
-                    onClick={() => setShowArchived((prev) => !prev)}
-                >
-                    <ArchiveIcon />
-                    {showArchived ? 'Hide archived' : 'Show archived'}
-                </Button>
-            </div>
+        <ClientOnly fallback={<SkeletonRows label="Loading projects" />}>
+            <StaffLibrary
+                initial={initial}
+                key={user.email + user.role + JSON.stringify(initial)}
+                email={user.email}
+                admin={user.role === 'admin'}
+            />
+        </ClientOnly>
+    );
+}
+function StaffLibrary({
+    email,
+    admin,
+    initial
+}: {
+    initial: StaffFilters;
+    email: string;
+    admin: boolean;
+}) {
+    const display = useTableDisplay('project-layout:' + email);
+    const [sort, saveSort] = useLocalStorageValue<string>(
+        'project-sort:' + email,
+        'updatedAt:desc'
+    );
+    const key = 'projects:' + JSON.stringify(initial);
+    const [filters, setFilters] = useAdminState<StaffFilters>(key, () => ({
+        ...initial,
+        sort: projectFilters.shape.sort.safeParse(sort.split(':')[0]).data,
+        ascending: sort.endsWith(':asc')
+    }));
+    const [dropTarget, setDropTarget] = useState<{ collection: string; key: string }>();
 
-            <div className="overflow-hidden rounded-lg border border-border">
-                <table className="w-full text-sm">
-                    <thead className="bg-muted/50 text-muted-foreground">
-                        <tr>
-                            <th className="px-4 py-3 text-left font-medium">Name</th>
-                            <th className="px-4 py-3 text-left font-medium">Owner</th>
-                            <th className="px-4 py-3 text-left font-medium">Collaborators</th>
-                            <th className="px-4 py-3 text-left font-medium">Created</th>
-                            <th className="px-4 py-3 text-left font-medium">Updated</th>
-                            <th className="px-4 py-3 text-left font-medium">Status</th>
-                            <th className="px-4 py-3 text-right font-medium">Access</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                        {filteredProjects.map((project: any) => (
-                            <tr key={project.id} className="hover:bg-muted/30">
-                                <td className="px-4 py-3 font-medium">{project.name}</td>
-                                <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                                    {project.createdBy}
-                                </td>
-                                <td className="px-4 py-3 text-muted-foreground">
-                                    <Badge variant="outline">
-                                        {Array.isArray(project.collaborators)
-                                            ? project.collaborators.length
-                                            : 0}
-                                    </Badge>
-                                </td>
-                                <td className="px-4 py-3 text-muted-foreground">
-                                    <DateDisplay value={project.createdAt} />
-                                </td>
-                                <td className="px-4 py-3 text-muted-foreground">
-                                    <DateDisplay value={project.updatedAt} />
-                                </td>
-                                <td className="px-4 py-3">
-                                    {project.deletedAt ? (
-                                        <span className="text-xs text-muted-foreground">
-                                            Archived
-                                        </span>
-                                    ) : (
-                                        <span className="text-xs text-green-600 dark:text-green-400">
-                                            Active
-                                        </span>
-                                    )}
-                                </td>
-                                <td className="px-4 py-3 text-right">
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => openEditor(project)}
-                                    >
-                                        Edit collaborators
-                                    </Button>
-                                </td>
-                            </tr>
-                        ))}
-                        {filteredProjects.length === 0 && (
-                            <tr>
-                                <td
-                                    className="px-4 py-8 text-center text-sm text-muted-foreground"
-                                    colSpan={7}
-                                >
-                                    No projects found
-                                </td>
-                            </tr>
-                        )}
-                    </tbody>
-                </table>
-            </div>
+    const [query] = useDebouncedValue(filters, { wait: 220 });
+    const [stack, paginate] = useAdminState<NonNullable<LibraryPage['cursor']>[]>(
+        key + ':pages',
+        []
+    );
+    const [selected, setSelected] = useState(new Set<string>());
+    const [all, setAll] = useState(false);
+    function select(ids: Set<string>) {
+        setDropTarget(undefined);
+        setAll(false);
+        setSelected(ids);
+    }
+    const [drawer, open] = useState<StaffRow>();
+    const [editor, edit] = useState<Editor>();
+    const [mobile, toggle] = useState(false);
 
-            <Dialog
-                open={Boolean(editingProject)}
-                onOpenChange={(open) => {
-                    if (!open) closeEditor();
-                }}
-            >
-                <DialogContent className="max-w-4xl">
-                    <DialogTitle>Collaborator Access</DialogTitle>
-                    <DialogDescription className="flex items-center gap-2">
-                        <span className="font-medium text-foreground">
-                            {editingProject?.name ?? 'Project'}
-                        </span>
-                        <Badge variant="outline">{editingProject?.createdBy ?? ''}</Badge>
-                    </DialogDescription>
-
-                    <div className="mt-2 grid gap-4">
-                        <div className="rounded-xl border bg-muted/20 p-3">
-                            <div className="flex items-center gap-2">
-                                <Input
-                                    type="email"
-                                    value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            addCollaborator();
-                                        }
-                                    }}
-                                    placeholder="collaborator@example.com"
-                                    className="flex-1"
-                                />
-                                <Select
-                                    items={roleItems}
-                                    value={role}
-                                    onValueChange={(value) => setRole(value as CollaboratorRole)}
-                                >
-                                    <SelectTrigger className="w-full max-w-48">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectGroup>
-                                            <SelectLabel>Permission</SelectLabel>
-                                            {roleItems.map((item) => (
-                                                <SelectItem key={item.value} value={item.value}>
-                                                    {item.label}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectGroup>
-                                    </SelectContent>
-                                </Select>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={addCollaborator}
-                                >
-                                    <PlusIcon />
-                                    Add
-                                </Button>
-                            </div>
-                        </div>
-
-                        <div className="overflow-hidden rounded-2xl border">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>Email</TableHead>
-                                        <TableHead>Role</TableHead>
-                                        <TableHead className="w-12" />
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {collaborators.map((entry) => (
-                                        <TableRow key={entry.email}>
-                                            <TableCell>{entry.email}</TableCell>
-                                            <TableCell>
-                                                <Select
-                                                    items={roleItems}
-                                                    value={entry.role}
-                                                    onValueChange={(value) =>
-                                                        changeRole(
-                                                            entry.email,
-                                                            value as CollaboratorRole
-                                                        )
-                                                    }
-                                                    disabled={
-                                                        entry.role === 'owner' && ownerCount <= 1
-                                                    }
-                                                >
-                                                    <SelectTrigger className="w-full max-w-48">
-                                                        <SelectValue />
-                                                    </SelectTrigger>
-                                                    <SelectContent>
-                                                        <SelectGroup>
-                                                            <SelectLabel>Permission</SelectLabel>
-                                                            {roleItems.map((item) => (
-                                                                <SelectItem
-                                                                    key={item.value}
-                                                                    value={item.value}
-                                                                >
-                                                                    {item.label}
-                                                                </SelectItem>
-                                                            ))}
-                                                        </SelectGroup>
-                                                    </SelectContent>
-                                                </Select>
-                                            </TableCell>
-                                            <TableCell>
-                                                {!(entry.role === 'owner' && ownerCount <= 1) && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            removeCollaborator(entry.email)
-                                                        }
-                                                        className="rounded-full p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                                                    >
-                                                        <XIcon className="size-3" />
-                                                    </button>
-                                                )}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        </div>
-                    </div>
-                </DialogContent>
-            </Dialog>
+    const options = useQuery({
+        queryKey: ['staffLibrary', email, 'options'],
+        queryFn: () => $libraryOptions()
+    });
+    const cursor = stack.at(-1);
+    const page = useQuery({
+        queryKey: ['staffLibrary', email, admin, 'page', query, cursor],
+        queryFn: () => $libraryPage({ data: { filters: query, cursor, limit: 25 } }),
+        placeholderData: keepPreviousData,
+        gcTime: 60000,
+        enabled: query === filters
+    });
+    const next = page.data?.next;
+    function set(f: StaffFilters) {
+        select(new Set());
+        paginate([]);
+        const next = {
+            ...f,
+            sort: f.sort ?? filters.sort,
+            ascending: f.ascending ?? filters.ascending
+        };
+        if (next.sort !== filters.sort || next.ascending !== filters.ascending)
+            saveSort((next.sort ?? 'updatedAt') + (next.ascending ? ':asc' : ':desc'));
+        setFilters(next);
+    }
+    function move(s: typeof stack) {
+        paginate(s);
+        document.getElementById('staff-projects')?.scrollIntoView({ block: 'start' });
+    }
+    const common = { items: options.data?.items ?? [], filters, set, email };
+    const total = page.data?.total ?? 0;
+    const error = page.error ?? options.error;
+    const loading = page.isPending || page.isPlaceholderData || filters !== query;
+    const labels = selectedLabels(filters);
+    useSubHeaderSlot(
+        <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-xs text-muted-foreground" aria-live="polite">
+                {loading ? '…' : total + (total === 1 ? ' project' : ' projects')}
+            </span>
+            <Button variant="outline" size="sm" onClick={() => edit('label')}>
+                Manage labels
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => edit('view')}>
+                <BookmarkIcon />
+                Save view
+            </Button>
+            <Button size="sm" onClick={() => edit('collection')}>
+                <PlusIcon />
+                New collection
+            </Button>
         </div>
+    );
+    return (
+        <div id="staff-projects" className="flex min-w-0 flex-col gap-5 lg:flex-row lg:gap-6">
+            <Button
+                variant="outline"
+                className="self-start lg:hidden"
+                aria-expanded={mobile}
+                onClick={() => toggle(!mobile)}
+            >
+                <SidebarIcon /> Library navigation
+            </Button>
+            <div className={mobile ? '' : 'hidden lg:block'}>
+                <Sidebar
+                    {...common}
+                    edit={edit}
+                    drop={(id, collection) => {
+                        if (loading || !page.data?.items.some((p) => p.id === id)) return;
+                        if (!all && !selected.has(id)) select(new Set([id]));
+                        setDropTarget({ collection, key: crypto.randomUUID() });
+                    }}
+                />
+            </div>
+            <section className="min-w-0 flex-1 space-y-4">
+                {(filters.review ||
+                    filters.project ||
+                    filters.archived ||
+                    filters.collection ||
+                    labels.length > 0) && (
+                    <div className="flex flex-wrap gap-2">
+                        {filters.review && (
+                            <Button
+                                variant="secondary"
+                                size="xs"
+                                onClick={() => set({ ...filters, review: undefined })}
+                            >
+                                {reviewLabels[filters.review]} <XIcon />
+                            </Button>
+                        )}
+                        {filters.project && (
+                            <Button
+                                variant="secondary"
+                                size="xs"
+                                onClick={() => set({ ...filters, project: undefined })}
+                            >
+                                One project <XIcon />
+                            </Button>
+                        )}
+                        {labels.length > 1 && (
+                            <button
+                                className="self-center text-xs underline"
+                                onClick={() => set({ ...filters, anyLabel: !filters.anyLabel })}
+                            >
+                                {filters.anyLabel ? 'Any label' : 'All labels'}
+                            </button>
+                        )}
+                        {labels.map((id) => (
+                            <Button
+                                key={id}
+                                size="xs"
+                                variant="secondary"
+                                onClick={() => set(toggleLabel(filters, id))}
+                            >
+                                {common.items.find((i) => i.id === id)?.name ?? 'Unavailable label'}
+                                <XIcon />
+                            </Button>
+                        ))}
+                        {(['archived', 'collection'] as const).map(
+                            (k) =>
+                                filters[k] && (
+                                    <Button
+                                        key={k}
+                                        size="xs"
+                                        variant="secondary"
+                                        onClick={() => set({ ...filters, [k]: undefined })}
+                                    >
+                                        {k === 'archived'
+                                            ? 'Archived'
+                                            : filters[k] === 'none'
+                                              ? 'Uncategorised'
+                                              : (common.items.find((i) => i.id === filters[k])
+                                                    ?.name ?? 'Unavailable ' + k)}
+                                        <XIcon />
+                                    </Button>
+                                )
+                        )}
+                    </div>
+                )}
+                {error && (
+                    <Notice
+                        state="error"
+                        retry={() => {
+                            void page.refetch();
+                            void options.refetch();
+                        }}
+                    >
+                        Could not load the project library.
+                    </Notice>
+                )}
+                <ProjectLibrary
+                    display={display}
+                    controls={
+                        <>
+                            <select
+                                className="h-8 rounded-lg border bg-background px-2 text-xs"
+                                aria-label="Search scope"
+                                value={filters.scope ?? ''}
+                                onChange={(e) =>
+                                    set({
+                                        ...filters,
+                                        scope: (e.target.value ||
+                                            undefined) as StaffFilters['scope']
+                                    })
+                                }
+                            >
+                                <option value="">Search everything</option>
+                                <option value="metadata">Project metadata</option>
+                                <option value="draft">Draft slides</option>
+                                <option value="published">Published slides</option>
+                                <option value="images">Image text (OCR)</option>
+                                <option value="notes">Internal notes</option>
+                            </select>
+                            {filters.scope === 'images' && (
+                                <ImageScan
+                                    filters={filters}
+                                    selected={selected}
+                                    all={all}
+                                    search={() => {
+                                        set({ ...filters, scope: 'images' });
+                                        document
+                                            .querySelector<HTMLInputElement>(
+                                                '#staff-projects input[type=search]'
+                                            )
+                                            ?.focus();
+                                    }}
+                                />
+                            )}
+                            <ExportProjects
+                                filters={filters}
+                                selected={selected}
+                                all={all}
+                                disabled={loading || !total}
+                            />
+                        </>
+                    }
+                    drag={(e, row) => {
+                        e.dataTransfer.setData('application/x-vizzy-project', row.id);
+                        e.dataTransfer.effectAllowed = 'copy';
+                    }}
+                    detail={(row) =>
+                        row.hits?.[0] && (
+                            <button
+                                className="mt-2 block w-full border-l-2 pl-2 text-left text-xs hover:border-foreground"
+                                disabled={loading}
+                                onClick={() => open(row)}
+                            >
+                                <span className="font-medium">
+                                    {row.hits[0].imageText ? 'OCR · ' : ''}
+                                    {row.hits[0].stage} · {row.hits[0].version} ·{' '}
+                                    {row.hits[0].title}
+                                </span>
+                                <span className="mt-1 line-clamp-2 text-muted-foreground">
+                                    <Highlight text={row.hits[0].snippet} term={query.q ?? ''} />
+                                </span>
+                            </button>
+                        )
+                    }
+                    filters={filters}
+                    onFilter={(patch) => set({ ...filters, ...patch })}
+                    onReset={() => set({})}
+                    tags={options.data?.tags ?? []}
+                    owners={options.data?.owners ?? []}
+                    organisations={options.data?.organisations ?? []}
+                    rows={page.data?.items ?? []}
+                    onOpen={open}
+                    selection={{ ids: selected, change: select, all }}
+                    extra={{
+                        heading: 'Internal labels',
+                        render: (row) => <Labels row={row} items={common.items} />
+                    }}
+                    toolbar={
+                        selected.size > 0 && (
+                            <BulkActions
+                                key={dropTarget?.key}
+                                initialCollection={dropTarget?.collection}
+                                all={all}
+                                setAll={setAll}
+                                ids={selected}
+                                change={select}
+                                items={common.items}
+                                total={total}
+                                filters={filters}
+                                finish={() => {
+                                    select(new Set());
+                                    paginate([]);
+                                }}
+                            />
+                        )
+                    }
+                    loading={loading}
+                    previous={stack.length ? () => move(stack.slice(0, -1)) : undefined}
+                    next={next ? () => move([...stack, next]) : undefined}
+                    page={stack.length + 1}
+                />
+            </section>
+            {editor && (
+                <DefinitionDialog {...common} editor={editor} close={() => edit(undefined)} />
+            )}
+            {drawer && (
+                <ProjectDrawer
+                    row={page.data?.items.find((i) => i.id === drawer.id) ?? drawer}
+                    email={email}
+                    admin={admin}
+                    items={common.items}
+                    close={() => open(undefined)}
+                />
+            )}
+        </div>
+    );
+}
+
+function Highlight({ text, term }: { text: string; term: string }) {
+    const word = term.trim();
+    const i = text.toLowerCase().indexOf(word.toLowerCase());
+    if (!word || i < 0) return text;
+    return (
+        <>
+            {text.slice(0, i)}
+            <mark className="rounded-sm bg-amber-200/60 text-foreground dark:bg-amber-600/40">
+                {text.slice(i, i + word.length)}
+            </mark>
+            {text.slice(i + word.length)}
+        </>
     );
 }

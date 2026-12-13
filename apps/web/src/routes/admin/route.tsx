@@ -1,5 +1,7 @@
 import {
     ActivityIcon,
+    SquaresFourIcon,
+    CpuIcon,
     CastleTurretIcon,
     ChartBarIcon,
     GearIcon,
@@ -17,13 +19,13 @@ import {
     createFileRoute,
     Outlet,
     redirect,
-    useLocation,
-    useNavigate,
-    useRouterState
+    useRouterState,
+    useNavigate
 } from '@tanstack/react-router';
-import { AnimatePresence, motion } from 'motion/react';
-import { Suspense, useMemo } from 'react';
+import { Suspense, useLayoutEffect, useRef } from 'react';
 
+import { SkeletonRows, ConnectionStatus } from '~/components/library/AdminFeedback';
+import { AdminMemory, useAdminScroll } from '~/components/library/AdminMemory';
 import { SubHeaderSlotOutlet, SubHeaderSlotProvider } from '~/lib/subHeaderSlot';
 import { $finalizeFirstAdminForCurrentUser } from '~/server/bootstrap.fns';
 
@@ -55,6 +57,7 @@ export const Route = createFileRoute('/admin')({
             const pathname = location.pathname.replace(/\/+$/, '') || '/admin';
             const allowed =
                 pathname === '/admin' ||
+                pathname === '/admin/processing' ||
                 pathname === '/admin/users' ||
                 pathname === '/admin/projects' ||
                 pathname === '/admin/assets' ||
@@ -70,8 +73,10 @@ export const Route = createFileRoute('/admin')({
 });
 
 const ADMIN_NAV = [
+    { to: '/admin', label: 'Overview', icon: SquaresFourIcon },
     { to: '/admin/users', label: 'Users', icon: UsersIcon },
     { to: '/admin/projects', label: 'Projects', icon: FolderIcon },
+    { to: '/admin/processing', label: 'Processing', icon: CpuIcon },
     { to: '/admin/signage', label: 'Signage', icon: SlideshowIcon },
     { to: '/admin/audits', label: 'Audits', icon: ActivityIcon },
     { to: '/admin/walls', label: 'Walls', icon: PanoramaIcon },
@@ -83,175 +88,134 @@ const ADMIN_NAV = [
 
 const OPERATOR_NAV = ADMIN_NAV.filter(
     (tab) =>
+        tab.to === '/admin' ||
+        tab.to === '/admin/processing' ||
         tab.to === '/admin/users' ||
         tab.to === '/admin/projects' ||
         tab.to === '/admin/signage' ||
         tab.to === '/admin/assets'
 );
 
-const TAB_ORDER = {
-    users: 0,
-    projects: 1,
-    signage: 2,
-    audits: 3,
-    walls: 4,
-    devices: 5,
-    assets: 6,
-    config: 7,
-    stats: 8
+const pages = {
+    '': ['Overview', 'Review project health, storage and recent bulk changes.'],
+    processing: ['Processing', 'Track background work, worker availability and search coverage.'],
+    users: ['Users', 'Manage roles, publishing and signage access.'],
+    projects: ['Project library', 'Organise presentations and manage access.'],
+    signage: ['Digital Signage', 'Build timed slide loops and assign them to presentation walls.'],
+    audits: ['Audit Explorer', 'Review activity across projects and resources.'],
+    walls: ['Walls', 'Manage presentation walls, layouts and connected screens.'],
+    devices: ['Devices', 'Review registered devices and their wall assignments.'],
+    assets: ['Public Media Library', 'These assets are available in every project.'],
+    config: ['Configuration', 'Manage installation settings and test email delivery.'],
+    stats: ['Statistics', 'Monitor live connections, server usage and activity.']
 } as const;
-
-type AdminTabKey = keyof typeof TAB_ORDER;
-
-const TAB_SUBHEADERS: Record<AdminTabKey, { title: string; description?: string }> = {
-    users: { title: 'Users' },
-    projects: { title: 'Projects' },
-    signage: {
-        title: 'Digital Signage',
-        description: 'Build timed slide loops and assign them to presentation walls.'
-    },
-    audits: {
-        title: 'Audit Explorer',
-        description: 'Cross-project audit trail with filters for operational investigation.'
-    },
-    walls: { title: 'Walls' },
-    devices: { title: 'Devices' },
-    assets: {
-        title: 'Public Media Library',
-        description: 'Assets uploaded here are visible in every project\u2019s media library.'
-    },
-    config: {
-        title: 'Configuration',
-        description: 'Secrets are encrypted at rest in the config collection.'
-    },
-    stats: { title: 'Stats' }
-};
-
-const slidePanelVariants = {
-    enter: () => ({
-        opacity: 0,
-        filter: 'blur(2px)'
-    }),
-    center: {
-        opacity: 1,
-        filter: 'blur(0px)'
-    },
-    exit: () => ({
-        opacity: 0,
-        filter: 'blur(2px)'
-    })
-};
-
-function getTabFromPath(pathname: string): AdminTabKey {
-    if (pathname.startsWith('/admin/projects')) return 'projects';
-    if (pathname.startsWith('/admin/signage')) return 'signage';
-    if (pathname.startsWith('/admin/audits')) return 'audits';
-    if (pathname.startsWith('/admin/walls')) return 'walls';
-    if (pathname.startsWith('/admin/devices')) return 'devices';
-    if (pathname.startsWith('/admin/assets')) return 'assets';
-    if (pathname.startsWith('/admin/config')) return 'config';
-    if (pathname.startsWith('/admin/stats')) return 'stats';
-    return 'users';
-}
 
 function AdminLayout() {
     const { data: user } = useSuspenseQuery(authQueryOptions());
-    const location = useLocation();
-    const navigate = useNavigate();
-    const nav = useMemo(
-        () =>
-            user?.role === 'admin'
-                ? ADMIN_NAV
-                : user?.role === 'operator'
-                  ? OPERATOR_NAV
-                  : ADMIN_NAV.filter((tab) => tab.to === '/admin/signage'),
-        [user?.role]
-    );
-    const currentTab = getTabFromPath(location.pathname);
-    const resolvedPathname = useRouterState({
-        select: (s) => s.location.pathname
+    const pathname = useRouterState({
+        select: (s) => s.matches.at(-1)?.pathname ?? s.location.pathname
     });
-
+    const navigate = useNavigate();
+    const staff = user?.role === 'admin' || user?.role === 'operator';
+    const nav =
+        user?.role === 'admin'
+            ? ADMIN_NAV
+            : user?.role === 'operator'
+              ? OPERATOR_NAV
+              : ADMIN_NAV.filter((t) => t.to === '/admin/signage');
+    const current =
+        nav.find(
+            (t) => pathname === t.to || (t.to !== '/admin' && pathname.startsWith(t.to + '/'))
+        ) ?? nav[0]!;
+    const [title, description] = pages[current.to.slice('/admin/'.length) as keyof typeof pages];
+    const container = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const active = container.current?.parentElement?.querySelector(
+            '[role=tab][aria-selected=true]'
+        );
+        active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }, [pathname]);
+    useAdminScroll(container, pathname + useRouterState({ select: (s) => s.location.searchStr }));
     return (
-        <SubHeaderSlotProvider>
-            <div className="flex h-full flex-col overflow-hidden pt-14 pb-14">
-                <div className="mx-auto w-full max-w-6xl shrink-0 px-6 pt-4">
-                    <div className="mb-6 flex items-center gap-3">
-                        <CastleTurretIcon size={18} />
-                        <h2 className="text-xl font-semibold">Administration</h2>
-                    </div>
-
-                    <Tabs
-                        value={currentTab}
-                        onValueChange={(value) => {
-                            const tab = nav.find((t) => t.to.split('/').pop() === value);
-                            if (!tab) return;
-                            navigate({ to: tab.to as any });
-                        }}
-                        className="mb-0"
+        <AdminMemory key={user?.email + ':' + user?.role}>
+            <SubHeaderSlotProvider>
+                <div className="flex h-full min-w-0 flex-col overflow-hidden pt-14 pb-14 [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-ring">
+                    <div
+                        className={
+                            staff
+                                ? 'mx-auto w-full max-w-[1392px] shrink-0 px-4 pt-4 sm:px-6'
+                                : 'mx-auto w-full max-w-6xl shrink-0 px-6 pt-4'
+                        }
                     >
-                        <TabsList variant="line">
-                            {nav.map(({ to, label, icon: Icon }) => {
-                                const key = to.split('/').pop() as AdminTabKey;
-                                return (
-                                    <TabsTrigger key={to} value={key}>
+                        <div
+                            className={
+                                staff
+                                    ? 'mb-2 flex items-center gap-3'
+                                    : 'mb-6 flex items-center gap-3'
+                            }
+                        >
+                            <CastleTurretIcon size={18} />
+                            <h2 className="text-xl font-semibold">Administration</h2>
+                        </div>
+                        <Tabs
+                            value={current.to}
+                            onValueChange={(value) => {
+                                const tab = nav.find((t) => t.to === value);
+                                if (tab) void navigate({ to: tab.to });
+                            }}
+                            className="scrollbar-none overflow-x-auto border-b px-0.5 pb-1"
+                        >
+                            <TabsList
+                                variant="line"
+                                aria-label="Administration"
+                                className={staff ? 'w-full min-w-max' : ''}
+                            >
+                                {nav.map(({ to, label, icon: Icon }) => (
+                                    <TabsTrigger key={to} value={to}>
                                         <span className="flex items-center gap-1.5">
                                             <Icon size={14} />
                                             {label}
                                         </span>
                                     </TabsTrigger>
-                                );
-                            })}
-                        </TabsList>
-                    </Tabs>
-
-                    <div className="flex items-start justify-between">
-                        <div>
-                            {/* <h3 className="text-base font-medium">
-                                {TAB_SUBHEADERS[currentTab].title}
-                            </h3> */}
-                            {TAB_SUBHEADERS[currentTab].description && (
-                                <p className="mt-1 text-sm text-muted-foreground">
-                                    {TAB_SUBHEADERS[currentTab].description}
-                                </p>
-                            )}
-                        </div>
-                        <SubHeaderSlotOutlet />
-                    </div>
-                </div>
-
-                <div className="relative mx-auto min-h-0 w-full max-w-6xl flex-1">
-                    <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-linear-to-b from-background to-transparent" />
-                    <div className="h-full scrollbar-none overflow-y-auto px-6 pt-8 pb-6">
-                        <div className="relative grid">
-                            <AnimatePresence mode="sync" initial={false}>
-                                <motion.div
-                                    key={resolvedPathname}
-                                    className="col-start-1 row-start-1 w-full"
-                                    variants={slidePanelVariants}
-                                    initial="enter"
-                                    animate="center"
-                                    exit="exit"
-                                    transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-                                >
-                                    <Suspense
-                                        fallback={
-                                            <div className="space-y-3">
-                                                <div className="h-7 w-40 animate-pulse rounded bg-muted" />
-                                                <div className="h-40 animate-pulse rounded-xl border border-border bg-muted/30" />
-                                                <div className="h-40 animate-pulse rounded-xl border border-border bg-muted/30" />
-                                            </div>
-                                        }
+                                ))}
+                            </TabsList>
+                        </Tabs>
+                        {staff ? (
+                            <div className="flex min-h-20 flex-wrap items-center justify-between gap-3 border-b border-dashed py-3">
+                                <div>
+                                    <h1
+                                        className="text-xl font-semibold tracking-tight"
+                                        aria-live="polite"
                                     >
-                                        <Outlet />
-                                    </Suspense>
-                                </motion.div>
-                            </AnimatePresence>
-                        </div>
+                                        {title}
+                                    </h1>
+                                    <p className="mt-1 hidden text-[13px] text-muted-foreground sm:block">
+                                        {description}
+                                    </p>
+                                </div>
+                                <SubHeaderSlotOutlet />
+                            </div>
+                        ) : (
+                            <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+                        )}
                     </div>
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-linear-to-t from-background to-transparent" />
+                    <div
+                        ref={container}
+                        data-admin-content=""
+                        data-scroll-restoration-id={pathname}
+                        className={
+                            staff
+                                ? 'mx-auto min-h-0 w-full max-w-[1392px] flex-1 scrollbar-none overflow-y-auto px-4 py-5 sm:px-6'
+                                : 'mx-auto min-h-0 w-full max-w-6xl flex-1 overflow-y-auto px-6 py-8'
+                        }
+                    >
+                        <ConnectionStatus />
+                        <Suspense fallback={<SkeletonRows />}>
+                            <Outlet />
+                        </Suspense>
+                    </div>
                 </div>
-            </div>
-        </SubHeaderSlotProvider>
+            </SubHeaderSlotProvider>
+        </AdminMemory>
     );
 }

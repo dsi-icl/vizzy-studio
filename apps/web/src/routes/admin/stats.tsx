@@ -1,13 +1,13 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { motion } from 'motion/react';
-import { useEffect, useMemo, useState } from 'react';
+import { Link, createFileRoute } from '@tanstack/react-router';
+import { useMemo, useState } from 'react';
 
+import { Notice } from '~/components/library/AdminFeedback';
 import { adminStatsQueryOptions } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/stats')({
     loader: ({ context }) => {
-        context.queryClient.ensureQueryData(adminStatsQueryOptions());
+        return context.queryClient.ensureQueryData(adminStatsQueryOptions());
     },
     component: AdminStats,
     head: () => ({
@@ -17,8 +17,8 @@ export const Route = createFileRoute('/admin/stats')({
 
 function StatCard({ label, value }: { label: string; value: string | number }) {
     return (
-        <div className="rounded-lg border border-border bg-card p-4">
-            <div className="text-2xl font-bold tabular-nums">{value}</div>
+        <div className="rounded-lg border border-border bg-muted/20 p-4">
+            <div className="text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
             <div className="mt-1 text-sm text-muted-foreground">{label}</div>
         </div>
     );
@@ -66,15 +66,13 @@ function MiniChart({
                     strokeLinejoin="round"
                     opacity={0.15}
                 />
-                <motion.polyline
+                <polyline
                     points={path}
                     fill="none"
                     stroke={color}
                     strokeWidth="2.5"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    animate={{ points: path }}
-                    transition={{ duration: 0.4, ease: 'easeOut' }}
                 />
             </svg>
         </div>
@@ -82,7 +80,12 @@ function MiniChart({
 }
 
 function AdminStats() {
-    const { data: stats } = useSuspenseQuery({
+    const {
+        data: stats,
+        dataUpdatedAt,
+        isRefetchError,
+        refetch
+    } = useSuspenseQuery({
         ...adminStatsQueryOptions(),
         refetchInterval: 2000
     });
@@ -97,9 +100,9 @@ function AdminStats() {
         }>
     >([]);
 
-    useEffect(() => {
+    if (history.at(-1)?.ts !== dataUpdatedAt) {
         setHistory((prev) => {
-            const now = Date.now();
+            const now = dataUpdatedAt;
             const minuteAgo = now - 60_000;
             const next = [
                 ...prev.filter((point) => point.ts >= minuteAgo),
@@ -114,7 +117,7 @@ function AdminStats() {
             ];
             return next;
         });
-    }, [stats]);
+    }
 
     const uptimeMins = Math.floor(stats.uptime / 60);
     const uptimeHours = Math.floor(uptimeMins / 60);
@@ -127,7 +130,23 @@ function AdminStats() {
     const outPoints = useMemo(() => history.map((h) => h.outgoingPerSec), [history]);
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-6 [&>h2]:font-mono [&>h2]:text-xs [&>h2]:tracking-widest">
+            {isRefetchError && (
+                <Notice state="delayed" retry={() => void refetch()}>
+                    Showing the last successful system sample.
+                </Notice>
+            )}
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+                <span className="mr-auto text-muted-foreground">
+                    Live system metrics · Every 2 seconds
+                </span>
+                <Link className="hover:underline" to="/admin/processing">
+                    Processing ↗
+                </Link>
+                <Link className="hover:underline" to="/admin/audits">
+                    Audit explorer ↗
+                </Link>
+            </div>
             <h2 className="mb-2 text-sm font-medium tracking-wider text-muted-foreground uppercase">
                 Database
             </h2>

@@ -1,5 +1,4 @@
-import { copyFile, open, stat, unlink } from 'node:fs/promises';
-import { hostname } from 'node:os';
+import { copyFile, open, unlink } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
 import { env } from '@repo/env';
@@ -13,16 +12,19 @@ import {
     SUPPORTED_IMAGE_EXTS,
     SUPPORTED_VIDEO_EXTS
 } from '~/lib/assetMime';
-import { publishAsset, objectStore } from '~/lib/assetStorage';
+import { publishAsset, objectStore, videoKey, assetReader } from '~/lib/assetStorage';
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
 import { readImageTileUploadSettings } from '~/lib/jobs/imageTileRuntime';
+import { mediaPool, videoInput } from '~/lib/jobs/mediaPool';
 import { finalizeImageTileUpload, findAcceptedImageTileUpload, enqueueJob } from '~/lib/jobs/repo';
 import { jobSignalBus } from '~/lib/jobs/signalBus';
 import { readImageUploadPolicy, inspectNewImageUpload } from '~/lib/serverAssetUtils';
-import { UPLOAD_DIR, TMP_DIR, ASSET_DIR } from '~/lib/serverVariables';
+import { UPLOAD_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { validateUploadToken } from '~/lib/uploadTokens';
 import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
 import { dbCol } from '~/server/collections';
+import { ocrSource } from '~/server/imageTextPolicy';
+import { assetStamp } from '~/server/librarySearch';
 import {
     buildRateLimitSubjectKey,
     checkRateLimit,
@@ -32,7 +34,6 @@ import {
 const STRICT_BLOCKING = !['0', 'false', 'off', 'no'].includes(
     (process.env.STRICT_BLOCKING || 'true').toLowerCase()
 );
-const LOCAL_NODE_ID = hostname();
 
 type DetectedType = 'image' | 'video' | 'woff2' | null;
 
@@ -267,7 +268,7 @@ const tusServer = new Server({
                     await copyFile(tusFilePath, finalPath);
                     await publishAsset(assetFilename, finalPath);
                     const imageJobId = await enqueueJob({
-                        nodeId: LOCAL_NODE_ID,
+                        nodeId: await mediaPool(),
                         type: 'process_image_asset',
                         payload: {
                             uploadId: upload.id,
@@ -290,20 +291,23 @@ const tusServer = new Server({
             } else if (isVideo) {
                 // ── Video: transcode + generate preview ──
                 assetFilename = `${upload.id}.mp4`;
-                const rawPath = join(TMP_DIR, `${upload.id}_raw${ext}`);
+                const rawPath = await videoInput(`${upload.id}_raw${ext}`);
                 previewFilename = `${upload.id}.jpg`;
 
-                await copyFile(tusFilePath, rawPath);
+                const store = objectStore();
+                if (store) await store.file(videoKey(upload.id + '_raw' + ext), tusFilePath);
+                else await copyFile(tusFilePath, rawPath);
 
                 const videoJobId = await enqueueJob({
-                    nodeId: LOCAL_NODE_ID,
+                    nodeId: await mediaPool(),
                     type: 'process_video_asset',
                     payload: {
                         uploadId: upload.id,
                         sourceFilename: `${upload.id}_raw${ext}`,
                         sourceExt: ext,
                         duration,
-                        numericId
+                        numericId,
+                        pooled: true
                     }
                 });
                 if (STRICT_BLOCKING) {
@@ -335,9 +339,7 @@ const tusServer = new Server({
             // ── Create asset record in DB ──
             if (assetFilename) {
                 const fileSize =
-                    (await stat(join(ASSET_DIR, assetFilename)).catch(() => null))?.size ??
-                    upload.size ??
-                    0;
+                    (await assetReader(ASSET_DIR).size(assetFilename)) ?? upload.size ?? 0;
 
                 const isPublicAsset = projectId === PUBLIC_ASSET_PROJECT_ID;
                 const created =
@@ -354,6 +356,20 @@ const tusServer = new Server({
                         public: isPublicAsset,
                         createdBy: userEmail
                     }));
+                // Standard images have a local original and a persisted ID here in
+                // both STRICT_BLOCKING modes. Never join the OCR job to upload success.
+                if (isImage && !tiledAsset && ocrSource(created)) {
+                    void enqueueJob({
+                        type: 'recognize_image_text',
+                        nodeId: await mediaPool(),
+                        payload: { assetId: created.id },
+                        maxAttempts: 3,
+                        sourceVersion: assetStamp({
+                            ...created,
+                            _version: dbCol.assets.currentVersion
+                        })
+                    }).catch(() => console.warn('[OCR] Could not queue asset', created.id));
+                }
                 await logAuditSuccess({
                     action: 'UPLOAD_FINALIZED',
                     actorId: userEmail,

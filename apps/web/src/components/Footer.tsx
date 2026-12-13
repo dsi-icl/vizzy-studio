@@ -7,6 +7,9 @@ import { useMemo } from 'react';
 import { buildInfo } from '~/lib/buildInfo';
 
 export function Footer() {
+    const admin = useLocation({
+        select: ({ pathname }) => pathname === '/admin' || pathname.startsWith('/admin/')
+    });
     const searchStr = useLocation({
         select: (location) => location.searchStr
     });
@@ -19,8 +22,17 @@ export function Footer() {
     if (mountLocation === 'gallery' || mountLocation === 'wall') return null;
 
     return (
-        <footer className="absolute bottom-0 left-0 flex w-full items-center justify-between gap-2 p-4 text-sm text-accent">
-            <span title="By Florian Guitton" className="grow">
+        <footer
+            className={
+                admin
+                    ? 'absolute bottom-0 left-0 flex h-14 w-full items-center justify-between gap-3 border-t bg-background px-4 text-xs text-muted-foreground'
+                    : 'absolute bottom-0 left-0 flex w-full items-center justify-between gap-2 p-4 text-sm text-accent'
+            }
+        >
+            <span
+                title="By Florian Guitton"
+                className={admin ? 'min-w-0 grow overflow-x-auto py-2 whitespace-nowrap' : 'grow'}
+            >
                 © 2026 Data Science Imperial{' · '}Built with{' '}
                 <a
                     className="underline"
