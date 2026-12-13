@@ -1,5 +1,7 @@
 import type { Peer } from 'crossws';
 
+import { releaseCanvasHistory } from '~/server/yjs/canvas';
+
 import { cancelWallUnbindGrace } from './busState.binding';
 import { cancelScopeCleanup, scheduleScopeCleanup } from './busState.persistence';
 import {
@@ -69,6 +71,7 @@ export function unregisterPeer(peerId: string): PeerMeta | null {
     if (!entry) return null;
 
     const { meta } = entry;
+    if (meta.specimen === 'editor') releaseCanvasHistory(meta.scope);
     switch (meta.specimen) {
         case 'editor':
             if (meta.scope) {

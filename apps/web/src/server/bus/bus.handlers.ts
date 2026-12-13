@@ -50,10 +50,12 @@ import {
     recordProjectColour
 } from '~/lib/busState.projectContext';
 import { wallRevisions } from '~/lib/busState.state';
+import { changedFields, patchLayer } from '~/lib/canvasFields';
 import { preserveImageDeepZoom } from '~/lib/mediaUtils';
 import { validatePortalToken } from '~/lib/portalTokens';
 import { markScopeDirty } from '~/lib/scopePersistence';
 import { canBindWall } from '~/lib/signageAccess';
+import { LayerSchema } from '~/lib/types';
 import {
     GSMessageSchema,
     HelloSchema,
@@ -66,6 +68,8 @@ import { getCluster } from '~/server/cluster/access';
 import { ensureDeviceByPublicKey } from '~/server/devices';
 import { resolveAuthContextFromRequest } from '~/server/requestAuthContext';
 
+import { canvasFor, storeLayer, projectCanvas } from '../yjs/canvasBridge';
+import { flushPeers } from '../yjs/canvasSave';
 import { editorProjectPermissions, enforceWsRateLimit } from './bus.authz';
 import {
     clearPendingBindOverride,
@@ -99,7 +103,6 @@ import {
     relayControllerTransientLayer
 } from './bus.transientLayers';
 import { classifyCreation, forgetCreation } from './layerCreation';
-import { forgetTransforms, recordTransform, replayTransform } from './transformHistory';
 
 export interface HandlerCtx {
     entry: PeerEntry;
@@ -186,7 +189,7 @@ handlers.set('clear_stage', ({ entry, scopeId }) => {
             clearPlaybackCommand(scopeId, numericId);
         }
         forgetCreation(scope.layers);
-        forgetTransforms(scope.layers);
+        canvasFor(scope)?.replace([]);
         scope.layers.clear();
         markScopeDirty(scope);
     }
@@ -196,7 +199,7 @@ handlers.set('clear_stage', ({ entry, scopeId }) => {
     invalidateHydrateCache(scopeId);
     const clearPayload = { type: 'hydrate', layers: [] } satisfies GSMessage;
     broadcastToScope(scopeId, clearPayload, entry);
-    relayScope(scopeId, JSON.stringify(clearPayload));
+    if (!scope || !canvasFor(scope)) relayScope(scopeId, JSON.stringify(clearPayload));
     broadcastToControllersByScopeRaw(scopeId, JSON.stringify(clearPayload));
 });
 
@@ -213,21 +216,13 @@ handlers.set('transform_history', ({ entry, data, scopeId }) => {
         return;
     const scope = scopedState.get(editor.scopeId);
     if (!scope) return;
-    const layer = replayTransform(editor, scope.layers, data.direction);
+    const layer = canvasFor(scope)?.replay(editor, data.direction) ?? 'empty';
     if (typeof layer === 'string') {
         sendJSON(entry.peer, { type: 'transform_history_notice', reason: layer });
         return;
     }
     markScopeDirty(scope);
-    invalidateHydrateCache(editor.scopeId);
-    const payload = JSON.stringify({
-        type: 'upsert_layer',
-        origin: 'editor:transform_' + data.direction,
-        layer
-    } satisfies GSMessage);
-    broadcastToScopeRaw(editor.scopeId, payload);
-    broadcastToControllersByScopeRaw(editor.scopeId, payload);
-    relayScope(editor.scopeId, payload);
+    projectCanvas(scope, editor.scopeId, 'editor:transform_' + data.direction);
 });
 
 handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
@@ -283,6 +278,31 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                         return;
                     }
                 }
+                const current = scope.layers.get(numericId);
+                if (!createRequestId && Array.isArray(data.fields)) {
+                    if (!current || current.type !== layer.type) {
+                        entry.peer.send(getEditorHydratePayload(scopeId));
+                        return;
+                    }
+                    const result = LayerSchema.safeParse(patchLayer(current, layer, data.fields));
+                    if (!result.success) {
+                        entry.peer.send(getEditorHydratePayload(scopeId));
+                        return;
+                    }
+                    const corrected = changedFields(layer, result.data).length > 0;
+                    layer = result.data;
+                    if (corrected)
+                        sendJSON(entry.peer, {
+                            type: 'upsert_layer',
+                            origin: 'editor:canvas_sync',
+                            layer
+                        });
+                    relayPayload = JSON.stringify({
+                        type: 'upsert_layer',
+                        origin: data.origin,
+                        layer
+                    });
+                }
                 const resourceLayer = preserveImageDeepZoom(
                     scope.layers.get(layer.numericId),
                     layer
@@ -311,27 +331,30 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                     }
                 }
                 const isNewLayer = !scope.layers.has(layer.numericId);
-                if (
-                    entry.meta.specimen === 'editor' &&
-                    entry.meta.scope &&
-                    !createRequestId &&
-                    [
-                        'editor:keyboard_arrow',
-                        'editor:handle_transform_end',
-                        'editor:parameters'
-                    ].includes(data.origin)
-                ) {
-                    recordTransform(entry.meta.scope, scope.layers, layer);
-                }
-                scope.layers.set(layer.numericId, layer);
+                storeLayer(
+                    scope,
+                    layer,
+                    entry.meta.specimen === 'editor' ? entry.meta.scope : undefined
+                );
                 markScopeDirty(scope);
                 invalidateHydrateCache(scopeId);
-                // A new layer exists only in memory until the 30s autosave tick.
-                // Anything reading it from the commit — the Yjs text session
-                // does — would fail for that whole window, so make it durable
-                // now. Updates to an existing layer can wait for the tick.
+                // Persist additions immediately so rich text can open before the next checkpoint.
+
                 if (isNewLayer) {
+                    const canvas = canvasFor(scope);
+                    const identity = canvas?.identity(numericId);
                     persistScopeNow(scopeId, 'Layer added', (result) => {
+                        if (canvas && canvas.identity(numericId) !== identity) {
+                            if (createRequestId)
+                                sendJSON(entry.peer, {
+                                    type: 'layer_create_response',
+                                    createRequestId,
+                                    numericId,
+                                    success: false,
+                                    error: 'The layer ID changed during creation. Reload and retry.'
+                                });
+                            return;
+                        }
                         if (!createRequestId) return;
                         sendJSON(entry.peer, {
                             type: 'layer_create_response',
@@ -358,7 +381,7 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
         }
         broadcastToScopeRaw(scopeId, relayPayload, entry);
         broadcastToControllersByScopeRaw(scopeId, relayPayload);
-        relayScope(scopeId, relayPayload);
+        if (!scope || !canvasFor(scope)) relayScope(scopeId, relayPayload);
     }
 });
 
@@ -379,7 +402,10 @@ handlers.set('delete_layer', ({ entry, data, scopeId, rawText }) => {
                 data.numericId
             );
         } else {
-            forgetTransforms(scope.layers, data.numericId);
+            canvasFor(scope)?.remove(
+                data.numericId,
+                entry.meta.specimen === 'editor' ? entry.meta.scope : undefined
+            );
             deletedPersistentLayer = scope.layers.delete(data.numericId);
             if (deletedPersistentLayer) {
                 forgetCreation(scope.layers, data.numericId);
@@ -407,7 +433,7 @@ handlers.set('delete_layer', ({ entry, data, scopeId, rawText }) => {
     } else {
         broadcastToScopeRaw(scopeId, rawText, entry);
         broadcastToControllersByScopeRaw(scopeId, rawText);
-        relayScope(scopeId, rawText);
+        if (!scope || !canvasFor(scope)) relayScope(scopeId, rawText);
     }
 });
 
@@ -421,7 +447,7 @@ handlers.set('seed_scope', ({ entry, data, scopeId }) => {
     );
     // Replace membership wholesale while preserving known image resource metadata.
     forgetCreation(scope.layers);
-    forgetTransforms(scope.layers);
+    canvasFor(scope)?.replace(layers);
     scope.layers.clear();
     for (const layer of layers) {
         if (typeof layer?.numericId === 'number') {
@@ -436,7 +462,7 @@ handlers.set('seed_scope', ({ entry, data, scopeId }) => {
 
     const seed = JSON.stringify({ type: 'hydrate', layers: Array.from(scope.layers.values()) });
     broadcastToControllersByScopeRaw(scopeId, seed);
-    relayScope(scopeId, seed);
+    if (!scope || !canvasFor(scope)) relayScope(scopeId, seed);
     // Cascade hydrate to all bound walls
     for (const [wallId, boundScope] of wallBindings) {
         if (boundScope === scopeId) {
@@ -457,7 +483,18 @@ handlers.set('update_slides', ({ entry, data }) => {
     if (!commitId || !Array.isArray(slides)) return;
 
     // Persist metadata to DB (no layer changes)
-    persistSlideMetadata(commitId, slides, data.createSlideIds ?? data.createSlideId).then((ok) => {
+    let canonical = slides,
+        revision = 0;
+    persistSlideMetadata(
+        commitId,
+        slides,
+        data.createSlideIds ?? data.createSlideId,
+        data.intent,
+        (list, r) => {
+            canonical = list;
+            revision = r;
+        }
+    ).then((ok) => {
         if (data.requestId)
             sendJSON(entry.peer, {
                 type: 'slide_update_response',
@@ -470,8 +507,13 @@ handlers.set('update_slides', ({ entry, data }) => {
         }
 
         // Broadcast slides_updated to all editors + controllers on this commit
-        const payload = JSON.stringify({ type: 'slides_updated', commitId, slides });
-        broadcastToEditorsByCommit(commitId, payload, entry);
+        const payload = JSON.stringify({
+            type: 'slides_updated',
+            commitId,
+            slides: canonical,
+            revision
+        });
+        broadcastToEditorsByCommit(commitId, payload);
         notifyControllersByCommit(commitId, payload);
         getCluster()?.relay({ kind: 'slides', commitId, payload });
     });
@@ -545,12 +587,26 @@ handlers.set('stage_save', ({ entry, data, scopeId }) => {
     const capturedScopeId = scopeId;
     const capturedEntry = entry;
 
-    saveScope(
-        capturedScopeId,
-        data.message,
-        data.isAutoSave ?? false,
-        capturedEntry.meta.authContext?.user?.email ?? null
-    ).then((result) => {
+    const scope = scopedState.get(capturedScopeId);
+    async function capture() {
+        if (
+            !scope ||
+            (!data.isAutoSave && !(await flushPeers(scope.commitId))) ||
+            scopedState.get(capturedScopeId) !== scope
+        )
+            return {
+                success: false,
+                commitId: undefined,
+                error: 'Could not confirm changes on all gateways. Retry the save.'
+            };
+        return saveScope(
+            capturedScopeId,
+            data.message,
+            data.isAutoSave ?? false,
+            capturedEntry.meta.authContext?.user?.email ?? null
+        );
+    }
+    void capture().then((result) => {
         const response: GSMessage = {
             type: 'stage_save_response',
             requestId: data.requestId,

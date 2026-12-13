@@ -311,6 +311,7 @@ async function parent() {
         await testDb.collection('commits').insertOne({
             _id: new ObjectId(commitId),
             _version: 3,
+            isMutableHead: true,
             projectId,
             stageId: 'main',
             content: {

@@ -143,7 +143,7 @@ export async function registerEditorPeer(
     editorProjectPermissions.set(peer.id, {
         projectId: scopeInput.projectId,
         canView,
-        canEdit
+        canEdit: canEdit && commit?.isMutableHead === true
     });
 
     const scopeId = internScope(scopeInput.projectId, scopeInput.commitId, scopeInput.slideId);
@@ -600,7 +600,12 @@ export async function recomputePeerAuthContexts(
             editorProjectPermissions.set(entry.peer.id, {
                 projectId: scopeProjectId,
                 canView,
-                canEdit
+                canEdit:
+                    canEdit &&
+                    entry.meta.specimen === 'editor' &&
+                    !!entry.meta.scope &&
+                    (await dbCol.commits.findById(entry.meta.scope.commitId))?.isMutableHead ===
+                        true
             });
         }
         if (user.email !== currentEmail || user.role !== currentRole) {

@@ -1,6 +1,7 @@
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
 
 import { dbCol } from '~/server/collections';
+import { releaseCanvasHistory } from '~/server/yjs/canvas';
 
 import { cancelScopeCleanup, scheduleScopeCleanup } from './busState.persistence';
 import {
@@ -194,6 +195,7 @@ export function setEditorScope(
 ) {
     if (entry.meta.specimen !== 'editor') return;
 
+    releaseCanvasHistory(entry.meta.scope);
     const previousScopeId = entry.meta.scope?.scopeId;
     if (previousScopeId !== undefined) {
         removeFromIndex(editorsByScope, previousScopeId, entry);

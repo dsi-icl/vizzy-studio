@@ -10,6 +10,22 @@ const address = z.object({
 });
 
 export const relaySchema = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('canvas_flush'), commitId: z.string(), request: z.string() }),
+    z.object({ kind: z.literal('canvas_flushed'), request: z.string(), ok: z.boolean() }),
+    z.object({
+        kind: z.literal('canvas_request'),
+        projectId: z.string(),
+        commitId: z.string(),
+        slideId: z.string()
+    }),
+    z.object({
+        kind: z.literal('canvas'),
+        projectId: z.string(),
+        commitId: z.string(),
+        slideId: z.string(),
+        bytes: z.string(),
+        snapshot: z.boolean()
+    }),
     z.object({
         kind: z.literal('yjs'),
         name: z.string(),
