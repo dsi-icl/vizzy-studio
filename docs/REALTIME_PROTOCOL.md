@@ -220,3 +220,12 @@ Lifecycle:
 2. Keep binary opcode semantics stable once deployed.
 3. If behavior changes, update this document and `docs/BUS_PIPING.md` together.
 4. Validate protocol changes against `GSMessageSchema` and `HelloSchema` in the same PR.
+
+## Presentation collaboration (mesh protocol 5)
+
+The existing editor bus terminates at the gateway. Zustand sends the changed fields on layer upserts. Each gateway holds a Yjs document for each loaded mutable slide, keyed by project, commit and slide. The gateway projects the result to existing layer messages. Screens and controllers keep their current protocol. Binary motion remains a preview. Playback uses its own clock, including during screen recovery.
+
+- **9A** Schema 1 seeds legacy layers in deterministic order. Numeric IDs still address binary packets. The identity map distinguishes replacements for undo. A compressed update and layer fingerprint live on the mutable commit. Embedded checkpoints share MongoDB's document size limit with slide data. Measure headroom on large projects.
+- **9B** The editor sends field intent through upsert_layer. Config properties merge separately. Composite resources are atomic. Concurrent writes to one field resolve through Yjs ordering. The transform_history command now handles canvas edits and checks the affected values before undo or redo. Rich text retains its own Yjs session.
+- **9C** The canvas_request and canvas messages synchronize peers directly. Reconnection exchanges state. Revision polling repairs missed updates. Wall rendering and controller overlays remain independent of the editor's connection. A browser draft survives a temporary disconnect on the same slide in the same tab. There is no durable offline browser repository.
+- **9D** The canvas_flush and canvas_flushed messages coordinate manual saves. Immutable snapshots contain ordinary layers. The private slide index records names and order. Membership follows the latest working copy. The existing workspace release API pins a saved stage revision explicitly. A fork receives fresh collaboration history and requires a new pin to publish changed code.
