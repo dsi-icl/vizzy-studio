@@ -1,6 +1,6 @@
 # Mixing designed and programmable slides
 
-**Phase 10 proposal · awaiting design review.** The [staging guide](WORKSPACE_STAGING.md) describes the shipped workflow. [Open limitations](PRESENTATION_LIMITATIONS.md) tracks the gaps.
+**Phase 10 proposal.** See the [decision record](PHASE_10_DECISIONS.md) for approved scope and unresolved choices. The [staging guide](WORKSPACE_STAGING.md) describes the shipped workflow. [Open limitations](PRESENTATION_LIMITATIONS.md) tracks the gaps.
 
 ## One running order per stage
 
@@ -13,7 +13,7 @@ Studio owns the ordered list of slide instances. The workspace supplies reusable
 | 3        | Discussion    | None               | Video and captions                 |
 | 4        | Closing view  | Globe              | Closing message                    |
 
-Slides 2 and 4 have different slide IDs and overlays. By default each has independent local view state. Both resolve to the same compiled Globe program in a release. A correction to the shared source affects both on the next release. Removing slide 2 leaves the source and slide 4 intact.
+Slides 2 and 4 have different slide IDs and overlays. Under the proposed lifecycle, the intervening video ends the first Globe instance. Both resolve to the same compiled Globe program in a release. A correction to the shared source affects both on the next release. Removing slide 2 leaves the source and slide 4 intact.
 
 ## Authoring interactions
 
@@ -22,7 +22,7 @@ Slides 2 and 4 have different slide IDs and overlays. By default each has indepe
 - **Insert element** adds a movable, resizable program anywhere in the layer stack. Multiple independent instances are allowed. Authors who want a draggable visualization use an element.
 - **Duplicate** copies the reference and overlays into a new slide instance. **Rename slide** changes only its title. **Delete slide** removes only the placement. Show reverse references across stages before renaming or deleting a source entry.
 - **Preview stage** renders a particular canvas snapshot and build together, including controller selection. Show the source revision and stale-build indicator. Preview cannot acquire production leases, dispatch live commands or start schedules. Show unavailable data explicitly.
-- **Code** groups screens with their controllers and shows where each is used. Unplaced screens remain available. Project overlays, backend processes and schedules appear separately in the release review because they can affect a stage without a slide placement.
+- **Code** lists screens and the project controller and shows where each is used. Unplaced screens remain available. Project overlays, backend processes and schedules appear separately in the release review because they can affect a stage without a slide placement.
 
 ## Data and runtime contract
 
@@ -30,22 +30,21 @@ Keep the existing slide ID, title, order and layers. Add one optional typed fiel
 
 Store the optional binding in the stage’s collaborative slide index keyed by slide ID. Apply changes as explicit attach, replace or detach operations with the expected prior binding. An older client omitting the field must preserve it. Reject concurrent replacements with a visible conflict. Preserve the field through metadata writes, hydration, checkpoints, copy, branch and immutable snapshots. Deletion wins over a delayed attach. Keep canvas history separate until there is an explicit undo design for slide-level commands.
 
-Project a single full-stage surface below the layer stack. Render the existing project screen overlay in its separate role. Resolve the active slide’s controller by binding name, then the project controller, then the standard controls. An element never selects the slide controller. Expose the slide instance ID to the SDK and use it to distinguish local state on repeat placements. Keep shared data subscriptions in the existing wall backend. A slide change must not start a second feed. Dispose of the outgoing view and its subscriptions when its background instance changes.
+Project a single full-stage surface below the layer stack. Render the existing project screen overlay in its separate role. Send the project controller slide events and per-placement parameters. Use standard controls when there is no project controller. An element never changes the controller. Expose the slide instance ID to the SDK and use it to distinguish local state on repeat placements. Keep shared data subscriptions in the existing wall backend. A slide change must not start a second feed. Dispose of the outgoing view and its subscriptions when its background instance changes.
 
-**Migration.** Read old slides unchanged. Offer conversion of one visible, untransformed, stage-sized, bottommost `vizzy:slide/…` layer after checking the layout and entry. Atomically replace that layer with the binding. Require an author to resolve multiple, hidden, transformed or interleaved legacy layers before conversion. Preserve the old renderer for historical snapshots and pinned releases. Never rewrite Git history. For Git renames, flag unresolved references and offer explicit relinking by stage. Never guess by a similar filename.
+**Compatibility.** Leave experimental web layers unchanged. No automatic migration is planned. Never rewrite Git history. For Git renames, flag unresolved references and offer explicit relinking by stage. Never guess by a similar filename.
 
 ## Continuous backgrounds across slides
 
-**Proposed for Phase 10.** In **Slide settings → Background**, choose **Continue previous background** to reuse a program already on the stage. Show a linked strip across the thumbnails, the program name and an optional cue for each slide. **Start fresh** breaks the link. Ordinary duplication creates an independent instance. Offer **Duplicate and continue** for storytelling.
+**Open design choice.** The proposed default keeps the current background running when the next destination uses the same program. Studio could show **Restart on entry** for independent views. A linked strip would indicate continuity. TypeScript declarations generate Studio controls for each placement. Supply the resulting values and an optional cue on slide entry.
 
 For example, start Globe on a world view, move to London on the second slide and show a live data layer on the third. The author changes text and images independently on each slide. The same globe keeps its camera, GPU resources and local interaction state while the SDK receives the new destination. Jumping directly to London must work without visiting the world view first.
 
 ### Identity and lifetime
 
-- Studio assigns a stable optional `instanceId` to the linked placements in the stage index and stores an optional per-slide `cue` such as `london` in each binding. Linking the first pair assigns the same ID to both in one guarded operation. A missing ID means a private instance keyed by slide ID. No file changes are needed.
-- Validate that an instance ID maps to one entry within a stage revision. Reordering never silently links a slide to a new neighbor. Warn when a reorder splits a group. An author can unlink a slide without affecting the others.
-- Compare the outgoing and incoming placements on actual navigation, including jumps, reverse navigation and loops. Within the same wall launch and pinned release, keep the frame mounted on each screen when both entry and instance match. Replace only the foreground. Never mount the same background twice for a crossfade. Keep controller selection tied to the active slide.
-- Leaving the group, entering a plain slide, stopping the launch or switching release disposes the instance. Returning later mounts it fresh. A temporary transition mask or reconnect to the same launch does not itself end the group. A browser restart loses local state. Preview has its own isolated lifetime.
+- Reuse the stable program entry within a launch unless the destination requests a restart. No explicit group IDs are required for this proposal. Re-evaluate continuity on navigation after reordering.
+- Compare the outgoing and incoming placements on actual navigation, including jumps, reverse navigation and loops. Within the same wall launch and pinned release, keep the frame mounted on each screen when the entry matches and restart is off. Replace only the foreground. Never mount the same background twice for a crossfade. Keep controller selection tied to the active slide.
+- Changing programs, entering a plain slide, stopping the launch or switching release disposes the instance. Returning later mounts it fresh. A temporary transition mask or reconnect to the same launch does not itself end the group. A browser restart loses local state. Preview has its own isolated lifetime.
 
 ### Proposed SDK contract
 
@@ -65,25 +64,27 @@ Each screen receives the event independently. A 64-screen wall can run 64 visual
 
 ### Release and acceptance
 
-Freeze instance IDs and cues with the presentation snapshot. Changing a cue or a link can reuse the verified build. Changing program code requires a new build. Preview the exact group transitions before pinning. A new launch starts from its current slide even on rollback. Never carry guest memory across releases.
+Freeze placement parameters, restart choices and cues with the presentation snapshot. Changing a cue or a restart choice can reuse the verified build. Changing program code requires a new build. Preview the exact group transitions before pinning. A new launch starts from its current slide even on rollback. Never carry guest memory across releases.
 
-Test forward, backward, direct entry, rapid skipping, repeated hydration, reconnect, late screen join and an interrupted animation. Assert a single mount per linked run, fresh state for unlinked duplicates, correct foreground changes and disposal across a plain slide or release switch. Verify multiple screens produce a single logical backend action.
+Test forward, backward, direct entry, rapid skipping, repeated hydration, reconnect, late screen join and an interrupted animation. Assert a single mount per linked run, fresh state on explicit restart, correct foreground changes and disposal across a plain slide or release switch. Verify multiple screens produce a single logical backend action.
 
 ## Release lifecycle
 
 **A release pairs one immutable stage revision with at most one workspace build.** A stage can reuse a build across many slides. A release never follows the latest draft or Git branch. Keep the existing separate revision histories and workspace release collection.
 
+Studio presents one action with step-by-step progress and retry feedback. Offer an isolated unpublished preview on a selected wall before publishing.
+
 1. **Review.** Capture the expected stage content revision, immutable source commit, configuration version and preview artifact digest. List referenced slides and elements, controllers, project overlay, backend, tasks and approved feeds. Flag uncommitted source edits. For an ordinary canvas with no selected project code, retain one-click **Save and publish** without requiring a workspace build.
-2. **Validate.** Resolve every referenced entry with the correct kind against the exact compiled bundle, including legacy references. A missing optional controller uses the fallback. A missing screen or element blocks publication and identifies every affected slide. Include project-only programs explicitly even when the canvas has no code references. Do not silently enable schedules simply because a file exists. The first version should require accepting the entire bundle or cancelling.
+2. **Validate.** Resolve every referenced entry with the correct kind against the exact compiled bundle, including legacy references. An absent project controller uses standard controls. A missing screen or element blocks publication and identifies every affected slide. Include project-only programs explicitly even when the canvas has no code references. Do not silently enable schedules simply because a file exists. The first version should require accepting the entire bundle or cancelling.
 3. **Freeze.** Flush known gateways, reread HEAD and check the reviewed revision. If content changed, show what changed and request review again. Save the immutable presentation revision. Reuse an existing saved revision only when it matches the review and is eligible for pinning.
 4. **Pin.** Recheck authorization, source, settings and digest on the server. Bind the saved stage revision permanently to the verified artifact. Reuse an identical pin on retry. A different artifact requires a new stage revision even for a code-only change. A layout-only change can reuse a verified build with a new pin.
 5. **Publish.** Compare the expected previous published revision and verify the pin before changing the stage pointer. Enforce this on every publish path, including shortcuts. Serialize pinning and publication for the revision. A failed build, flush, pin or publish leaves the previous release live. Record the last successful step so retry can resume from the saved revision. Never silently fall back to a canvas-only release.
-6. **Launch.** New gallery launches use the published revision. Keep a running wall on its bound revision until explicit relaunch or rebind. The publication pointer determines scheduled work, while the wall binding determines the running backend. Warn authors if an older wall still depends on outputs from a superseded schedule.
-7. **Roll back or branch.** Republish an earlier verified revision and rebind affected walls to restore both assets and code. This does not undo external effects or rewind live data. For editing, fork the slide snapshot and offer the pinned source commit as the starting point on a separate branch. Never reset a shared draft. The fork starts with clean collaboration history and needs its own release.
+6. **Launch.** New gallery launches use the published revision. Keep a running wall on its bound revision until explicit relaunch or rebind. Keep release-specific schedules available to still-bound walls where safe. See C16 for the unresolved policy on overlapping jobs.
+7. **Roll back or branch.** Republish an earlier verified revision and rebind affected walls to restore both assets and code. This does not undo external effects or rewind live data. For editing, fork the slide snapshot and offer the pinned source commit as the starting point on the Git branch paired with the presentation branch. Never reset a shared draft. The fork starts with clean collaboration history and needs its own release.
 
 ## Delivery and acceptance order
 
-1. Round-trip bindings through MongoDB, Yjs, HTTP and the bus. Test older clients, concurrent rename and attach, duplicate, delete, restore and ambiguous legacy scenes.
+1. Round-trip bindings through MongoDB, Yjs, HTTP and the bus. Test older clients, concurrent rename and attach, duplicate, delete, restore and unchanged experimental scenes.
 2. Add the Studio picker, background row, usage list and explicit relinking. Verify a designer can build the four-slide example without editing configuration.
 3. Exercise stage and controller preview, repeated mounts, cleanup and wall projection across gateways. Verify one shared feed and two independent Globe instances.
 4. Enforce release validation and retries before enabling the new publication workflow. Test a missing entry, concurrent Git push, stale preview, failed pin, double click, code-only change, canvas-only change and rollback with a wall still running the previous release.
