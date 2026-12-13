@@ -47,10 +47,6 @@ async function setNumberField(locator: Locator, value: string) {
 }
 
 test('two editors converge bidirectionally on authoritative layer updates', async ({ browser }) => {
-    test.fail(
-        true,
-        'Known main-branch gap: keyboard transforms are not yet relayed and coalesced across editors.'
-    );
     test.setTimeout(60_000);
     const manifest = readHarnessManifest();
     const contexts: BrowserContext[] = [];
@@ -92,14 +88,15 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await expect(first.y).toHaveValue('270');
 
         await firstPage.getByRole('button', { name: 'Parameters' }).focus();
+        // The default unsnapped editor moves ten pixels per keydown.
         await firstPage.keyboard.press('ArrowRight');
-        await expect(first.x).toHaveValue('630');
-        await expect(second.x).toHaveValue('630', { timeout: 15_000 });
+        await expect(first.x).toHaveValue('560');
+        await expect(second.x).toHaveValue('560', { timeout: 15_000 });
 
         await secondPage.getByRole('button', { name: 'Parameters' }).focus();
         await secondPage.keyboard.press('ArrowDown');
-        await expect(second.y).toHaveValue('350');
-        await expect(first.y).toHaveValue('350', { timeout: 15_000 });
+        await expect(second.y).toHaveValue('280');
+        await expect(first.y).toHaveValue('280', { timeout: 15_000 });
 
         await firstPage.evaluate(() => {
             const harnessWindow = window as Window & {
@@ -113,7 +110,7 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
             const sendJSON = editorEngine.sendJSON;
             harnessWindow.__HARNESS_KEYBOARD_UPSERT_COUNT__ = 0;
             editorEngine.sendJSON = (message) => {
-                if (message.type === 'upsert_layer' && message.origin === 'editor:keyboard_move') {
+                if (message.type === 'upsert_layer' && message.origin === 'editor:keyboard_arrow') {
                     harnessWindow.__HARNESS_KEYBOARD_UPSERT_COUNT__ =
                         (harnessWindow.__HARNESS_KEYBOARD_UPSERT_COUNT__ ?? 0) + 1;
                 }
@@ -144,8 +141,8 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
                 )
             )
             .toBe(1);
-        await expect(first.x).toHaveValue('2,230');
-        await expect(second.x).toHaveValue('2,230', { timeout: 15_000 });
+        await expect(first.x).toHaveValue('760');
+        await expect(second.x).toHaveValue('760', { timeout: 15_000 });
 
         await setNumberField(first.x, '550');
         await expect(second.x).toHaveValue('550', { timeout: 15_000 });

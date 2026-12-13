@@ -532,6 +532,20 @@ export function EditorSlate() {
     }, [engine, isPinching]);
 
     useEffect(() => {
+        let pending: LayerWithEditorState | undefined;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        function flush() {
+            clearTimeout(timer);
+            const layer = pending;
+            pending = undefined;
+            if (!layer || !engine) return;
+            const latest = useEditorStore.getState().layers.get(layer.numericId);
+            // A remote update, delete or slide change supersedes this gesture.
+            if (latest?.config === layer.config) broadcastKeyboardLayerTransform(engine, latest);
+        }
+        function handleKeyUp(e: KeyboardEvent) {
+            if (isEditorArrowKey(e.key)) flush();
+        }
         const handleKeyDown = (e: KeyboardEvent) => {
             const target = e.target as HTMLElement | null;
             const isEditingInput =
@@ -577,10 +591,20 @@ export function EditorSlate() {
                 isSnapping ? snapGrid : 10
             );
             store.updateLayerConfig(currentSelected.numericId, updatedLayer.config);
-            if (engine) broadcastKeyboardLayerTransform(engine, updatedLayer);
+            if (pending && pending.numericId !== updatedLayer.numericId) flush();
+            pending = updatedLayer;
+            clearTimeout(timer);
+            timer = setTimeout(flush, 250);
         };
         window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
+        window.addEventListener('keyup', handleKeyUp);
+        window.addEventListener('blur', flush);
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('keyup', handleKeyUp);
+            window.removeEventListener('blur', flush);
+            flush();
+        };
     }, [editingTextLayerId, engine, isSnapping, snapGrid]);
 
     const imagePlacementSessions = useRef(new Set<EditorPlacementSession>());
