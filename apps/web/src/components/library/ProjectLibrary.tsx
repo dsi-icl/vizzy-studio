@@ -10,6 +10,7 @@ import { DisplayControls, type TableDisplay } from '~/components/TableDisplay';
 import type { ProjectFilters, ProjectRow } from '~/lib/projectLibrary';
 import { selectedFacets } from '~/lib/projectLibrary';
 
+import { EmptyList } from './AdminFeedback';
 import { MultiFilter } from './MultiFilter';
 
 export const field = 'rounded-lg border bg-background px-2 py-2 text-sm min-w-0 max-w-full';
@@ -93,12 +94,35 @@ export function ProjectLibrary<T extends ProjectRow>({
             else ids.delete(r.id);
         selection.change(ids);
     }
+    const root = useRef<HTMLDivElement>(null);
     const search = useRef<HTMLInputElement>(null);
     useEffect(() => {
         if (!display) return;
         function key(e: KeyboardEvent) {
             if (document.querySelector('[role=dialog]') || e.defaultPrevented || e.altKey) return;
             const mod = e.metaKey || e.ctrlKey;
+            if (!mod && !loading && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+                const buttons = Array.from(
+                    root.current?.querySelectorAll<HTMLButtonElement>(
+                        '[data-open-project]:not(:disabled)'
+                    ) ?? []
+                );
+                const index = buttons.indexOf(e.target as HTMLButtonElement);
+                if (buttons.length && (index >= 0 || e.target === search.current)) {
+                    e.preventDefault();
+                    const step = e.key === 'ArrowDown' ? 1 : -1;
+                    if (index === 0 && step === -1) search.current?.focus();
+                    else
+                        buttons[
+                            index < 0
+                                ? step === 1
+                                    ? 0
+                                    : buttons.length - 1
+                                : Math.min(index + step, buttons.length - 1)
+                        ]?.focus();
+                    return;
+                }
+            }
             if (mod && e.key.toLowerCase() === 'k') {
                 e.preventDefault();
                 search.current?.select();
@@ -188,7 +212,9 @@ export function ProjectLibrary<T extends ProjectRow>({
             cell: ({ row: { original: r } }) => (
                 <div className="max-w-full wrap-anywhere">
                     <button
-                        className="block text-left font-semibold hover:underline"
+                        data-open-project=""
+                        aria-haspopup="dialog"
+                        className="block rounded-sm text-left font-semibold hover:underline focus-visible:ring-2"
                         disabled={loading}
                         onClick={() => onOpen(r)}
                     >
@@ -253,7 +279,7 @@ export function ProjectLibrary<T extends ProjectRow>({
     }
     const chips = (['visibility', 'since', 'until'] as const).filter((k) => f[k]);
     return (
-        <div className="space-y-3 text-sm [&_input[type=checkbox]]:accent-foreground">
+        <div ref={root} className="space-y-3 text-sm [&_input[type=checkbox]]:accent-foreground">
             {display && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">{controls}</div>
@@ -277,6 +303,7 @@ export function ProjectLibrary<T extends ProjectRow>({
                         className="h-9 rounded-lg pl-9"
                         ref={search}
                         aria-label="Search projects"
+                        aria-keyshortcuts="Control+k Meta+k /"
                         type="search"
                         placeholder={
                             controls
@@ -461,12 +488,17 @@ export function ProjectLibrary<T extends ProjectRow>({
                 getId={(r) => r.id}
                 loading={loading}
                 selected={(r) => !!selection && (!!selection.all || selection.ids.has(r.id))}
-                empty={loading ? 'Loading projects…' : 'No projects found'}
+                empty={
+                    <EmptyList title="No projects found" reset={onReset}>
+                        Try another search or clear filters to return to active projects.
+                    </EmptyList>
+                }
             />
             <div className="flex items-center justify-end gap-3">
                 {display && (
                     <span className="mr-auto hidden text-xs text-muted-foreground xl:block">
-                        / Search · Ctrl/⌘ A Select page · ← → Pages · Esc Clear
+                        / Search · ↑ ↓ Projects · Enter Open · Ctrl/⌘ A Select page · ← → Pages ·
+                        Esc Clear
                     </span>
                 )}
                 <Button
@@ -477,7 +509,7 @@ export function ProjectLibrary<T extends ProjectRow>({
                 >
                     Previous
                 </Button>{' '}
-                <span>Page {page}</span>
+                <span aria-live="polite">Page {page}</span>
                 <Button size="sm" variant="outline" disabled={!next || loading} onClick={next}>
                     Next
                 </Button>

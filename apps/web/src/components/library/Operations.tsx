@@ -1,6 +1,8 @@
 import { Button } from '@repo/ui/components/button';
 import type { ReactNode } from 'react';
 
+import { SkeletonRows, Notice } from './AdminFeedback';
+
 export const subtitle = 'text-xs font-medium text-muted-foreground';
 export const pill = 'inline-flex items-center rounded-md border bg-muted/40 px-2 py-1 text-xs';
 export const tab =
@@ -59,14 +61,9 @@ export function RequestStatus({
 }) {
     if (error)
         return (
-            <p role="alert" className="rounded-lg border p-5 text-sm">
-                Could not load this report.{' '}
-                <button className="underline" onClick={retry}>
-                    Try again
-                </button>
-            </p>
+            <Notice state="error" retry={retry}>
+                Could not load this report.
+            </Notice>
         );
-    return loading ? (
-        <output className="rounded-lg border p-6 text-sm text-muted-foreground">Loading…</output>
-    ) : null;
+    return loading ? <SkeletonRows /> : null;
 }

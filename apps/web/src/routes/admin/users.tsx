@@ -203,7 +203,7 @@ function AdminUsers() {
                         {filteredRows.length === 0 && (
                             <tr>
                                 <td colSpan={8} className="p-8 text-center text-muted-foreground">
-                                    No matches
+                                    No matching users. Clear the search or change the role filter.
                                 </td>
                             </tr>
                         )}

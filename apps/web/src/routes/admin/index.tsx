@@ -3,8 +3,9 @@ import { Button } from '@repo/ui/components/button';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { useState } from 'react';
 
+import { EmptyList, SkeletonRows } from '~/components/library/AdminFeedback';
+import { useAdminState } from '~/components/library/AdminMemory';
 import {
     Metric,
     Pages,
@@ -33,10 +34,10 @@ function bytes(n: number) {
 function Overview() {
     const { user } = Route.useRouteContext();
     const account = [user?.email, user?.role];
-    const [section, setSection] = useState<ReportOptions['section']>('health');
-    const [group, setGroup] = useState<ReportOptions['group']>('project');
-    const [page, move] = useState(0);
-    const [input, type] = useState('');
+    const [section, setSection] = useAdminState<ReportOptions['section']>('overview:tab', 'health');
+    const [group, setGroup] = useAdminState<ReportOptions['group']>('overview:group', 'project');
+    const [page, move] = useAdminState('overview:page', 0);
+    const [input, type] = useAdminState('overview:term', '');
     const [term] = useDebouncedValue(input, { wait: 200 });
     const options = {
         section,
@@ -62,7 +63,10 @@ function Overview() {
         setGroup('project');
     };
     useSubHeaderSlot(
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+            <Link to="/admin/processing" className="text-xs font-medium hover:underline">
+                Processing ↗
+            </Link>
             <Button
                 variant="outline"
                 size="sm"
@@ -93,6 +97,11 @@ function Overview() {
     const storage = summary.bytes;
     return (
         <div className="space-y-5" aria-busy={report.isFetching}>
+            <RequestStatus
+                loading={false}
+                error={report.error}
+                retry={() => void report.refetch()}
+            />
             <div className="grid grid-cols-2 overflow-hidden rounded-xl border md:grid-cols-4 md:divide-x">
                 <button className="hover:bg-muted/50" onClick={() => go('storage')}>
                     <Metric title="Active projects" value={summary.projects}>
@@ -169,7 +178,11 @@ function Overview() {
                                     <ResourceTable
                                         data={slice(history.data)}
                                         getId={(e) => e.id + e.who}
-                                        empty="No bulk operations yet."
+                                        empty={
+                                            <EmptyList title="No bulk operations yet">
+                                                Completed actions from Projects will appear here.
+                                            </EmptyList>
+                                        }
                                         columns={[
                                             {
                                                 header: 'Operation',
@@ -234,11 +247,20 @@ function Overview() {
                                       ? 'Matching codes indicate identical slide text or identical files up to 64 MiB. Search a code to compare the group.'
                                       : 'Media checks cover accessible slides and uploaded files. Review flags before acting.'}
                             </p>
-                            {group !== 'project' ? (
+                            {report.isPlaceholderData ? (
+                                <SkeletonRows />
+                            ) : group !== 'project' ? (
                                 <ResourceTable
                                     data={totals}
                                     getId={(row) => row.label}
-                                    empty="No storage matches."
+                                    empty={
+                                        <EmptyList
+                                            title="No matching owners or organisations"
+                                            reset={() => go('storage')}
+                                        >
+                                            Try a different name or clear your search.
+                                        </EmptyList>
+                                    }
                                     columns={[
                                         {
                                             header: group === 'owner' ? 'Owner' : 'Organisation',
@@ -271,9 +293,24 @@ function Overview() {
                                     data={list}
                                     getId={(row) => row.id}
                                     empty={
-                                        summary.projects
-                                            ? 'No projects match this list.'
-                                            : 'No active projects.'
+                                        <EmptyList
+                                            title={
+                                                input
+                                                    ? 'No projects match this search'
+                                                    : section === 'health'
+                                                      ? 'No projects flagged'
+                                                      : section === 'duplicates'
+                                                        ? 'No duplicate groups found'
+                                                        : 'No active projects'
+                                            }
+                                            reset={input ? () => go(section) : undefined}
+                                        >
+                                            {input
+                                                ? 'Try part of a name or an issue.'
+                                                : section === 'storage'
+                                                  ? 'New projects will appear here.'
+                                                  : 'Check Processing to verify coverage or request a fresh inspection.'}
+                                        </EmptyList>
                                     }
                                     columns={[
                                         {

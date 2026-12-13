@@ -1,7 +1,8 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { Link, createFileRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 
+import { Notice } from '~/components/library/AdminFeedback';
 import { adminStatsQueryOptions } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/stats')({
@@ -79,7 +80,12 @@ function MiniChart({
 }
 
 function AdminStats() {
-    const { data: stats, dataUpdatedAt } = useSuspenseQuery({
+    const {
+        data: stats,
+        dataUpdatedAt,
+        isRefetchError,
+        refetch
+    } = useSuspenseQuery({
         ...adminStatsQueryOptions(),
         refetchInterval: 2000
     });
@@ -125,6 +131,22 @@ function AdminStats() {
 
     return (
         <div className="space-y-6 [&>h2]:font-mono [&>h2]:text-xs [&>h2]:tracking-widest">
+            {isRefetchError && (
+                <Notice state="delayed" retry={() => void refetch()}>
+                    Showing the last successful system sample.
+                </Notice>
+            )}
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+                <span className="mr-auto text-muted-foreground">
+                    Live system metrics · Every 2 seconds
+                </span>
+                <Link className="hover:underline" to="/admin/processing">
+                    Processing ↗
+                </Link>
+                <Link className="hover:underline" to="/admin/audits">
+                    Audit explorer ↗
+                </Link>
+            </div>
             <h2 className="mb-2 text-sm font-medium tracking-wider text-muted-foreground uppercase">
                 Database
             </h2>

@@ -9,8 +9,10 @@ import {
     useReactTable,
     type ColumnDef
 } from '@tanstack/react-table';
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 
+import { SkeletonRows } from '~/components/library/AdminFeedback';
+import { useAdminState } from '~/components/library/AdminMemory';
 import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
 
 import type { TableDisplay } from './TableDisplay';
@@ -32,6 +34,7 @@ export function SearchBox({
                 className="h-9 rounded-lg pl-9"
                 placeholder={placeholder}
                 aria-label={placeholder}
+                maxLength={200}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
             />
@@ -45,9 +48,9 @@ export function useAdminRows<T>(
     searchText: (item: T) => string,
     facets: { title: string; options: string[]; key: (item: T) => string }[] = []
 ) {
-    const [input, change] = useState('');
+    const [input, change] = useAdminState(placeholder, '');
     const [search] = useDebouncedValue(input, { wait: 180 });
-    const [values, set] = useState<Record<string, string>>({});
+    const [values, set] = useAdminState<Record<string, string>>(placeholder + ':facets', {});
     const columns: ColumnDef<T>[] = [
         { id: 'search', accessorFn: searchText, filterFn: 'includesString' },
         ...facets.map(({ title, key }) => ({
@@ -89,6 +92,17 @@ export function useAdminRows<T>(
                     ))}
                 </select>
             ))}
+            {(input || Object.values(values).some(Boolean)) && (
+                <button
+                    className="text-xs underline"
+                    onClick={() => {
+                        change('');
+                        set({});
+                    }}
+                >
+                    Clear filters
+                </button>
+            )}
         </div>
     );
     return table.getRowModel().rows.map((row) => row.original);
@@ -135,6 +149,7 @@ export function ResourceTable<T>({
         draggable: !!drag && !loading,
         onDragStart: (e: React.DragEvent) => drag?.(e, item)
     });
+    if (loading && !data.length) return <SkeletonRows />;
     if (display?.state.layout === 'grid' && data.length)
         return (
             <div aria-busy={loading} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -166,7 +181,7 @@ export function ResourceTable<T>({
             </div>
         );
     return (
-        <div className="overflow-x-auto rounded-lg border" aria-busy={loading}>
+        <div className="max-w-full overflow-x-auto rounded-lg border" aria-busy={loading}>
             <table
                 style={
                     display

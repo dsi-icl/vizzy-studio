@@ -25,6 +25,7 @@ import {
 import { $timeline } from '~/server/operations.fns';
 import { $editLibrary, $libraryDetail } from '~/server/projectLibrary.fns';
 
+import { SkeletonRows } from './AdminFeedback';
 import { Collaborators } from './Collaborators';
 import { LabelDot, LabelManager } from './LabelManager';
 import { field, Publication } from './ProjectLibrary';
@@ -465,7 +466,7 @@ export function ProjectDrawer({
                 {error ? (
                     <p role="alert">{error.message}</p>
                 ) : !data ? (
-                    <p>Loading…</p>
+                    <SkeletonRows rows={3} label="Loading project" />
                 ) : (
                     <>
                         {activity.data?.length ? (
