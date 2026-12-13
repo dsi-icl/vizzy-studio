@@ -175,7 +175,9 @@ function AdminLayout() {
     return (
         <SubHeaderSlotProvider>
             <div className="flex h-full flex-col overflow-hidden pt-14 pb-14">
-                <div className="mx-auto w-full max-w-6xl shrink-0 px-6 pt-4">
+                <div
+                    className={`mx-auto w-full shrink-0 px-6 pt-4 ${currentTab === 'projects' ? 'max-w-[1392px]' : 'max-w-6xl'}`}
+                >
                     <div className="mb-6 flex items-center gap-3">
                         <CastleTurretIcon size={18} />
                         <h2 className="text-xl font-semibold">Administration</h2>
@@ -220,10 +222,18 @@ function AdminLayout() {
                     </div>
                 </div>
 
-                <div className="relative mx-auto min-h-0 w-full max-w-6xl flex-1">
+                <div
+                    className={`relative mx-auto min-h-0 w-full flex-1 ${currentTab === 'projects' ? 'max-w-[1392px]' : 'max-w-6xl'}`}
+                >
                     <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-linear-to-b from-background to-transparent" />
                     <div className="h-full scrollbar-none overflow-y-auto px-6 pt-8 pb-6">
-                        <div className="relative grid">
+                        <div
+                            className={
+                                currentTab === 'projects'
+                                    ? 'relative grid grid-cols-1'
+                                    : 'relative grid'
+                            }
+                        >
                             <AnimatePresence mode="sync" initial={false}>
                                 <motion.div
                                     key={resolvedPathname}

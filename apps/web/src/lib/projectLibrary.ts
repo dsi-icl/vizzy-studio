@@ -1,0 +1,75 @@
+import { z } from './zod';
+
+export const libraryId = z.string().regex(/^[a-f0-9]{24}$/);
+const term = z.string().trim().max(200);
+export const projectFilters = z.object({
+    q: term.optional(),
+    organisation: term.optional(),
+    owner: term.optional(),
+    tag: term.optional(),
+    visibility: z.enum(['public', 'private']).optional(),
+    publication: z.enum(['published', 'draft', 'changes']).optional(),
+    archived: z.boolean().optional(),
+    since: z.iso.date().optional(),
+    until: z.iso.date().optional(),
+    sort: z.enum(['name', 'updatedAt', 'createdAt', 'authorOrganisation']).optional(),
+    ascending: z.boolean().optional()
+});
+export const staffFilters = projectFilters.extend({
+    collection: z.union([libraryId, z.literal('none')]).optional(),
+    label: libraryId.optional()
+});
+export type ProjectFilters = z.infer<typeof projectFilters>;
+export type StaffFilters = z.infer<typeof staffFilters>;
+export const libraryPage = z.object({
+    filters: staffFilters,
+    cursor: z.object({ id: libraryId, value: z.union([z.string(), z.number()]) }).optional(),
+    limit: z.number().int().min(1).max(100)
+});
+export type LibraryPage = z.infer<typeof libraryPage>;
+export const labelColours = ['green', 'amber', 'blue', 'purple', 'red', 'grey'] as const;
+const title = z.string().trim().min(1).max(80);
+export const saveDefinition = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('view'), name: title, filters: staffFilters, shared: z.boolean() }),
+    z.object({ kind: z.literal('collection'), name: title, parent: libraryId.optional() }),
+    z.object({ kind: z.literal('label'), name: title, colour: z.enum(labelColours) })
+]);
+export type Definition = z.infer<typeof saveDefinition> & { id: string; creator: string };
+export const libraryEdit = z.discriminatedUnion('action', [
+    z.object({ action: z.literal('create'), item: saveDefinition }),
+    z.object({ action: z.literal('remove'), id: libraryId }),
+    z.object({ action: z.literal('rename'), id: libraryId, name: title }),
+    z.object({ action: z.literal('note'), id: libraryId, note: z.string().trim().max(3000) })
+]);
+export const bulkAction = z.discriminatedUnion('type', [
+    z.object({ type: z.literal('archive') }),
+    z.object({ type: z.literal('restore') }),
+    z.object({
+        type: z.literal('access'),
+        email: z.email().max(254).toLowerCase(),
+        role: z.enum(['editor', 'viewer'])
+    }),
+    z.object({ type: z.literal('collection'), id: libraryId, remove: z.boolean() }),
+    z.object({ type: z.literal('label'), id: libraryId, remove: z.boolean() })
+]);
+export type BulkAction = z.infer<typeof bulkAction>;
+export const batch = z.object({
+    ids: z.array(libraryId).min(1).max(100),
+    action: bulkAction,
+    operation: z.uuid(),
+    preview: z.boolean()
+});
+export type Batch = z.infer<typeof batch>;
+export type ProjectRow = {
+    id: string;
+    name: string;
+    authorOrganisation: string;
+    owners: string[];
+    visibility: string;
+    publication: 'published' | 'changes' | 'draft';
+    updatedAt: number;
+    createdAt: number;
+    archived: boolean;
+};
+export type StaffRow = ProjectRow & { labels: string[]; collections: string[] };
+export type BatchResult = { id: string; name: string; reason?: string };
