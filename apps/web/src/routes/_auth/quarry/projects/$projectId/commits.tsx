@@ -598,7 +598,10 @@ function StageDetail({
                                                         publishMutation.mutate(commit.id)
                                                     }
                                                 >
-                                                    <GlobeIcon /> Publish
+                                                    <GlobeIcon />{' '}
+                                                    {commit.isMutableHead
+                                                        ? 'Save and publish'
+                                                        : 'Publish'}
                                                 </Button>
                                             ))}
                                     </TableCell>

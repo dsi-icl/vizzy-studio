@@ -648,11 +648,34 @@ export async function publishCommit(
     if (commitId) {
         const commit = await dbCol.commits.findById(commitId);
         if (!commit) throw new Error('Commit not found');
-        if (commit.isMutableHead || commit.isAutoSave)
-            throw Error('Save an immutable revision before publishing');
         if (commit.projectId !== projectId || commit.stageId !== stageId) {
             throw new Error('Commit does not belong to this stage');
         }
+        if (commit.isMutableHead) {
+            const { flushPeers, flushLocal } = await import('./yjs/canvasSave');
+            const id = commit.id;
+            if (!(await flushPeers(id)) || !(await flushLocal(id)))
+                throw Error('Could not confirm changes on all gateways. Retry publishing.');
+            commitId = await runCommitPersistenceTask(id, async () => {
+                const head = await dbCol.commits.findById(id);
+                if (
+                    !head?.isMutableHead ||
+                    head.projectId !== projectId ||
+                    head.stageId !== stageId
+                )
+                    throw Error('Working copy changed. Retry publishing.');
+                return dbCol.commits.saveHeadSnapshot(id, head.contentRevision ?? 0, {
+                    projectId,
+                    stageId,
+                    parentId: head.parentId ?? null,
+                    authorEmail: userEmail,
+                    message: 'Published snapshot',
+                    content: head.content,
+                    isAutoSave: false,
+                    isMutableHead: false
+                });
+            });
+        } else if (commit.isAutoSave) throw Error('Save an immutable revision before publishing');
     }
 
     const isPublishing = commitId !== null;
