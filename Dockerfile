@@ -92,9 +92,7 @@ ENV NODE_ENV=production \
     TMP_DIR=/app/data/tmp \
     ASSET_DIR=/app/data/assets \
     PLAYWRIGHT_BROWSERS_PATH=/app/data/playwright \
-    FFMPEG_PATH=/app/data/bin/ffmpeg \
-    FFMPEG_STATIC_URL=https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz \
-    FFMPEG_STATIC_SHA256=
+    FFMPEG_PATH=/usr/bin/ffmpeg
 
 WORKDIR /app/apps/web
 COPY package.json /app/package.json
@@ -117,7 +115,7 @@ RUN set -eux; \
 # Layer B: minimal process/runtime essentials.
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends tini git ca-certificates curl xz-utils iputils-ping netcat-openbsd gosu libatomic1; \
+    apt-get install -y --no-install-recommends tini git ca-certificates curl xz-utils iputils-ping netcat-openbsd gosu libatomic1 ffmpeg; \
     rm -rf /var/lib/apt/lists/*
 
 # Layer browser shared-library dependencies used by Playwright Chromium.

@@ -27,7 +27,7 @@ test('activation restores the previous pair, supports legacy releases and keeps 
         configure(
             dir,
             '192.0.2.5',
-            'SERVER_DATABASE_URL=test\nSERVER_AUTH_SECRET=auth\nSERVER_CONFIG_ENCRYPTION_KEY=config\nVIZZY_CLUSTER_SECRET=secret\nVITE_BASE_URL=https://example.org'
+            'SERVER_DATABASE_URL=test\nSERVER_AUTH_SECRET=auth\nSERVER_CONFIG_ENCRYPTION_KEY=config\nVIZZY_CLUSTER_SECRET=secret\nVITE_BASE_URL=https://example.org\nIMAGE_MARTIN_URL=http://martin:3000'
         );
         expect(read(dir + '/worker.env')).not.toContain('SECRET');
         expect(statSync(dir + '/studio.env').mode & 0o777).toBe(0o600);
@@ -58,6 +58,29 @@ test('activation restores the previous pair, supports legacy releases and keeps 
         await activate(dir, read(dir + '/previous'), apply, ensure);
         expect(read(dir + '/active')).toBe(first);
         expect(read(dir + '/previous')).toBe(next);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('setup validates the tile backend before saving either environment', () => {
+    const dir = mkdtempSync(tmpdir() + 'vizzy-storage-');
+    const base =
+        'SERVER_DATABASE_URL=test\nSERVER_AUTH_SECRET=auth\nSERVER_CONFIG_ENCRYPTION_KEY=config\nVIZZY_CLUSTER_SECRET=secret\nVITE_BASE_URL=https://example.org\n';
+    try {
+        expect(() => configure(dir, '192.0.2.1', base)).toThrow('IMAGE_MARTIN_URL');
+        expect(() =>
+            configure(dir, '192.0.2.1', base + 'VIZZY_S3_ENDPOINT=http://weed:8333')
+        ).toThrow('VIZZY_S3_BUCKET');
+        expect(existsSync(dir + '/worker.env')).toBeFalse();
+        expect(existsSync(dir + '/studio.env')).toBeFalse();
+        configure(
+            dir,
+            '192.0.2.1',
+            base +
+                'VIZZY_S3_ENDPOINT=http://weed:8333\nVIZZY_S3_BUCKET=vizzy\nVIZZY_S3_ACCESS_KEY=test\nVIZZY_S3_SECRET_KEY=test'
+        );
+        expect(read(dir + '/worker.env')).toContain('VIZZY_S3_BUCKET=vizzy');
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
