@@ -8,6 +8,7 @@ import { useState } from 'react';
 
 import { BulkActions } from '~/components/library/BulkActions';
 import { ExportProjects } from '~/components/library/ExportProjects';
+import { ImageScan } from '~/components/library/ImageScan';
 import { ProjectLibrary } from '~/components/library/ProjectLibrary';
 import {
     Sidebar,
@@ -221,8 +222,22 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
                                 <option value="metadata">Project metadata</option>
                                 <option value="draft">Draft slides</option>
                                 <option value="published">Published slides</option>
+                                <option value="images">Image text (OCR)</option>
                                 <option value="notes">Internal notes</option>
                             </select>
+                            <ImageScan
+                                filters={filters}
+                                selected={selected}
+                                all={all}
+                                search={() => {
+                                    set({ ...filters, scope: 'images' });
+                                    document
+                                        .querySelector<HTMLInputElement>(
+                                            '#staff-projects input[type=search]'
+                                        )
+                                        ?.focus();
+                                }}
+                            />
                             <ExportProjects
                                 filters={filters}
                                 selected={selected}
@@ -243,6 +258,7 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
                                 onClick={() => open(row)}
                             >
                                 <span className="font-medium">
+                                    {row.hits[0].imageText ? 'OCR · ' : ''}
                                     {row.hits[0].stage} · {row.hits[0].version} ·{' '}
                                     {row.hits[0].title}
                                 </span>

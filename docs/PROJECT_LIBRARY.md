@@ -9,6 +9,14 @@ Open **Administration → Projects** as an administrator or operator. The Quarry
 - Search the Tags, Organisations and Owners pickers. Select several values in each. A project must match at least one selection in each active picker. Choose **Require every selected tag** to narrow tag matches. Older views retain their saved conditions until you remove the conditions chip. Click **All labels** to switch to **Any label**. A saved view remembers the query, selections, labels and sorting.
 - Switch between table, compact and grid. Drag a column boundary to resize, or focus it and use the arrow keys. Double-click to reset its width. **Columns** controls ordering and visibility. Layout and sorting are stored per account in the current browser.
 
+## Find words inside images
+
+Choose **Scan images** and then **Start scan**. A manual selection limits scanning to those projects. Without a selection, the scan respects project filters and ignores the search phrase and scope so you can discover new matches. **Select all matching** uses the complete filtered search. Keep the dialog open while scanning. Stop after a batch and run again to resume.
+
+**Search everything** and **Image text (OCR)** both include recognised text. Results link to the source slide. Check the preview to verify uncertain readings. Scan again after adding or replacing images.
+
+English Tesseract runs in a local WebAssembly worker. It reads referenced PNG, JPEG, WebP, AVIF and TIFF uploads or their previews. Remote URLs, inline data, SVG markup and video frames are excluded. Files above 32 MiB or 40 megapixels fail the size check. Recognition uses at most 2,000 pixels per side and retains up to 16,000 characters per asset.
+
 ## Work with several projects
 
 - Shift-click checkboxes to select a range. Outside inputs, **Ctrl/⌘ A** toggles the current page, **Esc** clears the selection and the arrow keys change pages. Use **Select all matching** for a larger result set.
@@ -25,4 +33,6 @@ The staff server functions require operator middleware. Slide search applies pro
 
 Search derives plain text from stored commits on demand. The first content search can take longer. MongoDB stores the derived projection in projectSlideIndex, keyed by commit ID with a stamp covering the projection version, updatedAt, contentRevision and _version. The database account needs permission to create its seven-day TTL index. On expiry projections rebuild from source as needed. Asset names and staff notes are matched at query time. No cluster listener or process-local index is required.
 
-Run the server tests against a disposable MongoDB instance by setting LIBRARY_TEST_MONGO and running `bun test apps/web/src/server/projectLibrary.test.ts`. The browser suite is in `apps/web/tests/e2e/project-library.spec.ts`. Before a wider rollout, measure first and repeat searches against a representative library and validate the shared projection with multiple instances.
+The Nitro build copies the worker, engine and English model to the server output. OCR results persist in projectImageText, keyed by asset ID. Searches recheck asset visibility, version, project membership and current slide references. Outdated entries are excluded and replaced on the next scan. Include this derived collection in data retention and permanent deletion procedures.
+
+Run the server tests against a disposable MongoDB instance by setting LIBRARY_TEST_MONGO and running `bun test apps/web/src/server/projectLibrary.test.ts apps/web/src/server/libraryOcr.test.ts`. The browser suite is in `apps/web/tests/e2e/project-library.spec.ts`. Before a wider rollout, measure first and repeat searches against a representative library and validate the shared projection with multiple instances.

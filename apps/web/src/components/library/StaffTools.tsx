@@ -430,6 +430,7 @@ export function ProjectDrawer({
                                 className="space-y-1 rounded-lg border p-3"
                             >
                                 <div className={caption}>
+                                    {hit.imageText ? 'Image text · ' : ''}
                                     {hit.stage} · {hit.version}
                                 </div>
                                 <strong>{hit.title}</strong>

@@ -2,9 +2,18 @@ import { operatorMiddleware } from '@repo/auth/tanstack/middleware';
 import { db } from '@repo/db';
 import { createServerFn } from '@tanstack/react-start';
 
-import { staffFilters, libraryPage, libraryId, libraryEdit, batch } from '~/lib/projectLibrary';
+import {
+    imageScan,
+    staffFilters,
+    libraryPage,
+    libraryId,
+    libraryEdit,
+    batch
+} from '~/lib/projectLibrary';
+import { ASSET_DIR } from '~/lib/serverVariables';
 
 import { logAudit } from './audit';
+import { scanImages } from './libraryOcr';
 import {
     matchingIds,
     exportRows,
@@ -89,3 +98,8 @@ export const $libraryExport = createServerFn({ method: 'POST' })
     .middleware([operatorMiddleware])
     .validator(libraryId.array().min(1).max(100))
     .handler(({ data }) => exportRows(db, data));
+
+export const $scanLibraryImages = createServerFn({ method: 'POST' })
+    .middleware([operatorMiddleware])
+    .validator(imageScan)
+    .handler(({ context, data }) => scanImages(db, context.user, data, ASSET_DIR));

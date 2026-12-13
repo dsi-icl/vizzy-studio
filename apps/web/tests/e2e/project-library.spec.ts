@@ -70,7 +70,7 @@ test.describe('project library pilot', () => {
         await expect(page.getByRole('article').first()).toBeVisible({ timeout: 15000 });
         await button('compact view').click();
         await page.getByText('Columns', { exact: true }).click();
-        await page.getByLabel('Owners', { exact: true }).uncheck();
+        await page.getByRole('checkbox', { name: 'Owners', exact: true }).uncheck();
         await page.reload();
         await expect(button('compact view')).toHaveAttribute('aria-pressed', 'true', {
             timeout: 15000

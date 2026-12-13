@@ -34,6 +34,7 @@ export function projectLibraryCollections(db: Db) {
         access: db.collection<ProjectAccess>('projects'),
         assets: db.collection('assets'),
         commits: db.collection('commits'),
+        imageText: db.collection('projectImageText'),
         search: db.collection('projectSlideIndex'),
         signage: db.collection('signageSlideshows'),
         metadata: db.collection<StaffMetadata>('projectAdminMetadata'),

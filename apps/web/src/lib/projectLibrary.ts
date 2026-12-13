@@ -31,7 +31,7 @@ export const projectFilters = z.object({
     ascending: z.boolean().optional()
 });
 export const staffFilters = projectFilters.extend({
-    scope: z.enum(['metadata', 'draft', 'published', 'notes']).optional(),
+    scope: z.enum(['metadata', 'draft', 'published', 'notes', 'images']).optional(),
     anyLabel: z.boolean().optional(),
     collection: z.union([libraryId, z.literal('none')]).optional(),
     // Keep existing single-label saved views readable.
@@ -58,6 +58,11 @@ export function toggleLabel(f: StaffFilters, id: string): StaffFilters {
         labels: labels.includes(id) ? labels.filter((l) => l !== id) : [...labels, id]
     };
 }
+export const imageScan = z.object({
+    ids: z.array(libraryId).min(1).max(20),
+    after: libraryId.optional(),
+    archived: z.boolean()
+});
 export const libraryPage = z.object({
     filters: staffFilters,
     cursor: z.object({ id: libraryId, value: z.union([z.string(), z.number()]) }).optional(),
@@ -135,6 +140,7 @@ export type SearchHit = {
     title: string;
     snippet: string;
     editable: boolean;
+    imageText?: boolean;
 };
 export type StaffRow = ProjectRow & { hits?: SearchHit[]; labels: string[]; collections: string[] };
 export type BatchResult = { id: string; name: string; reason?: string };

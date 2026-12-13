@@ -30,6 +30,14 @@ function plain(html: string) {
 }
 function mediaKey(url: unknown) {
     if (typeof url !== 'string' || /^\s*(?:data|blob):/i.test(url)) return '';
+    if (/^https?:/i.test(url)) {
+        try {
+            const path = new URL(url).pathname;
+            if (path.startsWith('/api/assets/')) return path.slice('/api/assets/'.length);
+        } catch {
+            return '';
+        }
+    }
     return url.split(/[?#]/)[0]?.replace(/^\/api\/assets\//, '') ?? '';
 }
 function filename(url: string) {
@@ -91,17 +99,11 @@ type Ref = { project: string; stage: string; version: 'draft' | 'published'; edi
 type Header = { _id: ObjectId; projectId: ObjectId; stamp: string; slides?: Entry[] };
 // Recheck the source stamp even for mutable heads. A concurrent stale
 // writer cannot satisfy the next lookup for a newer version.
-async function findHits(
-    db: Db,
-    refs: Map<string, Ref>,
-    term: RegExp,
-    media: Map<string, { name: string; project: string | null }>,
-    results: Map<string, SearchHit[]>
-) {
+export async function projection(db: Db, refs: Map<string, Ref>) {
     const { commits, search } = projectLibraryCollections(db);
     const stamp = {
         $concat: [
-            'v3',
+            'v4',
             ...['updatedAt', 'contentRevision', '_version'].flatMap((k) => [
                 ':',
                 { $toString: { $ifNull: ['$' + k, 0] } }
@@ -156,6 +158,18 @@ async function findHits(
         }
         if (writes.length) await search.bulkWrite(writes, { ordered: false });
     }
+    return join;
+}
+async function findHits(
+    db: Db,
+    refs: Map<string, Ref>,
+    term: RegExp,
+    media: Map<string, { name: string; project: string | null; ocr?: boolean }>,
+    results: Map<string, SearchHit[]>,
+    imagesOnly: boolean
+) {
+    const { commits } = projectLibraryCollections(db);
+    const join = await projection(db, refs);
     const keys = [...media.keys()];
     const matches = commits.aggregate<Header>([
         ...join,
@@ -205,11 +219,13 @@ async function findHits(
             const asset = s.media
                 .map((key) => media.get(key))
                 .find((a) => a && (a.project === null || a.project === ref.project));
+            if (imagesOnly && !asset?.ocr) continue;
             if (!asset && !term.test(s.text)) continue;
-            const body = asset ? s.text + ' · ' + asset.name : s.text;
+            const body = asset?.ocr ? asset.name : asset ? s.text + ' · ' + asset.name : s.text;
             const start = Math.max(0, body.search(term) - 55);
             hits.push({
                 stage: ref.stage,
+                imageText: asset?.ocr,
                 version: ref.version,
                 editable: ref.editable,
                 commitId,
@@ -229,19 +245,74 @@ export async function contentMatches(db: Db, actor: Actor, f: StaffFilters) {
     if (!f.q || f.scope === 'metadata' || f.scope === 'notes') return hits;
     const term = literal(f.q);
     // Resolve names at query time so renames, visibility and removals apply immediately.
-    const media = new Map<string, { name: string; project: string | null }>();
-    const assets = projectLibraryCollections(db).assets.find(
-        { name: term, deletedAt: null, hidden: { $ne: true } },
-        { projection: { url: 1, previewUrl: 1, name: 1, projectId: 1, public: 1 } }
+    const media = new Map<string, { name: string; project: string | null; ocr?: boolean }>();
+    const { assets: records, imageText } = projectLibraryCollections(db);
+    // Bound the per-result payload even when a short query hits many posters.
+    const recognized = await imageText
+        .aggregate<{ _id: ObjectId; stamp: string; text: string }>([
+            { $match: { text: term } },
+            { $set: { hit: { $regexFind: { input: '$text', regex: term } } } },
+            {
+                $project: {
+                    stamp: 1,
+                    text: {
+                        $substrCP: ['$text', { $max: [0, { $subtract: ['$hit.idx', 55] }] }, 260]
+                    }
+                }
+            }
+        ])
+        .toArray();
+    const byId = new Map(recognized.map((row) => [String(row._id), row]));
+    const imagesOnly = f.scope === 'images';
+    if (imagesOnly && !recognized.length) return hits;
+    const assets = records.find(
+        {
+            $or: [
+                ...(imagesOnly ? [] : [{ name: term }]),
+                { _id: { $in: recognized.map((r) => r._id) } }
+            ],
+            deletedAt: null,
+            hidden: { $ne: true }
+        },
+        {
+            projection: {
+                url: 1,
+                previewUrl: 1,
+                name: 1,
+                projectId: 1,
+                public: 1,
+                updatedAt: 1,
+                size: 1,
+                _version: 1
+            }
+        }
     );
     for await (const a of assets) {
+        const row = byId.get(String(a._id));
+        const ocr = row?.stamp === assetStamp(a);
+        if (!ocr && (imagesOnly || !term.test(a.name))) continue;
         for (const key of [mediaKey(a.url), mediaKey(a.previewUrl)])
             if (key)
-                media.set(key, { name: a.name, project: a.public ? null : String(a.projectId) });
+                media.set(key, {
+                    ocr,
+                    name: ocr ? row!.text : a.name,
+                    project: a.public ? null : String(a.projectId)
+                });
     }
+
+    if (imagesOnly && !media.size) return hits;
+    for await (const refs of revisionGroups(db, actor, f))
+        await findHits(db, refs, term, media, hits, imagesOnly);
+    return hits;
+}
+export function assetStamp(a: Document) {
+    return JSON.stringify(['eng-v1', a.url, a.previewUrl, a.updatedAt, a.size, a._version]);
+}
+export async function* revisionGroups(db: Db, actor: Actor, f: StaffFilters, ids?: string[]) {
     const admin = actor.role === 'admin';
     const projects = projectLibraryCollections(db).projects.find(
         {
+            ...(ids ? { _id: { $in: ids.map((id) => new ObjectId(id)) } } : {}),
             deletedAt: f.archived ? { $ne: null } : null,
             ...(admin
                 ? {}
@@ -249,7 +320,7 @@ export async function contentMatches(db: Db, actor: Actor, f: StaffFilters) {
         },
         { projection: { stages: 1, headCommitId: 1, publishedCommitId: 1, collaborators: 1 } }
     );
-    const refs = new Map<string, Ref>();
+    let refs = new Map<string, Ref>();
     for await (const p of projects) {
         const edit =
             admin ||
@@ -259,7 +330,7 @@ export async function contentMatches(db: Db, actor: Actor, f: StaffFilters) {
         for (const stage of p.stages?.length ? p.stages : [p]) {
             if (stage.archivedAt) continue;
             for (const version of ['draft', 'published'] as const) {
-                if (f.scope && f.scope !== version) continue;
+                if (f.scope && f.scope !== 'images' && f.scope !== version) continue;
                 const id = String(
                     version === 'draft' ? stage.headCommitId : stage.publishedCommitId
                 );
@@ -268,16 +339,17 @@ export async function contentMatches(db: Db, actor: Actor, f: StaffFilters) {
                     project: String(p._id),
                     stage: stage.name || stage.id || 'main',
                     version:
-                        !f.scope && id === String(stage.publishedCommitId) ? 'published' : version,
+                        (!f.scope || f.scope === 'images') && id === String(stage.publishedCommitId)
+                            ? 'published'
+                            : version,
                     editable: !!edit && version === 'draft' && !f.archived
                 });
             }
         }
         if (refs.size >= 200) {
-            await findHits(db, refs, term, media, hits);
-            refs.clear();
+            yield refs;
+            refs = new Map<string, Ref>();
         }
     }
-    if (refs.size) await findHits(db, refs, term, media, hits);
-    return hits;
+    if (refs.size) yield refs;
 }
