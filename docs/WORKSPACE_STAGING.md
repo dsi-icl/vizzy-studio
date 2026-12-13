@@ -1,5 +1,7 @@
 # Programmable presentations in staging
 
+See the [mixed-slide design proposal](MIXED_SLIDES.md) and [open presentation limitations](PRESENTATION_LIMITATIONS.md) for the next phase.
+
 This implementation gives each project an implicit workspace. The project repository upgrades version 2 to 3 on read. The project ID identifies its workspace. No source, runtime or Git repository is created by migration. The first edit creates a draft. Legacy slides and existing custom render and controller settings remain usable.
 
 ## First element
