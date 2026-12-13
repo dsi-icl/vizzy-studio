@@ -48,9 +48,11 @@ test('OCR eligibility is independent of upload and tile thresholds', () => {
 test('bounded streams reject short and oversized bodies before OCR', async () => {
     for (const size of [1, 3]) {
         const reader = { size: async () => size, stream: async () => new Blob(['xx']).stream() };
-        await expect(withImageReader(reader, (read) => read('asset.png'))).rejects.toThrow(
-            size === 1 ? 'exceeded' : 'Incomplete'
+        const failure = await withImageReader(reader, (read) => read('asset.png')).catch(
+            (error: unknown) => error
         );
+        expect(failure).toBeInstanceOf(Error);
+        expect((failure as Error).message).toContain(size === 1 ? 'exceeded' : 'Incomplete');
     }
 });
 const uri = process.env.LIBRARY_TEST_MONGO;
