@@ -6,6 +6,8 @@ import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { ClientOnly, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 
+import { SkeletonRows, Notice } from '~/components/library/AdminFeedback';
+import { useAdminState } from '~/components/library/AdminMemory';
 import { BulkActions } from '~/components/library/BulkActions';
 import { ExportProjects } from '~/components/library/ExportProjects';
 import { ImageScan } from '~/components/library/ImageScan';
@@ -44,13 +46,7 @@ function AdminProjects() {
     if (!user || (user.role !== 'admin' && user.role !== 'operator')) return null;
     // Display preferences are browser-local. Keep the shell rendered while they hydrate.
     return (
-        <ClientOnly
-            fallback={
-                <div className="h-40 rounded-lg border bg-muted/30 p-6 text-sm text-muted-foreground">
-                    Loading projects…
-                </div>
-            }
-        >
+        <ClientOnly fallback={<SkeletonRows label="Loading projects" />}>
             <StaffLibrary
                 initial={initial}
                 key={user.email + user.role + JSON.stringify(initial)}
@@ -74,7 +70,8 @@ function StaffLibrary({
         'project-sort:' + email,
         'updatedAt:desc'
     );
-    const [filters, setFilters] = useState<StaffFilters>(() => ({
+    const key = 'projects:' + JSON.stringify(initial);
+    const [filters, setFilters] = useAdminState<StaffFilters>(key, () => ({
         ...initial,
         sort: projectFilters.shape.sort.safeParse(sort.split(':')[0]).data,
         ascending: sort.endsWith(':asc')
@@ -82,7 +79,10 @@ function StaffLibrary({
     const [dropTarget, setDropTarget] = useState<{ collection: string; key: string }>();
 
     const [query] = useDebouncedValue(filters, { wait: 220 });
-    const [stack, paginate] = useState<NonNullable<LibraryPage['cursor']>[]>([]);
+    const [stack, paginate] = useAdminState<NonNullable<LibraryPage['cursor']>[]>(
+        key + ':pages',
+        []
+    );
     const [selected, setSelected] = useState(new Set<string>());
     const [all, setAll] = useState(false);
     function select(ids: Set<string>) {
@@ -233,18 +233,15 @@ function StaffLibrary({
                     </div>
                 )}
                 {error && (
-                    <p role="alert">
-                        {error.message}{' '}
-                        <button
-                            className="underline"
-                            onClick={() => {
-                                void page.refetch();
-                                void options.refetch();
-                            }}
-                        >
-                            Retry
-                        </button>
-                    </p>
+                    <Notice
+                        state="error"
+                        retry={() => {
+                            void page.refetch();
+                            void options.refetch();
+                        }}
+                    >
+                        Could not load the project library.
+                    </Notice>
                 )}
                 <ProjectLibrary
                     display={display}

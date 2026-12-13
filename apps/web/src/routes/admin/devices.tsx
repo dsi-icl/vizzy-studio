@@ -66,7 +66,9 @@ function AdminDevices() {
         <div className="space-y-6">
             {filteredRows.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                    {devices.length ? 'No matches' : 'No devices registered'}
+                    {devices.length
+                        ? 'No matching devices. Clear your filters to see all devices.'
+                        : 'No devices registered. Connect a device to start pairing.'}
                 </div>
             ) : (
                 <div className="overflow-x-auto rounded-lg border border-border">

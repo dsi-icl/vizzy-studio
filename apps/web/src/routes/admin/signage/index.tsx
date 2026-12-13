@@ -86,7 +86,9 @@ function SignageIndex() {
 
             {filteredRows.length === 0 ? (
                 <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-                    {slideshows.length ? 'No matches' : 'No signage slideshows yet.'}
+                    {slideshows.length
+                        ? 'No matches. Clear the search or change the filter.'
+                        : 'No signage slideshows yet. Create a slideshow to organise a loop.'}
                 </div>
             ) : (
                 <div className="grid gap-3 md:grid-cols-2">

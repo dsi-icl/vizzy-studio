@@ -24,6 +24,8 @@ import {
 } from '@tanstack/react-router';
 import { Suspense, useLayoutEffect, useRef } from 'react';
 
+import { SkeletonRows, ConnectionStatus } from '~/components/library/AdminFeedback';
+import { AdminMemory, useAdminScroll } from '~/components/library/AdminMemory';
 import { SubHeaderSlotOutlet, SubHeaderSlotProvider } from '~/lib/subHeaderSlot';
 import { $finalizeFirstAdminForCurrentUser } from '~/server/bootstrap.fns';
 
@@ -128,83 +130,91 @@ function AdminLayout() {
     const [title, description] = pages[current.to.slice('/admin/'.length) as keyof typeof pages];
     const container = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
-        container.current?.scrollTo(0, 0);
+        const active = container.current?.parentElement?.querySelector(
+            '[role=tab][aria-selected=true]'
+        );
+        active?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }, [pathname]);
+    useAdminScroll(container, pathname + useRouterState({ select: (s) => s.location.searchStr }));
     return (
-        <SubHeaderSlotProvider>
-            <div className="flex h-full flex-col overflow-hidden pt-14 pb-14">
-                <div
-                    className={
-                        staff
-                            ? 'mx-auto w-full max-w-[1392px] shrink-0 px-4 pt-4 sm:px-6'
-                            : 'mx-auto w-full max-w-6xl shrink-0 px-6 pt-4'
-                    }
-                >
+        <AdminMemory key={user?.email + ':' + user?.role}>
+            <SubHeaderSlotProvider>
+                <div className="flex h-full min-w-0 flex-col overflow-hidden pt-14 pb-14 [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-ring">
                     <div
                         className={
-                            staff ? 'mb-2 flex items-center gap-3' : 'mb-6 flex items-center gap-3'
+                            staff
+                                ? 'mx-auto w-full max-w-[1392px] shrink-0 px-4 pt-4 sm:px-6'
+                                : 'mx-auto w-full max-w-6xl shrink-0 px-6 pt-4'
                         }
                     >
-                        <CastleTurretIcon size={18} />
-                        <h2 className="text-xl font-semibold">Administration</h2>
-                    </div>
-                    <Tabs
-                        value={current.to}
-                        onValueChange={(value) => {
-                            const tab = nav.find((t) => t.to === value);
-                            if (tab) void navigate({ to: tab.to });
-                        }}
-                        className="scrollbar-none overflow-x-auto border-b pb-1"
-                    >
-                        <TabsList
-                            variant="line"
-                            aria-label="Administration"
-                            className={staff ? 'w-full min-w-max' : ''}
+                        <div
+                            className={
+                                staff
+                                    ? 'mb-2 flex items-center gap-3'
+                                    : 'mb-6 flex items-center gap-3'
+                            }
                         >
-                            {nav.map(({ to, label, icon: Icon }) => (
-                                <TabsTrigger key={to} value={to}>
-                                    <span className="flex items-center gap-1.5">
-                                        <Icon size={14} />
-                                        {label}
-                                    </span>
-                                </TabsTrigger>
-                            ))}
-                        </TabsList>
-                    </Tabs>
-                    {staff ? (
-                        <div className="flex min-h-20 flex-wrap items-center justify-between gap-3 border-b border-dashed py-3">
-                            <div>
-                                <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-                                <p className="mt-1 hidden text-[13px] text-muted-foreground sm:block">
-                                    {description}
-                                </p>
-                            </div>
-                            <SubHeaderSlotOutlet />
+                            <CastleTurretIcon size={18} />
+                            <h2 className="text-xl font-semibold">Administration</h2>
                         </div>
-                    ) : (
-                        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-                    )}
-                </div>
-                <div
-                    ref={container}
-                    data-admin-content=""
-                    className={
-                        staff
-                            ? 'mx-auto min-h-0 w-full max-w-[1392px] flex-1 scrollbar-none overflow-y-auto px-4 py-5 sm:px-6'
-                            : 'mx-auto min-h-0 w-full max-w-6xl flex-1 overflow-y-auto px-6 py-8'
-                    }
-                >
-                    <Suspense
-                        fallback={
-                            <div className="h-40 rounded-lg border bg-muted/30 p-6 text-sm text-muted-foreground">
-                                Loading…
+                        <Tabs
+                            value={current.to}
+                            onValueChange={(value) => {
+                                const tab = nav.find((t) => t.to === value);
+                                if (tab) void navigate({ to: tab.to });
+                            }}
+                            className="scrollbar-none overflow-x-auto border-b px-0.5 pb-1"
+                        >
+                            <TabsList
+                                variant="line"
+                                aria-label="Administration"
+                                className={staff ? 'w-full min-w-max' : ''}
+                            >
+                                {nav.map(({ to, label, icon: Icon }) => (
+                                    <TabsTrigger key={to} value={to}>
+                                        <span className="flex items-center gap-1.5">
+                                            <Icon size={14} />
+                                            {label}
+                                        </span>
+                                    </TabsTrigger>
+                                ))}
+                            </TabsList>
+                        </Tabs>
+                        {staff ? (
+                            <div className="flex min-h-20 flex-wrap items-center justify-between gap-3 border-b border-dashed py-3">
+                                <div>
+                                    <h1
+                                        className="text-xl font-semibold tracking-tight"
+                                        aria-live="polite"
+                                    >
+                                        {title}
+                                    </h1>
+                                    <p className="mt-1 hidden text-[13px] text-muted-foreground sm:block">
+                                        {description}
+                                    </p>
+                                </div>
+                                <SubHeaderSlotOutlet />
                             </div>
+                        ) : (
+                            <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+                        )}
+                    </div>
+                    <div
+                        ref={container}
+                        data-admin-content=""
+                        className={
+                            staff
+                                ? 'mx-auto min-h-0 w-full max-w-[1392px] flex-1 scrollbar-none overflow-y-auto px-4 py-5 sm:px-6'
+                                : 'mx-auto min-h-0 w-full max-w-6xl flex-1 overflow-y-auto px-6 py-8'
                         }
                     >
-                        <Outlet />
-                    </Suspense>
+                        <ConnectionStatus />
+                        <Suspense fallback={<SkeletonRows />}>
+                            <Outlet />
+                        </Suspense>
+                    </div>
                 </div>
-            </div>
-        </SubHeaderSlotProvider>
+            </SubHeaderSlotProvider>
+        </AdminMemory>
     );
 }

@@ -17,6 +17,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useDeferredValue } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { useAdminState } from '~/components/library/AdminMemory';
 import {
     adminAuditsInfiniteQueryOptions,
     adminProjectsQueryOptions,
@@ -146,15 +147,17 @@ function eventCollapseSignature(event: {
 
 function AdminAudits() {
     const queryClient = useQueryClient();
-    const [filtersOpen, setFiltersOpen] = useState(false);
-    const [outcomeFilter, setOutcomeFilter] =
-        useState<(typeof OUTCOME_FILTERS)[number]['value']>('non_success');
-    const [resourceFilter, setResourceFilter] =
-        useState<(typeof RESOURCE_FILTERS)[number]['value']>('all');
-    const [projectIdInput, setProjectIdInput] = useState('');
-    const [actorIdInput, setActorIdInput] = useState('');
-    const [operationInput, setOperationInput] = useState('');
-    const [reasonCodeInput, setReasonCodeInput] = useState('');
+    const [filtersOpen, setFiltersOpen] = useAdminState('audit:filters', false);
+    const [outcomeFilter, setOutcomeFilter] = useAdminState<
+        (typeof OUTCOME_FILTERS)[number]['value']
+    >('audit:OUTCOME_FILTERS', 'non_success');
+    const [resourceFilter, setResourceFilter] = useAdminState<
+        (typeof RESOURCE_FILTERS)[number]['value']
+    >('audit:RESOURCE_FILTERS', 'all');
+    const [projectIdInput, setProjectIdInput] = useAdminState('audit:projectIdInput', '');
+    const [actorIdInput, setActorIdInput] = useAdminState('audit:actorIdInput', '');
+    const [operationInput, setOperationInput] = useAdminState('audit:operationInput', '');
+    const [reasonCodeInput, setReasonCodeInput] = useAdminState('audit:reasonCodeInput', '');
 
     const filters = useMemo<AdminAuditFilters>(
         () => ({
@@ -386,6 +389,8 @@ function AdminAudits() {
                             </Button>
                             <span className="text-xs text-muted-foreground">
                                 Loaded {items.length} event{items.length === 1 ? '' : 's'}
+                                {!items.length &&
+                                    ' · No matching events. Expand filters to review other outcomes.'}
                             </span>
                         </div>
                     </>

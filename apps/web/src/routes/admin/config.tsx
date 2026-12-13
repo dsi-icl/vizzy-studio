@@ -83,7 +83,7 @@ function AdminConfig() {
                         {filteredRows.length === 0 && (
                             <tr>
                                 <td colSpan={4} className="p-8 text-center text-muted-foreground">
-                                    No matches
+                                    No matching settings. Clear the search to see all settings.
                                 </td>
                             </tr>
                         )}

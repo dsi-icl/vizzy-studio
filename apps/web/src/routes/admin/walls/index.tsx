@@ -122,7 +122,9 @@ function AdminWalls() {
             </div>
             {filteredRows.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                    {walls.length ? 'No matches' : 'No walls registered'}
+                    {walls.length
+                        ? 'No matching walls. Clear your filters to see all walls.'
+                        : 'No walls registered. Create a wall to start assigning screens.'}
                 </div>
             ) : (
                 <div className="overflow-x-auto rounded-lg border border-border">

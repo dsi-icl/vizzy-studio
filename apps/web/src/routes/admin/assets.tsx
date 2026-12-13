@@ -14,6 +14,7 @@ import {
 import type { AssetDocument } from '@repo/db/documents';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 
+import { useAdminState } from '~/components/library/AdminMemory';
 import { SearchBox } from '~/components/ResourceTable';
 
 type Asset = Omit<AssetDocument, '_id' | '_version'>;
@@ -92,7 +93,7 @@ function AdminAssetsTab() {
         'admin-assets-kind-filter',
         'media'
     );
-    const [sorting, setSorting] = useState<SortingState>([]);
+    const [sorting, setSorting] = useAdminState<SortingState>('assets:sort', []);
     const [hydrated] = useState(() => typeof window !== 'undefined');
     const [preview, setPreview] = useState<{
         src: string;
@@ -103,7 +104,7 @@ function AdminAssetsTab() {
     } | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
-    const [search, setSearch] = useState('');
+    const [search, setSearch] = useAdminState('assets:term', '');
     const [term] = useDebouncedValue(search.trim().toLowerCase(), { wait: 180 });
     const displayedAssets = useMemo(() => {
         const sorted = sortAssetsFontsLast(assets ?? []);

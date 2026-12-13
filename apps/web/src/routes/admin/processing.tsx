@@ -4,6 +4,8 @@ import { useQuery, useMutation } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 
+import { Notice, EmptyList, ConfirmTask } from '~/components/library/AdminFeedback';
+import { useAdminState } from '~/components/library/AdminMemory';
 import {
     Metric,
     Pages,
@@ -32,12 +34,20 @@ const names = {
 };
 type Job = Awaited<ReturnType<typeof $processing>>['jobs'][number];
 function Processing() {
+    const { job } = Route.useSearch();
+    return <JobList key={job ?? 'all'} />;
+}
+function JobList() {
     const { user } = Route.useRouteContext();
     const { job } = Route.useSearch();
     const admin = user?.role === 'admin';
-    const [state, setState] = useState<Job['status']>();
-    const [type, setType] = useState<Job['type']>();
-    const [page, change] = useState(0);
+    const [state, setState] = useAdminState<Job['status'] | undefined>(
+        'jobs:status:' + job,
+        undefined
+    );
+    const [type, setType] = useAdminState<Job['type'] | undefined>('jobs:type:' + job, undefined);
+    const [page, change] = useAdminState('jobs:page:' + job, 0);
+    const [confirm, setConfirm] = useState<string>();
     const report = useQuery({
         queryKey: ['processing', user?.email, admin, job, state, type, page],
         queryFn: () => $processing({ data: { job, state, type, page } }),
@@ -52,14 +62,22 @@ function Processing() {
         }
     });
     useSubHeaderSlot(
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+            <Link className="hover:underline" to="/admin">
+                Overview ↗
+            </Link>
+            {admin && (
+                <Link className="hover:underline" to="/admin/stats">
+                    Statistics ↗
+                </Link>
+            )}
             <span className={subtitle}>Updates every 5s</span>
             {admin && (
                 <Button
                     size="sm"
                     variant="outline"
                     disabled={action.isPending || c?.requested}
-                    onClick={() => action.mutate('refresh')}
+                    onClick={() => setConfirm('refresh')}
                 >
                     <ArrowClockwiseIcon />
                     {c?.requested ? 'Check queued' : 'Check library'}
@@ -75,17 +93,41 @@ function Processing() {
                 retry={() => void report.refetch()}
             />
         );
+    const waiting = data.jobs.some((j) => j.status === 'queued' && !j.available);
     return (
         <div className="space-y-5">
+            {confirm && (
+                <ConfirmTask
+                    job={confirm}
+                    close={() => setConfirm(undefined)}
+                    submit={() => {
+                        setConfirm(undefined);
+                        action.mutate(confirm);
+                    }}
+                />
+            )}
+            {waiting ? (
+                <Notice state="degraded">
+                    Queued work is waiting for an eligible worker. Check the pool and shared
+                    storage.
+                </Notice>
+            ) : !data.workers.some((w) => w.live) ? (
+                <Notice state="offline">No worker has checked in recently.</Notice>
+            ) : null}
+            {c.error ? (
+                <Notice state="degraded">Library inspection failed. The worker will retry.</Notice>
+            ) : c.checked && report.dataUpdatedAt - c.checked > 1200000 ? (
+                <Notice state="delayed">Coverage is from the last successful check.</Notice>
+            ) : null}
             <RequestStatus
                 loading={false}
                 error={report.error}
                 retry={() => void report.refetch()}
             />
             {action.isError && (
-                <p role="alert" className="text-sm text-destructive">
-                    {action.error.message}
-                </p>
+                <Notice state="error" retry={() => void report.refetch()}>
+                    Action failed. Refresh job status before retrying.
+                </Notice>
             )}
             {action.isSuccess && (
                 <output className={subtitle}>
@@ -166,8 +208,9 @@ function Processing() {
                                 <span className="font-medium">
                                     {w.kind === 'tiles' ? 'Deep Zoom' : 'Media & OCR'}
                                 </span>
-                                <span className="truncate font-mono text-muted-foreground">
+                                <span className="min-w-0 truncate font-mono text-muted-foreground">
                                     {w.name}
+                                    {admin ? ' · ' + w.id.slice(0, 6) : ''}
                                 </span>
                                 <span
                                     className="ml-auto flex shrink-0 items-center gap-1.5"
@@ -225,7 +268,26 @@ function Processing() {
             <ResourceTable<Job>
                 data={data.jobs}
                 getId={(j) => j.id}
-                empty="No jobs match this filter."
+                empty={
+                    <EmptyList
+                        title={job ? 'Job unavailable' : 'No jobs to show'}
+                        reset={
+                            state || type || page
+                                ? () => {
+                                      setType(undefined);
+                                      setState(undefined);
+                                      change(0);
+                                  }
+                                : undefined
+                        }
+                    >
+                        {job
+                            ? 'Choose Show all jobs to return to the queue.'
+                            : state || type
+                              ? 'Clear filters to see the full queue.'
+                              : 'New uploads and background scans appear here.'}
+                    </EmptyList>
+                }
                 columns={[
                     {
                         header: 'Job',
@@ -241,7 +303,19 @@ function Processing() {
                     {
                         header: 'Status',
                         cell: ({ row: { original: j } }) => (
-                            <span className={pill + ' capitalize'}>{j.status}</span>
+                            <span
+                                className={
+                                    pill +
+                                    ' capitalize ' +
+                                    (j.status === 'failed' || j.status === 'stalled'
+                                        ? 'text-destructive'
+                                        : j.status === 'running'
+                                          ? 'text-blue-700 dark:text-blue-300'
+                                          : '')
+                                }
+                            >
+                                {j.status}
+                            </span>
                         )
                     },
                     { header: 'Submitted', cell: ({ row }) => dateTime(row.original.created) },
@@ -271,7 +345,7 @@ function Processing() {
                                     variant="outline"
                                     size="xs"
                                     disabled={action.isPending}
-                                    onClick={() => action.mutate(j.id)}
+                                    onClick={() => setConfirm(j.id)}
                                 >
                                     Retry
                                 </Button>
