@@ -7,8 +7,10 @@ import { projectLibraryCollections } from '@repo/db/project-library';
 import { MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
+import { withImageReader } from './imageText';
 import { imageFile, ocrLimits, ocrSource, reasonableRaster } from './imageTextPolicy';
 import { indexUploadedImage, scanImages } from './libraryOcr';
+import { libraryReader } from './libraryStorage';
 import { matchingIds, staffPage } from './projectLibrary';
 
 test('image reads only accept a local raster filename', () => {
@@ -43,6 +45,14 @@ test('OCR eligibility is independent of upload and tile thresholds', () => {
     expect(reasonableRaster({ ...image, format: 'svg' })).toBe(false);
 });
 
+test('bounded streams reject short and oversized bodies before OCR', async () => {
+    for (const size of [1, 3]) {
+        const reader = { size: async () => size, stream: async () => new Blob(['xx']).stream() };
+        await expect(withImageReader(reader, (read) => read('asset.png'))).rejects.toThrow(
+            size === 1 ? 'exceeded' : 'Incomplete'
+        );
+    }
+});
 const uri = process.env.LIBRARY_TEST_MONGO;
 test.skipIf(!uri)(
     'embedded OCR finds pixels, honours access, and invalidates changed assets',
@@ -56,7 +66,8 @@ test.skipIf(!uri)(
         const projectId = new ObjectId(),
             head = new ObjectId(),
             id = String(projectId);
-        const scan = (who = actor) => scanImages(db, who, { ids: [id], archived: false }, dir);
+        const scan = (who = actor) =>
+            scanImages(db, who, { ids: [id], archived: false }, libraryReader(dir));
         const filters = { scope: 'images' as const, q: 'Expedition' };
         try {
             await sharp(
@@ -66,13 +77,18 @@ test.skipIf(!uri)(
             )
                 .png()
                 .toFile(join(dir, 'fixture.png'));
+            const original = Bun.file(join(dir, 'fixture.png'));
+            const remote = {
+                size: async () => original.size,
+                stream: async () => original.stream()
+            };
             const { insertedId } = await assets.insertOne({
                 projectId,
                 name: 'Poster',
                 url: 'fixture.png',
                 updatedAt: 1
             });
-            const processImage = () => indexUploadedImage(db, String(insertedId), dir);
+            const processImage = () => indexUploadedImage(db, String(insertedId), remote);
             expect(await processImage()).toBe('indexed');
             expect(await processImage()).toBe('cached');
             expect(await matchingIds(db, filters, actor)).toEqual([]);
@@ -164,7 +180,7 @@ test.skipIf(!uri)(
                     .toFile(path);
                 if (width === 64) await truncate(path, ocrLimits.bytes + 1);
                 const { insertedId } = await assets.insertOne({ url });
-                const run = () => indexUploadedImage(db, String(insertedId), dir);
+                const run = () => indexUploadedImage(db, String(insertedId), libraryReader(dir));
                 if (width === 200) {
                     expect(await run()).toBe('empty');
                     expect(await run()).toBe('cached');

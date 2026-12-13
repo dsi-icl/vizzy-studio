@@ -8,6 +8,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 
 import { projectReport, recentActivity, operationHistory } from './governance';
 import { claimMaintenance, inspectAssets, inspectProjects } from './libraryMaintenance';
+import { libraryReader } from './libraryStorage';
 import { processingPage, retryJob } from './operations';
 import { matchingIds, editLibrary, staffOptions } from './projectLibrary';
 
@@ -62,8 +63,26 @@ test.skipIf(!uri)(
                 await writeFile(join(dir, i + '.png'), 'hello');
             }
             await inspectProjects(db, ids);
-            expect((await inspectAssets(db, 'test', dir)).pending).toBe(2);
-            await inspectAssets(other, 'test', dir);
+            expect((await inspectAssets(db, 'test', libraryReader(dir))).pending).toBe(2);
+            // This reader has no filesystem path. Transient failures must leave
+            // previously observed originals and their checks intact.
+            const remote = {
+                size: async () => 5,
+                stream: async () => new Blob(['hello']).stream()
+            };
+            await inspectAssets(other, 'test', remote);
+            await expect(
+                inspectAssets(db, 'test', {
+                    ...remote,
+                    size: async () => {
+                        throw Error('Offline');
+                    }
+                })
+            ).rejects.toThrow('Offline');
+            expect(
+                await operationsCollections(db).inspections.countDocuments({ missing: true })
+            ).toBe(0);
+
             expect(await operationsCollections(db).jobs.countDocuments()).toBe(2);
             const report = await projectReport(other, admin);
             expect(report[0]).toMatchObject({ bytes: 5, missing: 1, assets: 1 });

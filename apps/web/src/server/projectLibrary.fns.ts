@@ -11,6 +11,7 @@ import {
     batch
 } from '~/lib/projectLibrary';
 import { ASSET_DIR } from '~/lib/serverVariables';
+import { libraryReader } from '~/server/libraryStorage';
 
 import { logAudit } from './audit';
 import { scanImages } from './libraryOcr';
@@ -103,4 +104,4 @@ export const $libraryExport = createServerFn({ method: 'POST' })
 export const $scanLibraryImages = createServerFn({ method: 'POST' })
     .middleware([operatorMiddleware])
     .validator(imageScan)
-    .handler(({ context, data }) => scanImages(db, context.user, data, ASSET_DIR));
+    .handler(({ context, data }) => scanImages(db, context.user, data, libraryReader(ASSET_DIR)));

@@ -1,7 +1,4 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { lstat } from 'node:fs/promises';
-import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
@@ -9,10 +6,10 @@ import { ObjectId, type Db, type ChangeStream, type Document } from 'mongodb';
 
 import { ocrSource } from './imageTextPolicy';
 import { assetStamp, projection, revisionGroups } from './librarySearch';
+import { consumeOriginal, inspectOriginal, localName, type LibraryReader } from './libraryStorage';
 
 const system = { role: 'admin', email: '' };
-export const localName = (name: unknown): name is string =>
-    typeof name === 'string' && /^[\w-][\w.-]*$/.test(name);
+
 export const inspections = 'libraryAssetChecks';
 export const checks = 'libraryProjectChecks';
 export const maintenance = (db: Db) => operationsCollections(db).maintenance;
@@ -92,15 +89,15 @@ export async function inspectProjects(db: Db, ids: string[]) {
 }
 
 // Hash ordinary files once, streaming from disk. Never read giant originals for deduplication.
-async function fingerprint(path: string) {
+async function fingerprint(reader: LibraryReader, name: string, size: number) {
     const hash = createHash('sha256');
-    for await (const chunk of createReadStream(path)) hash.update(chunk);
+    await consumeOriginal(reader, name, size, (chunk) => hash.update(chunk));
     return hash.digest('hex');
 }
 export async function inspectAssets(
     db: Db,
     pool: string,
-    directory: string,
+    reader: LibraryReader,
     active: () => boolean = () => true
 ) {
     const stats = { assets: 0, eligible: 0, read: 0, empty: 0, skipped: 0, pending: 0 };
@@ -135,24 +132,23 @@ export async function inspectAssets(
         const old = a.check[0];
         const name = a.url;
         if (!localName(name)) continue;
-        const path = join(directory, name);
-        const info = await lstat(path).catch(() => null);
-        const missing = !info?.isFile();
+        const info = await inspectOriginal(reader, name);
+        const missing = info === null;
         let hash: string | undefined;
-        if (info && !missing && !a.deepZoom && info.size <= 64 * 1024 * 1024) {
-            hash = old?.stamp === stamp && old?.modified === info.mtimeMs ? old.hash : undefined;
-            if (!hash) hash = await fingerprint(path).catch(() => undefined);
+        if (info && !missing && !a.deepZoom && !a.deepZoomJobId && info.size <= 64 * 1024 * 1024) {
+            hash = old?.stamp === stamp && old?.modified === info.version ? old.hash : undefined;
+            if (!hash) hash = await fingerprint(reader, name, info.size);
         }
         if (
             !old ||
             old.stamp !== stamp ||
             old.missing !== missing ||
-            old.modified !== info?.mtimeMs ||
+            old.modified !== info?.version ||
             old.hash !== hash
         )
             await records.replaceOne(
                 { _id: a._id },
-                { stamp, missing, hash, modified: info?.mtimeMs },
+                { stamp, missing, hash, modified: info?.version },
                 { upsert: true, ignoreUndefined: true }
             );
         stats.assets++;
@@ -223,7 +219,7 @@ export async function claimMaintenance(db: Db, pool: string, owner: string) {
 
 // Only one observer per storage pool. A periodic sweep repairs missed changes
 // after restarts, elections and change stream errors.
-export function startLibraryMaintenance(db: Db, pool: string, directory: string) {
+export function startLibraryMaintenance(db: Db, pool: string, reader: LibraryReader) {
     const owner = randomUUID();
     const state = maintenance(db);
     let validUntil = 0,
@@ -319,7 +315,7 @@ export function startLibraryMaintenance(db: Db, pool: string, directory: string)
             }
             assetsDirty = false;
             assetsDue = Infinity;
-            const stats = await inspectAssets(db, pool, directory, active);
+            const stats = await inspectAssets(db, pool, reader, active);
             if (active())
                 await state.updateOne(key, {
                     $set: { ...stats, checked: new Date() },
