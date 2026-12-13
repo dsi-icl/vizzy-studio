@@ -36,7 +36,7 @@ Project a single full-stage surface below the layer stack. Render the existing p
 
 ## Continuous backgrounds across slides
 
-**Open design choice.** The proposed default keeps the current background running when the next destination uses the same program. Studio could show **Restart on entry** for independent views. A linked strip would indicate continuity. TypeScript declarations generate Studio controls for each placement. Supply the resulting values and an optional cue on slide entry.
+**Agreed behavior.** The default keeps the current background running when the next destination uses the same program. Studio should offer **Restart on entry** for independent views. A linked strip would indicate continuity. TypeScript declarations generate Studio controls for each placement. Supply the resulting values and an optional cue on slide entry.
 
 For example, start Globe on a world view, move to London on the second slide and show a live data layer on the third. The author changes text and images independently on each slide. The same globe keeps its camera, GPU resources and local interaction state while the SDK receives the new destination. Jumping directly to London must work without visiting the world view first.
 
