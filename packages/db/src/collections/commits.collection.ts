@@ -6,6 +6,7 @@ import type { CommitDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
 import { migrateCommitV2ToV3 } from './stageMigrations';
 
+export type CanvasCheckpoint = { slideId: string; fingerprint: string; update: string };
 type CommitInsertData = Omit<CommitDocument, '_id' | 'id' | 'createdAt' | 'updatedAt' | '_version'>;
 
 export class CommitsCollection extends BaseCollection<CommitDocument> {
@@ -36,6 +37,9 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             typeof base.authorEmail === 'string' && base.authorEmail.trim().length > 0
                 ? base.authorEmail.trim()
                 : null;
+        // Canvas bytes are private to mutable-head persistence. Never expose to clients or forks.
+        Reflect.deleteProperty(base, 'canvasCheckpoints');
+        Reflect.deleteProperty(base, 'canvasIndex');
         return {
             ...base,
             projectId: String(base.projectId),
@@ -95,13 +99,35 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
     private head(id: string | ObjectId, expected: number) {
         return {
             _id: new OID(id),
+            isMutableHead: true,
             ...(expected
                 ? { contentRevision: expected }
                 : { $or: [{ contentRevision: 0 }, { contentRevision: { $exists: false } }] })
         };
     }
 
-    async saveHeadSnapshot(commitId: string, expected: number, snapshot: CommitInsertData) {
+    async canvasRevisions(ids: string[]) {
+        const rows = await this.raw
+            .find(
+                { _id: { $in: ids.map((id) => new OID(id)) }, isMutableHead: true },
+                { projection: { contentRevision: 1 } }
+            )
+            .toArray();
+        return new Map(rows.map((row) => [String(row._id), Number(row.contentRevision ?? 0)]));
+    }
+    async readCanvasHead(id: string) {
+        const row = await this.raw.findOne({ _id: new OID(id) });
+        if (!row) return null;
+        const checkpoints: CanvasCheckpoint[] = row.canvasCheckpoints ?? [];
+        const indexUpdate: string | undefined = row.canvasIndex;
+        return { ...this.expose(this.fromDB(row)), checkpoints, indexUpdate };
+    }
+    async saveHeadSnapshot(
+        commitId: string,
+        expected: number,
+        snapshot: CommitInsertData,
+        canvasCheckpoints?: CanvasCheckpoint[]
+    ) {
         const now = Date.now();
         const row = {
             ...this.toRaw(snapshot),
@@ -120,6 +146,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                             $set: {
                                 parentId: row._id,
                                 'content.slides': snapshot.content.slides,
+                                ...(canvasCheckpoints ? { canvasCheckpoints } : {}),
                                 contentRevision: expected + 1,
                                 updatedAt: now,
                                 _version: this.currentVersion
@@ -140,13 +167,17 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         id: string | ObjectId,
         slides: CommitDocument['content']['slides'],
         expected: number,
-        message?: string
+        message?: string,
+        canvasCheckpoints?: CanvasCheckpoint[],
+        canvasIndex?: string
     ): Promise<void> {
         const result = await this.raw.updateOne(
             this.head(id, expected),
             {
                 $set: {
                     'content.slides': slides,
+                    ...(canvasIndex ? { canvasIndex } : {}),
+                    ...(canvasCheckpoints ? { canvasCheckpoints } : {}),
                     contentRevision: expected + 1,
                     updatedAt: Date.now(),
                     _version: this.currentVersion,
