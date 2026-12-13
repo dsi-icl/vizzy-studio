@@ -44,6 +44,7 @@ export interface ProcessVideoAssetPayload {
     uploadId: string;
     sourceFilename: string;
     sourceExt: string;
+    pooled?: boolean;
     duration: number;
     numericId: number;
     /** @deprecated Legacy field — use sourceFilename instead */
@@ -96,4 +97,5 @@ export interface JobDocument {
     createdAt: Date;
     updatedAt: Date;
     assetStateReconciled?: boolean;
+    sourceVersion?: string;
 }

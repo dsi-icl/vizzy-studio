@@ -14,6 +14,7 @@ import type {
 } from '../lib/projectLibrary';
 import { selectedLabels, selectedFacets } from '../lib/projectLibrary';
 import type { z } from '../lib/zod';
+import { projectReport } from './governance';
 import { literal, contentMatches, type Actor } from './librarySearch';
 
 // Keep the common project filter independent of staff joins. Callers must supply
@@ -142,6 +143,20 @@ async function staffMatches(db: Db, f: StaffFilters, actor?: Actor) {
             }
         }
     ];
+    if (f.project) pipeline.push({ $match: { _id: new ObjectId(f.project) } });
+    if (f.review && actor) {
+        const list = await projectReport(db, actor, !!f.archived);
+        const key = f.review;
+        pipeline.push({
+            $match: {
+                _id: {
+                    $in: list
+                        .filter((row) => row.flags.includes(key))
+                        .map((row) => new ObjectId(row.id))
+                }
+            }
+        });
+    }
     if (updatedAt) pipeline.push({ $match: { updatedAt } });
     if (f.publication)
         pipeline.push(...publicationStages, {

@@ -1,5 +1,7 @@
 import {
     ActivityIcon,
+    SquaresFourIcon,
+    CpuIcon,
     CastleTurretIcon,
     ChartBarIcon,
     GearIcon,
@@ -53,6 +55,7 @@ export const Route = createFileRoute('/admin')({
             const pathname = location.pathname.replace(/\/+$/, '') || '/admin';
             const allowed =
                 pathname === '/admin' ||
+                pathname === '/admin/processing' ||
                 pathname === '/admin/users' ||
                 pathname === '/admin/projects' ||
                 pathname === '/admin/assets' ||
@@ -68,8 +71,10 @@ export const Route = createFileRoute('/admin')({
 });
 
 const ADMIN_NAV = [
+    { to: '/admin', label: 'Overview', icon: SquaresFourIcon },
     { to: '/admin/users', label: 'Users', icon: UsersIcon },
     { to: '/admin/projects', label: 'Projects', icon: FolderIcon },
+    { to: '/admin/processing', label: 'Processing', icon: CpuIcon },
     { to: '/admin/signage', label: 'Signage', icon: SlideshowIcon },
     { to: '/admin/audits', label: 'Audits', icon: ActivityIcon },
     { to: '/admin/walls', label: 'Walls', icon: PanoramaIcon },
@@ -81,6 +86,8 @@ const ADMIN_NAV = [
 
 const OPERATOR_NAV = ADMIN_NAV.filter(
     (tab) =>
+        tab.to === '/admin' ||
+        tab.to === '/admin/processing' ||
         tab.to === '/admin/users' ||
         tab.to === '/admin/projects' ||
         tab.to === '/admin/signage' ||
@@ -88,6 +95,8 @@ const OPERATOR_NAV = ADMIN_NAV.filter(
 );
 
 const pages = {
+    '': ['Overview', 'Review project health, storage and recent bulk changes.'],
+    processing: ['Processing', 'Track background work, worker availability and search coverage.'],
     users: ['Users', 'Manage roles, publishing and signage access.'],
     projects: ['Project library', 'Organise presentations and manage access.'],
     signage: ['Digital Signage', 'Build timed slide loops and assign them to presentation walls.'],
@@ -113,7 +122,9 @@ function AdminLayout() {
               ? OPERATOR_NAV
               : ADMIN_NAV.filter((t) => t.to === '/admin/signage');
     const current =
-        nav.find((t) => pathname === t.to || pathname.startsWith(t.to + '/')) ?? nav[0]!;
+        nav.find(
+            (t) => pathname === t.to || (t.to !== '/admin' && pathname.startsWith(t.to + '/'))
+        ) ?? nav[0]!;
     const [title, description] = pages[current.to.slice('/admin/'.length) as keyof typeof pages];
     const container = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {

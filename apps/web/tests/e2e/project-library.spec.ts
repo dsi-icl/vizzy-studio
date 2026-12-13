@@ -4,6 +4,31 @@ import { actorStorageState } from '../support/harness';
 
 test.describe('project library pilot', () => {
     test.use({ storageState: actorStorageState('user_admin') });
+    test('opens health, storage, processing and smart collections in the admin shell', async ({
+        page
+    }) => {
+        await page.goto('/admin');
+        await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+        await page.getByRole('button', { name: 'storage', exact: true }).click();
+        await page.getByLabel('Group storage by').selectOption('owner');
+        await expect(page.getByRole('columnheader', { name: 'Owner', exact: true })).toBeVisible();
+        await page.getByRole('button', { name: 'bulk history', exact: true }).click();
+        await expect(page.getByText(/Latest 100 operations/)).toBeVisible();
+        await page.getByRole('tab', { name: 'Processing' }).click();
+        await expect(page.getByRole('heading', { name: 'Search coverage' })).toBeVisible();
+        await page.getByLabel('Job type').selectOption('process_image_tiles');
+        await page.getByRole('tab', { name: 'Overview' }).click();
+        await page.getByRole('link', { name: /No owner/ }).click();
+        await page.getByRole('button', { name: 'New collection' }).click();
+        const dialog = page.getByRole('dialog');
+        const name = 'Smart test ' + Date.now();
+        await dialog.getByLabel('Name', { exact: true }).fill(name);
+        await dialog.getByRole('checkbox', { name: /Smart collection/ }).check();
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+        await page.getByRole('button', { name: 'All active', exact: true }).click();
+        await page.getByRole('button', { name, exact: true }).click();
+        await expect(page.getByRole('button', { name: /No owner/ })).toBeVisible();
+    });
     test('keeps the same admin shell when navigating from users to projects', async ({ page }) => {
         await page.goto('/admin/users');
         const email = page.getByPlaceholder('Search users by email');

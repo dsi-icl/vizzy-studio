@@ -22,6 +22,7 @@ import {
     type StaffFilters,
     type StaffRow
 } from '~/lib/projectLibrary';
+import { $timeline } from '~/server/operations.fns';
 import { $editLibrary, $libraryDetail } from '~/server/projectLibrary.fns';
 
 import { Collaborators } from './Collaborators';
@@ -79,11 +80,17 @@ export function Sidebar({
 }: Common & { drop: (id: string, collection: string) => void; edit: (e: Editor) => void }) {
     const row =
         'flex w-full gap-2 items-center rounded-md px-2 py-2 text-left text-[13px] hover:bg-muted aria-pressed:bg-muted aria-pressed:font-semibold';
-    function group(kind: Definition['kind'], parent?: string, depth = 0): React.ReactNode {
+    function group(
+        kind: Definition['kind'],
+        parent?: string,
+        depth = 0,
+        smart = false
+    ): React.ReactNode {
         return items
             .filter(
                 (d) =>
                     d.kind === kind &&
+                    (d.kind !== 'view' || !!d.smart === smart) &&
                     (d.kind !== 'collection' || (d.parent ?? undefined) === parent)
             )
             .map((d) => {
@@ -168,7 +175,13 @@ export function Sidebar({
         <aside className="space-y-1 border-b pb-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-16rem)] lg:w-52 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:pr-4">
             <button
                 className={row}
-                aria-pressed={!f.archived && !f.collection && !selectedLabels(f).length}
+                aria-pressed={
+                    !f.archived &&
+                    !f.project &&
+                    !f.review &&
+                    !f.collection &&
+                    !selectedLabels(f).length
+                }
                 onClick={() => set({})}
             >
                 <FolderIcon size={16} />
@@ -182,6 +195,12 @@ export function Sidebar({
                 <ArchiveIcon size={16} />
                 Archived
             </button>
+            {items.some((d) => d.kind === 'view' && d.smart) && (
+                <div className="mt-4 border-t border-dashed pt-3">
+                    <p className={caption + ' pl-2'}>Smart collections</p>
+                    {group('view', undefined, 0, true)}
+                </div>
+            )}
             {(['collection', 'view', 'label'] as const).map((k, j) => (
                 <div key={k} className="mt-4 border-t border-dashed pt-3">
                     <div className={caption + ' flex items-center justify-between pl-2'}>
@@ -237,6 +256,7 @@ export function DefinitionDialog({
     const [current, choose] = useState(typeof editor === 'string' ? undefined : editor);
     const existing = current;
     const kind = typeof editor === 'string' ? editor : editor.kind;
+    const [smart, toggleSmart] = useState(false);
     const [remove, confirm] = useState(false);
     const edit = useEdit(() => {
         if (remove) set({});
@@ -308,13 +328,15 @@ export function DefinitionDialog({
                             edit.mutate({
                                 action: 'create',
                                 item:
-                                    kind === 'view'
-                                        ? { kind, name, filters, shared: data.has('shared') }
-                                        : {
-                                              kind,
-                                              name,
-                                              parent: (data.get('parent') as string) || undefined
-                                          }
+                                    kind === 'collection' && data.has('smart')
+                                        ? { kind: 'view', name, filters, shared: true, smart: true }
+                                        : kind === 'view'
+                                          ? { kind, name, filters, shared: data.has('shared') }
+                                          : {
+                                                kind,
+                                                name,
+                                                parent: (data.get('parent') as string) || undefined
+                                            }
                             });
                     }}
                 >
@@ -343,6 +365,24 @@ export function DefinitionDialog({
                             )}
 
                             {!existing && kind === 'collection' && (
+                                <label className="flex items-start gap-2">
+                                    <input
+                                        className="mt-1"
+                                        name="smart"
+                                        type="checkbox"
+                                        checked={smart}
+                                        onChange={(e) => toggleSmart(e.target.checked)}
+                                    />
+                                    <span>
+                                        Smart collection
+                                        <span className="block text-xs text-muted-foreground">
+                                            Use the current filters. Matches update automatically
+                                            for admins and operators, within their access.
+                                        </span>
+                                    </span>
+                                </label>
+                            )}
+                            {!existing && !smart && kind === 'collection' && (
                                 <label className="grid gap-1">
                                     Parent collection
                                     <select className={field} name="parent">
@@ -397,6 +437,10 @@ export function ProjectDrawer({
         queryKey: ['staffLibrary', email, 'detail', row.id],
         queryFn: () => $libraryDetail({ data: row.id })
     });
+    const activity = useQuery({
+        queryKey: ['staffLibrary', email, admin, 'timeline', row.id],
+        queryFn: () => $timeline({ data: row.id })
+    });
     const [editing, setEditing] = useState(false);
     const edit = useEdit();
     const [note, setNote] = useState<string>();
@@ -424,6 +468,23 @@ export function ProjectDrawer({
                     <p>Loading…</p>
                 ) : (
                     <>
+                        {activity.data?.length ? (
+                            <details className="rounded-lg border p-3">
+                                <summary className="cursor-pointer font-medium">
+                                    Recent activity
+                                </summary>
+                                {activity.data.map((event) => (
+                                    <div className="mt-3 border-l pl-3 text-xs" key={event.id}>
+                                        <div className="capitalize">
+                                            {event.action} {event.field} · {event.outcome}
+                                        </div>
+                                        <div className="text-muted-foreground">
+                                            {event.who} · {new Date(event.when).toLocaleString()}
+                                        </div>
+                                    </div>
+                                ))}
+                            </details>
+                        ) : null}
                         {row.hits?.map((hit) => (
                             <div
                                 key={hit.commitId + hit.slideId}

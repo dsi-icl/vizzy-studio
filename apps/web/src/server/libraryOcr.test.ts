@@ -171,7 +171,7 @@ test.skipIf(!uri)(
                     expect((await imageText.findOne({ _id: insertedId }))?.text).toBeUndefined();
                 } else {
                     expect(await run()).toBe('skipped');
-                    expect(await imageText.findOne({ _id: insertedId })).toBeNull();
+                    expect((await imageText.findOne({ _id: insertedId }))?.skipped).toBe(true);
                 }
             }
         } finally {

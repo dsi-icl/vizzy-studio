@@ -1,13 +1,19 @@
 import { spawn } from 'node:child_process';
-import { readdir, stat, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readdir, stat, unlink, mkdtemp, rm } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
+
+import { db } from '@repo/db';
 
 import { computeBlurhash, generateVariants } from '~/lib/serverAssetUtils';
 import { ASSET_DIR, TMP_DIR } from '~/lib/serverVariables';
 import { collections } from '~/server/collections';
+import { startLibraryMaintenance } from '~/server/libraryMaintenance';
 
 import { drainImageTextQueue } from './imageTextWorker';
+import { mediaPool, adoptJobs, startWorkerPresence, videoInputs } from './mediaPool';
+import { publishMedia, reconcileMedia } from './mediaResults';
 import {
     claimNextJob,
     completeJob,
@@ -24,8 +30,7 @@ const STALE_HEARTBEAT_MS = 2 * 60 * 1000;
 const REAPER_INTERVAL_MS = 10_000;
 const SWEEP_INTERVAL_MS = 5_000;
 
-const workerId = `media_worker_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
-const workerNodeId = hostname();
+let workerNodeId: string;
 
 let draining = false;
 let shouldDrainAgain = false;
@@ -43,7 +48,7 @@ async function resolveVideoSourcePath(payload: ProcessVideoAssetPayload): Promis
     if (legacyPath) return legacyPath;
 
     const sourceFilename = getCleanString(payload.sourceFilename);
-    if (sourceFilename) return join(TMP_DIR, sourceFilename);
+    if (sourceFilename) return join(payload.pooled ? videoInputs : TMP_DIR, sourceFilename);
 
     const sourceExt = getCleanString(payload.sourceExt);
     if (sourceExt) return join(TMP_DIR, `${payload.uploadId}_raw${sourceExt}`);
@@ -56,13 +61,17 @@ async function resolveVideoSourcePath(payload: ProcessVideoAssetPayload): Promis
     return join(TMP_DIR, `${payload.uploadId}_raw`);
 }
 
-async function processImageJob(job: JobDocument) {
+async function processImageJob(job: JobDocument, dir: string) {
+    const workerId = job.leaseOwner!;
     const payload = job.payload as ProcessImageAssetPayload;
     const sourcePath =
         getCleanString(payload.sourcePath) ?? join(ASSET_DIR, payload.sourceFilename);
     const blurhash = await computeBlurhash(sourcePath);
     const sizes =
-        payload.sourceExt === '.svg' ? [] : await generateVariants(sourcePath, payload.uploadId);
+        payload.sourceExt === '.svg'
+            ? []
+            : await generateVariants(sourcePath, payload.uploadId, dir);
+    await publishMedia(job, dir);
     await completeJob(job._id, workerId, {
         blurhash: blurhash ?? undefined,
         sizes: sizes.length > 0 ? sizes : undefined
@@ -171,13 +180,12 @@ async function extractVideoPreview(
     });
 }
 
-async function processVideoJob(job: JobDocument) {
+async function processVideoJob(job: JobDocument, dir: string) {
+    const workerId = job.leaseOwner!;
     const payload = job.payload as ProcessVideoAssetPayload;
     const sourcePath = await resolveVideoSourcePath(payload);
-    const outputPath =
-        getCleanString(payload.outputPath) ?? join(ASSET_DIR, `${payload.uploadId}.mp4`);
-    const previewPath =
-        getCleanString(payload.previewPath) ?? join(ASSET_DIR, `${payload.uploadId}.jpg`);
+    const outputPath = getCleanString(payload.outputPath) ?? join(dir, `${payload.uploadId}.mp4`);
+    const previewPath = getCleanString(payload.previewPath) ?? join(dir, `${payload.uploadId}.jpg`);
     const sourceExists = await stat(sourcePath)
         .then((s) => s.isFile())
         .catch(() => false);
@@ -217,7 +225,7 @@ async function processVideoJob(job: JobDocument) {
                     progress
                 });
             }
-            void heartbeatJob(job._id, workerId, progress);
+            void heartbeatJob(job._id, workerId, progress).catch(() => {});
         },
         payload.duration
     );
@@ -232,32 +240,37 @@ async function processVideoJob(job: JobDocument) {
     if (previewOk) {
         const hash = await computeBlurhash(previewPath);
         blurhash = hash ?? undefined;
-        const generated = await generateVariants(previewPath, payload.uploadId);
+        const generated = await generateVariants(previewPath, payload.uploadId, dir);
         sizes = generated.length > 0 ? generated : undefined;
     }
 
-    await completeJob(job._id, workerId, {
+    if (!previewOk) await unlink(previewPath).catch(() => {});
+    await publishMedia(job, dir);
+    const accepted = await completeJob(job._id, workerId, {
         blurhash,
         sizes,
-        previewFilename: `${payload.uploadId}.jpg`
+        ...(previewOk ? { previewFilename: `${payload.uploadId}.jpg` } : {})
     });
 
     // Only remove raw source after successful transcode so retries remain possible on failure.
-    await unlink(sourcePath).catch(() => {});
+    if (accepted) await unlink(sourcePath).catch(() => {});
 }
 
 async function processJob(job: JobDocument) {
+    const workerId = job.leaseOwner!;
+    let dir: string | undefined;
     const heartbeats = setInterval(() => {
-        void heartbeatJob(job._id, workerId);
+        void heartbeatJob(job._id, workerId).catch(() => {});
     }, HEARTBEAT_INTERVAL_MS);
 
     try {
+        dir = await mkdtemp(join(ASSET_DIR, '.processing-'));
         if (job.type === 'process_image_asset') {
-            await processImageJob(job);
+            await processImageJob(job, dir);
             return;
         }
         if (job.type === 'process_video_asset') {
-            await processVideoJob(job);
+            await processVideoJob(job, dir);
             return;
         }
         throw new Error('Unsupported job type');
@@ -266,6 +279,7 @@ async function processJob(job: JobDocument) {
         await failJob(job._id, workerId, message);
     } finally {
         clearInterval(heartbeats);
+        if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
 }
 
@@ -278,10 +292,12 @@ async function drainQueue() {
     draining = true;
     try {
         while (true) {
-            const job = await claimNextJob(workerId, workerNodeId);
+            const job = await claimNextJob(randomUUID(), [workerNodeId, hostname()]);
             if (!job) break;
             await processJob(job);
         }
+    } catch {
+        console.warn('[MediaWorker] Queue unavailable, retrying');
     } finally {
         draining = false;
         if (shouldDrainAgain) {
@@ -322,9 +338,27 @@ function startSignalWatcher() {
 
 export async function startMediaWorker() {
     if (process.__MEDIA_WORKER_STARTED__) return;
-    process.__MEDIA_WORKER_STARTED__ = true;
-
     await ensureJobIndexes();
+    workerNodeId = await mediaPool();
+    if (process.__MEDIA_WORKER_STARTED__) return;
+    process.__MEDIA_WORKER_STARTED__ = true;
+    startWorkerPresence('media', workerNodeId);
+    startLibraryMaintenance(db, workerNodeId, ASSET_DIR);
+    let sweeping = false;
+    const sync = async () => {
+        if (sweeping) return;
+        sweeping = true;
+        try {
+            await reconcileMedia(db, [workerNodeId, hostname()], ASSET_DIR);
+            await adoptJobs(workerNodeId);
+        } catch {
+            console.warn('[MediaWorker] Recovery sweep will retry');
+        } finally {
+            sweeping = false;
+        }
+    };
+    void sync();
+    setInterval(sync, 10000);
     startSignalWatcher();
     void drainImageTextQueue(workerNodeId);
     setInterval(() => {
@@ -334,7 +368,7 @@ export async function startMediaWorker() {
     setInterval(() => {
         void markStalledRunningJobs(STALE_HEARTBEAT_MS, {
             types: ['process_image_asset', 'process_video_asset', 'recognize_image_text']
-        });
+        }).catch(() => console.warn('[MediaWorker] Lease recovery will retry'));
     }, REAPER_INTERVAL_MS);
 
     void drainQueue();
