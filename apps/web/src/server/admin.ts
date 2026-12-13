@@ -20,7 +20,8 @@ import {
 } from '~/lib/busState';
 import type { AuditExecutionContextInput } from '~/server/audit';
 import { logAuditSuccess } from '~/server/audit';
-import { broadcastGalleryStateSnapshot } from '~/server/bus/bus.binding';
+import { broadcastGalleryStateSnapshot, releaseBinding } from '~/server/bus/bus.binding';
+import { getCluster } from '~/server/cluster';
 import { dbCol, collections } from '~/server/collections';
 import { adminEnrollDeviceBySignature, adminListDevices } from '~/server/devices';
 import { getStageLayoutLimits } from '~/server/projects';
@@ -252,6 +253,7 @@ export async function adminGetStats() {
     return {
         db: { users: userCount, projects: projectCount, commits: commitCount, assets: assetCount },
         live: { ...peerCounts },
+        cluster: getCluster()?.status() ?? null,
         uptime: process.uptime(),
         walls: wallSummary,
         system: {
@@ -552,23 +554,13 @@ export async function adminUnbindWall(wallId: string) {
     if (await dbCol.signageSlideshows.findEnabledByTargetWall(wallId)) {
         throw new Error('Remove this wall from its enabled slideshow before unbinding it');
     }
-    unbindWall(wallId);
-    hydrateWallNodes(wallId);
-    notifyControllers(wallId, false);
-
-    await dbCol.walls.updateByWallId(wallId, {
-        boundProjectId: null,
-        boundCommitId: null,
-        boundSlideId: null,
-        boundSource: null
-    });
+    if (!(await releaseBinding(wallId)))
+        throw Error('Wall binding changed. Refresh and try again.');
     await logAuditSuccess({
         action: 'WALL_UNBOUND',
         resourceType: 'wall',
         resourceId: wallId
     });
-
-    process.__BROADCAST_WALL_BINDING_CHANGED__?.(wallId);
 }
 
 export async function adminDevicesList() {

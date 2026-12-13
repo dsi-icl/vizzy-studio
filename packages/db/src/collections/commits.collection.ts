@@ -22,8 +22,8 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         2: migrateCommitV2ToV3
     };
 
-    constructor(db: Db) {
-        super(db.collection('commits'));
+    constructor(private readonly database: Db) {
+        super(database.collection('commits'));
     }
 
     protected fromDB(doc: Document): CommitDocument {
@@ -91,45 +91,70 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         });
     }
 
-    /** Persist the saved working copy and its snapshot pointer in one HEAD write. */
-    async saveHeadSnapshot(
-        commitId: string,
-        snapshotId: string,
-        slides: CommitDocument['content']['slides']
-    ): Promise<void> {
-        const result = await this.raw.updateOne(
-            { _id: new OID(commitId) },
-            {
-                $set: {
-                    parentId: new OID(snapshotId),
-                    'content.slides': slides,
-                    updatedAt: Date.now(),
-                    _version: this.currentVersion
-                }
-            }
-        );
-        if (result.matchedCount === 0) throw new Error('HEAD commit not found');
+    // Include legacy HEADs with no revision on their first conditional write.
+    private head(id: string | ObjectId, expected: number) {
+        return {
+            _id: new OID(id),
+            ...(expected
+                ? { contentRevision: expected }
+                : { $or: [{ contentRevision: 0 }, { contentRevision: { $exists: false } }] })
+        };
     }
 
-    /**
-     * Replace `content.slides` in place using dot-notation `$set`.
-     * This updates ONLY the slides sub-field without touching other `content` keys.
-     * `updatedAt` and `_version` are always stamped.
-     */
+    async saveHeadSnapshot(commitId: string, expected: number, snapshot: CommitInsertData) {
+        const now = Date.now();
+        const row = {
+            ...this.toRaw(snapshot),
+            _id: new OID(),
+            _version: this.currentVersion,
+            createdAt: now,
+            updatedAt: now
+        };
+        await this.database.client.withSession((session) =>
+            session.withTransaction(
+                async () => {
+                    await this.raw.insertOne(row, { session });
+                    const result = await this.raw.updateOne(
+                        this.head(commitId, expected),
+                        {
+                            $set: {
+                                parentId: row._id,
+                                'content.slides': snapshot.content.slides,
+                                contentRevision: expected + 1,
+                                updatedAt: now,
+                                _version: this.currentVersion
+                            }
+                        },
+                        { session }
+                    );
+                    if (!result.matchedCount)
+                        throw Error('Working copy changed during save. Retry the save.');
+                },
+                { writeConcern: { w: 'majority' } }
+            )
+        );
+        return row._id.toHexString();
+    }
+
     async updateSlides(
         id: string | ObjectId,
-        slides: CommitDocument['content']['slides']
+        slides: CommitDocument['content']['slides'],
+        expected: number,
+        message?: string
     ): Promise<void> {
         const result = await this.raw.updateOne(
-            { _id: new OID(id) },
+            this.head(id, expected),
             {
                 $set: {
                     'content.slides': slides,
+                    contentRevision: expected + 1,
                     updatedAt: Date.now(),
-                    _version: this.currentVersion
+                    _version: this.currentVersion,
+                    ...(message !== undefined ? { message } : {})
                 }
-            }
+            },
+            { writeConcern: { w: 'majority' } }
         );
-        if (!result.matchedCount) throw new Error('Commit not found');
+        if (!result.matchedCount) throw Error('Working copy changed during save. Retry the save.');
     }
 }

@@ -39,20 +39,64 @@ export class YDocsCollection extends BaseCollection<YDocDocument> {
         return doc ? (doc.data as Binary) : null;
     }
 
-    /**
-     * Upsert a ydoc by scope. Stamps `_version` on both insert and update paths.
-     * Uses `$setOnInsert` to avoid overwriting `createdAt` on updates.
-     */
-    async upsertByScope(scope: string, data: Binary): Promise<void> {
+    // First opener wins seeding. Independently seeding the same Lexical text on
+    // two gateways produces distinct CRDT operations and duplicates the content.
+    async seed(scope: string, data: Binary) {
         const now = Date.now();
-        await this.raw.updateOne(
-            { scope },
+        try {
+            await this.raw.updateOne(
+                { scope },
+                {
+                    $setOnInsert: {
+                        _id: new OID(),
+                        scope,
+                        data,
+                        revision: 1,
+                        createdAt: now,
+                        updatedAt: now,
+                        _version: this.currentVersion
+                    }
+                },
+                { upsert: true, writeConcern: { w: 'majority' } }
+            );
+        } catch (error) {
+            if ((error as { code?: number }).code !== 11000) throw error;
+        }
+        return this.snapshot(scope);
+    }
+
+    async snapshot(scope: string, known?: { id: string; revision: number }) {
+        const row = await this.raw.findOne(
             {
-                $set: { scope, data, updatedAt: now, _version: this.currentVersion },
-                $setOnInsert: { _id: new OID(), createdAt: now }
+                scope,
+                ...(known ? { $nor: [{ _id: new OID(known.id), revision: known.revision }] } : {})
             },
-            { upsert: true }
+            { projection: { revision: 1, data: 1 }, readConcern: { level: 'majority' } }
         );
+        return row
+            ? {
+                  id: row._id.toHexString(),
+                  revision: Number(row.revision ?? 0),
+                  data: row.data as Binary
+              }
+            : null;
+    }
+
+    async replaceSnapshot(id: string, revision: number, data: Binary) {
+        const result = await this.raw.updateOne(
+            {
+                _id: new OID(id),
+                ...(revision
+                    ? { revision }
+                    : { $or: [{ revision: 0 }, { revision: { $exists: false } }] })
+            },
+            {
+                $set: { data, updatedAt: Date.now(), _version: this.currentVersion },
+                $inc: { revision: 1 }
+            },
+            { writeConcern: { w: 'majority' } }
+        );
+        return result.matchedCount === 1;
     }
 
     /** Delete a ydoc by scope string (used when the associated layer is removed). */

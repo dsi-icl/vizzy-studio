@@ -1,0 +1,75 @@
+# Cluster prototype for staging
+
+The prototype starts automatically during the web server's existing startup checks on its first request. One instance works alone. Several instances using the same MongoDB database can discover each other. No broker, object store, container scheduler or new npm package is needed for this test.
+
+**Scope.** Protocol 4 adds shared image tile cache hints and authenticated peer reads in S3 mode. The mesh distributes live, signage and gallery wall bindings, scene changes, motion previews, video commands, controller drawings, bind approvals, project list invalidation and screen counts. Keep the same build on every gateway. Each wall has an independent monitor lease for diagnostic counts. MongoDB arbitrates binding changes through a conditional revision increment with majority acknowledgement. Each gateway loads the winning project, commit and slide into its own local scope. Peer messages prompt immediate refresh and periodic reconciliation covers missed binding notifications.
+
+**Keep this in staging.** Stop old instances before starting this build. A protocol mismatch isolates peer traffic while both versions can still write the same database. Relaunch presentations with legacy unversioned bindings and reissue existing Portal grants. Keep one editor gateway per project for non-text canvas edits during initial validation.
+
+## Distributed work and recovery
+
+- Each enabled playlist has a planner lease on its MongoDB configuration. Gateways check about every two seconds. A lease lasts ten seconds by MongoDB time. The planner commits the current item, phase, deadline and wall changes in one transaction. A replacement preserves a future deadline. If the deadline has passed it advances one step, without replaying every missed transition. A blank interval clears the wall content. Live editor overrides take precedence. An edit to the playlist configuration starts its timeline again.
+- Media and tile claims have distinct attempt IDs. Expired attempts cannot renew, complete or fail a job. A replacement can retry after lease expiry and backoff on the same storage node. The application still uses local media paths. MongoDB fencing guards job state and cannot interrupt an already-running filesystem write. Do not give machines with different files the same node ID.
+- Portal grants use a hashed random token, a 12-hour deadline, the wall record ID and its binding revision. A TTL index removes expired records. Each gateway checks expiry independently of TTL cleanup. Changing a binding invalidates the grant. Obtain a new token when testing a new launch.
+- Open Yjs text documents exchange updates and awareness over the mesh. MongoDB holds one seed per document and versioned snapshots. Competing writers merge and retry. Active documents check for missed state on the existing one-second flush loop. Unflushed edits can be lost if all replicas disappear. Text undo remains local to the editing session. This does not provide shared undo history or merge concurrent shape, image or layer changes.
+- Manual saves commit the snapshot and working copy together. Autosaves and slide metadata changes check the working copy revision. An overlapping save can fail. Preserve local changes before reloading a conflicted slide. There is no automatic non-text conflict resolution.
+
+## Staging setup
+
+1. Use a dedicated staging database on a replica set. The service needs transaction support and permission to create membership, Portal expiry, Yjs scope and signage target indexes. Use the same application secrets across the deployment.
+2. Deploy the same release on three hosts with mutually reachable private network addresses. The production image builds with `NITRO_PRESET=bun`. Keep the internal peer listener off the public load balancers. Peer connections use a shared-key challenge over **unencrypted WebSockets**. Use a private network with encrypted transport underneath when confidentiality is required.
+3. Set the variables below if the automatic hostnames and dynamically allocated ports are unsuitable. A fixed private port per host simplifies firewall rules. On a shared host use different ports per process.
+4. Make an HTTP request to **each** instance directly or through individual health checks. Open **Admin → Stats → Cluster**. Confirm one local row and two connected peers with round-trip times. The local gateway can change as the load balancer routes requests. Instance identity includes a fresh boot ID for each restart.
+5. Check that changing the published project list on one instance invalidates the list on the other connected instances. Notifications are best effort. Reload after a disconnection. The dashboard counts connected screen sockets, not unique physical devices. Counts are sampled and can lag connects and disconnects.
+
+| Variable             | Default             | Meaning                                                                                         |
+| -------------------- | ------------------- | ----------------------------------------------------------------------------------------------- |
+| VIZZY_NODE_ID        | Advertised hostname | Human-readable label for the instance                                                           |
+| VIZZY_CLUSTER_HOST   | OS hostname         | Private DNS name or IPv4 address each other instance can reach directly                         |
+| VIZZY_CLUSTER_BIND   | 0.0.0.0             | Local listen address. Prefer a private interface when available.                                |
+| VIZZY_CLUSTER_PORT   | 0                   | Private listener port. Zero allocates a port and registers it automatically.                    |
+| VIZZY_CLUSTER_SECRET | SERVER_AUTH_SECRET  | Prefer a separate, randomly generated shared cluster key managed by the deployment environment. |
+| VIZZY_TEST_MONGO     | Unset               | Disposable replica set URI for the local smoke test only                                        |
+
+The registry uses `vizzyClusterMembers` and `vizzyWallMonitors`. A refresh runs about every two seconds. Membership and leases expire after ten seconds according to MongoDB time. TTL cleanup is asynchronous. Restarted processes get new boot IDs. A single connection per pair carries health, presence, binding notifications and presentation updates. No Vizzy master is elected. Incomplete peer connectivity can delay counts until recovery. Expired monitor records remain to preserve epoch history.
+
+## Repeatable local test
+
+With `VIZZY_TEST_MONGO` pointing to a disposable MongoDB replica set, run from the repository root.
+
+```sh
+bun apps/web/tools/cluster-smoke.ts
+bun apps/web/tools/cluster-routing.ts
+bun apps/web/tools/cluster-tasks.ts
+```
+
+Each script creates and drops its own uniquely named test database. The smoke test runs three Bun processes on loopback with faster test intervals. Each reports synthetic counts of 14, 18 and 3 screens across three walls. It verifies discovery, the 105-screen total and delivery of a gallery event to the other two processes. It kills the holder of a monitor lease, waits for a higher epoch and the 70-screen total, attempts a stale publication and restarts the process. The restored total must be 105. These numbers exercise aggregation only. There are no browser clients or media streams in this test.
+
+The routing test runs real gateway handlers and peer WebSockets with simulated, already authenticated client connections. It checks two screens on different gateways, an unrelated wall, an editor and a controller. It exercises slide navigation, text, binary motion, seek, drawing, stale messages, unbinding, competing launches and restart recovery. It bypasses browser authentication, load balancers and media decoding.
+
+The routing test also opens Yjs documents in separate processes, checks awareness, concurrent edits, origin-scoped undo and redo, and reloads the persisted result. It issues a Portal grant on one gateway and checks its validity on another before and after rebinding. It does not exercise the Lexical browser toolbar.
+
+The task test kills the active planner during display and checks the takeover epoch, deadline, blank gap, next slide, live override, resume and disable. It races two manual saves and tests recovery of a media job with an expired lease. It does not run a real transcode.
+
+## Live staging check
+
+1. Start with a saved two-slide presentation and media reachable from all gateways. Connect an editor to A, a controller and screen to B and another screen on the same wall to C. Keep a second wall visible as a control.
+2. Launch from the gallery and request takeover from the editor. Check denial and approval across gateways. Edit text, drag and rotate an image, seek and pause video, draw from the controller and change slides. Compare both screens and check the control wall remains unchanged. Full-wall delivery stays enabled.
+3. Leave an unsaved text change visible. Restart C, reconnect its screen and check it recovers the editor snapshot. Disconnect one screen and verify that the remaining screen stays bound. Unbind and confirm all gateways clear the presentation. Repeat through both load balancers and check the actual gateway distribution in Admin.
+4. Configure a separate two-item signage playlist with a blank gap. Watch the planner epoch and deadline on its MongoDB record. Stop its owner during a long slide. Verify the deadline survives, the next gap occurs once and every screen moves together. Repeat during a live override and then release the override.
+5. Open a text layer through two gateways. Edit in both sessions, undo one edit, save and reload. Verify both text and the surrounding canvas. Issue a Portal grant on one gateway and use it through the other. Confirm that a rebind requires a fresh grant.
+6. Record reconnect time, playback drift and latency under real media and screen load before widening the test.
+
+Binding revisions reject updates from previous launches. They do not order concurrent edits within one launch. Screen and editor presence is sampled, so disconnect cleanup can be deferred during connectivity loss. The active editor can supply a snapshot on reconnect. Losing that editor can lose unsaved changes. Transient drawings and in-flight approvals have no durable replay. A recovered gateway can briefly show saved content while waiting for a snapshot.
+
+## Project workspaces
+
+The [workspace staging guide](./WORKSPACE_STAGING.md) covers project migration, shared Git history, the Code tab, release pinning, backend ownership and scheduled jobs.
+
+## Load and observability
+
+Use the [staging wall load harness](./WALL_LOAD.md) to compare per-screen HTTP completion times with the gateway counters in Admin → Stats → Cluster.
+
+## Shared storage
+
+See [Shared media and SeaweedFS](./SHARED_STORAGE.md) for production placement, local testing, migration, and the 64-screen burst test. S3 mode removes the shared filesystem and image Martin requirement for deep zoom. The ordinary media worker still needs its original local input. Keep upload requests for each resumable transfer on its original gateway.

@@ -36,7 +36,13 @@ const raw = {
         return this.findOne(filter);
     }
 };
-const commits = new CommitsCollection({ collection: () => raw } as unknown as Db);
+const commits = new CommitsCollection({
+    collection: () => raw,
+    client: {
+        withSession: (run: (session: unknown) => unknown) =>
+            run({ withTransaction: (work: () => unknown) => work() })
+    }
+} as unknown as Db);
 mock.module('~/server/collections', () => ({ dbCol: { commits } }));
 
 const { saveScope, seedScopeFromDb } = await import('./busState.persistence');
@@ -198,10 +204,28 @@ describe('slide persistence regressions', () => {
         expect([scope.dirty, scope.layers.size]).toEqual([true, 0]);
     });
 
+    test('a stale gateway cannot replace a slide saved since it loaded', async () => {
+        scope.layers.clear();
+        scope.dirty = false;
+        await seedScopeFromDb(SCOPE_ID);
+        const slides = (await commits.findById(headId))!.content.slides;
+        slides[0].layers = [];
+        await commits.updateSlides(headId, slides, 0);
+        scope.layers.set(EDITED_MAP.numericId, EDITED_MAP);
+        markScopeDirty(scope);
+        spyOn(console, 'error').mockImplementation(() => {});
+        const result = await saveScope(SCOPE_ID, 'Stale auto-save', true);
+        expect(result.success).toBe(false);
+        expect(scope.dirty).toBe(true);
+        expect((await commits.findById(headId))?.content.slides[0].layers).toEqual([]);
+    });
+
     test('an old scope cannot recreate a removed slide', async () => {
-        await commits.updateSlides(headId, [
-            { id: 'other-slide', order: 0, name: 'Other', layers: [] }
-        ]);
+        await commits.updateSlides(
+            headId,
+            [{ id: 'other-slide', order: 0, name: 'Other', layers: [] }],
+            0
+        );
         await saveScope(SCOPE_ID, 'Auto-save', true);
         expect((await commits.findById(headId))?.content.slides.map((s) => s.id)).toEqual([
             'other-slide'

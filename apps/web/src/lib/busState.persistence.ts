@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { CommitDocument } from '@repo/db/documents';
 
 import { captureScopeRevision, KeyedSerialQueue, markScopePersisted } from '~/lib/scopePersistence';
@@ -21,7 +23,6 @@ import {
     wallPeersByScope,
     type ScopeId
 } from './busState.state';
-import { revokePortalTokensForScope } from './portalTokens';
 
 const SCOPE_CLEANUP_GRACE_MS = 5 * 60 * 1000; // 5 minutes
 const PING_TIMEOUT_MS = 60_000; // Force-close peers with no ping for 60s
@@ -76,7 +77,6 @@ export async function executeScopeCleanup(scopeId: ScopeId) {
         // Defensive cleanup for orphaned scope IDs (e.g. partial state after HMR).
         clearActiveVideosForScope(scopeId);
         clearControllerTransientForScope(scopeId);
-        revokePortalTokensForScope(scopeId);
 
         editorsByScope.delete(scopeId);
         wallPeersByScope.delete(scopeId);
@@ -106,7 +106,6 @@ export async function executeScopeCleanup(scopeId: ScopeId) {
     // Purge active videos
     clearActiveVideosForScope(scopeId);
     clearControllerTransientForScope(scopeId);
-    revokePortalTokensForScope(scopeId);
 
     // Purge scope state
     scopedState.delete(scopeId);
@@ -164,6 +163,14 @@ export function logPeerCounts() {
     );
 }
 
+// Keep a baseline independent of the mutable in-memory layer objects. A
+// revision check alone cannot catch a writer that started editing before
+// another gateway saved but only fetched HEAD after that save committed.
+const baselines = new WeakMap<ScopeState, string>();
+function fingerprint(layers: unknown) {
+    return createHash('sha256').update(JSON.stringify(layers)).digest('hex');
+}
+
 // ── DB seeding & persistence ──────────────────────────────────────────────────
 
 /**
@@ -184,7 +191,6 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
         );
         if (!slide) throw new Error('Slide unavailable during hydration');
         if (
-            !slide.layers?.length ||
             scopedState.get(scopeId) !== scope ||
             scope.dirty ||
             scope.layers.size ||
@@ -192,6 +198,8 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
         )
             return false;
 
+        baselines.set(scope, fingerprint(slide.layers ?? []));
+        if (!slide.layers?.length) return false;
         for (const layer of slide.layers) {
             if (typeof layer?.numericId === 'number') {
                 scope.layers.set(layer.numericId, migrateLegacyLayer(layer) as Layer);
@@ -207,12 +215,13 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
 export async function buildSlidesSnapshot(
     scope: ScopeState,
     headCommitId: string | null,
-    checkpoint?: Map<ScopeState, number>
+    checkpoint?: Map<ScopeState, number>,
+    loadedHead?: Pick<CommitDocument, 'content'>
 ): Promise<Array<{ id: string; order: number; name: string; layers: Layer[] }>> {
     let existingSlides: Array<{ id: string; order: number; name: string; layers: Layer[] }> = [];
 
     if (headCommitId) {
-        const headCommit = await dbCol.commits.findById(headCommitId);
+        const headCommit = loadedHead ?? (await dbCol.commits.findById(headCommitId));
         if (!headCommit?.content?.slides) throw new Error('HEAD commit not found');
         existingSlides = headCommit.content.slides.map((s, i) => ({
             ...s,
@@ -234,7 +243,14 @@ export async function buildSlidesSnapshot(
         const source = live.get(slide.id);
         if (!source) return slide;
         checkpoint?.set(source, captureScopeRevision(source));
-        return { ...slide, layers: structuredClone(Array.from(source.layers.values())) };
+        const layers = structuredClone(Array.from(source.layers.values()));
+        const baseline = baselines.get(source);
+        if (baseline) {
+            const stored = fingerprint(slide.layers);
+            if (stored !== baseline && stored !== fingerprint(layers))
+                throw Error('Slide changed on another gateway. Reload before saving.');
+        }
+        return { ...slide, layers };
     });
 }
 
@@ -298,25 +314,30 @@ async function writeScope(
         }
 
         const checkpoint = isAutoSave ? undefined : new Map<ScopeState, number>();
-        const updatedSlides = await buildSlidesSnapshot(scope, headId, checkpoint);
+        const currentHead = await dbCol.commits.findById(headId);
+        if (!currentHead) return { success: false, error: 'HEAD commit not found' };
+        const expected = currentHead.contentRevision ?? 0;
+        const updatedSlides = await buildSlidesSnapshot(scope, headId, checkpoint, currentHead);
 
         if (isAutoSave) {
             // Update the mutable HEAD in place
-            const updated = await dbCol.commits.update(headId, {
-                message,
-                content: { slides: updatedSlides as CommitDocument['content']['slides'] }
-            });
-
-            if (!updated) throw new Error('HEAD commit not found');
+            await dbCol.commits.updateSlides(
+                headId,
+                updatedSlides as CommitDocument['content']['slides'],
+                expected,
+                message
+            );
+            baselines.set(
+                scope,
+                fingerprint(updatedSlides.find((s) => s.id === scope.slideId)!.layers)
+            );
             markScopePersisted(scope, persistedRevision);
             return { success: true };
         }
 
         // Manual save: create an immutable snapshot and persist the same working copy.
         // Preserve HEAD's current parentId chain on the snapshot
-        const currentHead = await dbCol.commits.findById(headId);
-        if (!currentHead) return { success: false, error: 'HEAD commit not found' };
-        const snapshot = await dbCol.commits.insert({
+        const snapshotId = await dbCol.commits.saveHeadSnapshot(headId, expected, {
             projectId: scope.projectId,
             stageId: currentHead.stageId,
             parentId: currentHead.parentId ?? null,
@@ -330,13 +351,14 @@ async function writeScope(
             isMutableHead: false
         });
 
-        // Reloads seed from HEAD, not its parent snapshot. Update both its layers
-        // and snapshot pointer before clearing dirty, otherwise autosave skips
-        // the new content and a fresh scope restores the old map/layer values.
-        await dbCol.commits.saveHeadSnapshot(headId, snapshot.id, updatedSlides);
-
-        for (const [saved, revision] of checkpoint ?? []) markScopePersisted(saved, revision);
-        return { success: true, commitId: snapshot.id };
+        for (const [saved, revision] of checkpoint ?? []) {
+            baselines.set(
+                saved,
+                fingerprint(updatedSlides.find((s) => s.id === saved.slideId)!.layers)
+            );
+            markScopePersisted(saved, revision);
+        }
+        return { success: true, commitId: snapshotId };
     } catch (err) {
         console.error(`[Bus] saveScope failed for ${scopeLabel(scopeId)}:`, err);
         return { success: false, error: String(err) };
@@ -437,7 +459,8 @@ export async function persistSlideMetadata(
 
             await dbCol.commits.updateSlides(
                 commitId,
-                updatedSlides as CommitDocument['content']['slides']
+                updatedSlides as CommitDocument['content']['slides'],
+                commit.contentRevision ?? 0
             );
 
             return true;

@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { scopedState, wallBindings } from '~/lib/busState';
 import { getBearerToken, getCorsHeaders, json } from '~/lib/portalHttp';
-import { pruneExpiredPortalTokens, validatePortalToken } from '~/lib/portalTokens';
+import { validatePortalToken } from '~/lib/portalTokens';
 import { z } from '~/lib/zod';
 import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
 import { applyControllerTransientLayer } from '~/server/bus/bus.transientLayers';
@@ -34,8 +34,6 @@ export const Route = createFileRoute('/api/portal/v1/slides/$slideId/images/$lay
                 request: Request;
                 params: { slideId: string; layerId: string };
             }) => {
-                pruneExpiredPortalTokens();
-
                 const token = getBearerToken(request);
                 if (!token) {
                     await logAuditDenied({
@@ -47,7 +45,7 @@ export const Route = createFileRoute('/api/portal/v1/slides/$slideId/images/$lay
                     return json(request, 401, { error: 'Missing bearer token' });
                 }
 
-                const session = validatePortalToken(token);
+                const session = await validatePortalToken(token);
                 if (!session) {
                     await logAuditDenied({
                         action: 'PORTAL_IMAGE_ZOOM_DENIED',

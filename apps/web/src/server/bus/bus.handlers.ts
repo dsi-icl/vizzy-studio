@@ -10,7 +10,6 @@ import {
     broadcastToScopeRaw,
     broadcastToWallNodesRaw,
     broadcastToWallsRaw,
-    cancelWallUnbindGrace,
     clearActiveVideosForScope,
     clearControllerTransientForScope,
     deleteControllerTransientLayer,
@@ -25,20 +24,17 @@ import {
     internScope,
     invalidateHydrateCache,
     logPeerCounts,
-    notifyControllers,
     notifyControllersByCommit,
     peers,
     persistScopeNow,
     persistSlideMetadata,
     registerPeer,
     registerActiveVideo,
-    resolveScopeId,
     saveScope,
     scopedState,
     sendJSON,
     sendVideoSyncToRelevantWalls,
     setEditorScope,
-    unbindWall,
     unregisterActiveVideo,
     unregisterPeer,
     galleriesByWallId,
@@ -53,6 +49,7 @@ import {
     projectContextPayload,
     recordProjectColour
 } from '~/lib/busState.projectContext';
+import { wallRevisions } from '~/lib/busState.state';
 import { preserveImageDeepZoom } from '~/lib/mediaUtils';
 import { validatePortalToken } from '~/lib/portalTokens';
 import { markScopeDirty } from '~/lib/scopePersistence';
@@ -65,20 +62,20 @@ import {
     type Layer
 } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
-import { dbCol } from '~/server/collections';
+import { getCluster } from '~/server/cluster/access';
 import { ensureDeviceByPublicKey } from '~/server/devices';
 import { resolveAuthContextFromRequest } from '~/server/requestAuthContext';
 
 import { editorProjectPermissions, enforceWsRateLimit } from './bus.authz';
 import {
-    broadcastWallBindingToEditors,
-    broadcastWallBindingToGalleries,
-    broadcastWallNodeCountToEditors,
     clearPendingBindOverride,
     BIND_OVERRIDE_TIMEOUT_MS,
     pendingBindOverrides,
     pendingBindOverrideByWall,
+    applyDecision,
     performLiveBind,
+    refreshBinding,
+    releaseBinding,
     findWallForBind,
     isWallTargetedBySignage,
     resolveBoundSlideId,
@@ -96,6 +93,7 @@ import {
     handleEditorScopeVacated,
     registerEditorPeer
 } from './bus.peers';
+import { relayOverlay, relayScope } from './bus.relay';
 import {
     applyControllerTransientLayer,
     relayControllerTransientLayer
@@ -196,6 +194,7 @@ handlers.set('clear_stage', ({ entry, scopeId }) => {
     invalidateHydrateCache(scopeId);
     const clearPayload = { type: 'hydrate', layers: [] } satisfies GSMessage;
     broadcastToScope(scopeId, clearPayload, entry);
+    relayScope(scopeId, JSON.stringify(clearPayload));
     broadcastToControllersByScopeRaw(scopeId, JSON.stringify(clearPayload));
 });
 
@@ -314,6 +313,8 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
             return;
         }
         broadcastToScopeRaw(scopeId, relayPayload, entry);
+        broadcastToControllersByScopeRaw(scopeId, relayPayload);
+        relayScope(scopeId, relayPayload);
     }
 });
 
@@ -356,9 +357,12 @@ handlers.set('delete_layer', ({ entry, data, scopeId, rawText }) => {
     if (isControllerTransientDelete || (deletedControllerTransient && !deletedPersistentLayer)) {
         if (entry.meta.specimen !== 'controller') return;
         broadcastToWallNodesRaw(entry.meta.wallId, rawText);
+        relayOverlay(entry.meta.wallId, rawText);
         broadcastToControllersByWallRaw(entry.meta.wallId, rawText, entry);
     } else {
         broadcastToScopeRaw(scopeId, rawText, entry);
+        broadcastToControllersByScopeRaw(scopeId, rawText);
+        relayScope(scopeId, rawText);
     }
 });
 
@@ -384,6 +388,9 @@ handlers.set('seed_scope', ({ entry, data, scopeId }) => {
     clearControllerTransientForScope(scopeId);
     invalidateHydrateCache(scopeId);
 
+    const seed = JSON.stringify({ type: 'hydrate', layers: Array.from(scope.layers.values()) });
+    broadcastToControllersByScopeRaw(scopeId, seed);
+    relayScope(scopeId, seed);
     // Cascade hydrate to all bound walls
     for (const [wallId, boundScope] of wallBindings) {
         if (boundScope === scopeId) {
@@ -420,6 +427,7 @@ handlers.set('update_slides', ({ entry, data }) => {
         const payload = JSON.stringify({ type: 'slides_updated', commitId, slides });
         broadcastToEditorsByCommit(commitId, payload, entry);
         notifyControllersByCommit(commitId, payload);
+        getCluster()?.relay({ kind: 'slides', commitId, payload });
     });
 });
 
@@ -529,7 +537,15 @@ handlers.set('bind_wall', ({ entry, data }) => {
                     wallBindingSources.get(data.wallId) === 'gallery'
                   ? 'gallery'
                   : 'live';
-        await performLiveBind(data.wallId, data.projectId, data.commitId, data.slideId, source);
+        await performLiveBind(
+            data.wallId,
+            data.projectId,
+            data.commitId,
+            data.slideId,
+            source,
+            false,
+            entry.meta.specimen === 'controller' ? (wallRevisions.get(data.wallId) ?? 0) : undefined
+        );
     })();
 });
 
@@ -590,20 +606,21 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
         }
 
         const targetScopeId = internScope(data.projectId, data.commitId, resolvedSlideId);
+        await refreshBinding(data.wallId);
+        const revision = wallRevisions.get(data.wallId) ?? 0;
         const currentScopeId = wallBindings.get(data.wallId);
         const hasConflict = currentScopeId !== undefined && currentScopeId !== targetScopeId;
 
         if (await isWallTargetedBySignage(data.wallId)) {
-            process.__SIGNAGE_SUPPRESS_WALL__?.(data.wallId);
             const result = await performLiveBind(
                 data.wallId,
                 data.projectId,
                 data.commitId,
                 resolvedSlideId,
                 'live',
-                true
+                true,
+                revision
             );
-            if (!result.ok) process.__SIGNAGE_RESUME_WALL__?.(data.wallId);
             sendBindOverrideResult(entry.peer.id, {
                 type: 'bind_override_result',
                 requestId: data.requestId,
@@ -635,7 +652,10 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
                 data.wallId,
                 data.projectId,
                 data.commitId,
-                resolvedSlideId
+                resolvedSlideId,
+                'live',
+                false,
+                revision
             );
             sendBindOverrideResult(entry.peer.id, {
                 type: 'bind_override_result',
@@ -652,13 +672,21 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
         }
 
         const galleries = galleriesByWallId.get(data.wallId);
-        const hasGalleryApprover = Boolean(galleries && galleries.size > 0);
+        const remote = getCluster()?.remotePresence();
+        const hasGalleryApprover = Boolean(
+            galleries?.size ||
+            remote?.some((p) => p.galleries.includes(data.wallId)) ||
+            remote === null
+        );
         if (!hasGalleryApprover) {
             const result = await performLiveBind(
                 data.wallId,
                 data.projectId,
                 data.commitId,
-                resolvedSlideId
+                resolvedSlideId,
+                'live',
+                false,
+                revision
             );
             sendBindOverrideResult(entry.peer.id, {
                 type: 'bind_override_result',
@@ -694,6 +722,7 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
 
         pendingBindOverrides.set(data.requestId, {
             requestId: data.requestId,
+            revision,
             requesterPeerId: entry.peer.id,
             wallId: data.wallId,
             projectId: data.projectId,
@@ -714,7 +743,8 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             ...(userEmail ? { requesterEmail: userEmail } : {})
         } satisfies GSMessage);
 
-        for (const galleryEntry of galleries!) {
+        getCluster()?.relay({ kind: 'approval', wallId: data.wallId, payload: requestPayload });
+        for (const galleryEntry of galleries ?? []) {
             galleryEntry.peer.send(requestPayload);
         }
     })();
@@ -724,77 +754,22 @@ handlers.set('bind_override_decision', ({ entry, data }) => {
     if (entry.meta.specimen !== 'gallery') return;
     if (entry.meta.wallId !== data.wallId) return;
 
-    let pending = clearPendingBindOverride(data.requestId);
-    // The gallery UI can act on a slightly stale requestId while a newer request
-    // for the same wall is already pending. In that case, apply the decision to
-    // the current wall-scoped pending request instead of silently dropping it.
-    // TO-DO review if the assumption of gallery stalness is trulye correct
-    if (!pending) {
-        const latestRequestId = pendingBindOverrideByWall.get(data.wallId);
-        if (latestRequestId) {
-            pending = clearPendingBindOverride(latestRequestId);
-        }
-    }
-    if (!pending) return;
-    if (pending.wallId !== data.wallId) return;
-
-    if (!data.allow) {
-        sendBindOverrideResult(pending.requesterPeerId, {
-            type: 'bind_override_result',
-            requestId: pending.requestId,
-            wallId: pending.wallId,
-            allow: false,
-            reason: 'denied'
-        });
-        return;
-    }
-
-    void (async () => {
-        const result = await performLiveBind(
-            pending.wallId,
-            pending.projectId,
-            pending.commitId,
-            pending.slideId
-        );
-        sendBindOverrideResult(pending.requesterPeerId, {
-            type: 'bind_override_result',
-            requestId: pending.requestId,
-            wallId: pending.wallId,
-            allow: result.ok,
-            reason: result.ok
-                ? 'approved'
-                : result.error === 'unknown_wall'
-                  ? 'unknown_wall'
-                  : 'invalid'
-        });
-    })();
+    const decision = { wallId: data.wallId, requestId: data.requestId, allow: data.allow === true };
+    getCluster()?.relay({ kind: 'decision', ...decision });
+    applyDecision(decision);
 });
 
 handlers.set('unbind_wall', ({ data }) => {
+    const revision = wallRevisions.get(data.wallId) ?? 0;
     void (async () => {
         if (await isWallTargetedBySignage(data.wallId)) {
-            process.__SIGNAGE_RESUME_WALL__?.(data.wallId);
+            if (wallBindingSources.get(data.wallId) === 'live')
+                await releaseBinding(data.wallId, revision);
+            process.__SIGNAGE_CONFIG_CHANGED__?.();
             return;
         }
-        cancelWallUnbindGrace(data.wallId);
-        unbindWall(data.wallId);
-        hydrateWallNodes(data.wallId);
-        broadcastToControllersByWallRaw(
-            data.wallId,
-            JSON.stringify({ type: 'hydrate', layers: [] } satisfies GSMessage)
-        );
-        notifyControllers(data.wallId, false);
-        await dbCol.walls.updateByWallId(data.wallId, {
-            boundProjectId: null,
-            boundCommitId: null,
-            boundSlideId: null,
-            boundSource: null
-        });
-        broadcastWallBindingToEditors(data.wallId);
-        broadcastWallBindingToGalleries(data.wallId);
-        broadcastWallNodeCountToEditors(data.wallId);
-        console.log(`[WS] Wall ${data.wallId} unbound`);
-    })();
+        await releaseBinding(data.wallId, revision);
+    })().catch((error) => console.warn('[WS] Unbind failed', error));
 });
 
 handlers.set('video_play', ({ data, scopeId }) => {
@@ -806,6 +781,14 @@ handlers.set('video_play', ({ data, scopeId }) => {
         layer.playback.status = 'playing';
         layer.playback.anchorServerTime = Date.now() + leadMs;
         registerActiveVideo(data.numericId, scopeId, layer);
+        invalidateHydrateCache(scopeId);
+        const payload = JSON.stringify({
+            type: 'video_sync',
+            numericId: data.numericId,
+            playback: layer.playback
+        });
+        broadcastToControllersByScopeRaw(scopeId, payload);
+        relayScope(scopeId, payload);
         sendVideoSyncToRelevantWalls(data.numericId, scopeId, layer.playback, {
             criticalToWalls: true
         });
@@ -825,6 +808,14 @@ handlers.set('video_pause', ({ data, scopeId }) => {
         layer.playback.anchorServerTime = 0;
 
         unregisterActiveVideo(data.numericId, scopeId);
+        invalidateHydrateCache(scopeId);
+        const payload = JSON.stringify({
+            type: 'video_sync',
+            numericId: data.numericId,
+            playback: layer.playback
+        });
+        broadcastToControllersByScopeRaw(scopeId, payload);
+        relayScope(scopeId, payload);
         sendVideoSyncToRelevantWalls(data.numericId, scopeId, layer.playback, {
             criticalToWalls: true
         });
@@ -841,6 +832,14 @@ handlers.set('video_seek', ({ data, scopeId }) => {
         layer.playback.anchorServerTime = 0;
 
         unregisterActiveVideo(data.numericId, scopeId);
+        invalidateHydrateCache(scopeId);
+        const payload = JSON.stringify({
+            type: 'video_sync',
+            numericId: data.numericId,
+            playback: layer.playback
+        });
+        broadcastToControllersByScopeRaw(scopeId, payload);
+        relayScope(scopeId, payload);
         sendVideoSyncToRelevantWalls(data.numericId, scopeId, layer.playback, {
             criticalToWalls: true
         });
@@ -967,9 +966,13 @@ export async function handleHelloAuth(peer: Peer, data: Record<string, any>) {
 
     if (parsed.proof.portalToken) {
         if (pending.hello.specimen === 'controller') {
-            const validated = validatePortalToken(parsed.proof.portalToken);
+            const validated = await validatePortalToken(parsed.proof.portalToken);
             if (validated && validated.wallId === pending.hello.wallId) {
-                resolvedAuth.portal = { wallId: validated.wallId };
+                resolvedAuth.portal = {
+                    wallId: validated.wallId,
+                    revision: validated.revision,
+                    expiresAt: validated.expiresAt
+                };
                 if (!authenticated) {
                     authenticated = true;
                 }

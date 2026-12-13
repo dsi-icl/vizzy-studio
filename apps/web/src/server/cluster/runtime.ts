@@ -1,0 +1,159 @@
+import { randomUUID } from 'node:crypto';
+
+import { createTileCache } from '~/lib/tileCache';
+
+import { openMesh } from './mesh';
+import type { BusHooks } from './protocol';
+import { clusterRegistry, type Member, type ClusterCollections } from './registry';
+
+export async function startCluster(options: {
+    db: ClusterCollections;
+    node: string;
+    secret: string;
+    host: string;
+    advertise: string;
+    port: number;
+    walls: () => Map<string, number>;
+    changed: (projectId?: string) => void;
+    interval?: number;
+    bus?: BusHooks;
+    tileNamespace?: string;
+}) {
+    const interval = options.interval ?? 2000;
+    const ttl = interval * 5;
+    const boot = randomUUID();
+    const registry = clusterRegistry(options.db, ttl);
+    await registry.initialize();
+    const mesh = await openMesh({ ...options, boot, timeout: ttl });
+    const local = createTileCache();
+    const tiles = mesh.tiles ?? {
+        read: (
+            key: string,
+            load: () => Promise<Uint8Array<ArrayBuffer>>,
+            priority: 'visible' | 'prefetch'
+        ) => local(key, () => local.origin(load), priority),
+        stats: () => ({
+            ...local.stats(),
+            peerAttempts: 0,
+            peerHits: 0,
+            peerBytes: 0,
+            servedBytes: 0
+        })
+    };
+    const identity = {
+        _id: boot,
+        node: options.node,
+        protocol: 4,
+        endpoint: 'ws://' + options.advertise + ':' + mesh.port + '/'
+    };
+    let members: Member[] = [];
+    let monitors: Awaited<ReturnType<typeof registry.active>> = [];
+    let lastSuccess = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    let ticking: Promise<void>;
+
+    let reconciling: Promise<void> | undefined;
+    async function refresh() {
+        members = await registry.heartbeat({
+            ...identity,
+            metrics: {
+                ...tiles.stats(),
+                rssBytes: process.memoryUsage().rss,
+                cpuMs: Math.round(
+                    process.cpuUsage().user / 1000 + process.cpuUsage().system / 1000
+                ),
+                screens: [...options.walls().values()].reduce((sum, n) => sum + n, 0)
+            }
+        });
+        if (stopped) return;
+        const walls = options.walls();
+        mesh.sync(members, walls);
+        const counts = new Map(walls);
+        for (const link of mesh.peers.values()) {
+            for (const [wall, count] of link.walls)
+                counts.set(wall, (counts.get(wall) ?? 0) + count);
+        }
+        const current = await registry.active();
+        const owners = new Map(current.map((m) => [m._id, m]));
+        // First consumer of fenced ownership is a diagnostic rollup per wall.
+        // This never changes a live binding or the rendering path.
+        const complete = members.every(
+            (m) => m._id === boot || mesh.peers.get(m._id)?.rtt !== undefined
+        );
+        if (complete && !stopped) {
+            await Promise.all(
+                [...counts].map(async ([wall, count]) => {
+                    const owner = owners.get(wall) ?? (await registry.claim(wall, boot));
+                    if (owner?.owner === boot)
+                        await registry.publish(wall, boot, owner.epoch, count);
+                })
+            );
+        }
+        monitors = await registry.active();
+        lastSuccess = Date.now();
+        // A slow slide load must not delay the next membership heartbeat.
+        if (!stopped && options.bus && !reconciling) {
+            reconciling = options.bus
+                .reconcile()
+                .catch((error) => console.warn('[Cluster] Binding reconciliation failed', error))
+                .finally(() => {
+                    reconciling = undefined;
+                });
+        }
+    }
+    async function tick() {
+        try {
+            await refresh();
+        } catch (error) {
+            console.warn('[Cluster] Discovery refresh failed', error);
+        } finally {
+            if (!stopped)
+                timer = setTimeout(() => {
+                    ticking = tick();
+                }, interval);
+        }
+    }
+    ticking = tick();
+    return {
+        boot,
+        relay: mesh.relay.bind(mesh),
+        tiles,
+        remotePresence() {
+            if (Date.now() - lastSuccess > ttl) return null;
+            const others = members.filter((m) => m._id !== boot).map((m) => mesh.peers.get(m._id));
+            if (others.some((link) => !link?.presence)) return null;
+            return others.map((link) => ({ walls: link!.walls, ...link!.presence! }));
+        },
+        changed: (projectId?: string) => mesh.changed(projectId),
+        status() {
+            return {
+                boot,
+                lastSuccess,
+                stale: Date.now() - lastSuccess > ttl,
+                members: members.map((m) => ({
+                    boot: m._id,
+                    node: m.node,
+                    seen: m.seen.getTime(),
+                    metrics: m.metrics ?? null,
+                    connected: m._id === boot || mesh.peers.has(m._id),
+                    rtt: mesh.peers.get(m._id)?.rtt ?? null
+                })),
+                monitors: monitors.map((m) => ({
+                    wall: m._id,
+                    owner: m.owner,
+                    epoch: m.epoch,
+                    screens: m.screens
+                }))
+            };
+        },
+        async stop() {
+            stopped = true;
+            clearTimeout(timer);
+            await ticking;
+            await reconciling;
+            await mesh.close();
+            await registry.leave(boot);
+        }
+    };
+}

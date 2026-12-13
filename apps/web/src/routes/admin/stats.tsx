@@ -139,7 +139,139 @@ function AdminStats() {
             </div>
 
             <h2 className="mb-2 text-sm font-medium tracking-wider text-muted-foreground uppercase">
-                Live Connections
+                Cluster · wall monitoring
+            </h2>
+            {stats.cluster ? (
+                <div className="space-y-3 rounded-lg border bg-card p-4 text-sm">
+                    {stats.cluster.stale && (
+                        <p role="alert">Discovery is delayed. Last known state shown.</p>
+                    )}
+                    {stats.cluster.members.map((member) => (
+                        <div
+                            key={member.boot}
+                            className="flex flex-wrap items-center justify-between gap-2"
+                        >
+                            <span>
+                                {member.node}{' '}
+                                <code className="text-xs text-muted-foreground">
+                                    {member.boot.slice(0, 8)}
+                                </code>
+                            </span>
+                            <span>
+                                {member.boot === stats.cluster?.boot
+                                    ? 'This gateway'
+                                    : !member.connected
+                                      ? 'Disconnected'
+                                      : member.rtt === null
+                                        ? 'Connecting'
+                                        : `Connected · ${member.rtt} ms`}
+                            </span>
+                        </div>
+                    ))}
+                    <div className="overflow-x-auto border-t pt-3">
+                        <table className="w-full text-right text-xs whitespace-nowrap tabular-nums">
+                            <caption className="pb-2 text-left font-medium">
+                                Tile delivery · totals since each gateway started
+                            </caption>
+                            <thead>
+                                <tr>
+                                    {[
+                                        'Gateway',
+                                        'Screens',
+                                        'Reads',
+                                        'Local hits',
+                                        'Joined',
+                                        'Peer hits / attempts',
+                                        'Peer MiB in / out',
+                                        'Origin reads',
+                                        'Origin MiB',
+                                        'Avg origin ms',
+                                        'Active / queued',
+                                        'Peak queue',
+                                        'Rejected',
+                                        'Origin errors',
+                                        'Cache MiB',
+                                        'RSS MiB'
+                                    ].map((label) => (
+                                        <th
+                                            className="px-2 py-1 first:text-left"
+                                            scope="col"
+                                            key={label}
+                                        >
+                                            {label}
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {stats.cluster.members.map((member) => {
+                                    const m = member.metrics;
+                                    const mib = (n: number) => (n / 1048576).toFixed(1);
+                                    return (
+                                        <tr className="border-t" key={member.boot}>
+                                            <th className="px-2 py-2 text-left" scope="row">
+                                                {member.node} · {member.boot.slice(0, 8)}
+                                            </th>
+                                            {m ? (
+                                                [
+                                                    m.screens,
+                                                    m.reads,
+                                                    m.reads
+                                                        ? ((m.hits * 100) / m.reads).toFixed(1) +
+                                                          '%'
+                                                        : '—',
+                                                    m.joined,
+                                                    m.peerHits + ' / ' + m.peerAttempts,
+                                                    mib(m.peerBytes) + ' / ' + mib(m.servedBytes),
+                                                    m.originReads,
+                                                    mib(m.originBytes),
+                                                    m.originReads
+                                                        ? (m.originMs / m.originReads).toFixed(1)
+                                                        : '—',
+                                                    m.active + ' / ' + m.queued,
+                                                    m.peakQueue,
+                                                    m.rejected,
+                                                    m.originErrors,
+                                                    mib(m.used),
+                                                    mib(m.rssBytes)
+                                                ].map((value, i) => (
+                                                    <td className="px-2" key={i}>
+                                                        {value}
+                                                    </td>
+                                                ))
+                                            ) : (
+                                                <td colSpan={15}>Waiting for sample</td>
+                                            )}
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                    {stats.cluster.monitors.map((monitor) => (
+                        <div
+                            key={monitor.wall}
+                            className="flex flex-wrap justify-between gap-2 border-t pt-2"
+                        >
+                            <span>
+                                {monitor.wall} · {monitor.screens} screens
+                            </span>
+                            <span>
+                                Monitor <code>{monitor.owner.slice(0, 8)}</code> · epoch{' '}
+                                {monitor.epoch}
+                            </span>
+                        </div>
+                    ))}
+                    <p className="text-xs text-muted-foreground">
+                        Counts are sampled across connected gateways. Monitor ownership does not
+                        control playback.
+                    </p>
+                </div>
+            ) : (
+                <p className="text-sm text-muted-foreground">Waiting for cluster discovery…</p>
+            )}
+            <h2 className="mb-2 text-sm font-medium tracking-wider text-muted-foreground uppercase">
+                Live Connections · this gateway
             </h2>
             <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <StatCard label="Editors" value={stats.live.editor} />

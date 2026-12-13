@@ -1,5 +1,5 @@
 import '@tanstack/react-start/server-only';
-import type { Db, Document } from 'mongodb';
+import type { ClientSession, Db, Document } from 'mongodb';
 
 import type { WallDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
@@ -42,6 +42,73 @@ export class WallsCollection extends BaseCollection<WallDocument> {
 
     async findByWallId(wallId: string): Promise<PublicDoc<WallDocument> | null> {
         return this.findOne({ wallId });
+    }
+
+    /** The wall record doubles as the authorization record for media requests.
+     * Commit the new binding and its generation in a single conditional write. */
+    async changeBinding(
+        wallId: string,
+        expected: number,
+        next: {
+            projectId: string;
+            commitId: string;
+            slideId: string;
+            source: NonNullable<WallDocument['boundSource']>;
+        } | null
+    ): Promise<boolean> {
+        const result = await this.raw.updateOne(
+            {
+                wallId,
+                ...(expected === 0
+                    ? { $or: [{ bindingRevision: { $exists: false } }, { bindingRevision: 0 }] }
+                    : { bindingRevision: expected })
+            },
+            {
+                $set: {
+                    boundProjectId: next?.projectId ?? null,
+                    boundCommitId: next?.commitId ?? null,
+                    boundSlideId: next?.slideId ?? null,
+                    boundSource: next?.source ?? null,
+                    updatedAt: Date.now()
+                },
+                $inc: { bindingRevision: 1 }
+            },
+            { writeConcern: { w: 'majority' } }
+        );
+        return result.matchedCount === 1;
+    }
+
+    // An editor takeover is durable across planner changes. Only write walls
+    // whose desired presentation changed, including transitions into blank gaps.
+    async publishSignage(
+        ids: string[],
+        current: { projectId: string; commitId: string; slideId: string } | null,
+        session: ClientSession
+    ) {
+        const desired = {
+            boundSource: 'signage',
+            boundProjectId: current?.projectId ?? null,
+            boundCommitId: current?.commitId ?? null,
+            boundSlideId: current?.slideId ?? null
+        };
+        const result = await this.raw.updateMany(
+            { wallId: { $in: ids }, boundSource: { $ne: 'live' }, $nor: [desired] },
+            { $set: { ...desired, updatedAt: Date.now() }, $inc: { bindingRevision: 1 } },
+            { session }
+        );
+        return result.modifiedCount;
+    }
+
+    async listBindingRevisions(wallId?: string) {
+        return this.raw
+            .find<{ wallId: string; bindingRevision: number }>(
+                { bindingRevision: { $gt: 0 }, ...(wallId ? { wallId } : {}) },
+                {
+                    projection: { _id: 0, wallId: 1, bindingRevision: 1 },
+                    readConcern: { level: 'majority' }
+                }
+            )
+            .toArray();
     }
 
     /** Returns all wallId strings — used for lightweight stats lookups. */

@@ -18,7 +18,10 @@ export { AssetsCollection } from './assets.collection';
 export { CommitsCollection } from './commits.collection';
 export { DevicesCollection } from './devices.collection';
 export { ProjectsCollection } from './projects.collection';
-export { SignageSlideshowsCollection } from './signageSlideshows.collection';
+export {
+    SignageSlideshowsCollection,
+    type Playback as SignagePlayback
+} from './signageSlideshows.collection';
 export { WallsCollection } from './walls.collection';
 export { YDocsCollection } from './ydocs.collection';
 

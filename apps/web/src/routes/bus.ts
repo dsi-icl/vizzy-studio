@@ -6,7 +6,6 @@ import {
     activeVideos,
     allEditors,
     broadcastAssetToEditorsByProject,
-    broadcastToControllersByWallRaw,
     broadcastToEditors,
     broadcastToScope,
     broadcastToWallsBinary,
@@ -14,13 +13,11 @@ import {
     editorsByScope,
     getOrCreateScope,
     getWallNodeCount,
-    hydrateWallNodes,
     internScope,
     invalidateHydrateCache,
     logPeerCounts,
     markIncomingBinary,
     markIncomingJson,
-    notifyControllers,
     peers,
     reapStalePeers,
     resolveScopeId,
@@ -29,13 +26,12 @@ import {
     scopeLabel,
     scopedState,
     touchPing,
-    unbindWall,
     unregisterPeer,
-    wallBindingSources,
     wallsByWallId,
     type PeerEntry
 } from '~/lib/busState';
 import { persistDirtyProjectContexts } from '~/lib/busState.projectContext';
+import { wallRevisions } from '~/lib/busState.state';
 import { markScopeDirty } from '~/lib/scopePersistence';
 import { GSMessageSchema, makeScopeLabel, type GSMessage, type Layer } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
@@ -48,6 +44,7 @@ import {
 } from '~/server/bus/bus.authz';
 import {
     broadcastProjectsChanged,
+    releaseIfVacant,
     broadcastWallBindingToEditors,
     broadcastWallBindingToGalleries,
     broadcastWallNodeCountToEditors,
@@ -63,7 +60,7 @@ import {
     handleSwitchScope
 } from '~/server/bus/bus.handlers';
 import { handleEditorScopeVacated, recomputePeerAuthContexts } from '~/server/bus/bus.peers';
-import { dbCol } from '~/server/collections';
+import { relayScope } from '~/server/bus/bus.relay';
 import { markDeviceDisconnectedById } from '~/server/devices';
 import { startSignageRunner } from '~/server/signageRunner';
 
@@ -211,6 +208,7 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
         // Relay to all walls in scope.
         // AABB spatial filtering disabled — see original bus.ts comment for context.
         broadcastToWallsBinary(senderScopeId, rawData);
+        relayScope(senderScopeId, rawData);
     }
 }
 
@@ -346,33 +344,12 @@ const hooks = defineHooks({
         }
         if (meta?.specimen === 'wall') {
             if (getWallNodeCount(meta.wallId) <= 0) {
-                scheduleWallUnbindGrace(meta.wallId, () => {
-                    // Wall may have reconnected during grace period.
-                    if (getWallNodeCount(meta.wallId) > 0) return;
-                    if (
-                        wallBindingSources.get(meta.wallId) === 'signage' ||
-                        process.__SIGNAGE_IS_TARGET_WALL__?.(meta.wallId)
-                    ) {
-                        return;
-                    }
-
-                    unbindWall(meta.wallId);
-                    hydrateWallNodes(meta.wallId);
-                    broadcastToControllersByWallRaw(
-                        meta.wallId,
-                        JSON.stringify({ type: 'hydrate', layers: [] } satisfies GSMessage)
-                    );
-                    notifyControllers(meta.wallId, false);
-                    void dbCol.walls.updateByWallId(meta.wallId, {
-                        boundProjectId: null,
-                        boundCommitId: null,
-                        boundSlideId: null,
-                        boundSource: null
+                const revision = wallRevisions.get(meta.wallId);
+                if (revision !== undefined)
+                    scheduleWallUnbindGrace(meta.wallId, () => {
+                        if (!process.__SIGNAGE_IS_TARGET_WALL__?.(meta.wallId))
+                            releaseIfVacant(meta.wallId, revision, 'wall');
                     });
-                    broadcastWallBindingToEditors(meta.wallId);
-                    broadcastWallBindingToGalleries(meta.wallId);
-                    broadcastWallNodeCountToEditors(meta.wallId);
-                });
             }
             broadcastWallNodeCountToEditors(meta.wallId);
             broadcastWallBindingToEditors(meta.wallId);
@@ -595,11 +572,13 @@ process.__YJS_UPSERT_LAYER__ = (payload: {
         scope.layers.set(layerId, nextLayer);
         markScopeDirty(scope);
         invalidateHydrateCache(scopeId);
-        broadcastToScope(scopeId, {
+        const message = {
             type: 'upsert_layer',
             origin: 'yjs:sync',
             layer: nextLayer
-        });
+        } satisfies GSMessage;
+        broadcastToScope(scopeId, message);
+        relayScope(scopeId, JSON.stringify(message));
         return true;
     } catch (error) {
         console.error('[WS] YJS upsert bridge failed:', error);

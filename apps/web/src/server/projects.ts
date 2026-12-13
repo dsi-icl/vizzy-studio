@@ -961,7 +961,8 @@ export async function copySlideInCommit(
 
         await dbCol.commits.updateSlides(
             commitId,
-            updatedSlides as CommitDocument['content']['slides']
+            updatedSlides as CommitDocument['content']['slides'],
+            commit.contentRevision ?? 0
         );
 
         await logAuditSuccess({
@@ -1024,7 +1025,8 @@ export async function deleteSlideFromCommit(
 
         await dbCol.commits.updateSlides(
             commitId,
-            updatedSlides as CommitDocument['content']['slides']
+            updatedSlides as CommitDocument['content']['slides'],
+            commit.contentRevision ?? 0
         );
 
         // Do not retry persistence for an intentionally removed slide.

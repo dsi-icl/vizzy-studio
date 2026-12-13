@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { scopedState, wallBindings } from '~/lib/busState';
 import { getCorsHeaders, getBearerToken, json } from '~/lib/portalHttp';
-import { pruneExpiredPortalTokens, validatePortalToken } from '~/lib/portalTokens';
+import { validatePortalToken } from '~/lib/portalTokens';
 import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
 import { getSlidesMetadata } from '~/server/bus/bus.binding';
 
@@ -15,8 +15,6 @@ export const Route = createFileRoute('/api/portal/v1/slides')({
                     headers: getCorsHeaders(request)
                 }),
             GET: async ({ request }: { request: Request }) => {
-                pruneExpiredPortalTokens();
-
                 const token = getBearerToken(request);
                 if (!token) {
                     await logAuditDenied({
@@ -32,7 +30,7 @@ export const Route = createFileRoute('/api/portal/v1/slides')({
                     return json(request, 401, { error: 'Missing bearer token' });
                 }
 
-                const validated = validatePortalToken(token);
+                const validated = await validatePortalToken(token);
                 if (!validated) {
                     await logAuditDenied({
                         action: 'PORTAL_SLIDES_DENIED',

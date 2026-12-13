@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 
 import { wallBindings } from '~/lib/busState';
-import { createPortalToken, pruneExpiredPortalTokens } from '~/lib/portalTokens';
+import { createPortalToken } from '~/lib/portalTokens';
 import { z } from '~/lib/zod';
 import { logAuditDenied } from '~/server/audit';
 import { actorAuthContextMiddleware } from '~/server/auth-context.middleware';
@@ -50,7 +50,8 @@ export const $issueControllerPortalToken = createServerFn({ method: 'POST' })
             throw new Error('Forbidden');
         }
 
-        pruneExpiredPortalTokens();
+        const { refreshBinding } = await import('~/server/bus/bus.binding');
+        await refreshBinding(data.wallId);
         const scopeId = wallBindings.get(data.wallId);
         if (scopeId === undefined) {
             throw new Error('Wall is not currently bound');

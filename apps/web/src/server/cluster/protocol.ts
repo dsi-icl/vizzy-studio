@@ -1,0 +1,45 @@
+import { z } from '~/lib/zod';
+
+const wall = z.string().min(1).max(256);
+const revision = z.number().int().positive();
+const address = z.object({
+    projectId: z.string(),
+    commitId: z.string(),
+    slideId: z.string(),
+    targets: z.array(z.tuple([wall, revision])).min(1)
+});
+
+export const relaySchema = z.discriminatedUnion('kind', [
+    z.object({
+        kind: z.literal('yjs'),
+        name: z.string(),
+        incarnation: z.string(),
+        awareness: z.boolean(),
+        bytes: z.string()
+    }),
+    z.object({ kind: z.literal('binding'), wallId: wall }),
+    z.object({ kind: z.literal('snapshot_request'), wallId: wall, revision }),
+    address.extend({
+        kind: z.literal('scene'),
+        payload: z.string(),
+        snapshot: z.boolean().optional()
+    }),
+    address.extend({ kind: z.literal('motion'), bytes: z.string() }),
+    address.extend({ kind: z.literal('overlay'), payload: z.string() }),
+    z.object({ kind: z.literal('approval'), wallId: wall, payload: z.string() }),
+    z.object({
+        kind: z.literal('decision'),
+        wallId: wall,
+        requestId: z.string(),
+        allow: z.boolean()
+    }),
+    z.object({ kind: z.literal('slides'), commitId: z.string(), payload: z.string() })
+]);
+export type Relay = z.infer<typeof relaySchema>;
+export type Presence = { editors: string[]; galleries: string[] };
+export interface BusHooks {
+    receive: (event: Relay, from: string) => void;
+    ready: (peer: string) => void;
+    reconcile: () => Promise<void>;
+    presence: () => Presence;
+}

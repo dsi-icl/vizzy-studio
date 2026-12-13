@@ -2,16 +2,12 @@ import type { Peer } from 'crossws';
 
 import {
     EMPTY_HYDRATE,
-    broadcastToControllersByWallRaw,
     editorsByScope,
     getEditorHydratePayload,
     getOrCreateScope,
     getWallHydratePayload,
-    getWallNodeCount,
-    hydrateWallNodes,
     internScope,
     logPeerCounts,
-    notifyControllers,
     peers,
     registerPeer,
     scopeLabel,
@@ -20,14 +16,15 @@ import {
     seedScopeFromDb,
     sendJSON,
     setEditorScope,
-    unbindWall,
     wallBindings,
     wallBindingSources,
     wallsByWallId
 } from '~/lib/busState';
 import { releaseProjectContextIfUnused } from '~/lib/busState.projectContext';
+import { wallRevisions } from '~/lib/busState.state';
 import { makeScopeLabel, type GSMessage } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
+import { getCluster } from '~/server/cluster/access';
 import { dbCol } from '~/server/collections';
 import { ensureDeviceByPublicKey } from '~/server/devices';
 import { canEditProject, canViewProject } from '~/server/projectAuthz';
@@ -39,6 +36,9 @@ import {
     broadcastWallBindingToGalleries,
     broadcastWallNodeCountToEditors,
     sendGalleryStateSnapshot,
+    clusterWallCount,
+    releaseIfVacant,
+    refreshBinding,
     sendSlidesSnapshotToControllerPeer
 } from './bus.binding';
 import type { DeviceHelloMessage } from './bus.crypto';
@@ -196,9 +196,11 @@ export async function registerEditorPeer(
     }
     if (!stillViewing()) return false;
     peer.send(getEditorHydratePayload(scopeId));
-    const allWallIds = new Set<string>(wallsByWallId.keys());
+    const allWallIds = new Set<string>([...wallsByWallId.keys(), ...wallBindings.keys()]);
+    for (const p of getCluster()?.remotePresence() ?? [])
+        for (const wall of p.walls.keys()) allWallIds.add(wall);
     for (const wallId of allWallIds) {
-        const assignedConnectedNodes = getWallNodeCount(wallId);
+        const assignedConnectedNodes = clusterWallCount(wallId);
         peer.send(
             JSON.stringify({
                 type: 'wall_node_count',
@@ -301,6 +303,7 @@ export async function completeHelloRegistration(
             authContext
         });
 
+        await refreshBinding(effectiveWallId);
         const boundScope = wallBindings.get(effectiveWallId);
 
         peer.send(
@@ -376,6 +379,18 @@ export async function completeHelloRegistration(
             ...(passedAuthContext.portal ? { portal: passedAuthContext.portal } : {})
         };
 
+        await refreshBinding(effectiveWallId);
+        const grant = authContext.portal;
+        if (
+            grant &&
+            (grant.wallId !== effectiveWallId ||
+                grant.revision !== wallRevisions.get(effectiveWallId) ||
+                !grant.expiresAt ||
+                grant.expiresAt <= Date.now())
+        ) {
+            peer.close(1008, 'Wall binding changed');
+            return { pendingEnrollment: false };
+        }
         registerPeer(peer, {
             specimen: 'controller',
             wallId: effectiveWallId,
@@ -500,25 +515,12 @@ export function handleEditorScopeVacated(scopeId: number) {
         if (boundScopeId !== scopeId) continue;
         if (wallBindingSources.get(wallId) !== 'live') continue;
 
-        if (process.__SIGNAGE_IS_TARGET_WALL__?.(wallId)) {
-            process.__SIGNAGE_RESUME_WALL__?.(wallId);
-            continue;
-        }
-        unbindWall(wallId);
-        hydrateWallNodes(wallId);
-        broadcastToControllersByWallRaw(
-            wallId,
-            JSON.stringify({ type: 'hydrate', layers: [] } satisfies GSMessage)
-        );
-        notifyControllers(wallId, false);
-        void dbCol.walls.updateByWallId(wallId, {
-            boundProjectId: null,
-            boundCommitId: null,
-            boundSlideId: null,
-            boundSource: null
-        });
-        broadcastWallBindingToEditors(wallId);
-        broadcastWallBindingToGalleries(wallId);
+        const revision = wallRevisions.get(wallId);
+        if (revision === undefined) continue;
+        const release = () => releaseIfVacant(wallId, revision, 'editor');
+        // Wait for a remote editor's presence heartbeat during a gateway change.
+        if (getCluster()?.status().members.length === 1) release();
+        else setTimeout(release, 5000);
     }
 }
 

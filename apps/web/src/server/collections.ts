@@ -4,6 +4,8 @@ import { createCollections } from '@repo/db/collections';
 import type { SessionDocument, UserDocument } from '@repo/db/documents';
 
 import { JobDocument } from '~/lib/jobs/types';
+import type { PortalGrant } from '~/lib/portalTokens';
+import type { Member, WallMonitor } from '~/server/cluster/registry';
 
 // ── Typed collection layer ────────────────────────────────────────────────────
 
@@ -14,6 +16,11 @@ export const dbCol = createCollections(db);
 // jobs uses Date timestamps and is an infrastructure concern — kept raw.
 
 export const collections = {
+    portalGrants: db.collection<PortalGrant>('vizzyPortalGrants'),
+    cluster: {
+        members: db.collection<Member>('vizzyClusterMembers'),
+        monitors: db.collection<WallMonitor>('vizzyWallMonitors')
+    },
     users: db.collection<UserDocument>('user'),
     sessions: db.collection<SessionDocument>('session'),
     jobs: db.collection<JobDocument>('jobs')

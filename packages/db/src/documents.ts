@@ -78,6 +78,7 @@ export interface ProjectDocument {
 }
 
 export interface CommitDocument {
+    contentRevision?: number;
     _id: ObjectId;
     id: string;
     projectId: string;
@@ -135,6 +136,7 @@ export interface WallDocument {
     boundCommitId?: string | null;
     boundSlideId?: string | null;
     boundSource?: 'live' | 'gallery' | 'signage' | null;
+    bindingRevision?: number;
     layoutTemplate?: (StageLayout & { configuredAt: number; configuredBy: string }) | null;
     allowLivePreview?: boolean;
     site?: string | null;
@@ -213,6 +215,8 @@ export interface AuthContext {
         wallId?: string;
     };
     portal?: {
+        revision?: number;
+        expiresAt?: number;
         wallId: string;
     };
 }

@@ -15,6 +15,7 @@ import { resolveAuthContextFromRequest } from '~/server/requestAuthContext';
 
 import { DocumentRegistry } from './documentRegistry';
 import { applyHtmlToDoc, applyLexicalStateToDoc, yDocToProjection } from './lexical';
+import { attachYjs } from './replication';
 import { chooseSeedSource, type SeedSource } from './seedSource';
 import {
     messageSync,
@@ -353,10 +354,12 @@ export class YCrossws {
             // rebuilds rather than resolving onto a document being destroyed.
             await this.registry.release(doc.name, doc, async () => {
                 doc.stopSyncLoop();
+                await doc.flushPromise;
                 await this.flushDoc(doc);
-                await this.persistence.writeState(doc.name, doc).catch((err) => {
-                    console.error('[YJS] Failed to persist doc on close:', err);
-                });
+                if (doc.dirty)
+                    await this.persistence
+                        .writeState(doc.name, doc)
+                        .catch((error) => console.error('[YJS] Final save failed', error));
                 doc.destroy();
             });
         }
@@ -373,13 +376,16 @@ export class YCrossws {
     }
 
     async flushDoc(doc: SharedDoc): Promise<void> {
-        if (!doc.dirty) return;
         if (doc.flushPromise) {
             await doc.flushPromise;
             return;
         }
 
         doc.flushPromise = (async () => {
+            if (!doc.dirty) {
+                await this.persistence.refresh(doc);
+                if (!doc.dirty) return;
+            }
             doc.dirty = false;
             await this.persistence.writeState(doc.name, doc);
 
@@ -426,7 +432,13 @@ export class YCrossws {
 
             const hydrated = await this.persistence.bindState(docName, doc);
             if (!hydrated) {
-                await seedDocFromLayer(doc, layer, docName);
+                const candidate = new SharedDoc(docName, scope, this);
+                try {
+                    await seedDocFromLayer(candidate, layer, docName);
+                    await this.persistence.seed(doc, candidate);
+                } finally {
+                    candidate.destroy();
+                }
                 // Seeding is a read, not an edit. Persist the snapshot so later
                 // opens use the faithful CRDT state, but leave the layer alone —
                 // a seed can narrow content it cannot model (a heading becomes a
@@ -434,8 +446,8 @@ export class YCrossws {
                 // The first real edit upgrades the record.
                 doc.lastHtmlHash = sha1(layer.textHtml);
                 doc.dirty = false;
-                await this.persistence.writeState(docName, doc);
             }
+            attachYjs(doc);
             doc.startSyncLoop();
             return doc;
         } catch (error) {

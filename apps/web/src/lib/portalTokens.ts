@@ -1,120 +1,89 @@
 import '@tanstack/react-start/server-only';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
-interface PortalTokenEntry {
+import { collections, dbCol } from '~/server/collections';
+
+import { wallBindings, wallRevisions, scopedState } from './busState.state';
+
+export interface PortalGrant {
+    _id: string;
     wallId: string;
-    scopeId: number;
-    createdAt: number;
-    expiresAt: number;
+    wallRecord: string;
+    revision: number;
+    expiresAt: Date;
 }
+const digest = (token: string) => createHash('sha256').update(token).digest('hex');
+let index: Promise<string> | undefined;
 
-const PORTAL_TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
-
-const _hmr = (process as any).__PORTAL_TOKENS_HMR__ ?? {
-    tokens: new Map<string, PortalTokenEntry>(),
-    tokensByWallId: new Map<string, Set<string>>(),
-    tokensByScopeId: new Map<number, Set<string>>()
-};
-(process as any).__PORTAL_TOKENS_HMR__ = _hmr;
-
-const tokens: Map<string, PortalTokenEntry> = _hmr.tokens;
-const tokensByWallId: Map<string, Set<string>> = _hmr.tokensByWallId;
-const tokensByScopeId: Map<number, Set<string>> = _hmr.tokensByScopeId;
-
-function addTokenToIndex<K extends string | number>(
-    index: Map<K, Set<string>>,
-    key: K,
-    token: string
-) {
-    let set = index.get(key);
-    if (!set) {
-        set = new Set<string>();
-        index.set(key, set);
-    }
-    set.add(token);
-}
-
-function removeTokenFromIndex<K extends string | number>(
-    index: Map<K, Set<string>>,
-    key: K,
-    token: string
-) {
-    const set = index.get(key);
-    if (!set) return;
-    set.delete(token);
-    if (set.size === 0) index.delete(key);
-}
-
-function revokeTokenInternal(token: string) {
-    const entry = tokens.get(token);
-    if (!entry) return false;
-
-    tokens.delete(token);
-    removeTokenFromIndex(tokensByWallId, entry.wallId, token);
-    removeTokenFromIndex(tokensByScopeId, entry.scopeId, token);
-    return true;
-}
-
-function createRawPortalToken() {
-    return `viz_ctrl_${randomBytes(24).toString('hex')}`;
-}
-
-export function createPortalToken(
-    wallId: string,
-    scopeId: number
-): {
-    token: string;
-    expiresAt: number;
-} {
-    const now = Date.now();
-    const token = createRawPortalToken();
-    const expiresAt = now + PORTAL_TOKEN_TTL_MS;
-    tokens.set(token, {
-        wallId,
-        scopeId,
-        createdAt: now,
-        expiresAt
-    });
-    addTokenToIndex(tokensByWallId, wallId, token);
-    addTokenToIndex(tokensByScopeId, scopeId, token);
-    return { token, expiresAt };
-}
-
-export function validatePortalToken(token: string): (PortalTokenEntry & { token: string }) | null {
-    const entry = tokens.get(token);
-    if (!entry) return null;
-    if (Date.now() > entry.expiresAt) {
-        revokeTokenInternal(token);
+// Local scope numbers only exist for one boot. Reconstruct them from the current
+// binding and check both the wall incarnation and revision on every request.
+async function resolve(wallId: string, revision: number, record?: string) {
+    const wall = await dbCol.walls.findByWallId(wallId);
+    if (!wall || !revision || wall.bindingRevision !== revision || (record && wall.id !== record))
         return null;
-    }
-    return { token, ...entry };
+    const { refreshBinding } = await import('~/server/bus/bus.binding');
+    await refreshBinding(wallId, revision);
+    const scopeId = wallBindings.get(wallId);
+    if (scopeId === undefined || wallRevisions.get(wallId) !== revision) return null;
+    const scope = scopedState.get(scopeId);
+    if (
+        !scope ||
+        scope.projectId !== wall.boundProjectId ||
+        scope.commitId !== wall.boundCommitId ||
+        scope.slideId !== wall.boundSlideId
+    )
+        return null;
+    return { scopeId, wallRecord: wall.id };
 }
 
-export function revokePortalToken(token: string) {
-    revokeTokenInternal(token);
+export async function createPortalToken(
+    wallId: string,
+    scopeId: number,
+    revision = wallRevisions.get(wallId)
+) {
+    const binding = revision && (await resolve(wallId, revision));
+    if (!binding || binding.scopeId !== scopeId || !revision) throw Error('Wall binding changed');
+    const grants = collections.portalGrants;
+    await (index ??= grants
+        .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+        .catch((error) => {
+            index = undefined;
+            throw error;
+        }));
+    const token = 'viz_ctrl_' + randomBytes(24).toString('hex');
+    const grant = await grants.findOneAndUpdate(
+        { _id: digest(token) },
+        [
+            {
+                $set: {
+                    wallId: { $literal: wallId },
+                    wallRecord: binding.wallRecord,
+                    revision,
+                    expiresAt: { $add: ['$$NOW', 12 * 60 * 60 * 1000] }
+                }
+            }
+        ],
+        { upsert: true, returnDocument: 'after', writeConcern: { w: 'majority' } }
+    );
+    if (!grant) throw Error('Unable to issue Portal grant');
+    return { token, expiresAt: grant.expiresAt.getTime() };
 }
-
-export function revokePortalTokensForWall(wallId: string) {
-    const scoped = tokensByWallId.get(wallId);
-    if (!scoped || scoped.size === 0) return;
-    for (const token of Array.from(scoped)) {
-        revokeTokenInternal(token);
-    }
+export async function validatePortalToken(token: string) {
+    if (!/^viz_ctrl_[a-f0-9]{48}$/.test(token)) return null;
+    const grant = await collections.portalGrants.findOne(
+        { _id: digest(token), $expr: { $gt: ['$expiresAt', '$$NOW'] } },
+        { readConcern: { level: 'majority' } }
+    );
+    if (!grant) return null;
+    const { wallId, wallRecord, revision } = grant;
+    const binding = await resolve(wallId, revision, wallRecord);
+    return binding
+        ? { wallId, revision, scopeId: binding.scopeId, expiresAt: grant.expiresAt.getTime() }
+        : null;
 }
-
-export function revokePortalTokensForScope(scopeId: number) {
-    const scoped = tokensByScopeId.get(scopeId);
-    if (!scoped || scoped.size === 0) return;
-    for (const token of Array.from(scoped)) {
-        revokeTokenInternal(token);
-    }
-}
-
-export function pruneExpiredPortalTokens() {
-    const now = Date.now();
-    for (const [token, entry] of tokens) {
-        if (entry.expiresAt <= now) {
-            revokeTokenInternal(token);
-        }
-    }
+export async function revokePortalToken(token: string) {
+    await collections.portalGrants.deleteOne(
+        { _id: digest(token) },
+        { writeConcern: { w: 'majority' } }
+    );
 }

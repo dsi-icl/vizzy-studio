@@ -66,6 +66,7 @@ const _hmr = (process as any).__BUS_HMR__ ?? {
     allGalleries: new Set<PeerEntry>(),
     allEditors: new Set<PeerEntry>(),
     wallBindings: new Map<string, ScopeId>(),
+    wallRevisions: new Map<string, number>(),
     wallBindingSources: new Map<string, 'live' | 'gallery' | 'signage'>(),
     signageBlankWalls: new Set<string>(),
     scopeWatchers: new Map<ScopeId, Set<string>>(),
@@ -210,6 +211,7 @@ export const allGalleries: Set<PeerEntry> = _hmr.allGalleries;
 export const allEditors: Set<PeerEntry> = _hmr.allEditors;
 
 // wallId > ScopeId: which content a wall displays
+export const wallRevisions: Map<string, number> = (_hmr.wallRevisions ??= new Map());
 export const wallBindings: Map<string, ScopeId> = _hmr.wallBindings;
 export const wallBindingSources: Map<string, 'live' | 'gallery' | 'signage'> =
     _hmr.wallBindingSources;

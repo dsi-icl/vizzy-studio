@@ -35,9 +35,6 @@ declare global {
             __BROADCAST_PROJECTS_CHANGED__?: (projectId?: string) => void;
             __SIGNAGE_CONFIG_CHANGED__?: (slideshowId?: string) => void;
             __SIGNAGE_IS_TARGET_WALL__?: (wallId: string) => boolean;
-            __SIGNAGE_IS_WALL_SUPPRESSED__?: (wallId: string) => boolean;
-            __SIGNAGE_SUPPRESS_WALL__?: (wallId: string) => void;
-            __SIGNAGE_RESUME_WALL__?: (wallId: string) => void;
             __BUS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
             __YJS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
             __DISCONNECT_DEVICE__?: (deviceId: string) => number;
