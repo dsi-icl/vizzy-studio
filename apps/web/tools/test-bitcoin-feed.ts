@@ -83,6 +83,28 @@ try {
     console.log(
         'PASS project consent, competing owners, deduplication, checkpoint recovery and revocation'
     );
+    if (process.argv.includes('--live')) {
+        const live = feedBroker(runs, async () => true);
+        const id = randomUUID();
+        try {
+            const until = performance.now() + 30000;
+            let count = 0;
+            while (performance.now() < until) {
+                const snapshot = await live.sample(id);
+                if (snapshot?.transactions.length) {
+                    count = snapshot.transactions.length;
+                    assert.equal(new Set(snapshot.transactions.map((tx) => tx.hash)).size, count);
+                    assert.ok(count <= 64);
+                    break;
+                }
+                await Bun.sleep(1000);
+            }
+            assert.ok(count, 'No validated transactions received in 30 seconds');
+            console.log('PASS live Bitcoin feed', count, 'validated transactions');
+        } finally {
+            live.stop();
+        }
+    }
 } finally {
     brokers.forEach((b) => b.stop());
     await fixture.dropDatabase();

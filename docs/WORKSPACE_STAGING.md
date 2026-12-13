@@ -139,5 +139,8 @@ Use a disposable MongoDB replica set in `VIZZY_TEST_MONGO`. Build the Bun gatewa
 ```sh
 bun test --conditions=production apps/web/tests/unit/workspace.test.ts
 bun --conditions=production apps/web/tools/workspace-smoke.ts
+bun apps/web/tools/test-bitcoin-feed.ts
+# Optional public subscription for up to 30 seconds
+bun apps/web/tools/test-bitcoin-feed.ts --live
 bun --no-env-file --conditions=production apps/web/tools/workspace-http.ts
 ```

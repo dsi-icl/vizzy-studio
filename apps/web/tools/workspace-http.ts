@@ -279,7 +279,29 @@ try {
                     .getByText('Clock')
                     .waitFor({ timeout: 10000 });
             }
-            await page.getByRole('button', { name: 'Task schedules' }).click();
+            await page.getByRole('button', { name: 'Tasks and feeds' }).click();
+            const feed = page.getByRole('checkbox', { name: /Bitcoin transactions/ });
+            await feed.waitFor();
+            assert.ok(await feed.isEnabled());
+            assert.ok(!(await feed.isChecked()));
+            for (const enabled of [true, false]) {
+                const [saved] = await Promise.all([
+                    page.waitForResponse(
+                        (r) =>
+                            decodeURIComponent(r.url()).includes('feeds/bitcoin') &&
+                            r.request().method() === 'PUT'
+                    ),
+                    feed.click()
+                ]);
+                assert.ok(saved.ok());
+                await page
+                    .locator(
+                        'label:has-text("Bitcoin transactions") input:enabled' +
+                            (enabled ? ':checked' : ':not(:checked)')
+                    )
+                    .waitFor();
+                assert.equal((await request('feeds/bitcoin')).enabled, enabled);
+            }
             const interval = page.getByRole('spinbutton', { name: /refresh/ });
             assert.equal(await interval.inputValue(), '60');
             await interval.fill('90');
