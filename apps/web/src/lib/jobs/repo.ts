@@ -95,6 +95,7 @@ export async function ensureJobIndexes() {
             key: { nodeId: 1, status: 1, runAfter: 1, createdAt: 1 },
             name: 'nodeId_status_runAfter_createdAt'
         },
+        { key: { status: 1, completedAt: 1, type: 1 } },
         { key: { leaseUntil: 1 }, name: 'leaseUntil' },
         { key: { updatedAt: 1 }, name: 'updatedAt' },
         { key: { status: 1, createdAt: -1, _id: -1 } },

@@ -2,6 +2,7 @@ import { operationsCollections, projectLibraryCollections } from '@repo/db/proje
 import { ObjectId, type Db } from 'mongodb';
 
 import type { JobDocument } from '../lib/jobs/types';
+import { jobCounts } from './jobCounts';
 import { maintenance } from './libraryMaintenance';
 
 export const processingStates = ['queued', 'running', 'completed', 'failed', 'stalled'] as const;
@@ -38,12 +39,7 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
     };
     const where = { ...query, ...(options.state ? { status: options.state } : {}) };
     const [groups, workers, index, list] = await Promise.all([
-        jobs
-            .aggregate<{ _id: string; count: number }>([
-                { $match: query },
-                { $group: { _id: '$status', count: { $sum: 1 } } }
-            ])
-            .toArray(),
+        jobCounts(db, query),
         operationsCollections(db)
             .workers.find(
                 { seen: { $gt: new Date(Date.now() - 86400000) } },
@@ -55,9 +51,8 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
             .find(where, { sort: { createdAt: -1, _id: -1 }, skip: options.page * 25, limit: 26 })
             .toArray()
     ]);
-    const count = (s: string) => groups.find((g) => g._id === s)?.count ?? 0;
     return {
-        counts: processingStates.map((status) => ({ status, count: count(status) })),
+        counts: processingStates.map((status) => ({ status, count: groups.get(status) ?? 0 })),
         workers: workers.map((w) => ({
             id: String(w._id),
             name: admin ? String(w.host) : String(w._id).slice(0, 8),

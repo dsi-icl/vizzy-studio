@@ -1,7 +1,7 @@
 import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
 import { ObjectId, type Db, type Document } from 'mongodb';
 
-import type { StaffFilters } from '../lib/projectLibrary';
+import { reviewLabels, type ReportOptions, type StaffFilters } from '../lib/projectLibrary';
 import { checks, inspections } from './libraryMaintenance';
 import type { Actor } from './librarySearch';
 
@@ -155,6 +155,70 @@ export async function projectReport(db: Db, actor: Actor, archived = false) {
     }
     return [...rows.values()].sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name));
 }
+const pageSize = 20;
+export async function reportPage(
+    db: Db,
+    actor: Actor,
+    { section, group, page, term }: ReportOptions
+) {
+    const projects = await projectReport(db, actor);
+    const counts = { inactive: 0, missing: 0, failed: 0, duplicates: 0, ownerless: 0 };
+    const summary = { projects: projects.length, checked: 0, bytes: 0, media: 0, counts };
+    const search = term.trim().toLowerCase();
+    const groups = new Map<string, { label: string; projects: number; bytes: number }>();
+    const rows: ReportRow[] = [];
+    const offset = page * pageSize;
+    let total = 0;
+    for (const p of projects) {
+        if (p.checked) summary.checked++;
+        if (p.missing || p.failed) summary.media++;
+        summary.bytes += p.bytes;
+        for (const key of p.flags) counts[key]++;
+        if (
+            section === 'bulk history' ||
+            (section === 'health' && !p.flags.length) ||
+            (section === 'duplicates' && !p.duplicates.length)
+        )
+            continue;
+        if (
+            search &&
+            ![
+                p.name,
+                p.organisation,
+                ...p.owners,
+                ...p.duplicates,
+                ...p.details,
+                ...p.flags.map((key) => reviewLabels[key])
+            ].some((v) => v.toLowerCase().includes(search))
+        )
+            continue;
+        if (section === 'storage' && group !== 'project') {
+            const keys =
+                group === 'owner' ? (p.owners.length ? p.owners : ['No owner']) : [p.organisation];
+            for (const key of keys) {
+                const row = groups.get(key) ?? { label: key, projects: 0, bytes: 0 };
+                row.projects++;
+                row.bytes += p.bytes / keys.length;
+                groups.set(key, row);
+            }
+        } else {
+            if (total >= offset && rows.length < pageSize) rows.push(p);
+            total++;
+        }
+    }
+    const totals = [...groups.values()].sort(
+        (a, b) => b.bytes - a.bytes || a.label.localeCompare(b.label)
+    );
+    total += totals.length;
+    return {
+        summary,
+        rows,
+        groups: totals.slice(offset, offset + pageSize),
+        total,
+        more: total > offset + pageSize
+    };
+}
+
 export async function recentActivity(db: Db, id: string, actor: Actor) {
     const projectId = new ObjectId(id);
     const p = await projectLibraryCollections(db).projects.findOne(

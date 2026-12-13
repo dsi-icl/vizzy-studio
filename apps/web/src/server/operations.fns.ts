@@ -3,17 +3,18 @@ import { db } from '@repo/db';
 import { createServerFn } from '@tanstack/react-start';
 
 import { mediaPool } from '~/lib/jobs/mediaPool';
-import { libraryId } from '~/lib/projectLibrary';
+import { libraryId, reportOptions } from '~/lib/projectLibrary';
 import { z } from '~/lib/zod';
 
 import { logAudit } from './audit';
-import { projectReport, operationHistory, recentActivity } from './governance';
+import { reportPage, operationHistory, recentActivity } from './governance';
 import { maintenance } from './libraryMaintenance';
 import { processingPage, processingStates, jobTypes, retryJob } from './operations';
 
 export const $report = createServerFn({ method: 'POST' })
     .middleware([operatorMiddleware])
-    .handler(({ context }) => projectReport(db, context.user));
+    .validator(reportOptions)
+    .handler(({ context, data }) => reportPage(db, context.user, data));
 export const $history = createServerFn({ method: 'POST' })
     .middleware([operatorMiddleware])
     .handler(() => operationHistory(db));
