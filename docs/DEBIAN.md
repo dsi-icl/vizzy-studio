@@ -1,6 +1,6 @@
 # Deploying Vizzy with APT
 
-The first package targets amd64 Linux hosts with systemd, cgroup v2 and Podman 4.9 or later. Use Ubuntu 24.04 or newer for staging. The DEB installs a single TypeScript executable compiled with Bun. Administrators use `vizzy` and systemd starts the same binary as `vizzy supervisor`. Hosts need neither Bun nor Python for Vizzy. The DEB pins three GHCR digests for Studio, the image worker and the programmable guest runtime.
+The first package targets amd64 Linux hosts with systemd, cgroup v2 and Podman 4.9 or later. Target Ubuntu 26.04 LTS amd64 for deployment and staging. The release job builds on 26.04. CI also checks 24.04 for compatibility. The DEB installs a single TypeScript executable compiled with Bun. Administrators use `vizzy` and systemd starts the same binary as `vizzy supervisor`. Hosts need neither Bun nor Python for Vizzy. The DEB pins three GHCR digests for Studio, the image worker and the programmable guest runtime.
 
 ## Release setup
 
@@ -65,3 +65,9 @@ On failed readiness the CLI attempts to restore the previously active images. Us
 ## Local verification
 
 Run `bun test apps/agent/tests` and `bash deploy/debian/test.sh` on Linux with apt-utils, GnuPG, Bun 1.4.4 and dpkg. Set `QUADLET=/usr/libexec/podman/quadlet` to check generated systemd units. The test builds two versions with an ephemeral key, uses isolated APT state, checks tamper rejection and runs the compiled CLI. The default test does not install packages. The disposable CI runner also installs, upgrades and purges the DEB, and runs `deploy/debian/guest-smoke.ts` against a locally built rootless Podman image. The agent suite simulates activation failure.
+
+## Deployment validation
+
+On disposable WSL 2 installations of Ubuntu 26.04.1 (Podman 5.7) and 24.04 we installed and upgraded local DEBs and ran workspace compilation and deadline tests against the packaged supervisor with real rootless guests. On 26.04 we also exercised setup, status and stop with the real supervisor and lightweight Studio and worker fixtures.
+
+Before rollout repeat on a native 26.04 staging host with the release digests. Check startup after reboot, advertised host address from a peer, health checks, storage access, draining and rollback. WSL uses a different kernel and these fixtures do not validate the production service images.

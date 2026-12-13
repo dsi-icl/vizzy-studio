@@ -107,7 +107,7 @@ jobs:
     debian:
         needs: build-and-push
         if: startsWith(github.ref, 'refs/tags/v') && vars.VIZZY_APT_URL != ''
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         environment: apt-release
         permissions:
             contents: write
