@@ -1,0 +1,64 @@
+import { adminMiddleware, operatorMiddleware } from '@repo/auth/tanstack/middleware';
+import { db } from '@repo/db';
+import { createServerFn } from '@tanstack/react-start';
+
+import { mediaPool } from '~/lib/jobs/mediaPool';
+import { libraryId } from '~/lib/projectLibrary';
+import { z } from '~/lib/zod';
+
+import { logAudit } from './audit';
+import { projectReport, operationHistory, recentActivity } from './governance';
+import { maintenance } from './libraryMaintenance';
+import { processingPage, processingStates, jobTypes, retryJob } from './operations';
+
+export const $report = createServerFn({ method: 'POST' })
+    .middleware([operatorMiddleware])
+    .handler(({ context }) => projectReport(db, context.user));
+export const $history = createServerFn({ method: 'POST' })
+    .middleware([operatorMiddleware])
+    .handler(() => operationHistory(db));
+export const $timeline = createServerFn({ method: 'POST' })
+    .middleware([operatorMiddleware])
+    .validator(libraryId)
+    .handler(({ context, data }) => recentActivity(db, data, context.user));
+export const $processing = createServerFn({ method: 'POST' })
+    .middleware([operatorMiddleware])
+    .validator(
+        z.object({
+            job: libraryId.optional(),
+            page: z.number().int().min(0).max(100000),
+            type: z.enum(jobTypes).optional(),
+            state: z.enum(processingStates).optional()
+        })
+    )
+    .handler(async ({ data, context }) =>
+        processingPage(db, await mediaPool(), data, context.user.role === 'admin')
+    );
+export const $retryJob = createServerFn({ method: 'POST' })
+    .middleware([adminMiddleware])
+    .validator(libraryId)
+    .handler(async ({ data, context }) => {
+        await retryJob(db, data);
+        await logAudit({
+            action: 'MEDIA_JOB_RETRY',
+            resourceId: data,
+            actorId: context.user.email,
+            authContext: context.authContext
+        });
+        return true;
+    });
+export const $refreshIndex = createServerFn({ method: 'POST' })
+    .middleware([adminMiddleware])
+    .handler(async ({ context }) => {
+        await maintenance(db).updateOne(
+            { _id: await mediaPool() },
+            { $set: { requested: new Date() } },
+            { upsert: true }
+        );
+        await logAudit({
+            action: 'LIBRARY_INDEX_REFRESH',
+            actorId: context.user.email,
+            authContext: context.authContext
+        });
+        return true;
+    });

@@ -18,18 +18,23 @@ async function indexImage(db: Db, id: ObjectId, read: ReadImage, expectedStamp?:
     const source = ocrSource(asset);
     const stamp = assetStamp(asset);
     if (!source || (expectedStamp && stamp !== expectedStamp)) return 'skipped';
-    if (await imageText.findOne({ _id: id, stamp }, { projection: { _id: 1 } })) return 'cached';
+    const cached = await imageText.findOne({ _id: id, stamp }, { projection: { skipped: 1 } });
+    if (cached) return cached.skipped ? 'skipped' : 'cached';
     const text = await read(source);
-    if (text === null) return 'skipped';
+
     const current = await assets.findOne({ _id: id });
     if (!current || ocrSource(current) !== source || assetStamp(current) !== stamp)
         return 'skipped';
     await imageText.replaceOne(
         { _id: id },
-        { stamp, ...(text ? { text } : {}), indexedAt: new Date() },
+        {
+            stamp,
+            ...(text ? { text } : text === null ? { skipped: true } : { empty: true }),
+            indexedAt: new Date()
+        },
         { upsert: true }
     );
-    return text ? 'indexed' : 'empty';
+    return text === null ? 'skipped' : text ? 'indexed' : 'empty';
 }
 
 export function indexUploadedImage(db: Db, id: string, directory: string) {

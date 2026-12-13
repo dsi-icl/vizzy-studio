@@ -96,7 +96,12 @@ export async function ensureJobIndexes() {
             name: 'nodeId_status_runAfter_createdAt'
         },
         { key: { leaseUntil: 1 }, name: 'leaseUntil' },
-        { key: { updatedAt: 1 }, name: 'updatedAt' }
+        { key: { updatedAt: 1 }, name: 'updatedAt' },
+        { key: { status: 1, createdAt: -1, _id: -1 } },
+        { key: { createdAt: -1, _id: -1 } },
+        { key: { type: 1, createdAt: -1, _id: -1 } },
+        { key: { type: 1, 'payload.assetId': 1 } },
+        { key: { nodeId: 1, assetStateReconciled: 1, status: 1, completedAt: -1 } }
     ]);
     indexesReady = true;
 }
@@ -106,6 +111,7 @@ export async function enqueueJob({
     type,
     payload,
     maxAttempts = 3,
+    sourceVersion,
     id = new ObjectId(),
     session
 }: {
@@ -113,6 +119,7 @@ export async function enqueueJob({
     type: JobType;
     payload: JobPayload;
     maxAttempts?: number;
+    sourceVersion?: string;
     id?: ObjectId;
     session?: ClientSession;
 }) {
@@ -125,6 +132,7 @@ export async function enqueueJob({
         payload,
         attempts: 0,
         maxAttempts,
+        ...(sourceVersion ? { sourceVersion } : {}),
         runAfter: now,
         createdAt: now,
         updatedAt: now
@@ -139,13 +147,13 @@ export async function getJobById(jobId: ObjectId) {
 
 export async function claimNextJob(
     workerId: string,
-    nodeId: string,
+    nodeId: string | string[],
     types: JobType[] = ['process_image_asset', 'process_video_asset']
 ) {
     const now = new Date();
     const claimed = await collections.jobs.findOneAndUpdate(
         {
-            nodeId,
+            nodeId: Array.isArray(nodeId) ? { $in: nodeId } : nodeId,
             type: { $in: types },
             status: 'queued',
             runAfter: { $lte: now }
@@ -173,7 +181,7 @@ export async function heartbeatJob(
     jobId: ObjectId,
     workerId: string,
     progress?: number,
-    requireLiveLease = false
+    requireLiveLease = true
 ) {
     const now = new Date();
     const result = await collections.jobs.updateOne(
@@ -197,8 +205,8 @@ export async function heartbeatJob(
 
 export async function completeJob(jobId: ObjectId, workerId: string, result: JobResult) {
     const now = new Date();
-    await collections.jobs.updateOne(
-        { _id: jobId, status: 'running', leaseOwner: workerId },
+    const accepted = await collections.jobs.updateOne(
+        { _id: jobId, status: 'running', leaseOwner: workerId, leaseUntil: { $gt: now } },
         {
             $set: {
                 status: 'completed',
@@ -206,9 +214,10 @@ export async function completeJob(jobId: ObjectId, workerId: string, result: Job
                 completedAt: now,
                 updatedAt: now
             },
-            $unset: { leaseOwner: '', leaseUntil: '' }
+            $unset: { leaseOwner: '', leaseUntil: '', error: '' }
         }
     );
+    return accepted.matchedCount === 1;
 }
 
 export async function failJob(jobId: ObjectId, workerId: string, error: string) {
@@ -218,7 +227,7 @@ export async function failJob(jobId: ObjectId, workerId: string, error: string) 
 
     const shouldRetry = current.attempts < current.maxAttempts;
     await collections.jobs.updateOne(
-        { _id: jobId, status: 'running', leaseOwner: workerId },
+        { _id: jobId, status: 'running', leaseOwner: workerId, leaseUntil: { $gt: now } },
         shouldRetry
             ? {
                   $set: {

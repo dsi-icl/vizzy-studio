@@ -1,0 +1,137 @@
+import { test, expect } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
+import { MongoClient, ObjectId } from 'mongodb';
+
+import { projectReport, recentActivity, operationHistory } from './governance';
+import { claimMaintenance, inspectAssets, inspectProjects } from './libraryMaintenance';
+import { processingPage, retryJob } from './operations';
+import { matchingIds, editLibrary, staffOptions } from './projectLibrary';
+
+const uri = process.env.LIBRARY_TEST_MONGO;
+test.skipIf(!uri)(
+    'shared indexing, project reviews, storage, staff permissions and job recovery',
+    async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'library-review-'));
+        const one = new MongoClient(uri!);
+        const two = new MongoClient(uri!);
+        const db = one.db('governance_' + new ObjectId());
+        const other = two.db(db.databaseName);
+        const admin = { role: 'admin', email: 'admin@example.org' };
+        const operator = { role: 'operator', email: 'other@example.org' };
+        try {
+            const lease = await Promise.all([
+                claimMaintenance(db, 'test', 'a'),
+                claimMaintenance(other, 'test', 'b')
+            ]);
+            expect(lease.filter(Boolean)).toHaveLength(1);
+            const ids = [];
+            for (let i = 0; i < 2; i++) {
+                const _id = new ObjectId();
+                const head = new ObjectId();
+                ids.push(String(_id));
+                await projectLibraryCollections(db).projects.insertOne({
+                    _id,
+                    name: 'Demo ' + i,
+                    createdAt: 1,
+                    updatedAt: 1,
+                    collaborators: i ? [{ email: operator.email, role: 'owner' }] : [],
+                    headCommitId: head
+                });
+                await projectLibraryCollections(db).commits.insertOne({
+                    _id: head,
+                    projectId: _id,
+                    content: {
+                        slides: [
+                            {
+                                id: 'intro',
+                                name: 'A sufficiently long duplicate example',
+                                layers: [{ type: 'image', url: '/api/assets/not-found.png' }]
+                            }
+                        ]
+                    }
+                });
+                await projectLibraryCollections(db).assets.insertOne({
+                    projectId: _id,
+                    url: i + '.png',
+                    size: 5
+                });
+                await writeFile(join(dir, i + '.png'), 'hello');
+            }
+            await inspectProjects(db, ids);
+            expect((await inspectAssets(db, 'test', dir)).pending).toBe(2);
+            await inspectAssets(other, 'test', dir);
+            expect(await operationsCollections(db).jobs.countDocuments()).toBe(2);
+            const report = await projectReport(other, admin);
+            expect(report[0]).toMatchObject({ bytes: 5, missing: 1, assets: 1 });
+            expect(report[0]!.duplicates).toHaveLength(2);
+            expect(report[0]!.duplicates).toEqual(report[1]!.duplicates);
+            expect((await projectReport(db, operator))[0]?.missing).toBe(0);
+            expect(await matchingIds(other, { review: 'duplicates' }, operator)).toEqual([]);
+            expect(await matchingIds(other, { review: 'ownerless' }, admin)).toEqual([ids[0]!]);
+            const saved = await editLibrary(db, admin.email, {
+                action: 'create',
+                item: {
+                    kind: 'view',
+                    smart: true,
+                    shared: true,
+                    name: 'Review',
+                    filters: { review: 'ownerless' }
+                }
+            });
+            const view = (await staffOptions(other, operator.email)).items.find(
+                (d) => d.id === saved
+            );
+            if (view?.kind !== 'view' || !view.smart) throw Error('Smart collection missing');
+            await projectLibraryCollections(db).projects.updateOne(
+                { _id: new ObjectId(ids[0]) },
+                { $set: { collaborators: [{ role: 'owner', email: admin.email }] } }
+            );
+            expect(await matchingIds(other, view.filters, admin)).toEqual([]);
+            await operationsCollections(db).audits.insertOne({
+                projectId: new ObjectId(ids[0]),
+                action: 'PROJECT_UPDATE',
+                actorId: admin.email,
+                createdAt: 123
+            });
+            expect(await recentActivity(db, ids[0]!, operator)).toEqual([]);
+            expect(await recentActivity(db, ids[0]!, admin)).toHaveLength(1);
+            await operationsCollections(db).audits.insertMany(
+                [1, 2].map((n) => ({
+                    action: 'LIBRARY_BATCH_RESULT',
+                    createdAt: n,
+                    resourceId: 'op',
+                    actorId: admin.email,
+                    changes: { type: 'archive', total: n, skipped: ['a'] }
+                }))
+            );
+            expect((await operationHistory(other))[0]).toMatchObject({ total: 3, skipped: 2 });
+            const failed = await operationsCollections(db).jobs.findOneAndUpdate(
+                {},
+                { $set: { status: 'failed', error: 'private path', attempts: 3 } }
+            );
+            const page = await processingPage(other, 'test', { state: 'failed', page: 0 }, false);
+            expect(page.jobs[0]?.detail).not.toContain('private path');
+            const retries = await Promise.allSettled([
+                retryJob(db, String(failed!._id)),
+                retryJob(other, String(failed!._id))
+            ]);
+            expect(retries.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+            expect(
+                await operationsCollections(db).jobs.findOne({ _id: failed!._id })
+            ).toMatchObject({
+                status: 'queued',
+                attempts: 0
+            });
+        } finally {
+            await db.dropDatabase();
+            await one.close();
+            await two.close();
+            await rm(dir, { recursive: true });
+        }
+    },
+    60000
+);

@@ -86,6 +86,7 @@ export const $libraryBatch = createServerFn({ method: 'POST' })
                 resourceId: data.operation,
                 changes: {
                     type: action.type,
+                    ...(action.type === 'metadata' ? { field: action.field } : {}),
                     total: results.length,
                     skipped: results.filter((r) => r.reason).map((r) => r.id)
                 },

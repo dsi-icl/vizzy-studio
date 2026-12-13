@@ -30,7 +30,17 @@ export const projectFilters = z.object({
     sort: z.enum(['name', 'updatedAt', 'createdAt', 'authorOrganisation']).optional(),
     ascending: z.boolean().optional()
 });
+export const reviewLabels = {
+    missing: 'Broken references',
+    failed: 'Processing failures',
+    duplicates: 'Possible duplicates',
+    inactive: 'Inactive for 180 days',
+    ownerless: 'No owner'
+} as const;
+export const reviewFilter = z.enum(['missing', 'failed', 'duplicates', 'inactive', 'ownerless']);
 export const staffFilters = projectFilters.extend({
+    review: reviewFilter.optional(),
+    project: libraryId.optional(),
     scope: z.enum(['metadata', 'draft', 'published', 'notes', 'images']).optional(),
     anyLabel: z.boolean().optional(),
     collection: z.union([libraryId, z.literal('none')]).optional(),
@@ -72,7 +82,13 @@ export type LibraryPage = z.infer<typeof libraryPage>;
 export const labelColours = ['green', 'amber', 'blue', 'purple', 'red', 'grey'] as const;
 const title = z.string().trim().min(1).max(80);
 export const saveDefinition = z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('view'), name: title, filters: staffFilters, shared: z.boolean() }),
+    z.object({
+        kind: z.literal('view'),
+        name: title,
+        filters: staffFilters,
+        shared: z.boolean(),
+        smart: z.boolean().optional()
+    }),
     z.object({ kind: z.literal('collection'), name: title, parent: libraryId.optional() }),
     z.object({ kind: z.literal('label'), name: title, colour: z.enum(labelColours) })
 ]);

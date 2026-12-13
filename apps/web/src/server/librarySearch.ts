@@ -128,7 +128,17 @@ export async function projection(db: Db, refs: Map<string, Ref>) {
     ];
     const stale = await commits
         .aggregate<Header>([
-            ...join,
+            ...headers,
+            {
+                $lookup: {
+                    from: search.collectionName,
+                    localField: '_id',
+                    foreignField: '_id',
+                    pipeline: [{ $project: { stamp: 1 } }],
+                    as: 'index'
+                }
+            },
+            { $set: { index: { $first: '$index' } } },
             { $match: { $expr: { $ne: ['$index.stamp', '$stamp'] } } },
             { $project: { _id: 1 } }
         ])

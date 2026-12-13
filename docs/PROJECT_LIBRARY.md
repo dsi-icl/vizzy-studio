@@ -2,6 +2,22 @@
 
 Open **Administration → Projects** as an administrator or operator. The Quarry project list is unchanged.
 
+## Review the library
+
+**Administration → Overview** opens the staff landing page. The top totals cover active projects. In the sidebar choose a review list to use the same live condition in Projects, including bulk previews. Archived projects remain available through Projects.
+
+- **Health** flags missing local files, unresolved slide references, failed media processing, projects with no recorded owner and projects unchanged for 180 days. Expand **Affected items** for examples and links to failed jobs. Media checks and comparisons respect project access. External URLs are never fetched.
+- **Storage** totals recorded asset sizes. Group by project, organisation or owner. Multiple owners share the attributed bytes equally. Totals exclude hidden and removed assets, public library storage, generated variants and tiles. They are not a disk usage report.
+- **Duplicates** groups matching sequences of indexed slide text (at least 24 characters) and identical files (SHA-256, up to 64 MiB, excluding Deep Zoom). Select a code to compare matches. Check before archiving. There is no automatic deletion or merging.
+- **Bulk history** combines the batches of each operation in the audit log. It shows the latest 100 operations, including skipped counts. Open a project drawer for its 20 most recent audit events when you have project access.
+- In **Projects**, set filters and choose **New collection → Smart collection**. The saved conditions are visible to all staff. Matches are recalculated with the current viewer’s permissions. Only the creator can rename or remove that definition. Use manual collections for drag and drop.
+
+## Check processing
+
+**Administration → Processing** shows worker heartbeats, coverage, attempts, durations and a paged job list. Select a status to filter and select again to clear. The dashboard polls every five seconds. Coverage is the latest inspection snapshot. Workers without a heartbeat for 35 seconds are shown offline.
+
+Operators can inspect progress. Administrators can request a new inspection with **Check library** and retry a failed or stalled job. Check that its source and a compatible worker are available first. A retry resets the attempt count. It does not restore a lost original. The job ID connects an entry to server logs. Raw processor output stays on the server.
+
 ## Find a presentation
 
 - Use **Ctrl/⌘ K** or **/** to focus search. Search everything includes project fields, staff notes and current slides you can access. Narrow the scope to metadata, notes, drafts or published slides. The scope applies when you enter text.
@@ -34,14 +50,24 @@ The shared admin route owns navigation, the page title and action slot. ProjectL
 
 The staff server functions require operator middleware. Slide search applies project membership or administrator access to both pagination and bulk targeting. It follows current heads and published commits on non-archived stages. General project metadata remains available to staff. Project visibility alone does not confer access to a private draft.
 
-Search derives plain text from stored commits on demand. The first content search can take longer. MongoDB stores the derived projection in projectSlideIndex, keyed by commit ID with a stamp covering the projection version, updatedAt, contentRevision and _version. The database account needs permission to create its seven-day TTL index. On expiry projections rebuild from source as needed. Asset names and staff notes are matched at query time. No cluster listener or process-local index is required.
+One elected observer per media pool follows changes to projects and commits on the MongoDB replica set. It checks current heads and published slides in batches, refreshing stale projectSlideIndex entries. A ten-minute sweep repairs missed changes and queues eligible historical images. Asset changes and OCR completion also schedule a coalesced inspection. Searches verify version stamps and repair cold or expired entries on demand. Projections have a seven-day TTL. The database account needs change stream and index privileges.
 
-After saving a regular image asset, the upload handler queues a single attempt on the local media node. Upload completion does not wait for recognition. A separate consumer processes one OCR job at a time and shares its reader limit with manual scans. Neither the job payload nor the asset contains the recognised text. Empty results are cached against the asset version.
+Regular media and OCR workers share a pool identified by a durable .vizzy-pool marker in ASSET_DIR. Keep that marker with the originals when moving storage. All interchangeable gateways must use the same MongoDB replica set and the same writable filesystem with hard-link support. Never copy the marker onto independent volumes. Video originals awaiting processing live under .video-inputs on that volume. Private attempt directories keep partially written outputs out of the final paths. Only completed files are linked into place. The worker reconciles sizes, previews and blurhashes even when the asset is inserted after the job completes.
 
-Queued jobs survive restarts. Regular image jobs and OCR are assigned to the hostname that finalised the upload. A replacement needs that hostname and access to the same originals. A different host does not automatically take over. Deep Zoom uses IMAGE_DEEP_ZOOM_NODE_ID. An interrupted OCR attempt or a missed enqueue can be recovered with **Scan existing images** once the asset is referenced by a slide.
+MongoDB grants one 30-second lease per claim. Workers renew active leases. An expired attempt cannot complete the job. Regular media and OCR retry up to three attempts in total. Low confidence, blank images and skipped inputs finish normally. Recognition never delays upload completion. Existing queued image and OCR jobs can be adopted if the original is on this volume. Drain old videos with machine-local temporary inputs before retiring their host. In-progress Tus transfers still need their original upload storage. Deep Zoom keeps its own queue and uses IMAGE_DEEP_ZOOM_NODE_ID as the shared worker pool ID.
 
-For the multi-instance review, check what happens when an upload host disappears permanently. Also check variant metadata when STRICT_BLOCKING is disabled. In a local restart test the media worker generated the variants and recorded their sizes on the job, but the asset still lacked the sizes.
+This isolated branch uses a shared filesystem. Integrate the cluster branch’s object storage adapter before using it with bucket-only installations. Verify takeover and tile serving in staging before rollout.
 
 The Nitro build copies the worker, engine and English model to the server output. OCR results persist in projectImageText, keyed by asset ID. Searches recheck asset visibility, version, project membership and current slide references. Outdated entries are excluded and replaced on the next scan. Include this derived collection in data retention and permanent deletion procedures.
 
-Run the server tests against a disposable MongoDB instance by setting LIBRARY_TEST_MONGO and running `bun test apps/web/src/server/projectLibrary.test.ts apps/web/src/server/libraryOcr.test.ts`. The browser suite is in `apps/web/tests/e2e/project-library.spec.ts`. Before a wider rollout, measure first and repeat searches against a representative library and validate the shared projection with multiple instances.
+## Verification
+
+Set LIBRARY_TEST_MONGO to a disposable replica set URI. From the repository root run the following commands.
+
+```sh
+bun test apps/web/src/server/projectLibrary.test.ts apps/web/src/server/libraryOcr.test.ts apps/web/src/server/governance.test.ts
+bun apps/web/tools/test-media-recovery.ts
+bun apps/web/tools/benchmark-library.ts
+```
+
+The recovery test starts competing Bun processes, expires the winning lease and verifies the replacement worker publishes variants and reconciles metadata. The benchmark compares cold and warm queries from two database clients on 3,000 synthetic presentations with ten slides each. Run apps/web/tests/e2e/project-library.spec.ts using the seeded Playwright harness for the staff shell and regular user checks.

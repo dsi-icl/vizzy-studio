@@ -1,5 +1,5 @@
 import '@tanstack/react-start/server-only';
-import type { Db } from 'mongodb';
+import type { Db, Document } from 'mongodb';
 
 import type { Collaborator } from '../schema';
 
@@ -39,5 +39,38 @@ export function projectLibraryCollections(db: Db) {
         signage: db.collection('signageSlideshows'),
         metadata: db.collection<StaffMetadata>('projectAdminMetadata'),
         definitions: db.collection('projectLibraryDefinitions')
+    };
+}
+
+export function operationsCollections<Job extends Document = Document>(db: Db) {
+    return {
+        jobs: db.collection<Job>('jobs'),
+        audits: db.collection('audits'),
+        checks: db.collection('libraryProjectChecks'),
+        inspections: db.collection('libraryAssetChecks'),
+        maintenance: db.collection<{
+            _id: string;
+            owner?: string;
+            until?: Date;
+            checked?: Date;
+            done?: number;
+            total?: number;
+            assets?: number;
+            eligible?: number;
+            read?: number;
+            empty?: number;
+            skipped?: number;
+            pending?: number;
+            lastError?: Date;
+            requested?: Date;
+        }>('libraryMaintenance'),
+        workers: db.collection<{
+            _id: string;
+            kind: string;
+            pool: string;
+            host: string;
+            seen: Date;
+            slots: number;
+        }>('processingWorkers')
     };
 }

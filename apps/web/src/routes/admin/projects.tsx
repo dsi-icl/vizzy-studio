@@ -18,17 +18,29 @@ import {
     Labels
 } from '~/components/library/StaffTools';
 import { useTableDisplay } from '~/components/TableDisplay';
-import { projectFilters, selectedLabels, toggleLabel } from '~/lib/projectLibrary';
+import {
+    reviewLabels,
+    reviewFilter,
+    libraryId,
+    projectFilters,
+    selectedLabels,
+    toggleLabel
+} from '~/lib/projectLibrary';
 import type { StaffFilters, StaffRow, LibraryPage } from '~/lib/projectLibrary';
 import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
 import { $libraryPage, $libraryOptions } from '~/server/projectLibrary.fns';
 
 export const Route = createFileRoute('/admin/projects')({
+    validateSearch: (input: Record<string, unknown>): Pick<StaffFilters, 'review' | 'project'> => ({
+        review: reviewFilter.safeParse(input.review).data,
+        project: libraryId.safeParse(input.project).data
+    }),
     component: AdminProjects,
     head: () => ({ meta: [{ title: 'Projects · Admin · Vizzy Studio' }] })
 });
 function AdminProjects() {
     const { user } = Route.useRouteContext();
+    const initial = Route.useSearch();
     if (!user || (user.role !== 'admin' && user.role !== 'operator')) return null;
     // Display preferences are browser-local. Keep the shell rendered while they hydrate.
     return (
@@ -40,20 +52,30 @@ function AdminProjects() {
             }
         >
             <StaffLibrary
-                key={user.email + user.role}
+                initial={initial}
+                key={user.email + user.role + JSON.stringify(initial)}
                 email={user.email}
                 admin={user.role === 'admin'}
             />
         </ClientOnly>
     );
 }
-function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
+function StaffLibrary({
+    email,
+    admin,
+    initial
+}: {
+    initial: StaffFilters;
+    email: string;
+    admin: boolean;
+}) {
     const display = useTableDisplay('project-layout:' + email);
     const [sort, saveSort] = useLocalStorageValue<string>(
         'project-sort:' + email,
         'updatedAt:desc'
     );
     const [filters, setFilters] = useState<StaffFilters>(() => ({
+        ...initial,
         sort: projectFilters.shape.sort.safeParse(sort.split(':')[0]).data,
         ascending: sort.endsWith(':asc')
     }));
@@ -146,8 +168,30 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
                 />
             </div>
             <section className="min-w-0 flex-1 space-y-4">
-                {(filters.archived || filters.collection || labels.length > 0) && (
+                {(filters.review ||
+                    filters.project ||
+                    filters.archived ||
+                    filters.collection ||
+                    labels.length > 0) && (
                     <div className="flex flex-wrap gap-2">
+                        {filters.review && (
+                            <Button
+                                variant="secondary"
+                                size="xs"
+                                onClick={() => set({ ...filters, review: undefined })}
+                            >
+                                {reviewLabels[filters.review]} <XIcon />
+                            </Button>
+                        )}
+                        {filters.project && (
+                            <Button
+                                variant="secondary"
+                                size="xs"
+                                onClick={() => set({ ...filters, project: undefined })}
+                            >
+                                One project <XIcon />
+                            </Button>
+                        )}
                         {labels.length > 1 && (
                             <button
                                 className="self-center text-xs underline"

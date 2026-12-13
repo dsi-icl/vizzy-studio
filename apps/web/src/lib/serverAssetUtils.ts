@@ -133,7 +133,11 @@ export async function computeBlurhash(imagePath: string): Promise<string | null>
 }
 
 /** Generate WebP variants at multiple sizes. Returns the list of widths actually generated. */
-export async function generateVariants(sourcePath: string, baseId: string): Promise<number[]> {
+export async function generateVariants(
+    sourcePath: string,
+    baseId: string,
+    directory = ASSET_DIR
+): Promise<number[]> {
     try {
         const meta = await sharp(sourcePath).rotate().metadata();
         const origWidth = meta.width ?? 0;
@@ -144,7 +148,7 @@ export async function generateVariants(sourcePath: string, baseId: string): Prom
         // Generate downscaled variants (skip if original is already smaller)
         for (const width of VARIANT_WIDTHS) {
             if (origWidth <= width) continue;
-            const outPath = join(ASSET_DIR, `${baseId}_${width}.webp`);
+            const outPath = join(directory, `${baseId}_${width}.webp`);
             await sharp(sourcePath)
                 .rotate()
                 .resize(width, undefined, { fit: 'inside', withoutEnlargement: true })
@@ -156,7 +160,7 @@ export async function generateVariants(sourcePath: string, baseId: string): Prom
         // Always generate a full-res WebP (unless source is already WebP)
         const srcExt = extname(sourcePath).toLowerCase();
         if (srcExt !== '.webp') {
-            const outPath = join(ASSET_DIR, `${baseId}_${origWidth}.webp`);
+            const outPath = join(directory, `${baseId}_${origWidth}.webp`);
             await sharp(sourcePath).rotate().webp({ quality: 85 }).toFile(outPath);
             sizes.push(origWidth);
         } else {
@@ -166,6 +170,8 @@ export async function generateVariants(sourcePath: string, baseId: string): Prom
 
         return sizes;
     } catch (err) {
+        // The staged worker must never publish incomplete files after a failed write.
+        if (directory !== ASSET_DIR) throw err;
         console.error('[Asset] variant generation failed:', err);
         return [];
     }
