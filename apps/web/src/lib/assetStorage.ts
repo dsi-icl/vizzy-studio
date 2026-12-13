@@ -35,6 +35,9 @@ function filename(name: string) {
 export function assetKey(name: string) {
     return 'assets/' + filename(name);
 }
+export function videoKey(name: string) {
+    return 'video-inputs/' + filename(name);
+}
 export function tileKey(tile: { sourceId: string; z: number; x: number; y: number }) {
     return ['tiles', filename(tile.sourceId), tile.z, tile.x, tile.y].join('/') + '.webp';
 }
@@ -104,6 +107,7 @@ export function createObjectStore(env: Record<string, string | undefined>) {
         return response;
     }
     return {
+        namespace: base.origin + '/' + bucket,
         async remove(key: string) {
             const response = await request('DELETE', key);
             await response?.body?.cancel();

@@ -38,7 +38,7 @@ test('bundles JSX, functions and shared modules entirely in memory', async () =>
     }
     const result = await compile(files);
     expect(result.programs.length).toBe(2);
-    const code = result.programs.find((p) => p.name === 'plus')!.code;
+    const code = result.programs.find((p: { name: string }) => p.name === 'plus')!.code;
     expect(await invoke(code, 5)).toBe(7);
     for (const module of ['node:fs', './missing', '/tmp/no', '@repo/db']) {
         await assert.rejects(

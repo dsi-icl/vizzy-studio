@@ -37,6 +37,7 @@ import { Route as ApiProxyRouteImport } from './routes/api/proxy'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
 import { Route as AdminStatsRouteImport } from './routes/admin/stats'
 import { Route as AdminProjectsRouteImport } from './routes/admin/projects'
+import { Route as AdminProcessingRouteImport } from './routes/admin/processing'
 import { Route as AdminDevicesRouteImport } from './routes/admin/devices'
 import { Route as AdminConfigRouteImport } from './routes/admin/config'
 import { Route as AdminAuditsRouteImport } from './routes/admin/audits'
@@ -216,6 +217,11 @@ const AdminStatsRoute = AdminStatsRouteImport.update({
 const AdminProjectsRoute = AdminProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminProcessingRoute = AdminProcessingRouteImport.update({
+  id: '/processing',
+  path: '/processing',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminDevicesRoute = AdminDevicesRouteImport.update({
@@ -460,6 +466,7 @@ export interface FileRoutesByFullPath {
   '/admin/audits': typeof AdminAuditsRoute
   '/admin/config': typeof AdminConfigRoute
   '/admin/devices': typeof AdminDevicesRoute
+  '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/stats': typeof AdminStatsRoute
   '/admin/users': typeof AdminUsersRoute
@@ -528,6 +535,7 @@ export interface FileRoutesByTo {
   '/admin/audits': typeof AdminAuditsRoute
   '/admin/config': typeof AdminConfigRoute
   '/admin/devices': typeof AdminDevicesRoute
+  '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/stats': typeof AdminStatsRoute
   '/admin/users': typeof AdminUsersRoute
@@ -599,6 +607,7 @@ export interface FileRoutesById {
   '/admin/audits': typeof AdminAuditsRoute
   '/admin/config': typeof AdminConfigRoute
   '/admin/devices': typeof AdminDevicesRoute
+  '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/stats': typeof AdminStatsRoute
   '/admin/users': typeof AdminUsersRoute
@@ -671,6 +680,7 @@ export interface FileRouteTypes {
     | '/admin/audits'
     | '/admin/config'
     | '/admin/devices'
+    | '/admin/processing'
     | '/admin/projects'
     | '/admin/stats'
     | '/admin/users'
@@ -739,6 +749,7 @@ export interface FileRouteTypes {
     | '/admin/audits'
     | '/admin/config'
     | '/admin/devices'
+    | '/admin/processing'
     | '/admin/projects'
     | '/admin/stats'
     | '/admin/users'
@@ -809,6 +820,7 @@ export interface FileRouteTypes {
     | '/admin/audits'
     | '/admin/config'
     | '/admin/devices'
+    | '/admin/processing'
     | '/admin/projects'
     | '/admin/stats'
     | '/admin/users'
@@ -1100,6 +1112,13 @@ declare module '@tanstack/react-router' {
       path: '/projects'
       fullPath: '/admin/projects'
       preLoaderRoute: typeof AdminProjectsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/processing': {
+      id: '/admin/processing'
+      path: '/processing'
+      fullPath: '/admin/processing'
+      preLoaderRoute: typeof AdminProcessingRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/devices': {
@@ -1532,6 +1551,7 @@ interface AdminRouteRouteChildren {
   AdminAuditsRoute: typeof AdminAuditsRoute
   AdminConfigRoute: typeof AdminConfigRoute
   AdminDevicesRoute: typeof AdminDevicesRoute
+  AdminProcessingRoute: typeof AdminProcessingRoute
   AdminProjectsRoute: typeof AdminProjectsRoute
   AdminStatsRoute: typeof AdminStatsRoute
   AdminUsersRoute: typeof AdminUsersRoute
@@ -1546,6 +1566,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminAuditsRoute: AdminAuditsRoute,
   AdminConfigRoute: AdminConfigRoute,
   AdminDevicesRoute: AdminDevicesRoute,
+  AdminProcessingRoute: AdminProcessingRoute,
   AdminProjectsRoute: AdminProjectsRoute,
   AdminStatsRoute: AdminStatsRoute,
   AdminUsersRoute: AdminUsersRoute,

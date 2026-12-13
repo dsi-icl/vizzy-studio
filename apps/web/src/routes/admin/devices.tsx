@@ -12,12 +12,13 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { useAdminRows } from '~/components/ResourceTable';
 import { $adminDeleteDevice } from '~/server/admin.fns';
 import { adminDevicesQueryOptions } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/devices')({
     loader: ({ context }) => {
-        context.queryClient.ensureQueryData(adminDevicesQueryOptions());
+        return context.queryClient.ensureQueryData(adminDevicesQueryOptions());
     },
     component: AdminDevices,
     head: () => ({
@@ -44,14 +45,33 @@ function AdminDevices() {
         }
     });
 
+    const filteredRows = useAdminRows(
+        devices,
+        'Search devices or walls',
+        (d) => [d.id, d.assignedWallId].join(' '),
+        [
+            {
+                title: 'kinds',
+                options: [...new Set(devices.map((d) => d.kind))],
+                key: (d) => d.kind
+            },
+            {
+                title: 'statuses',
+                options: [...new Set(devices.map((d) => d.status))],
+                key: (d) => d.status
+            }
+        ]
+    );
     return (
         <div className="space-y-6">
-            {devices.length === 0 ? (
+            {filteredRows.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                    No devices registered
+                    {devices.length
+                        ? 'No matching devices. Clear your filters to see all devices.'
+                        : 'No devices registered. Connect a device to start pairing.'}
                 </div>
             ) : (
-                <div className="overflow-hidden rounded-lg border border-border">
+                <div className="overflow-x-auto rounded-lg border border-border">
                     <table className="w-full text-sm">
                         <thead className="bg-muted/50 text-muted-foreground">
                             <tr>
@@ -64,7 +84,7 @@ function AdminDevices() {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
-                            {(devices as Array<any>).map((device) => (
+                            {filteredRows.map((device) => (
                                 <tr key={device.id} className="hover:bg-muted/30">
                                     <td className="px-4 py-3 font-mono text-xs">{device.id}</td>
                                     <td className="px-4 py-3 capitalize">{device.kind}</td>

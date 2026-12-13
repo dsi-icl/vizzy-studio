@@ -1023,7 +1023,12 @@ describe('Worker lifetime and queue admission', () => {
             await writeFile(join(path, 'keep'), 'fixture');
             if (name !== recent) await utimes(path, new Date(0), new Date(0));
         }
-        await symlink(join(root, 'unrecognized'), join(root, linked));
+        // Directory junctions exercise the link guard on Windows without elevated privileges.
+        await symlink(
+            join(root, 'unrecognized'),
+            join(root, linked),
+            process.platform === 'win32' ? 'junction' : 'dir'
+        );
         const checked: string[] = [];
         await cleanImageTileScratch({
             dataDir,

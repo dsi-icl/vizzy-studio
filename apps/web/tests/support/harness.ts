@@ -80,7 +80,13 @@ export function readHarnessManifest(): HarnessManifest {
 }
 
 export function actorStorageState(
-    actor: 'user_admin' | 'user_editor' | 'user_viewer' | 'user_signout'
+    actor:
+        | 'user_admin'
+        | 'user_operator'
+        | 'user_signage'
+        | 'user_editor'
+        | 'user_viewer'
+        | 'user_signout'
 ): string {
     return resolve(process.cwd(), `apps/web/tests/.auth/${actor}.json`);
 }

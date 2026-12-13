@@ -1,7 +1,17 @@
 import type { ObjectId } from 'mongodb';
 
 export type JobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'stalled';
-export type JobType = 'process_image_asset' | 'process_video_asset' | 'process_image_tiles';
+export type JobType =
+    | 'process_image_asset'
+    | 'process_video_asset'
+    | 'process_image_tiles'
+    | 'recognize_image_text';
+export interface ImageTextPayload {
+    assetId: string;
+}
+export interface ImageTextResult {
+    ocr: 'skipped' | 'empty' | 'indexed' | 'cached';
+}
 
 export interface ProcessImageTilesPayload {
     assetId: string;
@@ -34,6 +44,7 @@ export interface ProcessVideoAssetPayload {
     uploadId: string;
     sourceFilename: string;
     sourceExt: string;
+    pooled?: boolean;
     duration: number;
     numericId: number;
     /** @deprecated Legacy field — use sourceFilename instead */
@@ -58,8 +69,13 @@ export interface ProcessVideoAssetResult {
 export type JobPayload =
     | ProcessImageAssetPayload
     | ProcessVideoAssetPayload
-    | ProcessImageTilesPayload;
-export type JobResult = ProcessImageAssetResult | ProcessVideoAssetResult | ProcessImageTilesResult;
+    | ProcessImageTilesPayload
+    | ImageTextPayload;
+export type JobResult =
+    | ProcessImageAssetResult
+    | ProcessVideoAssetResult
+    | ProcessImageTilesResult
+    | ImageTextResult;
 
 export interface JobDocument {
     _id: ObjectId;
@@ -81,4 +97,5 @@ export interface JobDocument {
     createdAt: Date;
     updatedAt: Date;
     assetStateReconciled?: boolean;
+    sourceVersion?: string;
 }

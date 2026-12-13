@@ -11,6 +11,7 @@ import { nitroAssetRoutesPlugin } from './plugins/nitroAssetRoutes.ts';
 import { thirdPartyNoticesPlugin } from './plugins/thirdPartyNotices.ts';
 import { ttfPlugin } from './plugins/ttf.ts';
 import { resolveBuildMetadata } from './tools/buildMetadata.ts';
+import { packageOcr } from './tools/packageOcr.ts';
 
 const shouldEnableSourceMaps = ['1', 'true', 'yes', 'on'].includes(
     String(process.env.BUILD_SOURCEMAPS ?? '').toLowerCase()
@@ -68,6 +69,9 @@ export default defineConfig(({ mode }) => {
             // https://tanstack.com/start/latest/docs/framework/react/guide/hosting
             nitro({
                 serverDir: './src/addons',
+                hooks: {
+                    compiled: ({ options }) => packageOcr(options.output.serverDir, process.cwd())
+                },
                 features: { websocket: true }
             }),
             viteReact(),

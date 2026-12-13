@@ -96,8 +96,14 @@ export async function ensureJobIndexes() {
             key: { nodeId: 1, status: 1, runAfter: 1, createdAt: 1 },
             name: 'nodeId_status_runAfter_createdAt'
         },
+        { key: { status: 1, completedAt: 1, type: 1 } },
         { key: { leaseUntil: 1 }, name: 'leaseUntil' },
-        { key: { updatedAt: 1 }, name: 'updatedAt' }
+        { key: { updatedAt: 1 }, name: 'updatedAt' },
+        { key: { status: 1, createdAt: -1, _id: -1 } },
+        { key: { createdAt: -1, _id: -1 } },
+        { key: { type: 1, createdAt: -1, _id: -1 } },
+        { key: { type: 1, 'payload.assetId': 1 } },
+        { key: { nodeId: 1, assetStateReconciled: 1, status: 1, completedAt: -1 } }
     ]);
     indexesReady = true;
 }
@@ -107,6 +113,7 @@ export async function enqueueJob({
     type,
     payload,
     maxAttempts = 3,
+    sourceVersion,
     id = new ObjectId(),
     session
 }: {
@@ -114,6 +121,7 @@ export async function enqueueJob({
     type: JobType;
     payload: JobPayload;
     maxAttempts?: number;
+    sourceVersion?: string;
     id?: ObjectId;
     session?: ClientSession;
 }) {
@@ -126,6 +134,7 @@ export async function enqueueJob({
         payload,
         attempts: 0,
         maxAttempts,
+        ...(sourceVersion ? { sourceVersion } : {}),
         runAfter: now,
         createdAt: now,
         updatedAt: now
@@ -140,11 +149,16 @@ export async function getJobById(jobId: ObjectId) {
 
 export async function claimNextJob(
     workerId: string,
-    nodeId: string,
+    nodeId: string | string[],
     types: JobType[] = ['process_image_asset', 'process_video_asset']
 ) {
     return collections.jobs.findOneAndUpdate(
-        { nodeId, type: { $in: types }, status: 'queued', $expr: { $lte: ['$runAfter', '$$NOW'] } },
+        {
+            nodeId: Array.isArray(nodeId) ? { $in: nodeId } : nodeId,
+            type: { $in: types },
+            status: 'queued',
+            $expr: { $lte: ['$runAfter', '$$NOW'] }
+        },
         [
             {
                 $set: {
@@ -197,7 +211,7 @@ export async function completeJob(jobId: ObjectId, workerId: string, result: Job
                 completedAt: now,
                 updatedAt: now
             },
-            $unset: { leaseOwner: '', leaseUntil: '' }
+            $unset: { leaseOwner: '', leaseUntil: '', error: '' }
         },
         { writeConcern: { w: 'majority' } }
     );

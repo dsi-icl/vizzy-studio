@@ -8,6 +8,7 @@
         "./config": "./src/config.ts",
         "./schema": "./src/schema.ts",
         "./documents": "./src/documents.ts",
+        "./project-library": "./src/collections/projectLibrary.collection.ts",
         "./collections": "./src/collections/index.ts"
     },
     "dependencies": {
