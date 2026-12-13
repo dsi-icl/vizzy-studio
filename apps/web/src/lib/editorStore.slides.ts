@@ -80,7 +80,7 @@ export function createSlideSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
         renameSlide: (slideId: string, name: string) => {
             const newSlides = get().slides.map((s) => (s.id === slideId ? { ...s, name } : s));
             set({ slides: newSlides });
-            helpers.broadcastSlides(newSlides);
+            helpers.broadcastSlides(newSlides, undefined, slideId);
             get().markDirty();
         },
 

@@ -4,6 +4,7 @@ import { throttle, Throttler } from '@tanstack/pacer';
 import { toast } from 'sonner';
 
 import { BusClient } from './busClient';
+import { changedFields, rebaseDraft } from './canvasFields';
 import { type ConnectionStatus } from './reconnectingWs';
 import { SaveTracker } from './saveTracker';
 import { SlideUpdates } from './slideUpdates';
@@ -65,6 +66,8 @@ export class EditorEngine {
     private clockOffset = 0;
     private bestRTT = Infinity;
     private pingTimer: ReturnType<typeof setTimeout> | null = null;
+    private readonly drafts = new Map<number, { base: Layer; local: Layer }>();
+    private readonly projected = new Map<number, Layer>();
     private currentProjectId: string | null = null;
     private currentCommitId: string | null = null;
     private currentSlideId: string | null = null;
@@ -170,6 +173,31 @@ export class EditorEngine {
                 return;
             }
 
+            if (data.type === 'hydrate') {
+                this.projected.clear();
+                for (const layer of data.layers)
+                    this.projected.set(layer.numericId, structuredClone(layer));
+                for (const [id, draft] of this.drafts) {
+                    const merged = rebaseDraft(draft.base, draft.local, this.projected.get(id));
+                    this.drafts.delete(id);
+                    if (!merged) {
+                        toast.error('Skipped an offline edit because the layer changed.');
+                        continue;
+                    }
+                    if (
+                        !this.sendJSON({
+                            type: 'upsert_layer',
+                            origin: 'editor:reconnect',
+                            layer: merged
+                        })
+                    )
+                        break;
+                    data.layers = data.layers.map((row) => (row.numericId === id ? merged : row));
+                }
+            } else if (data.type === 'upsert_layer')
+                this.projected.set(data.layer.numericId, structuredClone(data.layer));
+            else if (data.type === 'delete_layer') this.projected.delete(data.numericId);
+
             if (data.type === 'video_sync' || data.type === 'video_seek') {
                 const nextPlayback = data.playback ??
                     this.playbackStates.get(data.numericId) ?? {
@@ -212,7 +240,7 @@ export class EditorEngine {
             if (data.type === 'transform_history_notice') {
                 toast.info(
                     data.reason === 'empty'
-                        ? 'No more transforms in this slide session.'
+                        ? 'No more canvas edits in this slide session.'
                         : 'Skipped this change because the layer was changed, removed or locked.'
                 );
                 return;
@@ -409,6 +437,7 @@ export class EditorEngine {
             this.currentCommitId !== commitId ||
             this.currentSlideId !== slideId
         ) {
+            this.clearDrafts();
             this.binaryMoveThrottler.cancel();
             for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
             this.pendingLayerCreates.clear();
@@ -470,7 +499,13 @@ export class EditorEngine {
         }
     }
 
+    private clearDrafts() {
+        if (this.drafts.size) toast.error('Leaving this slide discarded offline edits.');
+        this.drafts.clear();
+        this.projected.clear();
+    }
     public leaveScope() {
+        this.clearDrafts();
         for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
         this.pendingLayerCreates.clear();
         this.saves.cancel();
@@ -635,6 +670,8 @@ export class EditorEngine {
                 layers: data.layers.filter((layer) => !(layer as LayerWithEditorState).isUploading)
             };
         if (data.type === 'clear_stage' || data.type === 'delete_layer') {
+            if (data.type === 'clear_stage') this.drafts.clear();
+            else this.drafts.delete(data.numericId);
             // A disconnected create waiting for reconnect must not resurrect a
             // layer that the user deleted (or cleared) in the meantime.
             for (const [id, pending] of this.pendingLayerCreates) {
@@ -644,13 +681,39 @@ export class EditorEngine {
                 }
             }
         }
+        // Diff against committed JSON, never transient binary motion or the mutable canvas nodes.
+        if (data.type === 'upsert_layer') {
+            const before = this.projected.get(data.layer.numericId);
+            if (before && !data.createRequestId && before.type === data.layer.type)
+                data = { ...data, fields: changedFields(before, data.layer) };
+        }
+        const accepted = (sent: boolean) => {
+            if (!sent && data.type === 'upsert_layer' && data.fields && !data.createRequestId) {
+                const id = data.layer.numericId;
+                const base = this.projected.get(id);
+                if (base && (this.drafts.has(id) || this.drafts.size < 100))
+                    this.drafts.set(id, { base, local: structuredClone(data.layer) });
+                else toast.error('Offline edit could not be queued.');
+            }
+            if (sent) {
+                if (data.type === 'upsert_layer') {
+                    this.drafts.delete(data.layer.numericId);
+                    this.projected.set(data.layer.numericId, structuredClone(data.layer));
+                }
+                if (data.type === 'delete_layer') this.projected.delete(data.numericId);
+                if (data.type === 'clear_stage') this.projected.clear();
+            }
+            return sent;
+        };
         // Protocol discipline:
         // Editor upsert_layer for video should never carry playback timeline fields.
         if (data.type === 'upsert_layer' && data.layer.type === 'video') {
             const { playback: _playback, ...layerWithoutPlayback } = data.layer;
-            return this.bus.sendRaw(JSON.stringify({ ...data, layer: layerWithoutPlayback }));
+            return accepted(
+                this.bus.sendRaw(JSON.stringify({ ...data, layer: layerWithoutPlayback }))
+            );
         }
-        return this.bus.sendJSON(data);
+        return accepted(this.bus.sendJSON(data));
     };
 
     private binaryMoveThrottler = new Throttler(

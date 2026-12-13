@@ -52,9 +52,9 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
     const contexts: BrowserContext[] = [];
     const path = `/quarry/editor/${manifest.fixtures.convergenceProjectId}/${manifest.fixtures.convergenceCommitId}/${manifest.fixtures.convergenceSlideId}`;
 
-    const createEditorPage = async () => {
+    const createEditorPage = async (baseURL = manifest.baseUrl) => {
         const context = await browser.newContext({
-            baseURL: manifest.baseUrl,
+            baseURL,
             storageState: actorStorageState('user_editor'),
             viewport: { width: 1440, height: 900 },
             deviceScaleFactor: 1,
@@ -68,7 +68,10 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
     };
 
     try {
-        const [firstPage, secondPage] = await Promise.all([createEditorPage(), createEditorPage()]);
+        const [firstPage, secondPage] = await Promise.all([
+            createEditorPage(),
+            createEditorPage(process.env.TEST_SECOND_GATEWAY)
+        ]);
         const [first, second] = await Promise.all([
             prepareEditor(firstPage, path),
             prepareEditor(secondPage, path)
@@ -114,7 +117,7 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
                     harnessWindow.__HARNESS_KEYBOARD_UPSERT_COUNT__ =
                         (harnessWindow.__HARNESS_KEYBOARD_UPSERT_COUNT__ ?? 0) + 1;
                 }
-                sendJSON(message);
+                return sendJSON(message);
             };
         });
         await firstPage.evaluate(() => {
@@ -149,16 +152,37 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await expect(first.x).toHaveValue('560');
         await expect(second.x).toHaveValue('560');
         await expect(second.y).toHaveValue('280');
-        await firstPage.getByRole('button', { name: 'Redo transform', exact: true }).click();
+        await firstPage.getByRole('button', { name: 'Redo canvas edit', exact: true }).click();
         await expect(first.x).toHaveValue('760');
         await expect(second.x).toHaveValue('760');
-        await secondPage.getByRole('button', { name: 'Undo transform', exact: true }).click();
+        await secondPage.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
         await expect(first.y).toHaveValue('270');
         await expect(first.x).toHaveValue('760');
         await secondPage.getByRole('button', { name: 'Parameters' }).focus();
         await secondPage.keyboard.press('ArrowRight');
         await expect(first.x).toHaveValue('770');
-        await firstPage.getByRole('button', { name: 'Undo transform', exact: true }).click();
+        const saved = await firstPage.evaluate(
+            () =>
+                new Promise<boolean>((resolve) => {
+                    const engine = (
+                        window as unknown as {
+                            __EDITOR_ENGINE__: {
+                                subscribeToSaveResponse: (
+                                    cb: (data: { success: boolean }) => void
+                                ) => () => void;
+                                requestSave: (message: string) => void;
+                            };
+                        }
+                    ).__EDITOR_ENGINE__;
+                    const off = engine.subscribeToSaveResponse((data) => {
+                        off();
+                        resolve(data.success);
+                    });
+                    engine.requestSave('Cross-gateway snapshot');
+                })
+        );
+        expect(saved).toBe(true);
+        await firstPage.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
         await expect(firstPage.getByText(/Skipped this change/)).toBeVisible();
         await expect(first.x).toHaveValue('770');
         await expect(second.x).toHaveValue('770');
@@ -168,11 +192,31 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await setNumberField(first.y, '270');
         await expect(second.y).toHaveValue('270', { timeout: 15_000 });
         await forceRuntimeReconnect(firstPage, '__EDITOR_ENGINE__');
-        await firstPage.getByRole('button', { name: 'Undo transform', exact: true }).click();
+        await firstPage.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
         await expect(
-            firstPage.getByText('No more transforms in this slide session.')
+            firstPage.getByText('No more canvas edits in this slide session.')
         ).toBeVisible();
         await expect(second.x).toHaveValue('550');
+        // Close the socket and submit synchronously, before the reconnect timer can fire.
+        const delivered = await firstPage.evaluate(() => {
+            const e = (
+                window as unknown as {
+                    __EDITOR_ENGINE__: {
+                        ws: WebSocket;
+                        projected: Map<number, { config: { cx: number } }>;
+                        sendJSON: (m: unknown) => boolean;
+                    };
+                }
+            ).__EDITOR_ENGINE__;
+            const layer = structuredClone(e.projected.get(3)!);
+            layer.config.cx += 10;
+            e.ws.close(4100, 'Offline edit');
+            return e.sendJSON({ type: 'upsert_layer', origin: 'editor:keyboard_arrow', layer });
+        });
+        expect(delivered).toBe(false);
+        await expect(second.x).toHaveValue('560', { timeout: 15000 });
+        await setNumberField(second.x, '550');
+        await expect(first.x).toHaveValue('550');
     } finally {
         await Promise.all(contexts.map((context) => context.close()));
     }

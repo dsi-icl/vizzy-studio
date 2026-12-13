@@ -13,6 +13,8 @@ import { getBrowserQueryClient } from './queryClient';
 export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => void {
     const engine = EditorEngine.getInstance();
 
+    let indexCommit: string | undefined,
+        indexRevision = -1;
     const unsubJson = engine.subscribeToJson((data) => {
         const s = store.getState();
         if (data.type === 'hydrate') {
@@ -41,6 +43,14 @@ export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => voi
             s.updateProgress(data.numericId, data.progress);
         } else if (data.type === 'slides_updated') {
             if (data.commitId === s.commitId) {
+                if (indexCommit !== data.commitId) {
+                    indexRevision = -1;
+                    indexCommit = data.commitId;
+                }
+                if (data.revision !== undefined) {
+                    if (data.revision < indexRevision) return;
+                    indexRevision = data.revision;
+                }
                 s.setSlides(
                     data.slides.map((sl: { id: string; order: number; name: string }) => ({
                         id: sl.id,
