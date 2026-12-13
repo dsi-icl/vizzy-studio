@@ -20,6 +20,24 @@ test.describe('project library pilot', () => {
         expect(await shell.boundingBox()).toEqual(original);
         await expect(email).toHaveCount(0);
     });
+    test('selects multiple public tags and narrows to every tag', async ({ page }) => {
+        await page.goto('/admin/projects');
+        const b = (name: string) => page.getByRole('button', { name, exact: true });
+        await expect(page.getByLabel('Select this page')).toBeEnabled({ timeout: 30000 });
+        await b('Tags').click();
+        const input = page.getByRole('searchbox', { name: 'Find tags' });
+        await input.fill('regress');
+        await page.getByRole('checkbox', { name: 'order-regression' }).check();
+        await input.fill('publ');
+        await page.getByRole('checkbox', { name: 'public', exact: true }).check();
+        await expect(page.locator('tbody tr')).toHaveCount(3);
+        await page.getByLabel('Require every selected tag').check();
+        await expect(page.locator('tbody tr')).toHaveCount(1);
+        await page.keyboard.press('Escape');
+        await expect(b('Harness Public Project')).toBeVisible();
+        await b('Reset filters').click();
+        await expect(page.locator('tbody tr')).toHaveCount(13);
+    });
     test('searches slides, exports filtered results and remembers display settings', async ({
         page
     }) => {

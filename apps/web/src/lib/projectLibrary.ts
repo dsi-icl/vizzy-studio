@@ -12,6 +12,11 @@ export const ruleFields = [
 const rule = z.object({ field: z.enum(ruleFields), value: term, exclude: z.boolean().optional() });
 export const projectFilters = z.object({
     q: term.optional(),
+    tags: z.array(term.min(1)).max(100).optional(),
+    everyTag: z.boolean().optional(),
+    owners: z.array(term.min(1)).max(100).optional(),
+    organisations: z.array(term.min(1)).max(100).optional(),
+    // Older saved views may include rules and single-value fields.
     rules: z.array(rule).max(10).optional(),
     anyRule: z.boolean().optional(),
     organisation: term.optional(),
@@ -35,6 +40,13 @@ export const staffFilters = projectFilters.extend({
 });
 export type ProjectFilters = z.infer<typeof projectFilters>;
 export type StaffFilters = z.infer<typeof staffFilters>;
+export function selectedFacets(f: ProjectFilters) {
+    return {
+        tags: f.tags ?? (f.tag ? [f.tag] : []),
+        organisations: f.organisations ?? (f.organisation ? [f.organisation] : []),
+        owners: f.owners ?? (f.owner ? [f.owner] : [])
+    };
+}
 export function selectedLabels(f: StaffFilters) {
     return f.labels ?? (f.label ? [f.label] : []);
 }

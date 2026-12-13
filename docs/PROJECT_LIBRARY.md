@@ -6,7 +6,7 @@ Open **Administration → Projects** as an administrator or operator. The Quarry
 
 - Use **Ctrl/⌘ K** or **/** to focus search. Search everything includes project fields, staff notes and current slides you can access. Narrow the scope to metadata, notes, drafts or published slides. The scope applies when you enter text.
 - Open a project to inspect up to eight matching slides across active stages. Preview opens the existing viewer at that slide. Editable heads also offer the editor. Both links open separately so the search stays in place.
-- Add up to ten **Filters** rules. Choose all or any within the group. Other filters still apply. Click **All labels** to switch to **Any label**. A saved view remembers the query, rules, labels and sorting.
+- Search the Tags, Organisations and Owners pickers. Select several values in each. A project must match at least one selection in each active picker. Choose **Require every selected tag** to narrow tag matches. Older views retain their saved conditions until you remove the conditions chip. Click **All labels** to switch to **Any label**. A saved view remembers the query, selections, labels and sorting.
 - Switch between table, compact and grid. Drag a column boundary to resize, or focus it and use the arrow keys. Double-click to reset its width. **Columns** controls ordering and visibility. Layout and sorting are stored per account in the current browser.
 
 ## Work with several projects

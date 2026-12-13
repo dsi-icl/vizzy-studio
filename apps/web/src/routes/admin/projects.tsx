@@ -255,6 +255,8 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
                     filters={filters}
                     onFilter={(patch) => set({ ...filters, ...patch })}
                     onReset={() => set({})}
+                    tags={options.data?.tags ?? []}
+                    owners={options.data?.owners ?? []}
                     organisations={options.data?.organisations ?? []}
                     rows={page.data?.items ?? []}
                     onOpen={open}

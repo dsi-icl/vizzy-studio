@@ -75,6 +75,23 @@ test.skipIf(!uri)('staff library pagination, isolation, views and batch safeguar
                 ]
             }))
         );
+        await projects.updateOne({ _id: ids[0] }, { $set: { tags: ['ocean', 'reef'] } });
+        const options = await staffOptions(db, actor.email);
+        expect(options.tags).toEqual(['ocean', 'reef']);
+        expect(options.owners).toContain(other);
+        const facets = {
+            tags: ['reef', 'ocean'],
+            organisations: ['Lab', 'Studio'],
+            owners: [actor.email, other]
+        };
+        expect(await matchingIds(db, facets)).toHaveLength(4);
+        expect(await matchingIds(db, { ...facets, everyTag: true })).toEqual([first]);
+        expect(
+            (await staffPage(db, { filters: { ...facets, owners: [other] }, limit: 10 })).items.map(
+                (r) => r.id
+            )
+        ).toEqual([second]);
+        expect(await matchingIds(db, { tag: 'reef', organisation: 'Lab' })).toEqual([first]);
         const page = await staffPage(db, { filters: { q: '[item]', sort: 'name' }, limit: 2 });
         expect(page.total).toBe(4);
         const next = await staffPage(db, {

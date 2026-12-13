@@ -12,7 +12,7 @@ import type {
     BatchResult,
     libraryEdit
 } from '../lib/projectLibrary';
-import { selectedLabels } from '../lib/projectLibrary';
+import { selectedLabels, selectedFacets } from '../lib/projectLibrary';
 import type { z } from '../lib/zod';
 import { literal, contentMatches, type Actor } from './librarySearch';
 
@@ -20,11 +20,14 @@ import { literal, contentMatches, type Actor } from './librarySearch';
 // their own visibility scope before using it outside the operator endpoint.
 export function projectMatch(f: ProjectFilters): Document {
     const match: Document = { deletedAt: f.archived ? { $ne: null } : null };
-    if (f.organisation) match.authorOrganisation = f.organisation;
+    const { tags, organisations, owners } = selectedFacets(f);
+    if (organisations.length) match.authorOrganisation = { $in: organisations };
     if (f.visibility) match.visibility = f.visibility;
-    if (f.tag) match.tags = f.tag;
-    if (f.owner)
-        match.collaborators = { $elemMatch: { role: 'owner', email: f.owner.toLowerCase() } };
+    if (tags.length) match.tags = f.everyTag ? { $all: tags } : { $in: tags };
+    if (owners.length)
+        match.collaborators = {
+            $elemMatch: { role: 'owner', email: { $in: owners.map((e) => e.toLowerCase()) } }
+        };
     if (f.since || f.until)
         match.updatedAt = {
             ...(f.since ? { $gte: Date.parse(f.since) } : {}),
@@ -239,11 +242,27 @@ export async function staffOptions(db: Db, email: string) {
         .find({ $or: [{ kind: { $ne: 'view' } }, { shared: true }, { creator: email }] })
         .sort({ name: 1 })
         .toArray();
-    const organisations =
-        await projectLibraryCollections(db).projects.distinct<string>('authorOrganisation');
+    const { projects } = projectLibraryCollections(db);
+    const [organisations, tags, owners] = await Promise.all([
+        projects.distinct<string>('authorOrganisation'),
+        projects.distinct<string>('tags'),
+        projects
+            .aggregate<{ _id: string }>([
+                { $unwind: '$collaborators' },
+                { $match: { 'collaborators.role': 'owner' } },
+                { $group: { _id: '$collaborators.email' } }
+            ])
+            .toArray()
+    ]);
+    const sorted = (values: string[]) =>
+        values
+            .filter((s) => typeof s === 'string' && s.trim() && s.length <= 200)
+            .sort((a, b) => a.localeCompare(b));
     return {
         items: entries.map(({ _id, ...v }) => ({ ...v, id: String(_id) }) as Definition),
-        organisations: organisations.filter(Boolean).sort((a, b) => a.localeCompare(b))
+        organisations: sorted(organisations),
+        tags: sorted(tags),
+        owners: sorted(owners.map((o) => o._id))
     };
 }
 

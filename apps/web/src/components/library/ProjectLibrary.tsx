@@ -8,8 +8,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ResourceTable } from '~/components/ResourceTable';
 import { DisplayControls, type TableDisplay } from '~/components/TableDisplay';
 import type { ProjectFilters, ProjectRow } from '~/lib/projectLibrary';
+import { selectedFacets } from '~/lib/projectLibrary';
 
-import { RuleBuilder } from './RuleBuilder';
+import { MultiFilter } from './MultiFilter';
 
 export const field = 'rounded-lg border bg-background px-2 py-2 text-sm min-w-0 max-w-full';
 type Props<T extends ProjectRow> = {
@@ -17,6 +18,8 @@ type Props<T extends ProjectRow> = {
     onFilter: (patch: ProjectFilters) => void;
     onReset: () => void;
     organisations: string[];
+    tags?: string[];
+    owners?: string[];
     rows: T[];
     onOpen: (row: T) => void;
     display?: TableDisplay;
@@ -62,6 +65,8 @@ export function ProjectLibrary<T extends ProjectRow>({
     filters: f,
     onFilter,
     organisations,
+    tags = [],
+    owners = [],
     rows,
     onOpen,
     controls,
@@ -228,7 +233,25 @@ export function ProjectLibrary<T extends ProjectRow>({
             <DateDisplay className="text-muted-foreground" value={row.original.updatedAt} />
         )
     });
-    const chips = (['owner', 'tag', 'visibility', 'since', 'until'] as const).filter((k) => f[k]);
+    const selected = selectedFacets(f);
+    const groups = [
+        { key: 'tags', label: 'Tags', choices: tags, single: 'tag' },
+        {
+            key: 'organisations',
+            label: 'Organisations',
+            choices: organisations,
+            single: 'organisation'
+        },
+        { key: 'owners', label: 'Owners', choices: owners, single: 'owner' }
+    ] as const;
+    function change(group: (typeof groups)[number], values: string[]) {
+        onFilter({
+            [group.key]: values,
+            [group.single]: undefined,
+            ...(group.key === 'tags' && values.length < 2 ? { everyTag: undefined } : {})
+        });
+    }
+    const chips = (['visibility', 'since', 'until'] as const).filter((k) => f[k]);
     return (
         <div className="space-y-3 text-sm [&_input[type=checkbox]]:accent-foreground">
             {display && (
@@ -265,17 +288,27 @@ export function ProjectLibrary<T extends ProjectRow>({
                         onChange={(e) => onFilter({ q: e.target.value })}
                     />
                 </div>
-                <select
-                    className={field + ' max-w-48'}
-                    aria-label="Organisation"
-                    value={f.organisation ?? ''}
-                    onChange={(e) => onFilter({ organisation: e.target.value || undefined })}
-                >
-                    <option value="">Organisation</option>
-                    {organisations.map((o) => (
-                        <option key={o}>{o}</option>
-                    ))}
-                </select>
+                {groups.map((group) => (
+                    <MultiFilter
+                        key={group.key}
+                        label={group.label}
+                        choices={group.choices}
+                        selection={selected[group.key]}
+                        onChange={(values) => change(group, values)}
+                    >
+                        {group.key === 'tags' && selected.tags.length > 1 && (
+                            <label className="flex items-center gap-2 border-t pt-2 text-xs">
+                                <input
+                                    type="checkbox"
+                                    className="accent-foreground"
+                                    checked={!!f.everyTag}
+                                    onChange={(e) => onFilter({ everyTag: e.target.checked })}
+                                />
+                                Require every selected tag
+                            </label>
+                        )}
+                    </MultiFilter>
+                ))}
                 <select
                     className={field + ' w-44'}
                     aria-label="Publication"
@@ -297,26 +330,18 @@ export function ProjectLibrary<T extends ProjectRow>({
                     aria-expanded={advanced}
                     onClick={() => setAdvanced(!advanced)}
                 >
-                    <SlidersHorizontalIcon /> Filters{' '}
-                    {f.rules?.length ? ' · ' + f.rules.length : ''}
+                    <SlidersHorizontalIcon /> Filters {chips.length ? ' · ' + chips.length : ''}
                 </Button>
             </div>
             {advanced && (
                 <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {(['owner', 'tag', 'since', 'until'] as const).map((k, j) => (
+                    {(['since', 'until'] as const).map((k, j) => (
                         <label key={k} className="grid gap-1 text-xs">
-                            {
-                                [
-                                    'Owner email',
-                                    'Exact tag',
-                                    'Updated from (UTC)',
-                                    'Updated through (UTC)'
-                                ][j]
-                            }
+                            {['Updated from (UTC)', 'Updated through (UTC)'][j]}
                             <input
                                 className={field}
                                 maxLength={200}
-                                type={j >= 2 ? 'date' : 'text'}
+                                type="date"
                                 value={f[k] ?? ''}
                                 onChange={(e) => onFilter({ [k]: e.target.value || undefined })}
                             />
@@ -360,11 +385,57 @@ export function ProjectLibrary<T extends ProjectRow>({
                     >
                         {f.ascending ? 'Ascending ↑' : 'Descending ↓'}
                     </button>
-                    <RuleBuilder filters={f} update={onFilter} />
                 </div>
             )}
-            {(!!f.rules?.length || chips.length > 0 || f.q || f.organisation || f.publication) && (
+            {(!!f.rules?.length ||
+                chips.length > 0 ||
+                f.q ||
+                groups.some((g) => selected[g.key].length) ||
+                f.publication) && (
                 <div className="flex flex-wrap gap-2">
+                    {groups.map((group) =>
+                        selected[group.key].map((item) => (
+                            <Button
+                                key={group.key + item}
+                                variant="secondary"
+                                size="xs"
+                                onClick={() =>
+                                    change(
+                                        group,
+                                        selected[group.key].filter((i) => i !== item)
+                                    )
+                                }
+                            >
+                                <span className="max-w-64 truncate">
+                                    {group.key === 'tags'
+                                        ? f.everyTag
+                                            ? 'All tags'
+                                            : 'Tag'
+                                        : group.label}{' '}
+                                    · {item}
+                                </span>
+                                <XIcon />
+                            </Button>
+                        ))
+                    )}
+                    {!!f.rules?.length && (
+                        <Button
+                            size="xs"
+                            variant="secondary"
+                            title={f.rules
+                                .map(
+                                    (r) =>
+                                        r.field +
+                                        (r.exclude ? ' excludes ' : ' contains ') +
+                                        r.value
+                                )
+                                .join(f.anyRule ? ' or ' : ' and ')}
+                            onClick={() => onFilter({ rules: undefined, anyRule: undefined })}
+                        >
+                            Saved conditions · {f.rules.length}
+                            <XIcon />
+                        </Button>
+                    )}
                     {chips.map((k) => (
                         <Button
                             size="xs"
