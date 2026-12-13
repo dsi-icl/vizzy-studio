@@ -1,0 +1,10 @@
+{
+    "extends": "../../tooling/tsconfig/base.json",
+    "compilerOptions": {
+        "types": ["bun"],
+        "jsx": "react",
+        "jsxFactory": "h",
+        "paths": { "@vizzy/sdk": ["./index.d.ts"] }
+    },
+    "include": ["index.d.ts", "playground.ts", "example"]
+}

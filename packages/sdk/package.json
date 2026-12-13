@@ -1,0 +1,30 @@
+{
+    "name": "@vizzy/sdk",
+    "version": "0.1.0",
+    "description": "Vizzy programmable presentation SDK and local screen preview",
+    "bin": {
+        "vizzy-playground": "./playground.ts"
+    },
+    "files": [
+        "index.js",
+        "index.d.ts",
+        "playground.ts",
+        "playground.html",
+        "frame.html",
+        "example"
+    ],
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./index.d.ts",
+            "default": "./index.js"
+        }
+    },
+    "scripts": {
+        "dev": "bun playground.ts example/project/screen.tsx"
+    },
+    "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:"
+    }
+}

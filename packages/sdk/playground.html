@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+    <meta charset="utf-8" /><title>Vizzy playground</title>
+    <style>
+        body {
+            background: #10121b;
+            color: #e3e8ef;
+            font: 15px system-ui;
+            margin: 0;
+        }
+        header,
+        main {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+            padding: 24px;
+        }
+        header {
+            background: #1e2231;
+        }
+        main {
+            align-items: flex-start;
+            flex-wrap: wrap;
+        }
+        iframe {
+            border: 0;
+            width: 100%;
+            height: 100%;
+        }
+        #wall {
+            flex: 1 1 60%;
+            aspect-ratio: 16/9;
+            display: grid;
+            gap: 2px;
+        }
+        aside {
+            flex: 1 0 220px;
+        }
+        select,
+        textarea,
+        button {
+            font: inherit;
+            color: inherit;
+            border: 1px solid #555d71;
+            background: #282f40;
+            padding: 8px;
+            border-radius: 5px;
+        }
+        textarea {
+            box-sizing: border-box;
+            width: 100%;
+            font: 14px monospace;
+            margin: 10px 0;
+        }
+        button {
+            cursor: pointer;
+            background: #285ec8;
+        }
+        pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+        label {
+            display: block;
+        }
+    </style>
+    <header>
+        <strong>Vizzy playground</strong
+        ><label
+            >Wall
+            <select id="layout">
+                <option value="1">One screen</option>
+                <option value="2">2 × 2</option>
+                <option value="3">3 × 3</option>
+            </select></label
+        ><button id="reload">Rebuild</button>
+    </header>
+    <main>
+        <div id="wall"></div>
+        <aside>
+            <label
+                >Mock public state<textarea rows="6" id="state">
+{"count":42,"latest":"Simulated transaction"}</textarea>
+            </label>
+            <label>Function results by name<textarea rows="4" id="functions">{}</textarea></label>
+            <h3>Commands and errors</h3>
+            <pre id="log"></pre>
+        </aside>
+    </main>
+    <script type="module">
+        const el = (id) => document.getElementById(id);
+        const ports = [];
+        function log(value) {
+            el('log').textContent = (value + '\n' + el('log').textContent).slice(0, 4096);
+        }
+        async function rebuild() {
+            ports.splice(0).forEach((p) => p.close());
+            const wall = el('wall');
+            wall.replaceChildren();
+            const result = await fetch('/bundle');
+            const code = await result.text();
+            if (!result.ok) return log(code);
+            const n = Number(el('layout').value);
+            wall.style.gridTemplateColumns = 'repeat(' + n + ',minmax(0,1fr))';
+            wall.style.gridTemplateRows = 'repeat(' + n + ',minmax(0,1fr))';
+            for (let i = 0; i < n * n; i++) {
+                const frame = document.createElement('iframe');
+                frame.title = 'Screen ' + (i + 1);
+                frame.sandbox = 'allow-scripts';
+                frame.src = '/frame';
+                frame.onload = () => {
+                    const { port1, port2 } = new MessageChannel();
+                    ports.push(port1);
+                    port1.onmessage = ({ data }) => {
+                        try {
+                            let result;
+                            if (data.name === '#dispatch') {
+                                log(JSON.stringify(data.input));
+                                result = { queued: true };
+                            } else if (data.name === '#public')
+                                result = JSON.parse(el('state').value);
+                            else {
+                                const mocks = JSON.parse(el('functions').value);
+                                if (!Object.hasOwn(mocks, data.name))
+                                    throw Error('Add a mock for ' + data.name);
+                                result = mocks[data.name];
+                            }
+                            port1.postMessage({ id: data.id, result });
+                        } catch (e) {
+                            log(e.message);
+                            port1.postMessage({ id: data.id, error: e.message });
+                        }
+                    };
+                    frame.contentWindow.postMessage(
+                        {
+                            code,
+                            context: {
+                                col: i % n,
+                                row: Math.floor(i / n),
+                                layout: {
+                                    columns: n,
+                                    rows: n,
+                                    screenWidth: 1920,
+                                    screenHeight: 1080
+                                }
+                            }
+                        },
+                        '*',
+                        [port2]
+                    );
+                };
+                wall.append(frame);
+            }
+        }
+        el('layout').onchange = el('reload').onclick = () => rebuild().catch((e) => log(e.message));
+        el('reload').click();
+    </script>
+</html>
