@@ -110,6 +110,17 @@ export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
         }
     }, [activeLayer, projectId]);
 
+    if (activeLayer.url.startsWith('vizzy:'))
+        return (
+            <a
+                className="text-sm underline"
+                href={'/quarry/projects/' + projectId + '/code'}
+                target="_blank"
+                rel="noreferrer"
+            >
+                {activeLayer.url.slice(6)} · Edit code
+            </a>
+        );
     return (
         <>
             <Input

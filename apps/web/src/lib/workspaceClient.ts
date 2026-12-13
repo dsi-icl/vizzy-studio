@@ -1,0 +1,30 @@
+import type { discover } from './workspace';
+export type Tree = {
+    version: number;
+    commit: string;
+    dirty: boolean;
+    files: { path: string; hash: string; size: number }[];
+    entries: ReturnType<typeof discover>;
+};
+export function workspaceUrl(id: string) {
+    return '/api/projects/' + id + '/workspace/';
+}
+export async function workspace<T>(
+    id: string,
+    route: string,
+    method = 'GET',
+    body?: unknown
+): Promise<T> {
+    const response = await fetch(workspaceUrl(id) + route, {
+        method,
+        headers: { 'x-vizzy-workspace': '1', 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        cache: 'no-store'
+    });
+    const data = await response.json();
+    if (!response.ok)
+        throw Object.assign(Error(data.error ?? 'Workspace unavailable'), {
+            status: response.status
+        });
+    return data;
+}

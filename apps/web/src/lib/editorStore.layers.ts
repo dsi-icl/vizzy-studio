@@ -596,7 +596,7 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             get().markDirty();
         },
 
-        addWebLayer: () => {
+        addWebLayer: (entry = '') => {
             const { allocateId, allocateZIndex, insertionCenter, insertionViewport } = get();
             const numericId = allocateId();
             const zIndex = allocateZIndex();
@@ -607,21 +607,25 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
                 insertionViewport.height
             );
 
+            const slide = entry.startsWith('vizzy:slide/');
+            const { stageLayout } = get();
+            const width = slide ? stageLayout.columns * stageLayout.screenWidth : fitted.width;
+            const height = slide ? stageLayout.rows * stageLayout.screenHeight : fitted.height;
             const newLayer: LayerWithEditorState = {
                 numericId,
                 type: 'web',
                 config: {
-                    cx: insertionCenter.x,
-                    cy: insertionCenter.y,
-                    width: fitted.width,
-                    height: fitted.height,
+                    cx: slide ? width / 2 : insertionCenter.x,
+                    cy: slide ? height / 2 : insertionCenter.y,
+                    width,
+                    height,
                     rotation: 0,
                     scaleX: 1,
                     scaleY: 1,
                     zIndex,
                     visible: true
                 },
-                url: '',
+                url: entry,
                 proxy: false,
                 scale: 1
             };

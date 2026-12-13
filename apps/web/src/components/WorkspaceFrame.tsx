@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react';
+
+import { signedFetch } from '~/lib/signedFetch';
+import { workspaceUrl } from '~/lib/workspaceClient';
+
+type Props = {
+    project: string;
+    entry: string;
+    commit?: string;
+    wall?: string;
+    preview?: string;
+    controller?: boolean;
+    context?: Record<string, unknown>;
+    ready?: () => void;
+};
+export function WorkspaceFrame({
+    project,
+    entry,
+    commit,
+    wall,
+    preview,
+    controller,
+    context,
+    ready
+}: Props) {
+    const frame = useRef<HTMLIFrameElement>(null);
+    const [loaded, setLoaded] = useState<{ key: string; code: string }>();
+    const refs = useRef({ ready, context });
+    const port = useRef<MessagePort | null>(null);
+    useEffect(() => {
+        refs.current = { ready, context };
+    }, [ready, context]);
+    const params = new URLSearchParams({
+        entry,
+        commit: commit ?? '',
+        preview: preview ?? '',
+        wall: wall ?? ''
+    }).toString();
+    const base = workspaceUrl(project);
+    useEffect(() => {
+        let live = true;
+        const abort = new AbortController();
+
+        void signedFetch(
+            base + 'program?' + params,
+            { signal: abort.signal },
+            wall ? { deviceKind: controller ? 'controller' : 'wall', wallId: wall } : undefined
+        )
+            .then(async (res) => {
+                if (!res.ok) throw Error('Program unavailable');
+                const data = await res.json();
+                if (live) {
+                    setLoaded({ key: base + params, code: data.code ?? '' });
+                    if (!data.code) refs.current.ready?.();
+                }
+            })
+            .catch(() => {
+                if (live) refs.current.ready?.();
+            });
+        return () => {
+            live = false;
+            abort.abort();
+            port.current?.close();
+        };
+    }, [base, controller, params, wall]);
+    const code = loaded?.key === base + params ? loaded.code : '';
+    if (!code) return null;
+    return (
+        <iframe
+            ref={frame}
+            title={entry}
+            sandbox="allow-scripts"
+            className="h-full w-full border-0"
+            src="/workspace-host.html"
+            onLoad={() => {
+                const channel = new MessageChannel();
+                port.current?.close();
+                port.current = channel.port1;
+                channel.port1.onmessage = async ({ data }) => {
+                    if (!data || typeof data.name !== 'string' || typeof data.id !== 'string')
+                        return;
+                    try {
+                        const res = await signedFetch(
+                            base + 'call?' + params,
+                            {
+                                method: 'POST',
+                                headers: {
+                                    'content-type': 'application/json',
+                                    'x-vizzy-workspace': '1'
+                                },
+                                body: JSON.stringify({ name: data.name, input: data.input })
+                            },
+                            wall
+                                ? { deviceKind: controller ? 'controller' : 'wall', wallId: wall }
+                                : undefined
+                        );
+                        channel.port1.postMessage({ ...(await res.json()), id: data.id });
+                    } catch {
+                        channel.port1.postMessage({ id: data.id, error: 'Function unavailable' });
+                    }
+                };
+                frame.current?.contentWindow?.postMessage(
+                    { code, context: refs.current.context ?? {} },
+                    '*',
+                    [channel.port2]
+                );
+                refs.current.ready?.();
+            }}
+        />
+    );
+}

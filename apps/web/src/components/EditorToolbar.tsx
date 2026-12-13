@@ -57,6 +57,8 @@ import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import type { LayerWithEditorState } from '~/lib/types';
 
+import { WorkspaceInsert } from './WorkspaceInsert';
+
 interface EditorToolbarProps {
     fileInputRef: React.RefObject<HTMLInputElement | null>;
     onUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -256,7 +258,8 @@ export function EditorToolbar({ fileInputRef, onUpload }: EditorToolbarProps) {
                             <MapPinIcon />
                         </TipButton>
                     ) : null}
-                    <TipButton tip="Add web layer" onClick={addWebLayer}>
+                    {projectId && <WorkspaceInsert project={projectId} />}
+                    <TipButton tip="Add web layer" onClick={() => addWebLayer()}>
                         <GlobeSimpleIcon />
                     </TipButton>
                     <TipButton

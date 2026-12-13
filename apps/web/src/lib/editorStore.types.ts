@@ -94,7 +94,7 @@ export interface EditorState {
     addTextLayer: () => void;
     addMapLayer: () => void;
     addShapeLayer: (shape: 'rectangle' | 'oval') => void;
-    addWebLayer: () => void;
+    addWebLayer: (entry?: string) => void;
     addBackgroundLayer: () => void;
     addLineLayer: (line: Array<number>) => void;
     commitLineErase: (numericId: number, linePaths: number[][]) => void;

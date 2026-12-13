@@ -1,0 +1,328 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { ObjectId } from 'mongodb';
+import { chromium } from 'playwright';
+
+import { scaffold } from '../src/lib/workspace';
+import { commitFiles } from '../src/server/workspace/git';
+import { executionAvailable } from '../src/server/workspace/isolate';
+import { repository, type WorkspaceDB } from '../src/server/workspace/store';
+
+const origin = 'http://127.0.0.1:29339';
+if (!process.env.VIZZY_TEST_MONGO) throw Error('Set a disposable replica set URI');
+const uri = new URL(process.env.VIZZY_TEST_MONGO);
+uri.pathname = '/vizzy_test_' + randomUUID().replaceAll('-', '');
+const root = await mkdtemp(join(tmpdir(), 'workspace-http-'));
+Object.assign(process.env, {
+    NODE_ENV: 'test',
+    SERVER_DATABASE_URL: uri.href,
+    SERVER_CONFIG_ENCRYPTION_KEY: randomUUID(),
+    SERVER_AUTH_SECRET: randomUUID(),
+    VITE_BASE_URL: origin,
+    APP_DATA_DIR: root,
+    HOST: '127.0.0.1',
+    PORT: '29339',
+    VIZZY_CLUSTER_HOST: '127.0.0.1',
+    VIZZY_CLUSTER_BIND: '127.0.0.1',
+    BOOT_NETWORK_CHECK_ENABLED: 'false',
+    ALLOWED_HOSTS: origin,
+    TRUSTED_ORIGINS: origin
+});
+const { db } = await import('@repo/db');
+const { auth } = await import('@repo/auth/auth');
+const test = (await auth.$context).test;
+const email = 'workspace@example.test';
+const user = await test.saveUser(
+    test.createUser({ email, name: 'Editor', role: 'admin', emailVerified: true })
+);
+const login = await test.login({ userId: user.id });
+const cookies = login.cookies.map((c) => ({
+    name: c.name.startsWith('__Secure-') ? c.name : '__Secure-' + c.name,
+    value: c.value,
+    secure: true,
+    domain: '127.0.0.1',
+    path: '/'
+}));
+const headers = {
+    'x-vizzy-workspace': '1',
+    'content-type': 'application/json',
+    cookie: cookies.map((c) => c.name + '=' + c.value).join('; ')
+};
+const web = Bun.spawn(
+    [
+        process.execPath,
+        '--no-env-file',
+        process.argv[2] ?? join(import.meta.dir, '../.output/server/index.mjs')
+    ],
+    {
+        cwd: root,
+        env: { ...process.env, NODE_ENV: 'production' },
+        stdout: 'ignore',
+        stderr: 'inherit'
+    }
+);
+const project = new ObjectId(),
+    commit = new ObjectId();
+const base = origin + '/api/projects/' + project + '/workspace/';
+const stage = 'default';
+// Raw fixtures exercise the migration of legacy documents before any repository reads.
+const legacyDatabase = db;
+const collections = {
+    projects: legacyDatabase.collection('projects'),
+    commits: legacyDatabase.collection('commits'),
+    walls: legacyDatabase.collection('walls'),
+    runs: legacyDatabase.collection('workspaceRuns')
+};
+async function request(path: string, method = 'GET', body?: unknown) {
+    const res = await fetch(base + path, { headers, method, body: JSON.stringify(body) });
+    if (!res.ok) throw Error(path + ' ' + res.status + ' ' + (await res.text()).slice(0, 150));
+    return res.json();
+}
+try {
+    await collections.projects.insertOne({
+        _id: project,
+        _version: 2,
+        name: 'Stage',
+        visibility: 'private',
+        tags: [],
+        createdBy: email,
+        collaborators: [{ email, role: 'owner' }],
+        stages: [
+            {
+                id: stage,
+                name: 'Main',
+                order: 0,
+                publishedCommitId: null,
+                layout: { columns: 1, rows: 1, screenWidth: 1000, screenHeight: 600 }
+            }
+        ],
+        defaultStageId: stage
+    });
+    await collections.commits.insertOne({
+        _id: commit,
+        _version: 3,
+        projectId: project,
+        stageId: stage,
+        content: { slides: [] },
+        message: 'Ready',
+        isMutableHead: false,
+        isAutoSave: false
+    });
+    for (let i = 0; i < 60; i++) {
+        try {
+            if ((await fetch(origin)).ok) break;
+        } catch {}
+        await Bun.sleep(500);
+    }
+    assert.equal((await fetch(base + 'tree')).status, 403);
+    let tree = await request('tree');
+    assert.equal(tree.version, 0);
+    const element = scaffold('element', 'Clock');
+    for (const [path, text] of [
+        [element.path, element.text],
+        [
+            'server/index.ts',
+            'export default (s,e)=>({count:(s.count||0)+1,received:s.received||e.commands[0]?.input})'
+        ],
+        ['server/functions/add.ts', 'export default n=>n+2'],
+        ['tasks/refresh.ts', 'export default ()=>42']
+    ]) {
+        tree = await request('files/' + path, 'PUT', { text, version: tree.version });
+    }
+    assert.equal(tree.files.length, 4);
+    assert.deepEqual((await request('settings')).value.schedules, {});
+    const fixtures: WorkspaceDB = {
+        heads: legacyDatabase.collection('workspaceHeads'),
+        objects: legacyDatabase.collection('workspaceObjects'),
+        access: legacyDatabase.collection('workspaceAccess')
+    };
+    const repo = repository(fixtures, null, String(project));
+    const before = await repo.head();
+    const oldFile = await repo.entry(
+        'vizzy.json',
+        JSON.stringify({ version: 1, sdk: 1, schedules: { refresh: 120 } })
+    );
+    const legacy = await repo.save(before, { files: [...before.files, oldFile], dirty: true });
+    await commitFiles(repo, legacy, 'Legacy source');
+    tree = await request('tree');
+    assert.equal(tree.dirty, false);
+    assert.equal(tree.files.length, 4);
+    assert.equal((await request('history')).length, 2);
+    const migrated = await request('settings');
+    assert.equal(migrated.value.schedules.refresh, 120);
+    const change = { version: migrated.version, value: { sdk: 1, schedules: { refresh: 60 } } };
+    await request('settings', 'PUT', change);
+    assert.equal(
+        (await fetch(base + 'settings', { headers, method: 'PUT', body: JSON.stringify(change) }))
+            .status,
+        409
+    );
+    assert.equal((await request('settings')).value.schedules.refresh, 60);
+    console.log('Config migration, history preservation and revision conflict passed');
+    assert.equal((await collections.projects.findOne({ _id: project }))?.workspaceVersion, 1);
+    assert.equal(
+        (
+            await fetch(base + 'files/demo.ts', {
+                method: 'PUT',
+                headers,
+                body: JSON.stringify({ text: 'x', version: 0 })
+            })
+        ).status,
+        409
+    );
+
+    const access = await request('token', 'POST');
+    const gitEnv = {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_CONFIG_COUNT: '2',
+        GIT_CONFIG_KEY_0: 'http.extraHeader',
+        GIT_CONFIG_VALUE_0:
+            'Authorization: Basic ' + Buffer.from(email + ':' + access.token).toString('base64'),
+        GIT_CONFIG_KEY_1: 'credential.helper',
+        GIT_CONFIG_VALUE_1: ''
+    };
+    const clone = Bun.spawn(['git', 'clone', '--quiet', base + 'git', join(root, 'repo')], {
+        env: gitEnv,
+        stdout: 'ignore',
+        stderr: 'pipe'
+    });
+    assert.equal(await clone.exited, 0, 'Scoped Git clone failed');
+    await request('token', 'DELETE');
+    const revoked = Bun.spawn(['git', 'ls-remote', base + 'git'], {
+        env: gitEnv,
+        stdout: 'ignore',
+        stderr: 'ignore'
+    });
+    assert.notEqual(await revoked.exited, 0);
+    console.log('Authenticated Git clone and revocation passed');
+    const eligible = await executionAvailable();
+    if (!eligible) {
+        assert.equal(
+            (
+                await fetch(base + 'builds', {
+                    headers,
+                    method: 'POST',
+                    body: JSON.stringify({ version: tree.version })
+                })
+            ).status,
+            503
+        );
+        console.log('Unavailable runner declined compilation');
+    } else {
+        const build = await request('builds', 'POST', { version: tree.version });
+        const query = '?preview=' + build.hash + '&entry=element/Clock';
+        assert.equal(
+            (await request('call' + query, 'POST', { name: 'add', input: 40 })).result,
+            42
+        );
+
+        assert.equal(build.schedules.refresh, 60);
+        await request('releases', 'POST', {
+            version: tree.version,
+            stageCommit: String(commit),
+            artifact: build.hash
+        });
+        await collections.projects.updateOne(
+            { _id: project },
+            { $set: { 'stages.0.publishedCommitId': commit } }
+        );
+        await collections.walls.insertOne({
+            _version: 2,
+            wallId: 'stage',
+            boundSource: 'gallery',
+            boundCommitId: String(commit),
+            boundProjectId: String(project),
+            boundSlideId: 'one'
+        });
+        for (let i = 0; i < 30; i++) {
+            if ((await collections.runs.countDocuments({ state: { $exists: true } })) === 2) break;
+            await Bun.sleep(400);
+        }
+        await request('call?wall=stage&entry=element/Clock&commit=' + commit, 'POST', {
+            name: '#dispatch',
+            input: 'demo'
+        });
+        for (let i = 0; i < 24; i++) {
+            if (await collections.runs.countDocuments({ state: /demo/ })) break;
+            await Bun.sleep(300);
+        }
+        const runs = await collections.runs.find().toArray();
+        assert.ok(runs.some((r) => r.state?.includes('demo')));
+        assert.equal(runs.find((r) => String(r._id).includes(':task:'))?.state, '42');
+        assert.ok(
+            JSON.parse(runs.find((r) => String(r._id).includes(':backend:'))?.state ?? '{}')
+                .count >= 1
+        );
+        console.log(
+            'HTTP authorization, migration, stale write, build, function, background task and gallery backend passed'
+        );
+    }
+    if (process.env.CHROMIUM_PATH) {
+        const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+        try {
+            const ctx = await browser.newContext();
+            const page = await ctx.newPage();
+            await page.context().addCookies(cookies);
+            page.on('pageerror', (e) => console.error(e.message.slice(0, 170)));
+            await page.goto(origin + '/quarry/projects/' + project + '/code');
+            await page.getByText('elements/Clock.tsx', { exact: true }).click({ timeout: 10000 });
+            await page.locator('.cm-content').waitFor({ timeout: 6000 });
+            if (eligible) {
+                await page.getByRole('button', { name: 'Build', exact: true }).click();
+                await page
+                    .frameLocator('iframe[title="element/Clock"]')
+                    .getByText('Clock')
+                    .waitFor({ timeout: 10000 });
+            }
+            await page.getByRole('button', { name: 'Task schedules' }).click();
+            const interval = page.getByRole('spinbutton', { name: /refresh/ });
+            assert.equal(await interval.inputValue(), '60');
+            await interval.fill('90');
+            await page.getByRole('button', { name: 'Save schedules' }).click();
+            await interval.waitFor({ state: 'hidden', timeout: 5000 });
+            assert.equal((await request('settings')).value.schedules.refresh, 90);
+            const pinned = await legacyDatabase
+                .collection('workspaceReleases')
+                .findOne({ project: String(project) });
+            if (eligible) assert.equal(pinned?.configVersion, 2);
+            console.log('Schedule editor passed');
+            const peer = await page.context().newPage();
+            await peer.goto(page.url());
+            await peer.getByText('elements/Clock.tsx', { exact: true }).click({ timeout: 10000 });
+            const remote = peer.locator('.cm-content');
+            await remote.waitFor({ timeout: 6000 });
+            const first = page.locator('.cm-content');
+            await first.press('Control+End');
+            await first.press('Enter');
+            await first.pressSequentially('// client A');
+            await remote.press('Control+Home');
+            await remote.pressSequentially('/* client B */');
+            await first
+                .getByText('/* client B */', { exact: false })
+                .first()
+                .waitFor({ timeout: 9000 });
+            await remote
+                .getByText('// client A', { exact: false })
+                .first()
+                .waitFor({ timeout: 9000 });
+            const source = await request('files/elements/Clock.tsx');
+            assert.ok(source.text.includes('client A') && source.text.includes('client B'));
+            console.log('Two CodeMirror edits converged');
+        } finally {
+            await browser.close();
+        }
+    }
+} finally {
+    web.kill();
+    const deadline = setTimeout(() => web.kill('SIGKILL'), 10000);
+    await web.exited;
+    clearTimeout(deadline);
+    await db.dropDatabase();
+    await db.client.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 3 });
+}

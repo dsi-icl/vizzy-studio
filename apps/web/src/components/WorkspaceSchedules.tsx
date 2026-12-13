@@ -1,0 +1,109 @@
+import { Button } from '@repo/ui/components/button';
+import { useState } from 'react';
+import { toast } from 'sonner';
+
+import type { Settings } from '~/lib/workspace';
+import { workspace } from '~/lib/workspaceClient';
+
+type RecordVersion = { version: number; value: Settings };
+export function WorkspaceSchedules({
+    project,
+    tasks,
+    changed
+}: {
+    project: string;
+    tasks: string[];
+    changed: () => void;
+}) {
+    const [data, setData] = useState<RecordVersion>();
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    async function toggle() {
+        if (data) {
+            setData(undefined);
+            setError('');
+            return;
+        }
+        setBusy(true);
+        try {
+            setData(await workspace<RecordVersion>(project, 'settings'));
+        } catch (e) {
+            toast.error((e as Error).message);
+        } finally {
+            setBusy(false);
+        }
+    }
+    async function save(form: HTMLFormElement) {
+        if (!data) return;
+        const values = new FormData(form);
+        const schedules = Object.fromEntries(
+            tasks.filter((name) => values.get(name)).map((name) => [name, Number(values.get(name))])
+        );
+        setBusy(true);
+        try {
+            await workspace(project, 'settings', 'PUT', {
+                version: data.version,
+                value: { sdk: data.value.sdk, schedules }
+            });
+            changed();
+            setData(undefined);
+            setError('');
+            toast.success('Schedules saved for the next release');
+        } catch (e) {
+            setError((e as Error).message);
+        } finally {
+            setBusy(false);
+        }
+    }
+    return (
+        <div className="space-y-2">
+            <Button variant="outline" disabled={busy} aria-expanded={!!data} onClick={toggle}>
+                Task schedules
+            </Button>
+            {data && (
+                <form
+                    className="space-y-3 rounded border p-4"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        void save(e.currentTarget);
+                    }}
+                >
+                    <p>
+                        Enter an interval in seconds. Leave it blank to disable a task. Changes
+                        apply when you build, pin and publish a new release.
+                    </p>
+                    {!tasks.length && <p>Create a task in the file explorer to schedule it.</p>}
+                    {tasks.map((name) => (
+                        <label key={name} className="flex items-center gap-3">
+                            <span className="min-w-36 font-mono">{name}</span>
+                            <input
+                                className="rounded border p-2"
+                                name={name}
+                                type="number"
+                                min={60}
+                                max={31536000}
+                                step={1}
+                                placeholder="Disabled"
+                                defaultValue={data.value.schedules[name] ?? ''}
+                            />{' '}
+                            seconds
+                        </label>
+                    ))}
+                    {Object.keys(data.value.schedules)
+                        .filter((name) => !tasks.includes(name))
+                        .map((name) => (
+                            <p key={name}>Saving removes the schedule for missing task {name}.</p>
+                        ))}
+                    {error && (
+                        <p className="text-destructive" role="alert">
+                            {error}
+                        </p>
+                    )}
+                    <Button disabled={busy} type="submit">
+                        Save schedules
+                    </Button>
+                </form>
+            )}
+        </div>
+    );
+}

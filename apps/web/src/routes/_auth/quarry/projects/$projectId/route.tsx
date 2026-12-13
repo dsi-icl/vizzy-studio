@@ -50,7 +50,8 @@ const TAB_ORDER = {
     commits: 2,
     audits: 3,
     assets: 4,
-    controller: 5
+    controller: 5,
+    code: 6
 } as const;
 type TabKey = keyof typeof TAB_ORDER;
 
@@ -60,6 +61,7 @@ const ALL_TABS: { key: TabKey; label: string; to: string; icon: any }[] = [
     { key: 'commits', label: 'Stages', to: './commits', icon: GitBranchIcon },
     { key: 'audits', label: 'Audits', to: './audits', icon: ActivityIcon },
     { key: 'assets', label: 'Assets', to: './assets', icon: ImageIcon },
+    { key: 'code', label: 'Code', to: './code', icon: CodeIcon },
     { key: 'controller', label: 'Controller', to: './controller_editor', icon: CodeIcon }
 ];
 
@@ -85,6 +87,10 @@ const TAB_SUBHEADERS: Record<TabKey, { title: string; description?: string }> = 
     assets: {
         title: 'Project Media',
         description: 'Manage the media assets associated with this project.'
+    },
+    code: {
+        title: 'Code',
+        description: 'Create reusable elements, slides and application services.'
     },
     controller: {
         title: 'Controller Editor',
@@ -113,6 +119,7 @@ function getTabFromPath(pathname: string): TabKey {
     if (pathname.endsWith('/audits')) return 'audits';
     if (pathname.endsWith('/assets')) return 'assets';
     if (pathname.endsWith('/controller_editor')) return 'controller';
+    if (pathname.endsWith('/code')) return 'code';
     return 'info';
 }
 
@@ -132,6 +139,14 @@ function ProjectLayout() {
     const tabs = (
         hasCustomRender ? ALL_TABS.filter((t) => !CUSTOM_RENDER_HIDDEN_TABS.has(t.key)) : ALL_TABS
     )
+        .filter(
+            (t) =>
+                t.key !== 'code' ||
+                isAdmin(user?.role) ||
+                project.collaborators.some(
+                    (c) => c.email === user?.email && ['owner', 'editor'].includes(c.role)
+                )
+        )
         .filter((t) => t.key !== 'controller' || isAdmin(user?.role))
         .filter((t) => t.key !== 'audits' || canViewAudit);
     const queryClient = useQueryClient();

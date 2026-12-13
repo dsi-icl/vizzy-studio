@@ -1,0 +1,133 @@
+# Programmable presentations in staging
+
+This implementation gives each project an implicit workspace. The project repository upgrades version 2 to 3 on read. The project ID identifies its workspace. No source, runtime or Git repository is created by migration. The first edit creates a draft. Legacy slides and existing custom render and controller settings remain usable.
+
+## First element
+
+1. Install the updated Bun lockfile and Git on each gateway. The runtime Docker image includes Git. Use the Bun production server for builds. Give gateways the same replica set, S3 endpoint and bucket. Keep S3 private. Serve Studio and Git through HTTPS.
+2. As a project editor open **Project → Code**. Choose **Element**, enter `Clock` and create the file. A single source file is sufficient. Studio discovers the entry from its path. Enter a commit message, choose **Commit all**, then **Build**. The selected element appears in the preview. To preview another client entry open it and build again.
+3. Open a slide in the designer. Choose **Insert code** and select the element. Move, rotate or resize it like a web layer. The designer shows an entry label. Preview the live code in the Code tab. Selecting a programmable slide adds a full-stage layer to the open slide. Regular layers can coexist. Layers reference names such as `vizzy:element/Clock`, so update references when renaming entries.
+4. Save a named, immutable stage revision. Return to Code, build, select the stage and the saved revision and choose **Pin release**. This requires project edit and publish rights. Only inactive, unpublished, non-autosave revisions are eligible. The server rebuilds and checks the preview digest. The binding of stage revision to source commit and artifact is permanent. To change code, save a fresh stage revision.
+5. Publish from **Stages**. Launch from the gallery. Publishing enables declared recurring work for that stage even when the wall is idle. Unpublish or publish a different revision to stop scheduling. Roll back by selecting a previous pinned presentation revision. Changing a Git branch or draft does not update a release.
+
+## Source layout and SDK v1
+
+| Role                                               | Default export                                                | Lifetime                                            |
+| -------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------- |
+| `elements/Clock.tsx` or `elements/Clock/index.tsx` | Render one element                                            | Mounted layer                                       |
+| `slides/Globe/screen.tsx`                          | Render a full-stage experience                                | Mounted slide layer                                 |
+| `slides/Globe/controller.tsx`                      | Controller for that slide                                     | Active slide on the controller                      |
+| `project/screen.tsx`                               | Per-screen overlay with layout, column and row                | Wall presentation                                   |
+| `project/controller.tsx`                           | Project controller, also the fallback for slide controllers   | Controller binding                                  |
+| `server/index.ts`                                  | Reducer receiving previous state and an event                 | One leased guest per wall and pinned stage revision |
+| `server/functions/lookup.ts`                       | Function receiving input, checkpointed state and task outputs | Fresh guest per call                                |
+| `tasks/refresh.ts`                                 | Step receiving job metadata and the previous result           | While its published stage has a schedule            |
+| `shared/`                                          | Relative imports                                              | Included in the entry that imports them             |
+
+Use TypeScript, JavaScript, TSX, JSX and JSON for local modules. The virtual compiler accepts relative imports and the injected `@vizzy/sdk` module. There is no npm install step, arbitrary package resolution, React runtime, or external SDK publication. JSX uses the SDK's DOM factory. Build checks syntax and imports. It does not perform semantic TypeScript checking.
+
+```tsx
+// elements/Counter.tsx
+import { defineElement, h, call } from '@vizzy/sdk';
+
+export default defineElement(async () => {
+    const value = await call('count', {});
+    return <strong style="font: bold 5vw system-ui; color: steelblue">{value}</strong>;
+});
+```
+
+```tsx
+// project/controller.tsx
+import { defineElement, h, dispatch } from '@vizzy/sdk';
+
+export default defineElement(() => (
+    <button onClick={() => dispatch({ action: 'increment' })}>Increment</button>
+));
+```
+
+```ts
+// server/index.ts
+export default (state, event) => ({
+    count: (state.count ?? 0) + event.commands.filter((c) => c.input?.action === 'increment').length
+});
+
+// server/functions/count.ts (separate file)
+export default (_input, state) => state?.count ?? 0;
+```
+
+The element above reads on mount. Call again to refresh a live display. Browser programs run in an opaque sandbox with a message channel to the host. Only the host signs device requests. The command queue accepts up to 32 pending commands of at most 4,096 characters each. Dispatch acknowledges queueing. Commands leave the queue in the same conditional write that saves the reducer state. Treat command data as untrusted. Entry names identify the requested surface, not a user role. Preview calls use empty state and cannot dispatch live commands.
+
+Open **Project → Code → Task schedules**. Set an interval in seconds for each discovered task. Leave it blank to disable that task. Intervals range from 60 seconds to one year. You can edit schedules without changing Git history. Studio checks the configuration revision before saving. Reopen schedules if another editor saved first. Build and pin a new release, then publish it. Scheduling begins when the scheduler sees the published revision.
+
+```ts
+// tasks/refresh.ts
+export default (_job, previous) => {
+    const cursor = previous?.cursor ?? 0;
+    if (cursor < 10) return { continueWith: { cursor: cursor + 1 } };
+    return { completed: Date.now() };
+};
+```
+
+A continuation yields until another scheduler pass. The last checkpoint, including an intermediate cursor, is visible in the third argument of functions. A failure can retry. Keep steps idempotent. A 15 second claim and unique attempt ID fence results. Backend leases renew on successful ticks and expire after 10 seconds. An owner change reconstructs the guest from the checkpoint. Guests stop when the binding disappears. A later launch of the same wall and stage revision resumes its saved state. Other walls have independent state.
+
+## Git and HTTP
+
+Use **Code → Git access** to generate a one-hour password. Use your email as username. Keep credentials out of remote URLs and shell history. Revoking passwords removes this user's grants for the project. Permission checks run on each request.
+
+```sh
+git clone https://staging.example.org/api/projects/PROJECT_ID/workspace/git
+cd git
+git pull --ff-only
+git push origin main
+```
+
+Git Smart HTTP accepts fast-forward updates to main. Clean working copies follow pushes. If the shared draft has edits, commit them in Studio and pull before pushing. A changed file generation during an edit stops synchronisation. Copy outstanding local edits before reloading a conflicted file. CodeMirror uses Yjs updates over versioned HTTP polling. Saving code and undoing an edit are independent of the slide undo stack.
+
+The API base is `/api/projects/<projectId>/workspace/`. Studio uses its normal authenticated session. Send `X-Vizzy-Workspace: 1` on writes and JSON bodies with the version returned by tree. A stale version returns 409.
+
+| Method        | Path           | Purpose                                                                       |
+| ------------- | -------------- | ----------------------------------------------------------------------------- |
+| GET           | tree           | Current version, files, entries, commit and dirty state                       |
+| GET           | files/<path>   | Source and Yjs snapshot                                                       |
+| PUT           | files/<path>   | Replace or create using text and version                                      |
+| POST          | files/<path>   | Merge base64 Yjs update and version                                           |
+| DELETE        | files/<path>   | Delete using version                                                          |
+| POST          | commits        | Commit the shared draft with message and version                              |
+| GET / PUT     | settings       | Read or replace project SDK and schedules with their own version check        |
+| GET           | history        | Latest 50 commits                                                             |
+| POST          | builds         | Compile a clean source revision                                               |
+| POST          | releases       | Pin stageCommit, artifact and version                                         |
+| POST / DELETE | token          | Issue or revoke Git access                                                    |
+| GET / POST    | program / call | Load client code or invoke a function for an authorized preview or bound wall |
+
+## Operational limits
+
+- Each gateway stores source blobs, whole Git packs and compiled bundles under `workspaces/<projectId>/objects/<sha256>`. MongoDB holds the versioned head, collaboration data, scoped Git grants, release records and run checkpoints. Without S3, object bytes use MongoDB. Configure storage before authors begin. Copy and verify objects before switching storage modes. Back up the database and bucket together. There is no garbage collector for unreachable objects yet.
+- Workspaces allow 200 regular UTF-8 source files, 256 kB per file, 2 MB per source tree, 32 entries and 10 MB per object or full history pack. Large data belongs in media storage. Git rebuilds a temporary bare repository per operation. Gateway Git concurrency is bounded at six.
+- Backend functions, services, tasks and compilation require the Linux sandbox described below. Calls can await promises. A single invocation has a five-second limit. Use checkpointed steps for longer work. Return JSON within 64,000 characters. Standard output is reserved for the runner protocol.
+- Current deployments support gallery and signage playback. Live editor bindings and static thumbnails do not run project code. Keep project render URLs separate from the built-in wall path. Device and controller behaviour needs a real staging wall drill.
+
+## Configuration migration
+
+The MongoDB config collection stores a unique workspace record per project. Editors can manage schedules. SDK version 1 is fixed. Each build captures the settings and their revision. Pinning verifies the build hash again. A schedule change cannot alter a running or previously pinned release.
+
+On first authorized workspace or Git access, Studio imports a valid legacy root `vizzy.json` once. For a clean repository it adds a removal commit. For a dirty draft it removes the file from the working tree and leaves the draft uncommitted. Previous history and pinned artifacts remain available. Unrecognized legacy content stays visible for manual review. Save the intended schedules and delete that file to unblock builds. Pull before pushing from existing clones. New Git trees containing the retired filename are rejected.
+
+## Linux execution requirements
+
+Use a non-root Vizzy service account with a functioning systemd user manager, delegated cgroup v2 CPU, memory and process controls, and user namespaces enabled. The launcher expects Linux glibc with Debian-style library paths on x86-64 or arm64, Bun, /usr/bin/systemd-run and /usr/bin/bwrap with --disable-userns support. Tested on Ubuntu x86-64 under WSL with Bubblewrap 0.11.1 and Bun 1.3.14. The standard Vizzy Docker image lacks a systemd user manager. Do not run a privileged container or expose the host service manager to work around this. Use a dedicated Linux gateway for execution.
+
+- Route builds, release pinning and function calls to eligible gateways. These HTTP operations execute locally. Ineligible gateways return 503 and can still serve source editing and already compiled browser code. They skip backend and task claims. There is no unsandboxed execution fallback.
+- The compiler and guests get a fresh network namespace, a private PID namespace with read-only procfs, the Bun executable, the dynamic loader, selected shared libraries, null and random devices, and an 8 MiB temporary filesystem. No project directory, service credentials or host network access is provided. Source and results travel over bounded pipes. Persist state through checkpoints.
+- Each child runs in its own systemd scope with 256 MiB memory, zero swap, 48 tasks and one CPU equivalent. The launcher checks controllers before starting the sandbox. Resource limits are per guest. Reserve capacity on the host for Vizzy. Bubblewrap shares the Linux kernel. Review the deployment boundary and kernel hardening before accepting untrusted tenants. No outbound connection broker is enabled.
+- These restrictions apply to server-side execution. Browser programs still use the separate iframe sandbox and content security policy. Mixed slide metadata remains a separate design decision.
+
+## Repeatable checks
+
+Use a disposable MongoDB replica set in `VIZZY_TEST_MONGO`. Build the Bun gateway first. Set `CHROMIUM_PATH` to run browser checks. On a host without sandbox support the tests verify refusal. Run them on an eligible Linux gateway to exercise actual compilation and execution. The HTTP fixture uses port 29339 and test-only Better Auth helpers. The [SeaweedFS test](SHARED_STORAGE.md#repeatable-test) repeats the Git and takeover checks against shared storage.
+
+```sh
+bun test --conditions=production apps/web/tests/unit/workspace.test.ts
+bun --conditions=production apps/web/tools/workspace-smoke.ts
+bun --no-env-file --conditions=production apps/web/tools/workspace-http.ts
+```

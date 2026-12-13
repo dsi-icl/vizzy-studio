@@ -4,7 +4,7 @@ import { selectAssetVariantSrc } from '@repo/ui/lib/assetVariants';
 import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Rect } from 'react-konva';
+import { Image, Rect, Text } from 'react-konva';
 
 import { applyKonvaFilters } from '~/lib/konvaFilters';
 import type { LayerWithEditorState } from '~/lib/types';
@@ -81,6 +81,21 @@ export function KonvaWebLayer({
         onDragEnd: onTransformEnd,
         onTransformEnd
     };
+
+    if (layer.url.startsWith('vizzy:')) {
+        return (
+            <Text
+                {...commonProps}
+                text={'‹/›  ' + layer.url.slice(6)}
+                fontSize={Math.min(36, layer.config.height / 3, layer.config.width / 16)}
+                align="center"
+                verticalAlign="middle"
+                fill="#38bdf8"
+                stroke="#0f172a"
+                strokeWidth={0.6}
+            />
+        );
+    }
 
     // Render stillImage if available, otherwise a placeholder rect
     if (img) {

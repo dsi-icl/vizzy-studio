@@ -9,6 +9,7 @@ import { useEffect, useState, useMemo, useRef, type CSSProperties } from 'react'
 import { MapWrapper, type WallMapRenderer } from '~/components/MapWrapper';
 import { TiledImage } from '~/components/TiledImage';
 import { WallBackgroundCanvas } from '~/components/WallBackgroundCanvas';
+import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { useWallFonts } from '~/hooks/useWallFonts';
 import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { resolveIframeSandbox } from '~/lib/iframeSandbox';
@@ -46,6 +47,7 @@ export const Route = createFileRoute('/wall/')({
 
 function WallApp() {
     const [layers, setLayers] = useState<LayerWithWallComponentState[]>([]);
+    const [workspaceCommit, setWorkspaceCommit] = useState<string>();
     const [projectId, setProjectId] = useState<string>();
     const [customRenderUrl, setCustomRenderUrl] = useState<string | undefined>();
     const [customRenderCompat, setCustomRenderCompat] = useState(false);
@@ -181,6 +183,7 @@ function WallApp() {
         engine?.layers.clear();
         setLayers(next.layers);
         setProjectId(next.projectId);
+        setWorkspaceCommit(next.commitId);
         setBoundProjectId(next.projectId ?? null);
         setCustomRenderUrl(next.customRenderUrl);
         setCustomRenderCompat(next.customRenderCompat);
@@ -667,6 +670,22 @@ function WallApp() {
             }
 
             if (layer.type === 'web') {
+                if (layer.url.startsWith('vizzy:') && projectId && wallId) {
+                    return (
+                        <div key={layer.numericId + ':' + iframeGateCycle} {...commonProps}>
+                            <WorkspaceFrame
+                                project={projectId}
+                                commit={workspaceCommit}
+                                wall={wallId}
+                                entry={layer.url.slice(6)}
+                                context={{ col, row, layout: stageLayout }}
+                                ready={() =>
+                                    markIframeReady('web:' + layer.numericId, iframeGateCycle)
+                                }
+                            />
+                        </div>
+                    );
+                }
                 const webScale = layer.scale || 1;
                 const shouldProxy =
                     layer.proxy === true && !!layer.url && /^https?:\/\//i.test(layer.url);
@@ -929,6 +948,17 @@ function WallApp() {
                     />
                 )}
                 {stageContent}
+                {projectId && workspaceCommit && wallId && (
+                    <div className="pointer-events-none absolute inset-0">
+                        <WorkspaceFrame
+                            project={projectId}
+                            commit={workspaceCommit}
+                            wall={wallId}
+                            entry="application/Project"
+                            context={{ col, row, layout: stageLayout }}
+                        />
+                    </div>
+                )}
             </div>
             <div
                 className="pointer-events-none absolute inset-0 z-1000001 bg-black"

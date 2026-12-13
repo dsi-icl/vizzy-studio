@@ -18,6 +18,7 @@ import { KonvaBackgroundLayer } from '~/components/KonvaBackgroundLayer';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
 import { ReadOnlyMediaLayer, ReadOnlyTextLayer } from '~/components/ReadOnlyLayers';
 import { ViewerSlatePreview } from '~/components/ViewerSlatePreview';
+import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { ControllerEngine } from '~/lib/controllerEngine';
 import { useControllerStore } from '~/lib/controllerStore';
 import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
@@ -910,6 +911,11 @@ function Controller() {
         return () => observer.disconnect();
     }, [rows, screenHeight]);
 
+    const codeLayer = slides
+        .find((s) => s.id === activeSlideId)
+        ?.layers.find((l) => l.type === 'web' && l.url.startsWith('vizzy:slide/'));
+    const slideController =
+        codeLayer?.type === 'web' ? codeLayer.url.slice('vizzy:slide/'.length) : null;
     if (!wallId)
         return (
             <div
@@ -1058,6 +1064,17 @@ function Controller() {
                     : 'pt-18 pb-13'
             )}
         >
+            {binding.projectId && binding.commitId && (
+                <div className="h-44 w-full empty:hidden">
+                    <WorkspaceFrame
+                        controller
+                        project={binding.projectId}
+                        commit={binding.commitId}
+                        wall={wallId}
+                        entry={'controller/' + (slideController ?? 'Project')}
+                    />
+                </div>
+            )}
             <ResizablePanelGroup
                 orientation="horizontal"
                 className="h-full min-h-0 w-full overflow-hidden font-sans text-foreground"

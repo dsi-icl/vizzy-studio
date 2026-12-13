@@ -1,0 +1,44 @@
+import { useState } from 'react';
+import { toast } from 'sonner';
+
+import { useEditorStore } from '~/lib/editorStore';
+import { workspace, type Tree } from '~/lib/workspaceClient';
+
+export function WorkspaceInsert({ project }: { project: string }) {
+    const [items, setItems] = useState<Tree['entries']>([]);
+    const add = useEditorStore((s) => s.addWebLayer);
+    return (
+        <select
+            className="max-w-32 rounded border bg-background p-1 text-xs"
+            aria-label="Insert programmable element or slide"
+            value=""
+            onFocus={() => {
+                void workspace<Tree>(project, 'tree')
+                    .then((tree) =>
+                        setItems(
+                            tree.entries.filter((e) => e.kind === 'element' || e.kind === 'slide')
+                        )
+                    )
+                    .catch(() => toast.error('Cannot load project code'));
+            }}
+            onChange={(e) => {
+                const value = e.target.value;
+                if (value === 'code') {
+                    window.open('/quarry/projects/' + project + '/code', '_blank', 'noopener');
+                    return;
+                }
+                if (value) add(value);
+            }}
+        >
+            <option value="" disabled>
+                Insert code
+            </option>
+            {items.map((e) => (
+                <option key={e.path} value={'vizzy:' + e.kind + '/' + e.name}>
+                    {e.name} · {e.kind}
+                </option>
+            ))}
+            <option value="code">Open Code tab…</option>
+        </select>
+    );
+}
