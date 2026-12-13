@@ -14,12 +14,18 @@ import sharp from 'sharp';
 import { createObjectStore, assetReader, assetKey, tileKey } from '../src/lib/assetStorage';
 import { readImageTile } from '../src/lib/serverAssetUtils';
 import { createTileCache } from '../src/lib/tileCache';
+import { visibleTile } from '../src/lib/visibleTile';
 import { run, scenario } from './wall-load';
 import { smokeWorkspace } from './workspace-smoke';
 
 // Resolve version-manager shims so stop() owns the queue process itself.
 const nodePath = execFileSync('node', ['-p', 'process.execPath'], { encoding: 'utf8' }).trim();
 const exe = process.argv[2];
+const warmRounds = Number(process.env.VIZZY_WARM_BURSTS ?? 1);
+assert.ok(
+    Number.isInteger(warmRounds) && warmRounds >= 1 && warmRounds <= 20,
+    'Expected 1–20 warm bursts'
+);
 if (!exe) throw Error('Pass the path to weed');
 const root = await mkdtemp(join(tmpdir(), 'vizzy-weed-'));
 const children: ChildProcess[] = [];
@@ -413,18 +419,44 @@ try {
             const path = origin + '/api/image-tiles/' + id + '/wall/5/';
             async function httpBurst(label: string, other?: string) {
                 const start = performance.now();
-                const elapsed = await Promise.all(
+                const retries = new Map<string, number>();
+                const results = await Promise.allSettled(
                     Array.from({ length: 768 }, async (_, i) => {
                         const y = Math.floor(i / 32);
                         const gatewayPath = other && Math.floor(i / 12) % 2 === 0 ? other : path;
-                        const response = await fetch(gatewayPath + (i % 32) + '/' + y, {
-                            signal: AbortSignal.timeout(30000)
-                        });
+                        const url = gatewayPath + (i % 32) + '/' + y;
+                        const signal = AbortSignal.timeout(30000);
+                        const response =
+                            process.env.VIZZY_TILE_RETRY === '1'
+                                ? await visibleTile(url, signal, (reason) =>
+                                      retries.set(reason, (retries.get(reason) ?? 0) + 1)
+                                  )
+                                : await fetch(url, { signal });
                         assert.equal(response.status, 200);
                         assert.ok(tiles[y % 2].equals(Buffer.from(await response.arrayBuffer())));
                         return Math.round(performance.now() - start);
                     })
                 );
+                if (retries.size)
+                    console.log(label, 'first attempt errors', Object.fromEntries(retries));
+                const failures = results.filter((result) => result.status === 'rejected');
+                if (failures.length) {
+                    const counts = new Map<string, number>();
+                    for (const { reason } of failures) {
+                        const code = String(reason?.code ?? reason?.message ?? reason);
+                        counts.set(code, (counts.get(code) ?? 0) + 1);
+                    }
+                    console.error(label, {
+                        failures: Object.fromEntries(counts),
+                        total: results.length,
+                        clientLimit: process.env.BUN_CONFIG_MAX_HTTP_REQUESTS ?? 'default',
+                        gatewayExit: web.exitCode
+                    });
+                    throw failures[0].reason;
+                }
+                const elapsed = results
+                    .filter((result) => result.status === 'fulfilled')
+                    .map((result) => result.value);
                 elapsed.sort((a, b) => a - b);
                 console.log(label, { p50: elapsed[383], p95: elapsed[729], max: elapsed[767] });
             }
@@ -489,7 +521,7 @@ try {
             assert.ok(tiles[0].equals(Buffer.from(await fallback.arrayBuffer())));
             console.log('Storage fallback after gateway B stopped passed');
             await httpBurst('One gateway after peer loss, 382 cold + 386 warm');
-            await httpBurst('Vizzy HTTP warm');
+            for (let i = 1; i <= warmRounds; i++) await httpBurst('Vizzy HTTP warm ' + i);
             await assets.updateOne({ _id: id }, { $set: { public: false } });
             assert.equal((await fetch(path + '0/0')).status, 404);
             console.log('HTTP suffix range passed and the warm cache respected revoked access');
