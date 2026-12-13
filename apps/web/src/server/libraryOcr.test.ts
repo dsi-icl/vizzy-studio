@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,8 +7,8 @@ import { projectLibraryCollections } from '@repo/db/project-library';
 import { MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
-import { imageFile } from './imageText';
-import { scanImages } from './libraryOcr';
+import { imageFile, ocrLimits, ocrSource, reasonableRaster } from './imageTextPolicy';
+import { indexUploadedImage, scanImages } from './libraryOcr';
 import { matchingIds, staffPage } from './projectLibrary';
 
 test('image reads only accept a local raster filename', () => {
@@ -22,6 +22,27 @@ test('image reads only accept a local raster filename', () => {
     ])
         expect(imageFile(name)).toBe(false);
 });
+test('OCR eligibility is independent of upload and tile thresholds', () => {
+    const normal = { url: 'slide.png', size: ocrLimits.bytes, mimeType: 'image/png' };
+    expect(ocrSource(normal)).toBe(normal.url);
+    for (const excluded of [
+        { size: normal.size + 1 },
+        { hidden: true },
+        { deletedAt: new Date() },
+        { deepZoomJobId: 'pending' },
+        { deepZoom: { status: 'ready' }, previewUrl: 'slide.png' },
+        { mimeType: 'video/mp4' }
+    ]) {
+        expect(ocrSource({ ...normal, ...excluded })).toBeNull();
+    }
+    const image = { format: 'png', width: 4000, height: 3000 };
+    expect(reasonableRaster(image)).toBe(true);
+    expect(reasonableRaster({ ...image, height: 3001 })).toBe(false);
+    expect(reasonableRaster({ ...image, width: 5121, height: 10 })).toBe(false);
+    expect(reasonableRaster({ ...image, pages: 2 })).toBe(false);
+    expect(reasonableRaster({ ...image, format: 'svg' })).toBe(false);
+});
+
 const uri = process.env.LIBRARY_TEST_MONGO;
 test.skipIf(!uri)(
     'embedded OCR finds pixels, honours access, and invalidates changed assets',
@@ -45,6 +66,16 @@ test.skipIf(!uri)(
             )
                 .png()
                 .toFile(join(dir, 'fixture.png'));
+            const { insertedId } = await assets.insertOne({
+                projectId,
+                name: 'Poster',
+                url: 'fixture.png',
+                updatedAt: 1
+            });
+            const processImage = () => indexUploadedImage(db, String(insertedId), dir);
+            expect(await processImage()).toBe('indexed');
+            expect(await processImage()).toBe('cached');
+            expect(await matchingIds(db, filters, actor)).toEqual([]);
             await projects.insertOne({
                 _id: projectId,
                 name: 'Demo',
@@ -71,7 +102,20 @@ test.skipIf(!uri)(
                     ]
                 }
             });
-            await assets.insertOne({ projectId, name: 'Poster', url: 'fixture.png', updatedAt: 1 });
+            expect(await matchingIds(db, filters, actor)).toEqual([id]);
+            expect((await scan()).cached).toBe(1);
+            await assets.updateOne(
+                { _id: insertedId },
+                { $set: { deepZoom: { status: 'ready' }, previewUrl: 'fixture.png' } }
+            );
+            expect(await processImage()).toBe('skipped');
+            expect(await scan()).toMatchObject({ skipped: 1, scanned: 0, failed: 0 });
+            expect(await matchingIds(db, filters, actor)).toEqual([]);
+            await assets.updateOne(
+                { _id: insertedId },
+                { $unset: { deepZoom: '', previewUrl: '' } }
+            );
+            await imageText.deleteOne({ _id: insertedId });
             expect((await scan(other)).scanned).toBe(0);
             expect(await imageText.countDocuments()).toBe(0);
             expect(await scan()).toMatchObject({ scanned: 1, withText: 1, failed: 0 });
@@ -90,6 +134,46 @@ test.skipIf(!uri)(
             await assets.updateOne({ projectId }, { $set: { updatedAt: 1 } });
             await projects.updateOne({ _id: projectId }, { $set: { collaborators: [] } });
             expect(await matchingIds(db, filters, actor)).toEqual([]);
+        } finally {
+            await db.dropDatabase();
+            await client.close();
+            await rm(dir, { recursive: true });
+        }
+    },
+    90000
+);
+
+test.skipIf(!uri)(
+    'automatic OCR skips oversized originals and remembers a blank result',
+    async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'library-limits-'));
+        const client = new MongoClient(uri!);
+        const db = client.db('ocr_test_' + new ObjectId().toHexString());
+        const { assets, imageText } = projectLibraryCollections(db);
+        try {
+            for (const [width, height] of [
+                [5121, 20],
+                [4000, 3001],
+                [64, 64],
+                [200, 200]
+            ] as const) {
+                const url = width + '.png';
+                const path = join(dir, url);
+                await sharp({ create: { width, height, channels: 3, background: 'white' } })
+                    .png()
+                    .toFile(path);
+                if (width === 64) await truncate(path, ocrLimits.bytes + 1);
+                const { insertedId } = await assets.insertOne({ url });
+                const run = () => indexUploadedImage(db, String(insertedId), dir);
+                if (width === 200) {
+                    expect(await run()).toBe('empty');
+                    expect(await run()).toBe('cached');
+                    expect((await imageText.findOne({ _id: insertedId }))?.text).toBeUndefined();
+                } else {
+                    expect(await run()).toBe('skipped');
+                    expect(await imageText.findOne({ _id: insertedId })).toBeNull();
+                }
+            }
         } finally {
             await db.dropDatabase();
             await client.close();

@@ -22,6 +22,7 @@ import { UPLOAD_DIR, TMP_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { validateUploadToken } from '~/lib/uploadTokens';
 import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
 import { dbCol } from '~/server/collections';
+import { ocrSource } from '~/server/imageTextPolicy';
 import {
     buildRateLimitSubjectKey,
     checkRateLimit,
@@ -351,6 +352,16 @@ const tusServer = new Server({
                         public: isPublicAsset,
                         createdBy: userEmail
                     }));
+                // Standard images have a local original and a persisted ID here in
+                // both STRICT_BLOCKING modes. Never join the OCR job to upload success.
+                if (isImage && !tiledAsset && ocrSource(created)) {
+                    void enqueueJob({
+                        type: 'recognize_image_text',
+                        nodeId: LOCAL_NODE_ID,
+                        payload: { assetId: created.id },
+                        maxAttempts: 1
+                    }).catch(() => console.warn('[OCR] Could not queue asset', created.id));
+                }
                 await logAuditSuccess({
                     action: 'UPLOAD_FINALIZED',
                     actorId: userEmail,

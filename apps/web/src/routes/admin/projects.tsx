@@ -225,19 +225,21 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
                                 <option value="images">Image text (OCR)</option>
                                 <option value="notes">Internal notes</option>
                             </select>
-                            <ImageScan
-                                filters={filters}
-                                selected={selected}
-                                all={all}
-                                search={() => {
-                                    set({ ...filters, scope: 'images' });
-                                    document
-                                        .querySelector<HTMLInputElement>(
-                                            '#staff-projects input[type=search]'
-                                        )
-                                        ?.focus();
-                                }}
-                            />
+                            {filters.scope === 'images' && (
+                                <ImageScan
+                                    filters={filters}
+                                    selected={selected}
+                                    all={all}
+                                    search={() => {
+                                        set({ ...filters, scope: 'images' });
+                                        document
+                                            .querySelector<HTMLInputElement>(
+                                                '#staff-projects input[type=search]'
+                                            )
+                                            ?.focus();
+                                    }}
+                                />
+                            )}
                             <ExportProjects
                                 filters={filters}
                                 selected={selected}

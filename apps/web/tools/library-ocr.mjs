@@ -19,7 +19,15 @@ const engine = await createOCREngine({ wasmBinary });
 engine.loadModel(gunzipSync(await readFile(model)));
 parentPort.on('message', ({ width, height, pixels }) => {
     engine.loadImage({ width, height, data: new Uint8ClampedArray(pixels) });
-    const text = engine.getText().replace(/\s+/g, ' ').trim().slice(0, 16000);
+    // Keep useful words only. A blank result is a normal outcome for a photograph.
+    const text = engine
+        .getTextBoxes('word')
+        .filter((word) => word.confidence >= 0.6)
+        .map((word) => word.text)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 16000);
     engine.clearImage();
-    parentPort.postMessage(text);
+    parentPort.postMessage(/[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(text) ? text : '');
 });

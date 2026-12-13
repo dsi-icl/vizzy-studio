@@ -7,6 +7,7 @@ import { computeBlurhash, generateVariants } from '~/lib/serverAssetUtils';
 import { ASSET_DIR, TMP_DIR } from '~/lib/serverVariables';
 import { collections } from '~/server/collections';
 
+import { drainImageTextQueue } from './imageTextWorker';
 import {
     claimNextJob,
     completeJob,
@@ -306,6 +307,10 @@ function startSignalWatcher() {
         if (!('fullDocument' in change)) return;
         const job = change.fullDocument as JobDocument | undefined;
         if (!job) return;
+        if (job.status === 'queued' && job.type === 'recognize_image_text') {
+            void drainImageTextQueue(workerNodeId);
+            return;
+        }
         if (job.status === 'queued') {
             void drainQueue();
         }
@@ -321,12 +326,14 @@ export async function startMediaWorker() {
 
     await ensureJobIndexes();
     startSignalWatcher();
+    void drainImageTextQueue(workerNodeId);
     setInterval(() => {
+        void drainImageTextQueue(workerNodeId);
         void drainQueue();
     }, SWEEP_INTERVAL_MS);
     setInterval(() => {
         void markStalledRunningJobs(STALE_HEARTBEAT_MS, {
-            types: ['process_image_asset', 'process_video_asset']
+            types: ['process_image_asset', 'process_video_asset', 'recognize_image_text']
         });
     }, REAPER_INTERVAL_MS);
 

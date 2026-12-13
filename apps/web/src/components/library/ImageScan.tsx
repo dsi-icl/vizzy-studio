@@ -37,6 +37,7 @@ export function ImageScan({
         stop.current = false;
         let scanned = 0,
             cached = 0,
+            skipped = 0,
             failed = 0,
             withText = 0;
         try {
@@ -68,6 +69,7 @@ export function ImageScan({
                     });
                     scanned += batch.scanned;
                     cached += batch.cached;
+                    skipped += batch.skipped;
                     failed += batch.failed;
                     withText += batch.withText;
                     after = batch.next;
@@ -75,21 +77,21 @@ export function ImageScan({
             }
             setProgress(
                 (stop.current ? 'Stopped. ' : '') +
-                    (scanned + failed + cached
+                    (scanned + failed + cached + skipped
                         ? scanned +
                           ' scanned · ' +
                           withText +
                           ' with new text · ' +
                           cached +
                           ' cached · ' +
+                          skipped +
+                          ' skipped · ' +
                           failed +
                           ' failed'
                         : 'No supported images found.')
             );
             if (failed)
-                setError(
-                    'Some files could not be read. Check their size and availability, then retry.'
-                );
+                setError('Some files could not be read. Check their availability, then retry.');
         } catch (e) {
             setProgress('');
             setError(e instanceof Error ? e.message : 'Could not complete the scan.');
@@ -110,7 +112,7 @@ export function ImageScan({
                 }}
             >
                 <ScanIcon />
-                Scan images
+                Scan existing images
             </Button>
             <Dialog
                 open={open}
@@ -119,7 +121,7 @@ export function ImageScan({
                 }}
             >
                 <DialogContent className="w-[min(94vw,450px)] space-y-4 p-6 text-sm">
-                    <DialogTitle>Find text in images</DialogTitle>
+                    <DialogTitle>Scan existing images</DialogTitle>
                     <p>
                         {all
                             ? 'Scan all matching projects.'
@@ -130,8 +132,9 @@ export function ImageScan({
                         included.
                     </p>
                     <p className="text-muted-foreground">
-                        English OCR runs on this server. Uploaded images stay local. Scans reuse
-                        existing results for unchanged files.
+                        New images are scanned automatically. Use this for earlier uploads or missed
+                        scans. Large and tiled images are skipped. Images without clear text are
+                        fine.
                     </p>
                     {progress && (
                         <output className="block rounded-lg border bg-muted/40 p-3">

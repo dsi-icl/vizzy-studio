@@ -2,7 +2,7 @@ import { projectLibraryCollections } from '@repo/db/project-library';
 import { ObjectId, type AnyBulkWriteOperation, type Db, type Document } from 'mongodb';
 
 import type { StaffFilters, SearchHit } from '../lib/projectLibrary';
-
+import { ocrSource } from './imageTextPolicy';
 export type Actor = { email: string; role?: string | null };
 export const literal = (term: string) =>
     new RegExp(term.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&'), 'i');
@@ -278,6 +278,9 @@ export async function contentMatches(db: Db, actor: Actor, f: StaffFilters) {
             projection: {
                 url: 1,
                 previewUrl: 1,
+                deepZoom: 1,
+                deepZoomJobId: 1,
+                mimeType: 1,
                 name: 1,
                 projectId: 1,
                 public: 1,
@@ -289,7 +292,7 @@ export async function contentMatches(db: Db, actor: Actor, f: StaffFilters) {
     );
     for await (const a of assets) {
         const row = byId.get(String(a._id));
-        const ocr = row?.stamp === assetStamp(a);
+        const ocr = !!row && !!ocrSource(a) && row.stamp === assetStamp(a);
         if (!ocr && (imagesOnly || !term.test(a.name))) continue;
         for (const key of [mediaKey(a.url), mediaKey(a.previewUrl)])
             if (key)

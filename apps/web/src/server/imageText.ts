@@ -5,11 +5,7 @@ import { Worker } from 'node:worker_threads';
 
 import sharp from 'sharp';
 
-export function imageFile(name: unknown): name is string {
-    return (
-        typeof name === 'string' && /^[a-z0-9_-][\w.-]*\.(?:png|jpe?g|webp|tiff?|avif)$/i.test(name)
-    );
-}
+import { imageFile, ocrLimits, reasonableRaster } from './imageTextPolicy';
 
 // Boot one local WASM worker per batch and release its model and heap afterwards.
 // Nitro puts the standalone worker beside its server entry point.
@@ -25,9 +21,21 @@ function ocrWorker() {
 }
 
 async function recognize(getWorker: () => Worker, filename: string) {
-    const { data, info } = await sharp(filename, { limitInputPixels: 40000000 })
+    // Header probe only. Reject over-limit or animated originals before decoding pixels.
+    const input = sharp(filename, { limitInputPixels: ocrLimits.pixels });
+    const metadata = await input.metadata().catch((err: unknown) => {
+        if (err instanceof Error && err.message.includes('exceeds pixel limit')) return null;
+        throw err;
+    });
+    if (!metadata || !reasonableRaster(metadata)) return null;
+    const { data, info } = await input
         .rotate()
-        .resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
+        .resize({
+            width: ocrLimits.outputEdge,
+            height: ocrLimits.outputEdge,
+            fit: 'inside',
+            withoutEnlargement: true
+        })
         .flatten({ background: 'white' })
         .toColourspace('srgb')
         .ensureAlpha()
@@ -54,21 +62,25 @@ async function recognize(getWorker: () => Worker, filename: string) {
     });
 }
 
-let busy = false;
+// Serialise manual batches and automatic reads without letting an upload wait on OCR.
+let available = Promise.resolve();
 export async function withImageReader<T>(
     directory: string,
-    task: (read: (file: string) => Promise<string>) => Promise<T>
+    task: (read: (file: string) => Promise<string | null>) => Promise<T>
 ) {
-    if (busy) throw new Error('Another image scan is in progress. Try again shortly.');
-    busy = true;
+    const turn = available;
+    let release!: () => void;
+    available = new Promise<void>((resolveTurn) => {
+        release = resolveTurn;
+    });
+    await turn;
     let worker: Worker | undefined;
     try {
         return await task(async (file) => {
             if (!imageFile(file)) throw new Error('Unsupported image');
             const path = join(directory, file);
             const info = await lstat(path);
-            if (!info.isFile() || info.size > 32 * 1024 * 1024)
-                throw new Error('Image unavailable or oversized');
+            if (!info.isFile() || info.size > ocrLimits.bytes) return null;
             try {
                 return await recognize(() => (worker ??= ocrWorker()), path);
             } catch (error) {
@@ -78,7 +90,10 @@ export async function withImageReader<T>(
             }
         });
     } finally {
-        busy = false;
-        await worker?.terminate();
+        try {
+            await worker?.terminate();
+        } finally {
+            release();
+        }
     }
 }
