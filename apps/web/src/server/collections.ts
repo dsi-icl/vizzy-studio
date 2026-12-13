@@ -7,6 +7,8 @@ import { JobDocument } from '~/lib/jobs/types';
 import type { PortalGrant } from '~/lib/portalTokens';
 import type { Member, WallMonitor } from '~/server/cluster/registry';
 
+import type { Release, Run } from './workspace/runs';
+import type { Access, Head, Stored } from './workspace/store';
 // ── Typed collection layer ────────────────────────────────────────────────────
 
 export const dbCol = createCollections(db);
@@ -17,6 +19,13 @@ export const dbCol = createCollections(db);
 
 export const collections = {
     portalGrants: db.collection<PortalGrant>('vizzyPortalGrants'),
+    workspace: {
+        releases: db.collection<Release>('workspaceReleases'),
+        runs: db.collection<Run>('workspaceRuns'),
+        heads: db.collection<Head>('workspaceHeads'),
+        objects: db.collection<Stored>('workspaceObjects'),
+        access: db.collection<Access>('workspaceAccess')
+    },
     cluster: {
         members: db.collection<Member>('vizzyClusterMembers'),
         monitors: db.collection<WallMonitor>('vizzyWallMonitors')

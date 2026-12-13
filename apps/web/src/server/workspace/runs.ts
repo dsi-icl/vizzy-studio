@@ -1,0 +1,228 @@
+import { randomUUID } from 'node:crypto';
+
+import type { Collection } from 'mongodb';
+
+import type { Bundle } from './build';
+import { hasRuntimeCapacity, isolate } from './isolate';
+import type { Repository } from './store';
+
+export type Release = {
+    _id: string;
+    project: string;
+    source: string;
+    configVersion?: number;
+    artifact: string;
+    stage: string;
+    approvedBy: string;
+    created: Date;
+    tasks: string[];
+    backend: boolean;
+};
+export type Run = {
+    _id: string;
+    owner: string;
+    attempt: string;
+    until: Date;
+    due: Date;
+    commands?: string[];
+    state?: string;
+    updated?: Date;
+    error?: boolean;
+};
+const majority = { writeConcern: { w: 'majority' as const } };
+export async function claim(runs: Collection<Run>, id: string, owner: string, previous?: string) {
+    const attempt = randomUUID();
+    try {
+        const claimed = await runs.findOneAndUpdate(
+            { _id: id },
+            [
+                {
+                    $replaceWith: {
+                        $cond: [
+                            {
+                                $and: [
+                                    { $lte: [{ $ifNull: ['$due', new Date(0)] }, '$$NOW'] },
+                                    {
+                                        $or: [
+                                            {
+                                                $lte: [
+                                                    { $ifNull: ['$until', new Date(0)] },
+                                                    '$$NOW'
+                                                ]
+                                            },
+                                            {
+                                                $and: [
+                                                    { $eq: ['$owner', owner] },
+                                                    { $eq: ['$attempt', previous ?? ''] }
+                                                ]
+                                            }
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                $mergeObjects: [
+                                    '$$ROOT',
+                                    { owner, attempt, until: { $add: ['$$NOW', 15000] } }
+                                ]
+                            },
+                            '$$ROOT'
+                        ]
+                    }
+                }
+            ],
+            { upsert: true, returnDocument: 'after', ...majority }
+        );
+        return claimed?.attempt === attempt ? claimed : null;
+    } catch (e) {
+        if ((e as { code: number }).code === 11000) return null;
+        throw e;
+    }
+}
+export async function checkpoint(
+    runs: Collection<Run>,
+    run: Run,
+    state: unknown,
+    delay: number,
+    error = false
+) {
+    const result = await runs.updateOne(
+        {
+            _id: run._id,
+            owner: run.owner,
+            attempt: run.attempt,
+            $expr: { $gt: ['$until', '$$NOW'] }
+        },
+        [
+            {
+                $set: {
+                    state: { $literal: JSON.stringify(state) },
+                    due: { $add: ['$$NOW', delay] },
+                    until: '$$NOW',
+                    updated: '$$NOW',
+                    error
+                }
+            }
+        ],
+        majority
+    );
+    return !!result.matchedCount;
+}
+// Reuse immutable builds across the wall's requests and backend ticks.
+const cached = new Map<string, { bytes: number; value: Bundle }>();
+let total = 0;
+const pending = new Map<string, Promise<Bundle>>();
+export async function readBundle(repo: Repository, hash: string): Promise<Bundle> {
+    const key = repo.id + '/' + hash;
+    const hit = cached.get(key);
+    if (hit) return hit.value;
+    const active = pending.get(key);
+    if (active) return active;
+    const job = repo
+        .read(hash)
+        .then((bytes) => {
+            const value = JSON.parse(bytes.toString()) as Bundle;
+            while (cached.size && (total + bytes.length > 32 * 1024 * 1024 || cached.size >= 64)) {
+                const first = cached.keys().next().value!;
+                total -= cached.get(first)!.bytes;
+                cached.delete(first);
+            }
+            cached.set(key, { bytes: bytes.length, value });
+            total += bytes.length;
+            return value;
+        })
+        .finally(() => pending.delete(key));
+    pending.set(key, job);
+    return job;
+}
+export function scheduler(runs: Collection<Run>, owner: string) {
+    const live = new Map<string, { vm: Awaited<ReturnType<typeof isolate>>; attempt: string }>();
+    function stop(id: string) {
+        live.get(id)?.vm.close();
+        live.delete(id);
+    }
+    async function step(
+        repo: Repository,
+        release: Release,
+        kind: 'task' | 'backend',
+        key: string,
+        slide?: string
+    ) {
+        const id = release._id + ':' + kind + ':' + key;
+        if (!live.has(id) && !hasRuntimeCapacity()) return;
+        const run = await claim(runs, id, owner, live.get(id)?.attempt);
+        if (!run) {
+            stop(id);
+            return;
+        }
+        const state = run.state ? JSON.parse(run.state) : undefined;
+        try {
+            const bundle = await readBundle(repo, release.artifact);
+            const program = bundle.programs.find(
+                (p) => p.kind === kind && (kind === 'backend' || p.name === key)
+            );
+            if (!program) throw Error('Missing entry');
+            if (kind === 'task') {
+                const vm = await isolate(program.code);
+                try {
+                    const output = await vm.invoke({ task: key, run: id }, state);
+                    const pending =
+                        output && typeof output === 'object' && 'continueWith' in output;
+                    await checkpoint(
+                        runs,
+                        run,
+                        pending ? output.continueWith : output,
+                        pending ? 1000 : bundle.schedules[key] * 1000
+                    );
+                } finally {
+                    vm.close();
+                }
+            } else {
+                let session = live.get(id);
+                if (!session) {
+                    if (live.size >= 12) throw Error('Local runtime capacity reached');
+                    session = { vm: await isolate(program.code), attempt: run.attempt };
+                    live.set(id, session);
+                }
+                const commands = run.commands ?? [];
+                const next = await session.vm.invoke(state ?? {}, {
+                    type: session.attempt === run.attempt ? 'start' : 'tick',
+                    commands: commands.map((value) => JSON.parse(value)),
+                    wall: key,
+                    slide
+                });
+                // Retain ownership across ticks. Other gateways can take over after expiry.
+                const saved = await runs.updateOne(
+                    { _id: id, attempt: run.attempt, owner, $expr: { $gt: ['$until', '$$NOW'] } },
+                    [
+                        {
+                            $set: {
+                                state: { $literal: JSON.stringify(next) },
+                                // Remove only the prefix read under this claim. Concurrent appends survive.
+                                commands: {
+                                    $slice: [{ $ifNull: ['$commands', []] }, commands.length, 32]
+                                },
+                                error: false,
+                                updated: '$$NOW',
+                                until: { $add: ['$$NOW', 10000] },
+                                due: '$$NOW'
+                            }
+                        }
+                    ],
+                    majority
+                );
+                if (!saved.matchedCount) stop(id);
+                else session.attempt = run.attempt;
+            }
+        } catch {
+            stop(id);
+            await checkpoint(runs, run, state ?? null, 30000, true);
+        }
+    }
+    return {
+        step,
+        prune(ids: Set<string>) {
+            for (const id of live.keys()) if (!ids.has(id)) stop(id);
+        }
+    };
+}

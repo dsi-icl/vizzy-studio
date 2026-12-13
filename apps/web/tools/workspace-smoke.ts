@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { MongoClient, ObjectId } from 'mongodb';
+import * as Y from 'yjs';
+
+import type { ObjectStore } from '../src/lib/assetStorage';
+import { editFile, document, merge } from '../src/server/workspace/drafts';
+import { commitFiles, gitHttp, history } from '../src/server/workspace/git';
+import { executionAvailable } from '../src/server/workspace/isolate';
+import { scheduler, claim, checkpoint, type Release, type Run } from '../src/server/workspace/runs';
+import { repository, type WorkspaceDB } from '../src/server/workspace/store';
+
+export async function smokeWorkspace(store: ObjectStore | null = null) {
+    const uri = process.env.VIZZY_TEST_MONGO;
+    if (!uri) throw Error('Missing test replica set');
+    const client = await MongoClient.connect(uri);
+    const test = client.db('vizzy_test_' + randomUUID().replaceAll('-', ''));
+    const db: WorkspaceDB = {
+        heads: test.collection('heads'),
+        objects: test.collection('objects'),
+        access: test.collection('access')
+    };
+    const project = new ObjectId().toString();
+    const a = repository(db, store, project),
+        b = repository(db, store, project);
+    const dir = await mkdtemp(join(tmpdir(), 'workspace-smoke-'));
+    const server = Bun.serve({
+        port: 0,
+        hostname: '127.0.0.1',
+        async fetch(req) {
+            try {
+                return await gitHttp(b, await b.head(), req, new URL(req.url).pathname.slice(1));
+            } catch (err) {
+                console.error(err);
+                return new Response(null, { status: 409 });
+            }
+        }
+    });
+    async function git(...args: string[]) {
+        const p = Bun.spawn(
+            [
+                'git',
+                '-c',
+                'commit.gpgSign=false',
+                '-c',
+                'user.name=Test',
+                '-c',
+                'user.email=test@localhost',
+                '-c',
+                'credential.helper=',
+                ...args
+            ],
+            {
+                cwd: dir,
+                env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+                stdout: 'pipe',
+                stderr: 'pipe'
+            }
+        );
+        const stderr = await new Response(p.stderr).text();
+        assert.equal(await p.exited, 0, stderr);
+        return new Response(p.stdout).text();
+    }
+    try {
+        const empty = await a.head();
+        const attempts = await Promise.allSettled(
+            [a, b].map((repo) => editFile(repo, empty, 'demo.ts', 'hello'))
+        );
+        assert.equal(attempts.filter((x) => x.status === 'fulfilled').length, 1);
+        let head = await a.head();
+        const docs = await Promise.all([a, b].map((repo) => document(repo, head, 'demo.ts')));
+        for (const [i, doc] of docs.entries()) {
+            doc.clientID = i + 1;
+            doc.getText('source').insert(5, String(i));
+            head = await merge(
+                a,
+                head,
+                'demo.ts',
+                Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64')
+            );
+        }
+        const saved = await commitFiles(b, head, 'First save');
+        await git('clone', server.url.href, '.');
+        assert.equal((await git('rev-parse', 'HEAD')).trim(), saved.commit);
+        assert.equal(await readFile(join(dir, 'demo.ts'), 'utf8'), 'hello01');
+        await writeFile(join(dir, 'demo.ts'), 'git change');
+        await git('commit', '-am', 'Remote change');
+        await git('push', 'origin', 'main');
+        const pushed = await a.head();
+        assert.equal((await a.source(pushed.files)).get('demo.ts'), 'git change');
+        const changed = await editFile(a, pushed, 'demo.ts', 'studio change');
+        await commitFiles(a, changed, 'Studio edit');
+        await git('pull', '--ff-only');
+        assert.equal(await readFile(join(dir, 'demo.ts'), 'utf8'), 'studio change');
+        assert.equal((await history(b, await b.head())).length, 3);
+        const runs = test.collection<Run>('runs');
+        const owner = await claim(runs, 'task', 'a');
+        assert.ok(owner);
+        assert.equal(await claim(runs, 'task', 'b'), null);
+        await runs.updateOne({ _id: 'task' }, { $set: { until: new Date(0) } });
+        const successor = await claim(runs, 'task', 'b');
+        assert.ok(successor);
+        assert.ok(!(await checkpoint(runs, owner, 1, 0)));
+        assert.ok(await checkpoint(runs, successor, 2, 0));
+        if (!(await executionAvailable())) {
+            console.log(
+                'Git and lease checks passed. Isolated execution unavailable on this host.'
+            );
+            return;
+        }
+        const artifact = await a.put(
+            Buffer.from(
+                JSON.stringify({
+                    programs: [
+                        {
+                            kind: 'backend',
+                            code: 'globalThis.invoke=(state,event)=>({ticks:(state.ticks||0)+1,type:event.type})'
+                        }
+                    ]
+                })
+            )
+        );
+        const release: Release = {
+            _id: 'release',
+            project,
+            artifact,
+            source: saved.commit,
+            stage: 'stage',
+            tasks: [],
+            backend: true,
+            approvedBy: 'test',
+            created: new Date()
+        };
+        const one = scheduler(runs, 'one'),
+            two = scheduler(runs, 'two');
+        await Promise.all([
+            one.step(a, release, 'backend', 'wall'),
+            two.step(b, release, 'backend', 'wall')
+        ]);
+        const key = 'release:backend:wall';
+        const current = await runs.findOne({ _id: key });
+        assert.equal(JSON.parse(current!.state!).ticks, 1);
+        const [first, other] = current!.owner === 'one' ? [one, two] : [two, one];
+        await first.step(a, release, 'backend', 'wall');
+        assert.equal(JSON.parse((await runs.findOne({ _id: key }))!.state!).type, 'tick');
+        await runs.updateOne({ _id: key }, { $set: { until: new Date(0) } });
+        await other.step(b, release, 'backend', 'wall');
+        assert.deepEqual(JSON.parse((await runs.findOne({ _id: key }))!.state!), {
+            ticks: 3,
+            type: 'start'
+        });
+        first.prune(new Set());
+        other.prune(new Set());
+        console.log('Task fencing and persistent backend takeover passed');
+        console.log(
+            'Workspace concurrent creation, Yjs edits and Git clone/push/pull passed',
+            store ? 'S3' : 'Mongo'
+        );
+    } finally {
+        server.stop(true);
+        await test.dropDatabase();
+        await client.close();
+        await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+    }
+}
+if (import.meta.main) await smokeWorkspace();

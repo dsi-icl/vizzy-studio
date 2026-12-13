@@ -1,0 +1,151 @@
+import type { AuthContext } from '@repo/db/documents';
+
+import { collections, dbCol } from '~/server/collections';
+import { actorFromAuthContext, canEditProject, canPublishProject } from '~/server/projectAuthz';
+
+import { buildRevision } from './build';
+import { limitedBody } from './git';
+import { invoke } from './isolate';
+import { readBundle, type Release } from './runs';
+import { settings } from './settings';
+import { WorkspaceError, type Head, type Repository } from './store';
+
+const forbidden = () => new WorkspaceError('Program unavailable', 403);
+export async function pin(
+    repo: Repository,
+    head: Head,
+    auth: AuthContext,
+    commit: string,
+    artifact?: string
+) {
+    const actor = actorFromAuthContext(auth);
+    if (!actor || !canPublishProject(actor) || !/^[a-f0-9]{24}$/.test(commit)) throw forbidden();
+    const content = await dbCol.commits.findById(commit);
+    if (!content || content.projectId !== repo.id || content.isMutableHead || content.isAutoSave)
+        throw new WorkspaceError('Select a saved, immutable stage revision');
+    const project = await dbCol.projects.findById(repo.id);
+    if (
+        !project ||
+        project.stages.some((s) => s.publishedCommitId === commit) ||
+        (await dbCol.walls.count({ boundCommitId: commit }))
+    )
+        throw new WorkspaceError('Choose an unpublished, inactive stage revision', 409);
+    const config = await settings(repo.id);
+    const built = await buildRevision(repo, head, config);
+    if (!artifact || built.hash !== artifact)
+        throw new WorkspaceError('Build changed. Preview again before pinning.', 409);
+    const release: Release = {
+        _id: commit,
+        project: repo.id,
+        stage: content.stageId,
+        source: built.commit,
+        configVersion: config.version,
+        artifact: built.hash,
+        approvedBy: actor.email,
+        created: new Date(),
+        tasks: Object.keys(built.schedules),
+        backend: built.programs.some((p) => p.kind === 'backend')
+    };
+    try {
+        await collections.workspace.releases.insertOne(release, {
+            writeConcern: { w: 'majority' }
+        });
+    } catch (e) {
+        if ((e as { code: number }).code === 11000)
+            throw new WorkspaceError(
+                'Stage revision already pinned. Save a new stage revision to change code.',
+                409
+            );
+        throw e;
+    }
+    return release;
+}
+
+export async function program(
+    repo: Repository,
+    request: Request,
+    auth: AuthContext,
+    call: boolean
+) {
+    const query = new URL(request.url).searchParams;
+    const wall = query.get('wall') ?? '';
+    const commit = query.get('commit') ?? '';
+    const entry = query.get('entry');
+    const preview = query.get('preview');
+    const actor = actorFromAuthContext(auth);
+    let hash = '';
+    const db = collections.workspace;
+    if (preview) {
+        if (!actor || !(await canEditProject(actor, repo.id)) || !/^[a-f0-9]{64}$/.test(preview))
+            throw forbidden();
+        hash = preview;
+    } else {
+        if (
+            !wall ||
+            !commit ||
+            !(
+                (auth.device?.wallId === wall && auth.device.kind !== 'gallery') ||
+                auth.portal?.wallId === wall ||
+                (actor && (await canEditProject(actor, repo.id)))
+            )
+        )
+            throw forbidden();
+        const bound = await dbCol.walls.findByWallId(wall);
+        if (
+            !bound ||
+            bound.boundProjectId !== repo.id ||
+            bound.boundCommitId !== commit ||
+            !['gallery', 'signage'].includes(bound.boundSource ?? '')
+        )
+            throw forbidden();
+        const release = await db.releases.findOne({ _id: commit, project: repo.id });
+        if (!release) return { code: null };
+        hash = release.artifact;
+    }
+    const bundle = await readBundle(repo, hash);
+    if (!Array.isArray(bundle.programs)) throw forbidden();
+    const screen =
+        bundle.programs.find(
+            (p) =>
+                p.kind + '/' + p.name === entry &&
+                ['element', 'application', 'controller', 'slide'].includes(p.kind)
+        ) ??
+        (entry?.startsWith('controller/')
+            ? bundle.programs.find((p) => p.kind === 'controller' && p.name === 'Project')
+            : undefined);
+    if (!call) return { code: screen?.code ?? null };
+    if (!screen) throw forbidden();
+    const { name, input } = JSON.parse((await limitedBody(request, 65536)).toString());
+    if (name === '#dispatch') {
+        if (preview || !bundle.programs.some((p) => p.kind === 'backend'))
+            throw new WorkspaceError('Launch a backend to send commands', 409);
+        const event = JSON.stringify({ entry, input });
+        if (event.length > 4096) throw new WorkspaceError('Command too large', 413);
+        const queued = await db.runs.updateOne(
+            {
+                _id: commit + ':backend:' + wall,
+                'commands.31': { $exists: false },
+                $expr: { $gt: ['$until', '$$NOW'] }
+            },
+            { $push: { commands: event } },
+            { writeConcern: { w: 'majority' } }
+        );
+        if (!queued.matchedCount) throw new WorkspaceError('Backend busy or starting', 503);
+        return { result: { queued: true } };
+    }
+    const fn = bundle.programs.find((p) => p.kind === 'function' && p.name === name);
+    if (!fn) throw new WorkspaceError('Unknown function', 404);
+    const state = preview ? null : await db.runs.findOne({ _id: commit + ':backend:' + wall });
+    const tasks: Record<string, unknown> = {};
+    if (!preview) {
+        const names = Object.keys(bundle.schedules);
+        const prefix = commit + ':task:';
+        if (names.length)
+            for (const task of await db.runs
+                .find({ _id: { $in: names.map((n) => prefix + n) } })
+                .toArray()) {
+                tasks[task._id.slice(prefix.length)] = JSON.parse(task.state ?? 'null');
+            }
+    }
+    return { result: await invoke(fn.code, input, JSON.parse(state?.state ?? 'null'), tasks) };
+}

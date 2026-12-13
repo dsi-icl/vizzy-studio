@@ -1,0 +1,233 @@
+import { spawn } from 'node:child_process';
+import { createConnection } from 'node:net';
+
+import {
+    exchangeChannel,
+    hello,
+    idleMs,
+    maxPacket,
+    readStatus,
+    type GuestRequest
+} from '../../../../../packages/runtime-protocol';
+import { guest } from '../../../../../packages/runtime-protocol/guest';
+import { WorkspaceError } from './store';
+
+// Only fixed host code is passed on argv. No workspace bytes are sent until
+// the limited scope, mount namespace and guest process have all started.
+const verifyScope = String.raw`
+set -eu
+IFS=: read -r hierarchy controllers scope < /proc/self/cgroup
+test "$hierarchy" = 0
+cd "/sys/fs/cgroup$scope"
+test "$(cat memory.max)" -le 268435456
+test "$(cat pids.max)" -le 48
+read -r quota period < cpu.max
+test "$quota" -le "$period"
+cd /
+exec "$@"
+`;
+const unavailable = () =>
+    new WorkspaceError('Isolated Bun execution unavailable on this gateway', 503);
+function command() {
+    if (
+        process.platform !== 'linux' ||
+        typeof Bun === 'undefined' ||
+        !['x64', 'arm64'].includes(process.arch) ||
+        !process.getuid?.()
+    )
+        throw unavailable();
+    const arm = process.arch === 'arm64';
+    const loader = arm ? '/lib/ld-linux-aarch64.so.1' : '/lib64/ld-linux-x86-64.so.2';
+    const dir = arm ? '/lib/aarch64-linux-gnu/' : '/lib/x86_64-linux-gnu/';
+    const libs = [
+        loader,
+        ...['libc.so.6', 'libpthread.so.0', 'libdl.so.2', 'libm.so.6'].map((name) => dir + name)
+    ];
+    return [
+        '--user',
+        '--scope',
+        '--quiet',
+        '-p',
+        'MemoryMax=256M',
+        '-p',
+        'MemorySwapMax=0',
+        '-p',
+        'TasksMax=48',
+        '-p',
+        'CPUQuota=100%',
+        '/bin/sh',
+        '-c',
+        verifyScope,
+        'verify-scope',
+        '/usr/bin/bwrap',
+        '--unshare-all',
+        '--unshare-user',
+        '--disable-userns',
+        '--clearenv',
+        '--new-session',
+        '--die-with-parent',
+        '--cap-drop',
+        'ALL',
+        '--ro-bind',
+        process.execPath,
+        '/bun',
+        ...libs.flatMap((path) => ['--ro-bind', path, path]),
+        '--proc',
+        '/proc',
+        '--remount-ro',
+        '/proc',
+        '--dev-bind',
+        '/dev/null',
+        '/dev/null',
+        '--dev-bind',
+        '/dev/urandom',
+        '/dev/urandom',
+        '--size',
+        '8388608',
+        '--tmpfs',
+        '/tmp',
+        '--chdir',
+        '/tmp',
+        '--remount-ro',
+        '/',
+        '--setenv',
+        'HOME',
+        '/tmp',
+        '--setenv',
+        'TMPDIR',
+        '/tmp',
+        '/bun',
+        '--no-env-file',
+        '--no-macros',
+        '-e',
+        guest
+    ];
+}
+
+let running = 0;
+let supervisor: { path: string; capacity: number } | undefined;
+export function hasRuntimeCapacity() {
+    return (
+        running <
+        (supervisor && supervisor.path === process.env.VIZZY_SUPERVISOR_SOCKET
+            ? supervisor.capacity
+            : 16)
+    );
+}
+async function start(maxOutput = 256000) {
+    if (!hasRuntimeCapacity()) throw new WorkspaceError('Local runtime capacity reached', 503);
+    const socket = process.env.VIZZY_SUPERVISOR_SOCKET;
+    const remote = socket ? createConnection(socket) : null;
+    const child = remote
+        ? null
+        : spawn('/usr/bin/systemd-run', command(), {
+              cwd: '/',
+              env: { PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: '/run/user/' + process.getuid!() },
+              stdio: ['pipe', 'pipe', 'ignore']
+          });
+    running++;
+    let timer: ReturnType<typeof setTimeout>;
+    const channel = exchangeChannel(
+        remote ?? child!.stdout,
+        remote ?? child!.stdin,
+        () => {
+            running--;
+            clearTimeout(timer);
+            remote?.destroy();
+            child?.stdin.destroy();
+            child?.stdout.destroy();
+            if (child?.pid) child.kill('SIGKILL');
+        },
+        maxOutput
+    );
+    child?.once('close', () => channel.close()).on('error', () => channel.close());
+    async function exchange(packet?: string, timeout?: number) {
+        clearTimeout(timer);
+        try {
+            const response = await channel.exchange(packet, timeout);
+            timer = setTimeout(() => channel.close(), idleMs);
+            return response;
+        } catch (error) {
+            channel.close();
+            if (error instanceof Error && error.message === 'Runtime deadline exceeded')
+                throw new WorkspaceError('Guest exceeded execution budget', 504);
+            throw unavailable();
+        }
+    }
+    if ((await exchange(remote ? hello : undefined, remote ? 20000 : 5000)) !== 'ready') {
+        channel.close();
+        throw unavailable();
+    }
+    return { exchange, close: () => channel.close() };
+}
+
+export async function executionAvailable() {
+    try {
+        // A full pool must still allow the scheduler to renew its existing leases.
+        const path = process.env.VIZZY_SUPERVISOR_SOCKET;
+        if (path) {
+            const socket = createConnection(path);
+            const client = exchangeChannel(socket, socket, () => socket.destroy(), 1024);
+            try {
+                const status = readStatus(await client.exchange(hello + '/status', 2000));
+                supervisor = { path, capacity: status.capacity };
+                if (status.warm || status.active) return true;
+            } finally {
+                client.close();
+            }
+        }
+        const child = await start();
+        child.close();
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+async function launch(code: string, compiler: boolean) {
+    const child = await start(compiler ? maxPacket : 256000);
+    try {
+        if ((await child.exchange(JSON.stringify({ code } satisfies GuestRequest))) !== 'loaded')
+            throw new WorkspaceError('Guest failed to start', 422);
+    } catch (e) {
+        child.close();
+        throw e;
+    }
+    return {
+        async invoke(...args: unknown[]): Promise<unknown> {
+            const packet = JSON.stringify({ args } satisfies GuestRequest);
+            if (packet.length > (compiler ? maxPacket : 256000))
+                throw new WorkspaceError('Guest input too large', 413);
+            const response = await child.exchange(packet);
+            try {
+                const message = JSON.parse(response);
+                if (!Object.hasOwn(message, 'result') || (!compiler && response.length > 64012))
+                    throw Error();
+                return message.result;
+            } catch {
+                child.close();
+                throw new WorkspaceError('Guest failed or returned an invalid result', 422);
+            }
+        },
+        close: child.close
+    };
+}
+export function isolate(code: string) {
+    return launch(code, false);
+}
+export async function compileGuest(compiler: string, input: unknown) {
+    const sandbox = await launch(compiler, true);
+    try {
+        return await sandbox.invoke(input);
+    } finally {
+        sandbox.close();
+    }
+}
+export async function invoke(code: string, ...args: unknown[]) {
+    const sandbox = await isolate(code);
+    try {
+        return await sandbox.invoke(...args);
+    } finally {
+        sandbox.close();
+    }
+}

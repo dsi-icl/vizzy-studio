@@ -12,6 +12,7 @@ import { UPLOAD_DIR, TMP_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { getBootstrapStatus } from '~/server/bootstrap';
 import { startGatewayCluster } from '~/server/cluster';
 import { startSignageRunner } from '~/server/signageRunner';
+import { startWorkspaceRuntime } from '~/server/workspace/runtime';
 
 const bootIssues: string[] = [...bootHealth.issues];
 try {
@@ -183,6 +184,7 @@ async function runStartupChecksOnce(): Promise<void> {
             startGatewayCluster();
             await startMediaWorker();
             startSignageRunner();
+            startWorkspaceRuntime();
         })();
     }
     await startupChecksPromise;

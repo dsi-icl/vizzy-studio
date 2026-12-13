@@ -1,0 +1,155 @@
+import { randomBytes } from 'node:crypto';
+
+import type { AuthContext } from '@repo/db/documents';
+import * as Y from 'yjs';
+
+import { objectStore } from '~/lib/assetStorage';
+import { discover, workspaceSettings } from '~/lib/workspace';
+import { z } from '~/lib/zod';
+import { collections, dbCol } from '~/server/collections';
+import { actorFromAuthContext, canEditProject } from '~/server/projectAuthz';
+
+import { buildRevision } from './build';
+import { document, editFile, merge } from './drafts';
+import { commitFiles, gitHttp, history, limitedBody } from './git';
+import { program, pin } from './program';
+import { openWorkspace, settings, updateSettings } from './settings';
+import { repository, WorkspaceError, conflict, digest, type Head } from './store';
+
+const json = (value: unknown, status = 200) =>
+    Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
+export function summary(head: Head) {
+    const files = head.files
+        .map((f) => ({ path: f.path, hash: f.hash, size: f.size }))
+        .sort((a, b) => a.path.localeCompare(b.path));
+    return {
+        version: head.version,
+        commit: head.commit,
+        dirty: head.dirty,
+        files,
+        entries: discover(files.map((f) => f.path))
+    };
+}
+export async function workspaceRequest(
+    request: Request,
+    context: unknown,
+    id: string,
+    path: string
+) {
+    try {
+        const repo = repository(collections.workspace, objectStore(), id);
+        const project = await dbCol.projects.findById(id);
+        if (!project || project.deletedAt) return json({ error: 'Project unavailable' }, 404);
+        const auth = (context as { authContext?: AuthContext })?.authContext ?? {};
+        const method = request.method;
+        const tokens = collections.workspace.access;
+        if (path.startsWith('git/')) {
+            const basic = request.headers.get('authorization')?.match(/^Basic (.+)$/i);
+            const token = basic ? Buffer.from(basic[1], 'base64').toString().split(':')[1] : '';
+            const grant =
+                token &&
+                (await tokens.findOne({
+                    _id: digest(token),
+                    project: id,
+                    expires: { $gt: new Date() }
+                }));
+            const user = grant && (await collections.users.findOne({ email: grant.email }));
+            if (
+                !user ||
+                user.banned ||
+                !(await canEditProject({ email: user.email, role: user.role ?? undefined }, id))
+            )
+                return new Response(null, {
+                    status: 401,
+                    headers: { 'WWW-Authenticate': 'Basic realm="Vizzy workspace"' }
+                });
+            return await gitHttp(repo, await openWorkspace(repo), request, path.slice(4));
+        }
+        const actor = actorFromAuthContext(auth);
+        if (method !== 'GET' && request.headers.get('x-vizzy-workspace') !== '1')
+            return json({ error: 'Missing workspace header' }, 403);
+        if ((path === 'program' && method === 'GET') || (path === 'call' && method === 'POST'))
+            return json(await program(repo, request, auth, path === 'call'));
+        if (!actor || !(await canEditProject(actor, id)))
+            return json({ error: 'Project editor access required' }, 403);
+        const base = await openWorkspace(repo);
+        const file = path.startsWith('files/') ? path.slice(6) : '';
+        if (method === 'GET') {
+            if (path === 'settings') return json(await settings(id));
+            if (path === 'tree') return json(summary(base));
+            if (path === 'history') return json(await history(repo, base));
+            if (file) {
+                const doc = await document(repo, base, file);
+                const current = base.files.find((f) => f.path === file)!;
+                try {
+                    return json({
+                        seed: base.commit + ':' + (current.seed ?? current.hash),
+                        version: base.version,
+                        text: doc.getText('source').toString(),
+                        update: Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64')
+                    });
+                } finally {
+                    doc.destroy();
+                }
+            }
+        } else {
+            if (path === 'token' && method === 'POST') {
+                if (auth.user?.impersonatedBy)
+                    return json({ error: 'Impersonation cannot issue credentials' }, 403);
+                const token = randomBytes(32).toString('hex');
+                await tokens.createIndex({ expires: 1 }, { expireAfterSeconds: 0 });
+                await tokens.insertOne({
+                    _id: digest(token),
+                    email: actor.email,
+                    project: id,
+                    expires: new Date(Date.now() + 3600000)
+                });
+                return json({ token });
+            }
+            if (path === 'token' && method === 'DELETE') {
+                await tokens.deleteMany({ email: actor.email, project: id });
+                return json({ revoked: true });
+            }
+            const raw = (await limitedBody(request)).toString();
+            if (path === 'settings' && method === 'PUT') {
+                const input = z
+                    .object({ version: z.number().int().nonnegative(), value: workspaceSettings })
+                    .strict()
+                    .parse(JSON.parse(raw));
+                return json(
+                    await updateSettings(repo, base, input.version, input.value, actor.email)
+                );
+            }
+            const body = z
+                .object({
+                    version: z.number().int(),
+                    stageCommit: z.string().optional(),
+                    artifact: z.string().optional(),
+                    text: z.string().optional(),
+                    message: z.string().optional(),
+                    update: z.string().optional()
+                })
+                .parse(JSON.parse(raw));
+            if (body.version !== base.version) throw conflict();
+            if (path === 'builds' && method === 'POST')
+                return json(await buildRevision(repo, base, await settings(id)));
+            if (path === 'releases' && method === 'POST' && body.stageCommit)
+                return json(await pin(repo, base, auth, body.stageCommit, body.artifact));
+            if (file && method === 'DELETE')
+                return json(summary(await editFile(repo, base, file, null)));
+            if (file && method === 'PUT' && body.text !== undefined)
+                return json(summary(await editFile(repo, base, file, body.text)));
+            if (file && method === 'POST' && body.update)
+                return json(summary(await merge(repo, base, file, body.update)));
+            if (path === 'commits' && method === 'POST')
+                return json(summary(await commitFiles(repo, base, body.message ?? '')));
+        }
+        return json({ error: 'Unknown operation' }, 404);
+    } catch (e) {
+        if (e instanceof WorkspaceError) return json({ error: e.message }, e.status);
+        if (e instanceof SyntaxError || e instanceof z.ZodError)
+            return json({ error: 'Invalid workspace data' }, 400);
+        console.warn('[Workspace] Operation failed', e instanceof Error ? e.name : 'error');
+        return json({ error: 'Workspace operation failed' }, 500);
+    }
+}
