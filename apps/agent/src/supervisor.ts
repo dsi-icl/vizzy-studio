@@ -5,6 +5,7 @@ import { createServer, type Socket } from 'node:net';
 import { promisify } from 'node:util';
 
 import {
+    budgetMs,
     exchangeChannel,
     hello,
     idleMs,
@@ -184,7 +185,9 @@ async function serve(socket: Socket, guests: ReturnType<typeof pool>) {
         while (true) {
             const packet = await channel.exchange(response, idleMs);
             if (Buffer.byteLength(packet) > maxPacket) throw Error('Packet too large');
-            response = await slot.guest.exchange(packet);
+            // Studio owns the request deadline. Leave time for its disconnect to reach us
+            // before the independent supervisor watchdog tears down the transport.
+            response = await slot.guest.exchange(packet, budgetMs + 1000);
         }
     } catch {
         channel.close();

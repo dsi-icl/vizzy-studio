@@ -71,6 +71,7 @@ async function main() {
             'USER=vizzy',
             'PATH=/usr/bin:/usr/sbin',
             'XDG_RUNTIME_DIR=/run/user/' + uid,
+            'DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/' + uid + '/bus',
             ...lock,
             '/usr/bin/vizzy',
             ...args
