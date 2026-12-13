@@ -6,6 +6,7 @@ import type { z } from '../lib/zod';
 import { withImageReader } from './imageText';
 import { imageFile, ocrSource } from './imageTextPolicy';
 import { assetStamp, projection, revisionGroups, type Actor } from './librarySearch';
+import type { LibraryReader } from './libraryStorage';
 
 type ReadImage = (file: string) => Promise<string | null>;
 
@@ -37,8 +38,8 @@ async function indexImage(db: Db, id: ObjectId, read: ReadImage, expectedStamp?:
     return text === null ? 'skipped' : text ? 'indexed' : 'empty';
 }
 
-export function indexUploadedImage(db: Db, id: string, directory: string) {
-    return withImageReader(directory, (read) => indexImage(db, new ObjectId(id), read));
+export function indexUploadedImage(db: Db, id: string, reader: LibraryReader) {
+    return withImageReader(reader, (read) => indexImage(db, new ObjectId(id), read));
 }
 
 // Resolve files from accessible current commits, never from a client-supplied path.
@@ -46,7 +47,7 @@ export async function scanImages(
     db: Db,
     actor: Actor,
     { ids, archived, after }: z.infer<typeof imageScan>,
-    directory: string
+    reader: LibraryReader
 ) {
     const { commits, assets } = projectLibraryCollections(db);
     const linked = new Map<string, Set<string>>();
@@ -92,7 +93,7 @@ export async function scanImages(
         if (candidates.length > batchSize) break;
     }
     const next = candidates.length > batchSize ? String(candidates[batchSize - 1]!.id) : undefined;
-    await withImageReader(directory, async (read) => {
+    await withImageReader(reader, async (read) => {
         for (const { id, stamp } of candidates.slice(0, batchSize)) {
             try {
                 const outcome = await indexImage(db, id, read, stamp);

@@ -10,6 +10,7 @@ import { computeBlurhash, generateVariants } from '~/lib/serverAssetUtils';
 import { ASSET_DIR, TMP_DIR } from '~/lib/serverVariables';
 import { collections } from '~/server/collections';
 import { startLibraryMaintenance } from '~/server/libraryMaintenance';
+import { libraryReader } from '~/server/libraryStorage';
 
 import { drainImageTextQueue } from './imageTextWorker';
 import { mediaPool, adoptJobs, startWorkerPresence, videoInputs } from './mediaPool';
@@ -343,7 +344,7 @@ export async function startMediaWorker() {
     if (process.__MEDIA_WORKER_STARTED__) return;
     process.__MEDIA_WORKER_STARTED__ = true;
     startWorkerPresence('media', workerNodeId);
-    startLibraryMaintenance(db, workerNodeId, ASSET_DIR);
+    startLibraryMaintenance(db, workerNodeId, libraryReader(ASSET_DIR));
     let sweeping = false;
     const sync = async () => {
         if (sweeping) return;

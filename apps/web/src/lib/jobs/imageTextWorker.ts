@@ -4,6 +4,7 @@ import { db } from '@repo/db';
 
 import { ASSET_DIR } from '~/lib/serverVariables';
 import { indexUploadedImage } from '~/server/libraryOcr';
+import { libraryReader } from '~/server/libraryStorage';
 
 import { claimNextJob, completeJob, failJob, heartbeatJob } from './repo';
 
@@ -26,7 +27,11 @@ export async function drainImageTextQueue(nodeId: string) {
             }, 5000);
             try {
                 if (!('assetId' in job.payload)) throw new Error('Missing asset ID');
-                const ocr = await indexUploadedImage(db, job.payload.assetId, ASSET_DIR);
+                const ocr = await indexUploadedImage(
+                    db,
+                    job.payload.assetId,
+                    libraryReader(ASSET_DIR)
+                );
                 await completeJob(job._id, owner, { ocr });
             } catch {
                 await failJob(job._id, owner, 'Optional image text processing failed');
