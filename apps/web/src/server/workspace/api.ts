@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { getConfigValue, setConfigValue } from '@repo/db/config';
 import type { AuthContext } from '@repo/db/documents';
 import * as Y from 'yjs';
 
@@ -11,6 +12,7 @@ import { actorFromAuthContext, canEditProject } from '~/server/projectAuthz';
 
 import { buildRevision } from './build';
 import { document, editFile, merge } from './drafts';
+import { feedKey } from './feed';
 import { commitFiles, gitHttp, history, limitedBody } from './git';
 import { program, pin } from './program';
 import { openWorkspace, settings, updateSettings } from './settings';
@@ -72,6 +74,19 @@ export async function workspaceRequest(
             return json(await program(repo, request, auth, path === 'call'));
         if (!actor || !(await canEditProject(actor, id)))
             return json({ error: 'Project editor access required' }, 403);
+        if (path === 'feeds/bitcoin') {
+            const admin = actor.role === 'admin' && !auth.user?.impersonatedBy;
+            const key = feedKey(id);
+            if (method === 'PUT') {
+                if (!admin) return json({ error: 'Administrator access required' }, 403);
+                const { enabled } = z
+                    .object({ enabled: z.boolean() })
+                    .strict()
+                    .parse(JSON.parse((await limitedBody(request, 256)).toString()));
+                await setConfigValue({ key, value: enabled, updatedBy: actor.email });
+            } else if (method !== 'GET') return json({ error: 'Method not allowed' }, 405);
+            return json({ admin, enabled: (await getConfigValue(key)) === true });
+        }
         const base = await openWorkspace(repo);
         const file = path.startsWith('files/') ? path.slice(6) : '';
         if (method === 'GET') {

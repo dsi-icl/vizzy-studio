@@ -16,6 +16,7 @@ export function WorkspaceSchedules({
     changed: () => void;
 }) {
     const [data, setData] = useState<RecordVersion>();
+    const [feed, setFeed] = useState<{ admin: boolean; enabled: boolean }>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     async function toggle() {
@@ -26,6 +27,9 @@ export function WorkspaceSchedules({
         }
         setBusy(true);
         try {
+            setFeed(
+                await workspace<{ admin: boolean; enabled: boolean }>(project, 'feeds/bitcoin')
+            );
             setData(await workspace<RecordVersion>(project, 'settings'));
         } catch (e) {
             toast.error((e as Error).message);
@@ -58,8 +62,41 @@ export function WorkspaceSchedules({
     return (
         <div className="space-y-2">
             <Button variant="outline" disabled={busy} aria-expanded={!!data} onClick={toggle}>
-                Task schedules
+                Tasks and feeds
             </Button>
+            {data && feed && (
+                <div className="rounded border p-3 text-sm">
+                    <label className="flex items-center gap-2">
+                        <input
+                            type="checkbox"
+                            checked={feed.enabled}
+                            disabled={!feed.admin || busy}
+                            onChange={async (e) => {
+                                setBusy(true);
+                                try {
+                                    setFeed(
+                                        await workspace<{ admin: boolean; enabled: boolean }>(
+                                            project,
+                                            'feeds/bitcoin',
+                                            'PUT',
+                                            { enabled: e.currentTarget.checked }
+                                        )
+                                    );
+                                } catch (e) {
+                                    toast.error((e as Error).message);
+                                } finally {
+                                    setBusy(false);
+                                }
+                            }}
+                        />
+                        Bitcoin transactions from Blockchain.com
+                    </label>
+                    <p className="mt-1 text-muted-foreground">
+                        An administrator can enable this read-only feed for active project backends.
+                        Changes apply on the next tick.
+                    </p>
+                </div>
+            )}
             {data && (
                 <form
                     className="space-y-3 rounded border p-4"
