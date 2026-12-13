@@ -1,5 +1,7 @@
 # Vizzy integration status
 
+See the [mixed-slide design proposal](MIXED_SLIDES.md) and [open presentation limitations](PRESENTATION_LIMITATIONS.md) for the next phase.
+
 The integration branch is `codex/studio-integration`. The local merge of `codex/review-integration` into `main` preserves history with no changes to the main tree. The implementation is on the integration branch only.
 
 ## Programmable presentations
