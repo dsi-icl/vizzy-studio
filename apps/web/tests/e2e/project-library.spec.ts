@@ -20,6 +20,97 @@ test.describe('project library pilot', () => {
         expect(await shell.boundingBox()).toEqual(original);
         await expect(email).toHaveCount(0);
     });
+    test('searches slides, exports filtered results and remembers display settings', async ({
+        page
+    }) => {
+        await page.goto('/admin/projects');
+        const button = (name: string) => page.getByRole('button', { name, exact: true });
+        await expect(page.getByLabel('Select this page')).toBeEnabled({ timeout: 20000 });
+        await page.keyboard.press('Control+k');
+        const search = page.getByLabel('Search projects');
+        await expect(search).toBeFocused();
+        await search.fill('Visual harness');
+        await page.getByLabel('Search scope').selectOption('published');
+        const project = button('Harness Public Project');
+        await expect(project).toBeEnabled();
+        await project.click();
+        const dialog = page.getByRole('dialog');
+        await expect(dialog).toContainText('Rendering baseline');
+        await expect(dialog).not.toContainText('xmlns');
+        await expect(dialog.locator('a[href*="#slide=slide-public-1"]')).toBeVisible();
+        await button('Close project').click();
+        const downloaded = page.waitForEvent('download');
+        await button('Export CSV').click();
+        const csv = await (await downloaded).createReadStream();
+        let body = '';
+        for await (const data of csv) body += data.toString();
+        expect(body).toContain('Harness Public Project');
+        expect(body).not.toContain('Harness Private Project');
+        await button('Reset filters').click();
+        await button('grid view').click();
+        await page.reload();
+        await expect(page.getByRole('article').first()).toBeVisible({ timeout: 15000 });
+        await button('compact view').click();
+        await page.getByText('Columns', { exact: true }).click();
+        await page.getByLabel('Owners', { exact: true }).uncheck();
+        await page.reload();
+        await expect(button('compact view')).toHaveAttribute('aria-pressed', 'true', {
+            timeout: 15000
+        });
+        await expect(page.getByRole('columnheader', { name: 'Owners' })).toHaveCount(0);
+    });
+    test('previews the matching slide and retains the search in the library', async ({ page }) => {
+        await page.goto('/admin/projects');
+        const search = page.getByLabel('Search projects');
+        await expect(search).toBeVisible({ timeout: 20000 });
+        await search.fill('Toolbar inputs primary');
+        await expect(page.locator('mark').first()).toBeVisible({ timeout: 15000 });
+        await page.getByRole('button', { name: 'Harness Private Project', exact: true }).click();
+        const popup = page.waitForEvent('popup');
+        await page
+            .getByRole('link', { name: /Preview slide/ })
+            .first()
+            .click();
+        const viewer = await popup;
+        await expect(viewer.getByRole('button', { name: 'Slide 2', exact: true })).toHaveAttribute(
+            'aria-current',
+            'true',
+            { timeout: 30000 }
+        );
+        await viewer.close();
+        await page.getByRole('button', { name: 'Close project' }).click();
+        await expect(search).toHaveValue('Toolbar inputs primary');
+    });
+    test('drop on a collection, review and undo', async ({ page }) => {
+        const name = 'Drop test ' + Date.now();
+        await page.goto('/admin/projects');
+        const b = (name: string) => page.getByRole('button', { name, exact: true });
+        const dialog = page.getByRole('dialog');
+        await expect(page.getByLabel('Select this page')).toBeEnabled({ timeout: 20000 });
+        await b('New collection').click();
+        await dialog.getByLabel('Name').fill(name);
+        await b('Save').click();
+        await expect(b(name)).toBeVisible();
+        try {
+            const project = b('Harness Public Project');
+            await project.dragTo(b(name));
+            await expect(dialog.locator('select option:checked')).toHaveText(name);
+            await b('Preview changes').click();
+            await b('Apply to 1 project').click();
+            await b('Undo changes').click();
+            await expect(dialog).toContainText('Results · undo');
+            await expect(dialog).toContainText('1 updated');
+            await b('Done').click();
+            await b(name).click();
+            await expect(page.getByText('No projects found')).toBeVisible();
+        } finally {
+            await page.keyboard.press('Escape');
+            await b('Manage ' + name).click();
+            await b('Remove…').click();
+            await b('Confirm removal').click();
+            await expect(b(name)).toHaveCount(0);
+        }
+    });
     test('organise matching projects without changing their metadata', async ({ page }) => {
         const name = 'Pilot collection ' + Date.now();
         await page.goto('/admin/projects');

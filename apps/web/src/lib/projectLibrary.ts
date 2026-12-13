@@ -2,8 +2,18 @@ import { z } from './zod';
 
 export const libraryId = z.string().regex(/^[a-f0-9]{24}$/);
 const term = z.string().trim().max(200);
+export const ruleFields = [
+    'name',
+    'description',
+    'authorOrganisation',
+    'tags',
+    'collaborators.email'
+] as const;
+const rule = z.object({ field: z.enum(ruleFields), value: term, exclude: z.boolean().optional() });
 export const projectFilters = z.object({
     q: term.optional(),
+    rules: z.array(rule).max(10).optional(),
+    anyRule: z.boolean().optional(),
     organisation: term.optional(),
     owner: term.optional(),
     tag: term.optional(),
@@ -16,6 +26,8 @@ export const projectFilters = z.object({
     ascending: z.boolean().optional()
 });
 export const staffFilters = projectFilters.extend({
+    scope: z.enum(['metadata', 'draft', 'published', 'notes']).optional(),
+    anyLabel: z.boolean().optional(),
     collection: z.union([libraryId, z.literal('none')]).optional(),
     // Keep existing single-label saved views readable.
     label: libraryId.optional(),
@@ -60,6 +72,16 @@ export const libraryEdit = z.discriminatedUnion('action', [
     z.object({ action: z.literal('note'), id: libraryId, note: z.string().trim().max(3000) })
 ]);
 export const bulkAction = z.discriminatedUnion('type', [
+    z
+        .object({
+            type: z.literal('metadata'),
+            field: z.enum(['description', 'authorOrganisation', 'tags']),
+            value: z.string().trim().max(3000)
+        })
+        .refine(
+            (a) => a.field !== 'authorOrganisation' || (a.value.length > 0 && a.value.length <= 200)
+        ),
+    z.object({ type: z.literal('undo'), operation: z.uuid() }),
     z.object({ type: z.literal('archive') }),
     z.object({ type: z.literal('restore') }),
     z.object({
@@ -93,5 +115,14 @@ export type ProjectRow = {
     createdAt: number;
     archived: boolean;
 };
-export type StaffRow = ProjectRow & { labels: string[]; collections: string[] };
+export type SearchHit = {
+    stage: string;
+    version: 'draft' | 'published';
+    commitId: string;
+    slideId: string;
+    title: string;
+    snippet: string;
+    editable: boolean;
+};
+export type StaffRow = ProjectRow & { hits?: SearchHit[]; labels: string[]; collections: string[] };
 export type BatchResult = { id: string; name: string; reason?: string };

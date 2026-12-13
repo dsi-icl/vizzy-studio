@@ -25,7 +25,7 @@ import {
     SelectTrigger
 } from '@repo/ui/components/select';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router';
+import { createFileRoute, useHydrated, useNavigate, useRouter } from '@tanstack/react-router';
 import { toast } from 'sonner';
 
 import { useAdminRows } from '~/components/ResourceTable';
@@ -49,6 +49,7 @@ export const Route = createFileRoute('/admin/users')({
 });
 
 function AdminUsers() {
+    const hydrated = useHydrated();
     const { data: users } = useSuspenseQuery(adminUsersQueryOptions());
     const { data: currentUser } = useSuspenseQuery(authQueryOptions());
     const isAdminActor = currentUser?.role === 'admin';
@@ -333,10 +334,14 @@ function AdminUsers() {
                                         </Select>
                                     </td>
                                     <td className="px-4 py-3 text-muted-foreground">
-                                        <DateDisplay value={user.createdAt} />
+                                        <DateDisplay title={hydrated} value={user.createdAt} />
                                     </td>
                                     <td className="px-4 py-3 text-muted-foreground">
-                                        <DateDisplay value={user.lastSeen} fallback="Never" />
+                                        <DateDisplay
+                                            title={hydrated}
+                                            value={user.lastSeen}
+                                            fallback="Never"
+                                        />
                                     </td>
                                     <td className="px-4 py-3">
                                         {user.banned ? (

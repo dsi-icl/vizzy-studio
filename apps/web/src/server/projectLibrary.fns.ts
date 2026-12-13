@@ -7,6 +7,7 @@ import { staffFilters, libraryPage, libraryId, libraryEdit, batch } from '~/lib/
 import { logAudit } from './audit';
 import {
     matchingIds,
+    exportRows,
     staffPage,
     staffDetail,
     staffOptions,
@@ -18,11 +19,11 @@ import {
 export const $libraryPage = createServerFn({ method: 'POST' })
     .middleware([operatorMiddleware])
     .validator(libraryPage)
-    .handler(({ data }) => staffPage(db, data));
+    .handler(({ data, context }) => staffPage(db, data, context.user));
 export const $libraryMatchingIds = createServerFn({ method: 'POST' })
     .middleware([operatorMiddleware])
     .validator(staffFilters)
-    .handler(({ data }) => matchingIds(db, data));
+    .handler(({ data, context }) => matchingIds(db, data, context.user));
 export const $libraryOptions = createServerFn({ method: 'POST' })
     .middleware([operatorMiddleware])
     .handler(({ context }) => staffOptions(db, context.user.email));
@@ -49,7 +50,8 @@ export const $libraryBatch = createServerFn({ method: 'POST' })
     .validator(batch)
     .handler(async ({ context, data }) => {
         const action = data.action;
-        const visible = action.type !== 'collection' && action.type !== 'label';
+        const visible =
+            action.type !== 'collection' && action.type !== 'label' && action.type !== 'undo';
         const results = await applyBatch(db, context.user, data, async (id) => {
             await logAudit({
                 action: 'LIBRARY_BATCH_' + action.type.toUpperCase(),
@@ -57,7 +59,12 @@ export const $libraryBatch = createServerFn({ method: 'POST' })
                 projectId: visible ? id : null,
                 resourceType: 'project',
                 resourceId: id,
-                changes: { operation: data.operation, ...action },
+                changes: {
+                    operation: data.operation,
+                    ...(action.type === 'metadata'
+                        ? { type: action.type, field: action.field }
+                        : action)
+                },
                 authContext: context.authContext,
                 executionContext: { surface: 'serverfn', operation: '$libraryBatch' }
             });
@@ -77,3 +84,8 @@ export const $libraryBatch = createServerFn({ method: 'POST' })
             });
         return results;
     });
+
+export const $libraryExport = createServerFn({ method: 'POST' })
+    .middleware([operatorMiddleware])
+    .validator(libraryId.array().min(1).max(100))
+    .handler(({ data }) => exportRows(db, data));

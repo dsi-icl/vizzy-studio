@@ -178,3 +178,143 @@ test.skipIf(!uri)('staff library pagination, isolation, views and batch safeguar
         await client.close();
     }
 });
+
+test.skipIf(!uri)('content scope, mutable heads, metadata and conditional undo', async () => {
+    const client = new MongoClient(uri!);
+    const db = client.db('pilot_test_' + new ObjectId().toHexString());
+    const { projects, commits, metadata } = projectLibraryCollections(db);
+    const actor = { email: 'op@example.org', role: 'operator' };
+    const projectId = new ObjectId(),
+        head = new ObjectId(),
+        pub = new ObjectId(),
+        id = String(projectId);
+    const run = (action: BulkAction, operation = crypto.randomUUID(), user = actor) =>
+        applyBatch(db, user, { action, ids: [id], operation, preview: false }, async () => {});
+    try {
+        await projects.insertOne({
+            _id: projectId,
+            name: 'Test',
+            tags: ['Blue'],
+            createdAt: 1,
+            updatedAt: 1,
+            stages: [{ id: 'main', headCommitId: head, publishedCommitId: pub }],
+            collaborators: [{ email: actor.email, role: 'editor' }]
+        });
+        await commits.insertMany([
+            {
+                _id: head,
+                projectId,
+                contentRevision: 1,
+                content: {
+                    slides: [
+                        {
+                            name: 'Launch',
+                            id: '1',
+                            layers: [
+                                {
+                                    type: 'text',
+                                    textState: JSON.stringify({
+                                        root: {
+                                            children: [
+                                                {
+                                                    type: 'paragraph',
+                                                    children: [
+                                                        { text: 'Lex' },
+                                                        { text: 'ical test' }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    })
+                                },
+                                { type: 'text', textHtml: '<p>A &amp; <b>B</b></p>' },
+                                { type: 'image', url: 'data:image/svg+xml,NOTINDEXED' },
+                                { type: 'image', url: '/file/Rare%20photo.png?key=ignoreme' }
+                            ]
+                        }
+                    ]
+                }
+            },
+            { _id: pub, projectId, content: { slides: [{ id: '2', name: 'Live only' }] } }
+        ]);
+        const query = (q: string) => matchingIds(db, { q }, actor);
+        const page = await staffPage(db, { filters: { q: 'A & B' }, limit: 10 }, actor);
+        expect(page.items[0]?.hits?.[0]).toMatchObject({
+            stage: 'main',
+            slideId: '1',
+            editable: true
+        });
+        expect(await query('Lexical test')).toEqual([id]);
+        expect(await query('rare photo')).toEqual([id]);
+        expect(await query('ignoreme')).toEqual([]);
+        expect(await query('NOTINDEXED')).toEqual([]);
+        const assets = projectLibraryCollections(db).assets;
+        await assets.insertOne({
+            projectId,
+            url: '/file/Rare%20photo.png',
+            name: 'Exhibit source'
+        });
+        expect(await query('Exhibit source')).toEqual([id]);
+        await assets.updateOne({ projectId }, { $set: { name: 'New filename' } });
+        expect(await query('Exhibit source')).toEqual([]);
+        expect(await query('New filename')).toEqual([id]);
+        await assets.updateOne({ projectId }, { $set: { hidden: true } });
+        expect(await query('New filename')).toEqual([]);
+        expect(await matchingIds(db, { q: 'Live only', scope: 'draft' }, actor)).toEqual([]);
+        expect(await matchingIds(db, { q: 'Live only', scope: 'published' }, actor)).toEqual([id]);
+        await commits.updateOne(
+            { _id: head },
+            { $set: { contentRevision: 2, 'content.slides.0.name': 'Changed' } }
+        );
+        expect(await query('Launch')).toEqual([]);
+        expect(await query('Changed')).toEqual([id]);
+        const rules = [
+            { field: 'name' as const, value: 'other' },
+            { field: 'tags' as const, value: 'blue' }
+        ];
+        expect(await matchingIds(db, { rules })).toEqual([]);
+        expect(await matchingIds(db, { rules, anyRule: true })).toEqual([id]);
+        const label = await editLibrary(db, actor.email, {
+            action: 'create',
+            item: { kind: 'label', name: 'Ready', colour: 'grey' }
+        });
+        const operation = crypto.randomUUID(),
+            undo = { type: 'undo' as const, operation };
+        await run({ type: 'label', ids: [label], remove: false }, operation);
+        expect(
+            (await run(undo, crypto.randomUUID(), { ...actor, email: 'other' }))[0]?.reason
+        ).toBeTruthy();
+        expect((await run(undo))[0]?.reason).toBeUndefined();
+        expect((await metadata.findOne({ _id: projectId }))?.labels).toEqual([]);
+        expect((await run(undo))[0]?.reason).toBeTruthy();
+        const op = crypto.randomUUID();
+        await run({ type: 'label', ids: [label], remove: false }, op);
+        await run({ type: 'label', ids: [label], remove: true });
+        expect((await run({ type: 'undo', operation: op }))[0]?.reason).toBeTruthy();
+        await editLibrary(db, actor.email, { action: 'note', id, note: 'Confidential status' });
+        expect(await matchingIds(db, { scope: 'notes', q: 'Confidential' }, actor)).toEqual([id]);
+        expect(await matchingIds(db, { scope: 'metadata', q: 'Confidential' }, actor)).toEqual([]);
+        const change = {
+            type: 'metadata' as const,
+            field: 'tags' as const,
+            value: 'one, two, one'
+        };
+        await run(change);
+        expect((await projects.findOne({ _id: projectId }))?.tags).toEqual(['one', 'two']);
+        await projects.updateOne({ _id: projectId }, { $set: { 'stages.0.archivedAt': 5 } });
+        expect(await query('Changed')).toEqual([]);
+        await projects.updateOne(
+            { _id: projectId },
+            { $set: { collaborators: [] }, $unset: { 'stages.0.archivedAt': '' } }
+        );
+        expect(await query('Changed')).toEqual([]);
+        expect((await staffPage(db, { filters: { q: 'Changed' }, limit: 10 }, actor)).total).toBe(
+            0
+        );
+        expect((await run(change))[0]?.reason).toBe('Editor required');
+        expect(await matchingIds(db, { q: 'Changed' }, { ...actor, role: 'admin' })).toEqual([id]);
+    } finally {
+        await db.dropDatabase();
+        await client.close();
+    }
+});

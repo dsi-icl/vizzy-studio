@@ -3,10 +3,13 @@ import { Button } from '@repo/ui/components/button';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import { Input } from '@repo/ui/components/input';
 import type { ColumnDef } from '@tanstack/react-table';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { ResourceTable } from '~/components/ResourceTable';
+import { DisplayControls, type TableDisplay } from '~/components/TableDisplay';
 import type { ProjectFilters, ProjectRow } from '~/lib/projectLibrary';
+
+import { RuleBuilder } from './RuleBuilder';
 
 export const field = 'rounded-lg border bg-background px-2 py-2 text-sm min-w-0 max-w-full';
 type Props<T extends ProjectRow> = {
@@ -16,6 +19,10 @@ type Props<T extends ProjectRow> = {
     organisations: string[];
     rows: T[];
     onOpen: (row: T) => void;
+    display?: TableDisplay;
+    controls?: ReactNode;
+    detail?: (r: T) => ReactNode;
+    drag?: (e: React.DragEvent, item: T) => void;
     toolbar?: ReactNode;
     extra?: { heading: string; render: (row: T) => ReactNode };
     selection?: { all?: boolean; ids: Set<string>; change: (ids: Set<string>) => void };
@@ -57,6 +64,10 @@ export function ProjectLibrary<T extends ProjectRow>({
     organisations,
     rows,
     onOpen,
+    controls,
+    display,
+    detail,
+    drag,
     toolbar,
     extra,
     selection,
@@ -77,6 +88,39 @@ export function ProjectLibrary<T extends ProjectRow>({
             else ids.delete(r.id);
         selection.change(ids);
     }
+    const search = useRef<HTMLInputElement>(null);
+    useEffect(() => {
+        if (!display) return;
+        function key(e: KeyboardEvent) {
+            if (document.querySelector('[role=dialog]') || e.defaultPrevented || e.altKey) return;
+            const mod = e.metaKey || e.ctrlKey;
+            if (mod && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                search.current?.select();
+                return;
+            }
+            if (
+                (e.target as HTMLElement)?.closest(
+                    'input,select,textarea,button,[contenteditable=true]'
+                ) ||
+                loading
+            )
+                return;
+            if (e.key === '/' && !mod) {
+                e.preventDefault();
+                search.current?.focus();
+            }
+            if (mod && e.key.toLowerCase() === 'a' && !selection?.all) {
+                e.preventDefault();
+                toggle(rows, !all);
+            }
+            if (e.key === 'Escape') selection?.change(new Set());
+            if (!mod && e.key === 'ArrowRight') next?.();
+            if (!mod && e.key === 'ArrowLeft') previous?.();
+        }
+        document.addEventListener('keydown', key);
+        return () => document.removeEventListener('keydown', key);
+    });
     const sort = (label: string, key: ProjectFilters['sort']) => {
         const active = (f.sort ?? 'updatedAt') === key;
         return (
@@ -100,6 +144,8 @@ export function ProjectLibrary<T extends ProjectRow>({
     if (selection)
         columns.push({
             id: 'select',
+            size: 44,
+            enableResizing: false,
             header: () => (
                 <input
                     type="checkbox"
@@ -131,9 +177,11 @@ export function ProjectLibrary<T extends ProjectRow>({
     columns.push(
         {
             id: 'name',
+            size: 246,
+            minSize: 145,
             header: () => sort('Project', 'name'),
             cell: ({ row: { original: r } }) => (
-                <div className="max-w-72 min-w-36 wrap-anywhere">
+                <div className="max-w-full wrap-anywhere">
                     <button
                         className="block text-left font-semibold hover:underline"
                         disabled={loading}
@@ -142,11 +190,14 @@ export function ProjectLibrary<T extends ProjectRow>({
                         {r.name}
                     </button>
                     <span className="text-xs text-muted-foreground">{r.authorOrganisation}</span>
+                    {detail?.(r)}
                 </div>
             )
         },
         {
             id: 'owners',
+            size: 198,
+            minSize: 96,
             header: 'Owners',
             cell: ({ row }) => (
                 <div className="max-w-48 wrap-anywhere text-muted-foreground">
@@ -156,6 +207,8 @@ export function ProjectLibrary<T extends ProjectRow>({
         },
         {
             id: 'publication',
+            size: 189,
+            minSize: 119,
             header: 'Publication',
             cell: ({ row }) => <Publication row={row.original} />
         }
@@ -168,6 +221,8 @@ export function ProjectLibrary<T extends ProjectRow>({
         });
     columns.push({
         id: 'updatedAt',
+        size: 145,
+        minSize: 114,
         header: () => sort('Updated', 'updatedAt'),
         cell: ({ row }) => (
             <DateDisplay className="text-muted-foreground" value={row.original.updatedAt} />
@@ -176,14 +231,35 @@ export function ProjectLibrary<T extends ProjectRow>({
     const chips = (['owner', 'tag', 'visibility', 'since', 'until'] as const).filter((k) => f[k]);
     return (
         <div className="space-y-3 text-sm [&_input[type=checkbox]]:accent-foreground">
+            {display && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">{controls}</div>
+                    <DisplayControls
+                        display={display}
+                        columns={{
+                            ...(selection ? { select: 'Selection' } : {}),
+                            name: 'Project',
+                            owners: 'Owners',
+                            publication: 'Publication',
+                            ...(extra ? { extra: extra.heading } : {}),
+                            updatedAt: 'Updated'
+                        }}
+                    />
+                </div>
+            )}
             <div className="flex flex-wrap items-center gap-2">
                 <div className="relative min-w-52 flex-1">
                     <MagnifyingGlassIcon className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
                     <Input
                         className="h-9 rounded-lg pl-9"
+                        ref={search}
                         aria-label="Search projects"
                         type="search"
-                        placeholder="Search projects, descriptions, people and tags"
+                        placeholder={
+                            controls
+                                ? 'Search projects, slides and notes…  ⌘/Ctrl K'
+                                : 'Search projects, descriptions, people and tags'
+                        }
                         value={f.q ?? ''}
                         maxLength={200}
                         onChange={(e) => onFilter({ q: e.target.value })}
@@ -221,7 +297,8 @@ export function ProjectLibrary<T extends ProjectRow>({
                     aria-expanded={advanced}
                     onClick={() => setAdvanced(!advanced)}
                 >
-                    <SlidersHorizontalIcon /> Filters
+                    <SlidersHorizontalIcon /> Filters{' '}
+                    {f.rules?.length ? ' · ' + f.rules.length : ''}
                 </Button>
             </div>
             {advanced && (
@@ -283,9 +360,10 @@ export function ProjectLibrary<T extends ProjectRow>({
                     >
                         {f.ascending ? 'Ascending ↑' : 'Descending ↓'}
                     </button>
+                    <RuleBuilder filters={f} update={onFilter} />
                 </div>
             )}
-            {(chips.length > 0 || f.q || f.organisation || f.publication) && (
+            {(!!f.rules?.length || chips.length > 0 || f.q || f.organisation || f.publication) && (
                 <div className="flex flex-wrap gap-2">
                     {chips.map((k) => (
                         <Button
@@ -305,6 +383,8 @@ export function ProjectLibrary<T extends ProjectRow>({
             )}
             {toolbar}
             <ResourceTable
+                display={display}
+                drag={drag}
                 data={rows}
                 columns={columns}
                 getId={(r) => r.id}
@@ -313,6 +393,11 @@ export function ProjectLibrary<T extends ProjectRow>({
                 empty={loading ? 'Loading projects…' : 'No projects found'}
             />
             <div className="flex items-center justify-end gap-3">
+                {display && (
+                    <span className="mr-auto hidden text-xs text-muted-foreground xl:block">
+                        / Search · Ctrl/⌘ A Select page · ← → Pages · Esc Clear
+                    </span>
+                )}
                 <Button
                     size="sm"
                     variant="outline"

@@ -14,6 +14,7 @@ import type {
 } from '../lib/projectLibrary';
 import { selectedLabels } from '../lib/projectLibrary';
 import type { z } from '../lib/zod';
+import { literal, contentMatches, type Actor } from './librarySearch';
 
 // Keep the common project filter independent of staff joins. Callers must supply
 // their own visibility scope before using it outside the operator endpoint.
@@ -30,7 +31,7 @@ export function projectMatch(f: ProjectFilters): Document {
             ...(f.until ? { $lt: Date.parse(f.until) + 86400000 } : {})
         };
     if (f.q) {
-        const term = new RegExp(f.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        const term = literal(f.q);
         match.$or = [
             'name',
             'description',
@@ -41,6 +42,10 @@ export function projectMatch(f: ProjectFilters): Document {
         ].map((field) => ({ [field]: term }));
         if (/^[a-f\d]{24}$/i.test(f.q)) match.$or.push({ _id: new ObjectId(f.q) });
     }
+    const rules = f.rules
+        ?.filter((r) => r.value)
+        .map((r) => ({ [r.field]: r.exclude ? { $not: literal(r.value) } : literal(r.value) }));
+    if (rules?.length) match.$and = f.anyRule ? [{ $or: rules }] : rules;
     return match;
 }
 
@@ -104,10 +109,24 @@ const publicationStages: Document[] = [
     }
 ];
 
-function staffMatches(f: StaffFilters) {
+async function staffMatches(db: Db, f: StaffFilters, actor?: Actor) {
+    const hits = actor
+        ? await contentMatches(db, actor, f)
+        : new Map<string, NonNullable<StaffRow['hits']>>();
+
     const labels = selectedLabels(f);
     const needsStaff = !!(f.collection || labels.length);
     const match = projectMatch(f);
+    if (f.q && f.scope !== 'metadata') {
+        const ids = [...hits.keys()].map((id) => new ObjectId(id));
+        if (!f.scope || f.scope === 'notes') {
+            const notes = await projectLibraryCollections(db)
+                .metadata.find({ note: literal(f.q) }, { projection: { _id: 1 } })
+                .toArray();
+            ids.push(...notes.map((n) => n._id));
+        }
+        match.$or = [...(f.scope ? [] : match.$or), { _id: { $in: ids } }];
+    }
     // Older projects may have BSON dates instead of epoch milliseconds.
     const { updatedAt, ...metadataMatch } = match;
     const pipeline: Document[] = [
@@ -133,17 +152,19 @@ function staffMatches(f: StaffFilters) {
                 ...(f.collection
                     ? { collections: f.collection === 'none' ? { $size: 0 } : f.collection }
                     : {}),
-                ...(labels.length ? { labels: { $all: labels } } : {})
+                ...(labels.length
+                    ? { labels: f.anyLabel ? { $in: labels } : { $all: labels } }
+                    : {})
             }
         });
 
-    return { pipeline, needsStaff };
+    return { pipeline, needsStaff, hits };
 }
 
 // Snapshot only identifiers before preview. Never re-run a filter while mutating
 // its members, since the action itself can move projects out of the result set.
-export async function matchingIds(db: Db, filters: StaffFilters) {
-    const { pipeline } = staffMatches(filters);
+export async function matchingIds(db: Db, filters: StaffFilters, actor?: Actor) {
+    const { pipeline } = await staffMatches(db, filters, actor);
     pipeline.push({ $project: { _id: 0, id: { $toString: '$_id' } } });
     const rows = await projectLibraryCollections(db)
         .projects.aggregate<{ id: string }>(pipeline, { collation: { locale: 'en', strength: 2 } })
@@ -151,11 +172,11 @@ export async function matchingIds(db: Db, filters: StaffFilters) {
     return rows.map((row) => row.id);
 }
 
-export async function staffPage(db: Db, { filters: f, cursor, limit }: LibraryPage) {
+export async function staffPage(db: Db, { filters: f, cursor, limit }: LibraryPage, actor?: Actor) {
     const sort = f.sort ?? 'updatedAt';
     const direction = f.ascending ? 1 : -1;
     const cmp = f.ascending ? '$gt' : '$lt';
-    const { pipeline, needsStaff } = staffMatches(f);
+    const { pipeline, needsStaff, hits } = await staffMatches(db, f, actor);
     const rows: Document[] = [];
     if (cursor)
         rows.push({
@@ -202,6 +223,7 @@ export async function staffPage(db: Db, { filters: f, cursor, limit }: LibraryPa
         })
         .toArray();
     const items = page!.rows.slice(0, limit);
+    for (const row of items) if (hits.has(row.id)) row.hits = hits.get(row.id);
     const last = items.at(-1);
     return {
         items,
@@ -315,11 +337,10 @@ export async function editLibrary(db: Db, email: string, edit: z.infer<typeof li
     return edit.id;
 }
 
-type Actor = { role?: string | null; email: string };
 export async function applyBatch(
     db: Db,
     actor: Actor,
-    { action: a, ids, preview }: Batch,
+    { action: a, ids, preview, operation }: Batch,
     onChange: (id: string) => Promise<void>
 ) {
     const projects = projectLibraryCollections(db).access;
@@ -327,7 +348,16 @@ export async function applyBatch(
     const records = await projects
         .find(
             { _id: { $in: targets.map((id) => new ObjectId(id)) } },
-            { projection: { name: 1, deletedAt: 1, collaborators: 1 } }
+            {
+                projection: {
+                    name: 1,
+                    deletedAt: 1,
+                    collaborators: 1,
+                    description: 1,
+                    authorOrganisation: 1,
+                    tags: 1
+                }
+            }
         )
         .toArray();
     const byId = new Map(records.map((p) => [String(p._id), p]));
@@ -372,7 +402,80 @@ export async function applyBatch(
         }
         const _id = p._id;
         try {
-            if (a.type === 'archive' || a.type === 'restore') {
+            if (a.type === 'metadata') {
+                const permission = {
+                    collaborators: {
+                        $elemMatch: { email: actor.email, role: { $in: ['owner', 'editor'] } }
+                    }
+                };
+                if (
+                    actor.role !== 'admin' &&
+                    !p.collaborators?.some(
+                        (c) => c.email === actor.email && ['owner', 'editor'].includes(c.role)
+                    )
+                ) {
+                    result.reason = 'Editor required';
+                    continue;
+                }
+                const value =
+                    a.field === 'tags'
+                        ? [
+                              ...new Set(
+                                  a.value
+                                      .split(',')
+                                      .map((t) => t.trim())
+                                      .filter(Boolean)
+                              )
+                          ]
+                        : a.value;
+                if (JSON.stringify(p[a.field]) === JSON.stringify(value)) {
+                    result.reason = 'Already in target state';
+                    continue;
+                }
+                if (preview) continue;
+                const change = await projects.updateOne(
+                    {
+                        _id,
+                        ...(actor.role === 'admin' ? {} : permission),
+                        [a.field]: p[a.field] ?? null
+                    },
+                    { $set: { [a.field]: value, updatedAt: Date.now() }, $inc: { _version: 1 } }
+                );
+                if (!change.modifiedCount) {
+                    result.reason = 'Project changed';
+                    continue;
+                }
+            } else if (a.type === 'undo') {
+                const undo = (
+                    await metadata(db).findOne({
+                        _id,
+                        'undo.actor': actor.email,
+                        'undo.operation': a.operation,
+                        'undo.expires': { $gt: Date.now() }
+                    })
+                )?.undo;
+                if (!undo) {
+                    result.reason = 'Change expired or superseded';
+                    continue;
+                }
+                const existing = await definitions(db).countDocuments({
+                    _id: { $in: undo.before.map((i) => new ObjectId(i)) },
+                    kind: undo.field === 'labels' ? 'label' : 'collection'
+                });
+                if (existing !== undo.before.length) {
+                    result.reason = 'Definition removed';
+                    continue;
+                }
+                if (preview) continue;
+                const change = await metadata(db).updateOne(
+                    { _id, undo, [undo.field]: undo.after },
+                    { $set: { [undo.field]: undo.before }, $unset: { undo: '' } }
+                );
+                if (!change.modifiedCount) {
+                    result.reason = 'Membership changed';
+                    continue;
+                }
+            } else if (a.type === 'archive' || a.type === 'restore') {
                 const owner = {
                     collaborators: { $elemMatch: { email: actor.email, role: 'owner' } }
                 };
@@ -433,12 +536,31 @@ export async function applyBatch(
                 }
                 const field = a.type === 'label' ? 'labels' : 'collections';
 
+                const previous = await metadata(db).findOne({ _id });
+                const before = previous?.[field] ?? [];
+                const after = a.remove
+                    ? before.filter((i) => !assignments.includes(i))
+                    : [...new Set([...before, ...assignments])];
+                if (after.length === before.length) {
+                    result.reason = 'Already in target state';
+                    continue;
+                }
                 const updated = await metadata(db).updateOne(
-                    { _id },
-                    a.remove
-                        ? { $pullAll: { [field]: assignments } }
-                        : { $addToSet: { [field]: { $each: assignments } } },
-                    { upsert: !a.remove }
+                    { _id, [field]: previous?.[field] ?? { $exists: false } },
+                    {
+                        $set: {
+                            [field]: after,
+                            undo: {
+                                field,
+                                before,
+                                after,
+                                actor: actor.email,
+                                operation,
+                                expires: Date.now() + 600000
+                            }
+                        }
+                    },
+                    { upsert: !previous }
                 );
                 if (!updated.modifiedCount && !updated.upsertedCount) {
                     result.reason = 'Already in target state';
@@ -451,4 +573,31 @@ export async function applyBatch(
         }
     }
     return results;
+}
+
+export async function exportRows(db: Db, ids: string[]) {
+    const rows = await projectLibraryCollections(db)
+        .projects.find(
+            { _id: { $in: ids.map((i) => new ObjectId(i)) } },
+            {
+                projection: {
+                    name: 1,
+                    description: 1,
+                    authorOrganisation: 1,
+                    tags: 1,
+                    visibility: 1,
+                    updatedAt: 1
+                }
+            }
+        )
+        .toArray();
+    return rows.map((r) => [
+        String(r._id),
+        String(r.name),
+        String(r.authorOrganisation ?? ''),
+        String(r.description ?? ''),
+        String(r.tags ?? []),
+        String(r.visibility ?? ''),
+        new Date(r.updatedAt).toISOString()
+    ]);
 }

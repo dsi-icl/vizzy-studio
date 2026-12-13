@@ -1,11 +1,13 @@
 import { BookmarkIcon, PlusIcon, SidebarIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
+import { useLocalStorageValue } from '@repo/ui/hooks/use-localstorage-value';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { ClientOnly, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 
 import { BulkActions } from '~/components/library/BulkActions';
+import { ExportProjects } from '~/components/library/ExportProjects';
 import { ProjectLibrary } from '~/components/library/ProjectLibrary';
 import {
     Sidebar,
@@ -14,7 +16,8 @@ import {
     ProjectDrawer,
     Labels
 } from '~/components/library/StaffTools';
-import { selectedLabels, toggleLabel } from '~/lib/projectLibrary';
+import { useTableDisplay } from '~/components/TableDisplay';
+import { projectFilters, selectedLabels, toggleLabel } from '~/lib/projectLibrary';
 import type { StaffFilters, StaffRow, LibraryPage } from '~/lib/projectLibrary';
 import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
 import { $libraryPage, $libraryOptions } from '~/server/projectLibrary.fns';
@@ -26,15 +29,41 @@ export const Route = createFileRoute('/admin/projects')({
 function AdminProjects() {
     const { user } = Route.useRouteContext();
     if (!user || (user.role !== 'admin' && user.role !== 'operator')) return null;
-    return <StaffLibrary key={user.email} email={user.email} admin={user.role === 'admin'} />;
+    // Display preferences are browser-local. Keep the shell rendered while they hydrate.
+    return (
+        <ClientOnly
+            fallback={
+                <div className="h-40 rounded-lg border bg-muted/30 p-6 text-sm text-muted-foreground">
+                    Loading projects…
+                </div>
+            }
+        >
+            <StaffLibrary
+                key={user.email + user.role}
+                email={user.email}
+                admin={user.role === 'admin'}
+            />
+        </ClientOnly>
+    );
 }
 function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
-    const [filters, setFilters] = useState<StaffFilters>({});
+    const display = useTableDisplay('project-layout:' + email);
+    const [sort, saveSort] = useLocalStorageValue<string>(
+        'project-sort:' + email,
+        'updatedAt:desc'
+    );
+    const [filters, setFilters] = useState<StaffFilters>(() => ({
+        sort: projectFilters.shape.sort.safeParse(sort.split(':')[0]).data,
+        ascending: sort.endsWith(':asc')
+    }));
+    const [dropTarget, setDropTarget] = useState<{ collection: string; key: string }>();
+
     const [query] = useDebouncedValue(filters, { wait: 220 });
     const [stack, paginate] = useState<NonNullable<LibraryPage['cursor']>[]>([]);
     const [selected, setSelected] = useState(new Set<string>());
     const [all, setAll] = useState(false);
     function select(ids: Set<string>) {
+        setDropTarget(undefined);
         setAll(false);
         setSelected(ids);
     }
@@ -48,16 +77,24 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
     });
     const cursor = stack.at(-1);
     const page = useQuery({
-        queryKey: ['staffLibrary', email, 'page', query, cursor],
+        queryKey: ['staffLibrary', email, admin, 'page', query, cursor],
         queryFn: () => $libraryPage({ data: { filters: query, cursor, limit: 25 } }),
         placeholderData: keepPreviousData,
+        gcTime: 60000,
         enabled: query === filters
     });
     const next = page.data?.next;
     function set(f: StaffFilters) {
         select(new Set());
         paginate([]);
-        setFilters(f);
+        const next = {
+            ...f,
+            sort: f.sort ?? filters.sort,
+            ascending: f.ascending ?? filters.ascending
+        };
+        if (next.sort !== filters.sort || next.ascending !== filters.ascending)
+            saveSort((next.sort ?? 'updatedAt') + (next.ascending ? ':asc' : ':desc'));
+        setFilters(next);
     }
     function move(s: typeof stack) {
         paginate(s);
@@ -97,15 +134,26 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
                 <SidebarIcon /> Library navigation
             </Button>
             <div className={mobile ? '' : 'hidden lg:block'}>
-                <Sidebar {...common} edit={edit} />
+                <Sidebar
+                    {...common}
+                    edit={edit}
+                    drop={(id, collection) => {
+                        if (loading || !page.data?.items.some((p) => p.id === id)) return;
+                        if (!all && !selected.has(id)) select(new Set([id]));
+                        setDropTarget({ collection, key: crypto.randomUUID() });
+                    }}
+                />
             </div>
             <section className="min-w-0 flex-1 space-y-4">
                 {(filters.archived || filters.collection || labels.length > 0) && (
                     <div className="flex flex-wrap gap-2">
                         {labels.length > 1 && (
-                            <span className="self-center text-xs text-muted-foreground">
-                                All labels
-                            </span>
+                            <button
+                                className="self-center text-xs underline"
+                                onClick={() => set({ ...filters, anyLabel: !filters.anyLabel })}
+                            >
+                                {filters.anyLabel ? 'Any label' : 'All labels'}
+                            </button>
                         )}
                         {labels.map((id) => (
                             <Button
@@ -154,6 +202,56 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
                     </p>
                 )}
                 <ProjectLibrary
+                    display={display}
+                    controls={
+                        <>
+                            <select
+                                className="h-8 rounded-lg border bg-background px-2 text-xs"
+                                aria-label="Search scope"
+                                value={filters.scope ?? ''}
+                                onChange={(e) =>
+                                    set({
+                                        ...filters,
+                                        scope: (e.target.value ||
+                                            undefined) as StaffFilters['scope']
+                                    })
+                                }
+                            >
+                                <option value="">Search everything</option>
+                                <option value="metadata">Project metadata</option>
+                                <option value="draft">Draft slides</option>
+                                <option value="published">Published slides</option>
+                                <option value="notes">Internal notes</option>
+                            </select>
+                            <ExportProjects
+                                filters={filters}
+                                selected={selected}
+                                all={all}
+                                disabled={loading || !total}
+                            />
+                        </>
+                    }
+                    drag={(e, row) => {
+                        e.dataTransfer.setData('application/x-vizzy-project', row.id);
+                        e.dataTransfer.effectAllowed = 'copy';
+                    }}
+                    detail={(row) =>
+                        row.hits?.[0] && (
+                            <button
+                                className="mt-2 block w-full border-l-2 pl-2 text-left text-xs hover:border-foreground"
+                                disabled={loading}
+                                onClick={() => open(row)}
+                            >
+                                <span className="font-medium">
+                                    {row.hits[0].stage} · {row.hits[0].version} ·{' '}
+                                    {row.hits[0].title}
+                                </span>
+                                <span className="mt-1 line-clamp-2 text-muted-foreground">
+                                    <Highlight text={row.hits[0].snippet} term={query.q ?? ''} />
+                                </span>
+                            </button>
+                        )
+                    }
                     filters={filters}
                     onFilter={(patch) => set({ ...filters, ...patch })}
                     onReset={() => set({})}
@@ -168,6 +266,8 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
                     toolbar={
                         selected.size > 0 && (
                             <BulkActions
+                                key={dropTarget?.key}
+                                initialCollection={dropTarget?.collection}
                                 all={all}
                                 setAll={setAll}
                                 ids={selected}
@@ -201,5 +301,20 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
                 />
             )}
         </div>
+    );
+}
+
+function Highlight({ text, term }: { text: string; term: string }) {
+    const word = term.trim();
+    const i = text.toLowerCase().indexOf(word.toLowerCase());
+    if (!word || i < 0) return text;
+    return (
+        <>
+            {text.slice(0, i)}
+            <mark className="rounded-sm bg-amber-200/60 text-foreground dark:bg-amber-600/40">
+                {text.slice(i, i + word.length)}
+            </mark>
+            {text.slice(i + word.length)}
+        </>
     );
 }

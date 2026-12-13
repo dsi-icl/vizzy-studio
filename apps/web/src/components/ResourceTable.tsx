@@ -2,6 +2,7 @@ import { MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { Input } from '@repo/ui/components/input';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 import {
+    functionalUpdate,
     flexRender,
     getCoreRowModel,
     getFilteredRowModel,
@@ -11,6 +12,8 @@ import {
 import { useState, type ReactNode } from 'react';
 
 import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
+
+import type { TableDisplay } from './TableDisplay';
 
 export function SearchBox({
     placeholder,
@@ -97,6 +100,8 @@ export function ResourceTable<T>({
     getId,
     selected,
     empty,
+    display,
+    drag,
     loading = false
 }: {
     data: T[];
@@ -104,6 +109,8 @@ export function ResourceTable<T>({
     getId: (item: T) => string;
     selected?: (item: T) => boolean;
     empty: ReactNode;
+    display?: TableDisplay;
+    drag?: (e: React.DragEvent, item: T) => void;
     loading?: boolean;
 }) {
     // Table v8 exposes a mutable instance. Read the row model on every render.
@@ -113,21 +120,108 @@ export function ResourceTable<T>({
         columns,
         getRowId: getId,
         getCoreRowModel: getCoreRowModel(),
+        state: display?.state,
+        onColumnSizingChange: (next) => {
+            if (display)
+                display.update({
+                    columnSizing: functionalUpdate(next, display.state.columnSizing)
+                });
+        },
         manualFiltering: true,
         manualSorting: true,
         manualPagination: true
     });
+    const draggable = (item: T) => ({
+        draggable: !!drag && !loading,
+        onDragStart: (e: React.DragEvent) => drag?.(e, item)
+    });
+    if (display?.state.layout === 'grid' && data.length)
+        return (
+            <div aria-busy={loading} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {table.getRowModel().rows.map((row) => (
+                    <article
+                        key={row.id}
+                        {...draggable(row.original)}
+                        className={
+                            'relative space-y-2 rounded-xl border p-4 text-[13px] transition hover:border-foreground/40 ' +
+                            (selected?.(row.original) ? 'border-foreground/40 bg-muted/50' : '')
+                        }
+                    >
+                        {row.getAllCells().map((cell) => (
+                            <div
+                                key={cell.id}
+                                className={
+                                    cell.column.id === 'select'
+                                        ? 'absolute top-4 right-4'
+                                        : cell.column.id === 'name'
+                                          ? 'pr-6 text-base'
+                                          : 'text-xs'
+                                }
+                            >
+                                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                            </div>
+                        ))}
+                    </article>
+                ))}
+            </div>
+        );
     return (
         <div className="overflow-x-auto rounded-lg border" aria-busy={loading}>
-            <table className="w-full text-left text-[13px] [&_td]:px-3 [&_td]:py-2.5 [&_th]:px-3 [&_th]:py-3 [&_th]:font-medium">
+            <table
+                style={
+                    display
+                        ? { tableLayout: 'fixed', width: table.getTotalSize(), minWidth: '100%' }
+                        : undefined
+                }
+                className={
+                    (display?.state.layout === 'compact' ? '[&_td]:py-1! ' : '') +
+                    'w-full text-left text-[13px] [&_td]:px-3 [&_td]:py-2.5 [&_th]:px-3 [&_th]:py-3 [&_th]:font-medium'
+                }
+            >
                 <thead className="bg-muted/70 text-muted-foreground">
                     {table.getHeaderGroups().map((group) => (
                         <tr key={group.id}>
                             {group.headers.map((header) => (
-                                <th key={header.id}>
+                                <th
+                                    className="relative"
+                                    style={display ? { width: header.getSize() } : undefined}
+                                    key={header.id}
+                                >
                                     {flexRender(
                                         header.column.columnDef.header,
                                         header.getContext()
+                                    )}
+                                    {display && header.column.getCanResize() && (
+                                        <button
+                                            type="button"
+                                            aria-label={'Resize ' + header.id}
+                                            onKeyDown={(e) => {
+                                                if (
+                                                    e.key === 'ArrowRight' ||
+                                                    e.key === 'ArrowLeft'
+                                                ) {
+                                                    e.preventDefault();
+                                                    display.update({
+                                                        columnSizing: {
+                                                            ...display.state.columnSizing,
+                                                            [header.id]: Math.max(
+                                                                header.column.columnDef.minSize ??
+                                                                    20,
+                                                                header.getSize() +
+                                                                    (e.key === 'ArrowRight'
+                                                                        ? 10
+                                                                        : -10)
+                                                            )
+                                                        }
+                                                    });
+                                                }
+                                            }}
+                                            title="Drag to resize · double click to reset"
+                                            className="absolute inset-y-2 right-0 w-1.5 cursor-col-resize touch-none border-r hover:border-foreground"
+                                            onMouseDown={header.getResizeHandler()}
+                                            onTouchStart={header.getResizeHandler()}
+                                            onDoubleClick={() => header.column.resetSize()}
+                                        />
                                     )}
                                 </th>
                             ))}
@@ -138,13 +232,14 @@ export function ResourceTable<T>({
                     {table.getRowModel().rows.map((row) => (
                         <tr
                             key={row.id}
+                            {...draggable(row.original)}
                             className={
                                 'border-t hover:bg-muted/50 ' +
                                 (selected?.(row.original) ? 'bg-blue-500/5' : '')
                             }
                         >
                             {row.getVisibleCells().map((cell) => (
-                                <td key={cell.id}>
+                                <td className={display ? 'wrap-anywhere' : undefined} key={cell.id}>
                                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                 </td>
                             ))}

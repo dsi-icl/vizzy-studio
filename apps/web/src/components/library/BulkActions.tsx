@@ -16,8 +16,9 @@ import { LabelPicker } from './LabelManager';
 import { field } from './ProjectLibrary';
 import { popup } from './StaffTools';
 
-type Mode = BulkAction['type'];
+type Mode = Exclude<BulkAction['type'], 'undo'>;
 export function BulkActions({
+    initialCollection,
     ids,
     all,
     setAll,
@@ -27,6 +28,7 @@ export function BulkActions({
     change,
     finish
 }: {
+    initialCollection?: string;
     ids: Set<string>;
     all: boolean;
     setAll: (value: boolean) => void;
@@ -36,7 +38,10 @@ export function BulkActions({
     change: (ids: Set<string>) => void;
     finish: () => void;
 }) {
-    const [mode, setMode] = useState<Mode>();
+    const [mode, setMode] = useState<Mode | undefined>(
+        initialCollection ? 'collection' : undefined
+    );
+    const [receipt, setReceipt] = useState<string>();
 
     const [action, setAction] = useState<BulkAction>();
     const [results, setResults] = useState<BatchResult[]>([]);
@@ -91,6 +96,8 @@ export function BulkActions({
                 ]);
         } finally {
             if (!preview) {
+                setReceipt(a.type === 'label' || a.type === 'collection' ? operation : undefined);
+                setAction(a);
                 setComplete(true);
                 await Promise.all(
                     ['staffLibrary', 'projects', 'admin'].map((key) =>
@@ -105,6 +112,7 @@ export function BulkActions({
         if (progress) return;
         if (complete) finish();
         setMode(undefined);
+        setReceipt(undefined);
         setComplete(false);
         setResults([]);
         setAction(undefined);
@@ -119,13 +127,20 @@ export function BulkActions({
             )}
             <span className="grow" />
             {(
-                ['collection', 'label', 'access', filters.archived ? 'restore' : 'archive'] as const
+                [
+                    'collection',
+                    'label',
+                    'metadata',
+                    'access',
+                    filters.archived ? 'restore' : 'archive'
+                ] as const
             ).map((m, j) => (
                 <Button variant="outline" size="sm" key={m} onClick={() => setMode(m)}>
                     {
                         [
                             'Collections',
                             'Labels',
+                            'Metadata',
                             'Add access',
                             filters.archived ? 'Restore' : 'Archive'
                         ][j]
@@ -145,7 +160,7 @@ export function BulkActions({
                     <DialogContent className={popup}>
                         <DialogTitle>
                             {complete ? 'Results' : action ? 'Review changes' : 'Bulk action'} ·{' '}
-                            {mode}
+                            {action?.type ?? mode}
                         </DialogTitle>
                         {progress ? (
                             <>
@@ -170,30 +185,39 @@ export function BulkActions({
                                         return;
                                     }
                                     void run(
-                                        mode === 'access'
+                                        mode === 'metadata'
                                             ? {
                                                   type: mode,
-                                                  email: (data.get('email') as string)
-                                                      .trim()
-                                                      .toLowerCase(),
-                                                  role:
-                                                      data.get('role') === 'editor'
-                                                          ? 'editor'
-                                                          : 'viewer'
+                                                  field: data.get('field') as
+                                                      | 'description'
+                                                      | 'tags'
+                                                      | 'authorOrganisation',
+                                                  value: data.get('value') as string
                                               }
-                                            : mode === 'archive' || mode === 'restore'
-                                              ? { type: mode }
-                                              : mode === 'label'
-                                                ? {
-                                                      type: mode,
-                                                      ids: labels,
-                                                      remove: data.has('remove')
-                                                  }
-                                                : {
-                                                      type: mode,
-                                                      id: data.get('id') as string,
-                                                      remove: data.has('remove')
-                                                  },
+                                            : mode === 'access'
+                                              ? {
+                                                    type: mode,
+                                                    email: (data.get('email') as string)
+                                                        .trim()
+                                                        .toLowerCase(),
+                                                    role:
+                                                        data.get('role') === 'editor'
+                                                            ? 'editor'
+                                                            : 'viewer'
+                                                }
+                                              : mode === 'archive' || mode === 'restore'
+                                                ? { type: mode }
+                                                : mode === 'label'
+                                                  ? {
+                                                        type: mode,
+                                                        ids: labels,
+                                                        remove: data.has('remove')
+                                                    }
+                                                  : {
+                                                        type: mode,
+                                                        id: data.get('id') as string,
+                                                        remove: data.has('remove')
+                                                    },
                                         true
                                     );
                                 }}
@@ -206,7 +230,12 @@ export function BulkActions({
                                         ) : (
                                             <label className="grid gap-1">
                                                 Choose {mode}
-                                                <select required className={field} name="id">
+                                                <select
+                                                    required
+                                                    className={field}
+                                                    defaultValue={initialCollection}
+                                                    name="id"
+                                                >
                                                     <option value="">Select…</option>
                                                     {items
                                                         .filter((i) => i.kind === mode)
@@ -225,6 +254,33 @@ export function BulkActions({
                                             <input type="checkbox" name="remove" /> Remove instead
                                             of adding
                                         </label>
+                                    </>
+                                )}
+                                {mode === 'metadata' && (
+                                    <>
+                                        <label className="grid gap-1">
+                                            Replace field
+                                            <select className={field} name="field">
+                                                <option value="description">Description</option>
+                                                <option value="authorOrganisation">
+                                                    Organisation
+                                                </option>
+                                                <option value="tags">Public tags</option>
+                                            </select>
+                                        </label>
+                                        <label className="grid gap-1">
+                                            New value
+                                            <textarea
+                                                className={field}
+                                                name="value"
+                                                maxLength={3000}
+                                            />
+                                        </label>
+                                        <p>
+                                            This replaces the field for every eligible project.
+                                            Separate tags with commas. A blank value clears the
+                                            description or tags. Organisation is required.
+                                        </p>
                                     </>
                                 )}
                                 {mode === 'access' && (
@@ -260,18 +316,23 @@ export function BulkActions({
                         ) : (
                             <>
                                 <p>
-                                    {action.type === 'access'
-                                        ? 'Add ' + action.email + ' as ' + action.role
-                                        : action.type === 'label'
-                                          ? (action.remove ? 'Remove ' : 'Add ') +
-                                            items
-                                                .filter((i) => action.ids.includes(i.id))
-                                                .map((i) => i.name)
-                                                .join(', ')
-                                          : 'id' in action
+                                    {action.type === 'metadata'
+                                        ? 'Replace ' +
+                                          action.field +
+                                          ' with ' +
+                                          (action.value || 'a blank value')
+                                        : action.type === 'access'
+                                          ? 'Add ' + action.email + ' as ' + action.role
+                                          : action.type === 'label'
                                             ? (action.remove ? 'Remove ' : 'Add ') +
-                                              items.find((i) => i.id === action.id)?.name
-                                            : action.type}{' '}
+                                              items
+                                                  .filter((i) => action.ids.includes(i.id))
+                                                  .map((i) => i.name)
+                                                  .join(', ')
+                                            : 'id' in action
+                                              ? (action.remove ? 'Remove ' : 'Add ') +
+                                                items.find((i) => i.id === action.id)?.name
+                                              : action.type}{' '}
                                     · {eligible.length} {complete ? 'updated' : 'eligible'} ·{' '}
                                     {results.length - eligible.length} skipped
                                 </p>
@@ -291,6 +352,18 @@ export function BulkActions({
                                     <Button variant="outline" onClick={close}>
                                         {complete ? 'Done' : 'Cancel'}
                                     </Button>
+                                    {complete && receipt && eligible.length > 0 && (
+                                        <Button
+                                            onClick={() =>
+                                                void run(
+                                                    { type: 'undo', operation: receipt },
+                                                    false
+                                                )
+                                            }
+                                        >
+                                            Undo changes
+                                        </Button>
+                                    )}
                                     {!complete && (
                                         <Button
                                             disabled={!eligible.length}

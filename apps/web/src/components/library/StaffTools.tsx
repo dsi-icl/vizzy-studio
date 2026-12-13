@@ -74,8 +74,9 @@ export function Sidebar({
     filters: f,
     set,
     email,
+    drop,
     edit
-}: Common & { edit: (e: Editor) => void }) {
+}: Common & { drop: (id: string, collection: string) => void; edit: (e: Editor) => void }) {
     const row =
         'flex w-full gap-2 items-center rounded-md px-2 py-2 text-left text-[13px] hover:bg-muted aria-pressed:bg-muted aria-pressed:font-semibold';
     function group(kind: Definition['kind'], parent?: string, depth = 0): React.ReactNode {
@@ -99,7 +100,30 @@ export function Sidebar({
                             style={{ paddingLeft: Math.min(depth, 4) * 10 }}
                         >
                             <button
-                                className={row + ' min-w-0'}
+                                className={
+                                    row +
+                                    ' min-w-0 data-[over=true]:bg-muted data-[over=true]:ring-1'
+                                }
+                                onDragOver={(e) => {
+                                    if (
+                                        d.kind === 'collection' &&
+                                        e.dataTransfer.types.includes('application/x-vizzy-project')
+                                    ) {
+                                        e.preventDefault();
+                                        e.currentTarget.dataset.over = 'true';
+                                    }
+                                }}
+                                onDragLeave={(e) => delete e.currentTarget.dataset.over}
+                                onDrop={(e) => {
+                                    delete e.currentTarget.dataset.over;
+                                    const id = e.dataTransfer.getData(
+                                        'application/x-vizzy-project'
+                                    );
+                                    if (d.kind === 'collection' && id) {
+                                        e.preventDefault();
+                                        drop(id, d.id);
+                                    }
+                                }}
                                 aria-pressed={active}
                                 onClick={() =>
                                     set(
@@ -210,7 +234,8 @@ export function DefinitionDialog({
     items,
     set
 }: Common & { editor: Editor; close: () => void }) {
-    const existing = typeof editor === 'string' ? null : editor;
+    const [current, choose] = useState(typeof editor === 'string' ? undefined : editor);
+    const existing = current;
     const kind = typeof editor === 'string' ? editor : editor.kind;
     const [remove, confirm] = useState(false);
     const edit = useEdit(() => {
@@ -240,7 +265,34 @@ export function DefinitionDialog({
                     {remove ? 'Remove' : existing ? 'Manage' : kind === 'view' ? 'Save' : 'New'}{' '}
                     {kind}
                 </DialogTitle>
+                {kind === 'collection' && !remove && (
+                    <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border p-2">
+                        <button
+                            className="block w-full rounded-md p-2 text-left hover:bg-muted aria-pressed:bg-muted"
+                            aria-pressed={!existing}
+                            onClick={() => choose(undefined)}
+                        >
+                            + Create collection
+                        </button>
+                        {items
+                            .filter((i) => i.kind === 'collection')
+                            .map((i) => (
+                                <button
+                                    key={i.id}
+                                    className="block w-full truncate rounded-md p-2 text-left hover:bg-muted aria-pressed:bg-muted"
+                                    aria-pressed={existing?.id === i.id}
+                                    onClick={() => choose(i)}
+                                >
+                                    {i.kind === 'collection' && i.parent
+                                        ? items.find((p) => p.id === i.parent)?.name + ' / '
+                                        : ''}
+                                    {i.name}
+                                </button>
+                            ))}
+                    </div>
+                )}
                 <form
+                    key={existing?.id ?? 'new'}
                     className="grid gap-4"
                     onSubmit={(e) => {
                         e.preventDefault();
@@ -372,6 +424,45 @@ export function ProjectDrawer({
                     <p>Loading…</p>
                 ) : (
                     <>
+                        {row.hits?.map((hit) => (
+                            <div
+                                key={hit.commitId + hit.slideId}
+                                className="space-y-1 rounded-lg border p-3"
+                            >
+                                <div className={caption}>
+                                    {hit.stage} · {hit.version}
+                                </div>
+                                <strong>{hit.title}</strong>
+                                <p>{hit.snippet}</p>
+                                {!row.archived && (
+                                    <Link
+                                        className="mr-3 text-xs underline"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        to="/quarry/view/$projectId/$commitId"
+                                        params={{ projectId: row.id, commitId: hit.commitId }}
+                                        hash={'slide=' + encodeURIComponent(hit.slideId)}
+                                    >
+                                        Preview slide ↗
+                                    </Link>
+                                )}
+                                {hit.editable && (
+                                    <Link
+                                        className="text-xs underline"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        to="/quarry/editor/$projectId/$commitId/$slideId"
+                                        params={{
+                                            projectId: row.id,
+                                            commitId: hit.commitId,
+                                            slideId: hit.slideId
+                                        }}
+                                    >
+                                        Open slide ↗
+                                    </Link>
+                                )}
+                            </div>
+                        ))}
                         <p className="text-muted-foreground">{data.description}</p>
                         <div className="flex flex-wrap gap-2">
                             {data.tags.map((t) => (
