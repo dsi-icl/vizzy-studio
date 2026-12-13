@@ -28,7 +28,7 @@ Supply the MongoDB URI, session secret, configuration encryption key, cluster se
 sudo vizzy setup --interface ens192 --stdin < /secure/vizzy.env
 ```
 
-Include `SERVER_DATABASE_URL`, `SERVER_AUTH_SECRET`, `SERVER_CONFIG_ENCRYPTION_KEY`, `VIZZY_CLUSTER_SECRET` and `VITE_BASE_URL`. For multiple hosts include the five [shared storage settings](SHARED_STORAGE.md) and a common `IMAGE_DEEP_ZOOM_NODE_ID` for workers sharing a bucket. With local storage the default pool ID is the host IP. Both containers mount the node's persistent `vizzy-data` volume. The worker receives database, image, data and storage settings only.
+Include `SERVER_DATABASE_URL`, `SERVER_AUTH_SECRET`, `SERVER_CONFIG_ENCRYPTION_KEY`, `VIZZY_CLUSTER_SECRET` and `VITE_BASE_URL`. Interactive setup also prompts for the five [shared storage settings](SHARED_STORAGE.md) and a common `IMAGE_DEEP_ZOOM_NODE_ID` for workers sharing a bucket. For local tiles use `--stdin`, omit all S3 settings and include `IMAGE_MARTIN_URL` for a reachable Martin service with access to the tile volume. The local pool defaults to the host IP. Setup checks storage configuration before writing files. Studio ships FFmpeg in its image. Both containers mount the node's persistent `vizzy-data` volume. The worker receives database, image, data and storage settings only.
 
 Setup writes protected environment files under `/var/lib/vizzy`. Back them up securely. If the host address changes, drain the node, update `VIZZY_CLUSTER_HOST` in `studio.env` and activate again. Keep node and pool IDs stable. If initial startup fails after configuration, use `sudo vizzy logs`, correct the issue and retry with `sudo vizzy activate`.
 
@@ -68,6 +68,6 @@ Run `bun test apps/agent/tests` and `bash deploy/debian/test.sh` on Linux with a
 
 ## Deployment validation
 
-On disposable WSL 2 installations of Ubuntu 26.04.1 (Podman 5.7) and 24.04 we installed and upgraded local DEBs and ran workspace compilation and deadline tests against the packaged supervisor with real rootless guests. On 26.04 we also exercised setup, status and stop with the real supervisor and lightweight Studio and worker fixtures.
+On disposable WSL 2 installations of Ubuntu 26.04.1 (Podman 5.7) and 24.04 we installed and upgraded local DEBs and ran workspace compilation and deadline tests against the packaged supervisor with real rootless guests. On 26.04 we built Studio, the image worker and guest runtime from source with rootless Podman. The CLI activated the three digest-pinned images. We checked the worker health command, HTTP response, a SeaweedFS object round trip, and a guest invocation from inside Studio as its app user. MongoDB and SeaweedFS ran in a disposable private Podman network. These tests used local images and a test signing key.
 
-Before rollout repeat on a native 26.04 staging host with the release digests. Check startup after reboot, advertised host address from a peer, health checks, storage access, draining and rollback. WSL uses a different kernel and these fixtures do not validate the production service images.
+Before rollout repeat on a native 26.04 staging host with the release digests. Check startup after reboot, advertised host address from a peer, health checks, storage access, draining and rollback. WSL uses a different kernel. Verify access to the actual registry, signing keys and shared bucket separately.

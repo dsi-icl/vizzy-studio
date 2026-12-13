@@ -62,11 +62,40 @@ export const required = [
     'VIZZY_CLUSTER_SECRET',
     'VITE_BASE_URL'
 ];
+export const storageKeys = [
+    'VIZZY_S3_ENDPOINT',
+    'VIZZY_S3_BUCKET',
+    'VIZZY_S3_ACCESS_KEY',
+    'VIZZY_S3_SECRET_KEY'
+];
+function checkStorage(env: Record<string, string>) {
+    const shared = [...storageKeys, 'VIZZY_S3_REGION'].some((key) => env[key]);
+    if (shared) {
+        for (const key of storageKeys) if (!env[key]?.trim()) throw Error('Missing ' + key);
+        if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(env.VIZZY_S3_BUCKET))
+            throw Error('Invalid VIZZY_S3_BUCKET');
+    }
+    const key = shared ? 'VIZZY_S3_ENDPOINT' : 'IMAGE_MARTIN_URL';
+    if (!env[key])
+        throw Error('Configure shared S3 storage or provide IMAGE_MARTIN_URL for local tiles');
+    let url: URL;
+    try {
+        url = new URL(env[key]);
+    } catch {
+        throw Error('Invalid ' + key);
+    }
+    if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        (shared && (url.pathname !== '/' || url.username || url.password || url.search || url.hash))
+    )
+        throw Error('Invalid ' + key);
+}
 export function configure(dir: string, address: string, text: string) {
     if (existsSync(dir + '/studio.env')) throw Error('Already configured. Use vizzy activate');
     if (!isIPv4(address)) throw Error('Expected IPv4 address');
     const env = parse(text);
     for (const key of required) if (!env[key]?.trim()) throw Error('Missing ' + key);
+    checkStorage(env);
     Object.assign(env, {
         VIZZY_CLUSTER_HOST: address,
         VIZZY_CLUSTER_PORT: '43100',

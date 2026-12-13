@@ -107,7 +107,8 @@ PW_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$DEPS_ROOT/playwright}"
 UPLOAD_PATH="${UPLOAD_DIR:-$DEPS_ROOT/uploads}"
 TMP_PATH="${TMP_DIR:-$DEPS_ROOT/tmp}"
 ASSET_PATH="${ASSET_DIR:-$DEPS_ROOT/assets}"
-BIN_PATH="$(dirname "${FFMPEG_PATH:-$DEPS_ROOT/bin/ffmpeg}")"
+# Only manage the writable cache. A packaged FFmpeg may live under /usr/bin.
+BIN_PATH="$DEPS_ROOT/bin"
 CACHE_PATH="$DEPS_ROOT/cache"
 FFMPEG_CACHE_PATH="$CACHE_PATH/ffmpeg"
 

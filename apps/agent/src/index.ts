@@ -12,6 +12,7 @@ import {
     read,
     release,
     required,
+    storageKeys,
     run,
     serviceNames,
     systemctl
@@ -105,7 +106,7 @@ async function main() {
         console.log('Selected host address', address);
         const text = values.stdin
             ? readFileSync(0, 'utf8')
-            : required
+            : [...required, ...storageKeys, 'VIZZY_S3_REGION', 'IMAGE_DEEP_ZOOM_NODE_ID']
                   .map(
                       (key) =>
                           key +
