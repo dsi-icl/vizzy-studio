@@ -1,0 +1,42 @@
+import { randomUUID } from 'node:crypto';
+
+import { db } from '@repo/db';
+
+import { ASSET_DIR } from '~/lib/serverVariables';
+import { indexUploadedImage } from '~/server/libraryOcr';
+
+import { claimNextJob, completeJob, failJob, heartbeatJob } from './repo';
+
+let running = false;
+
+// A separate, single-consumer queue prevents OCR from holding up the media
+// worker (including uploads that wait for ordinary image processing).
+export async function drainImageTextQueue(nodeId: string) {
+    if (running) return;
+    running = true;
+    try {
+        while (true) {
+            const owner = randomUUID();
+            const job = await claimNextJob(owner, nodeId, ['recognize_image_text']);
+            if (!job) break;
+            const timer = setInterval(() => {
+                void heartbeatJob(job._id, owner).catch(() =>
+                    console.warn('[OCR] Heartbeat failed', job._id)
+                );
+            }, 5000);
+            try {
+                if (!('assetId' in job.payload)) throw new Error('Missing asset ID');
+                const ocr = await indexUploadedImage(db, job.payload.assetId, ASSET_DIR);
+                await completeJob(job._id, owner, { ocr });
+            } catch {
+                await failJob(job._id, owner, 'Optional image text processing failed');
+            } finally {
+                clearInterval(timer);
+            }
+        }
+    } catch {
+        console.warn('[OCR] Queue unavailable. The next media sweep will check again.');
+    } finally {
+        running = false;
+    }
+}

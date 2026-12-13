@@ -11,11 +11,14 @@ Open **Administration → Projects** as an administrator or operator. The Quarry
 
 ## Find words inside images
 
-Choose **Scan images** and then **Start scan**. A manual selection limits scanning to those projects. Without a selection, the scan respects project filters and ignores the search phrase and scope so you can discover new matches. **Select all matching** uses the complete filtered search. Keep the dialog open while scanning. Stop after a batch and run again to resume.
+New image uploads are scanned in the background. **Search everything** and **Image text (OCR)** include recognised words once the image appears on an accessible slide. Open the slide preview to check a match. An image with no clear words is a successful scan with no search hits.
 
-**Search everything** and **Image text (OCR)** both include recognised text. Results link to the source slide. Check the preview to verify uncertain readings. Scan again after adding or replacing images.
+To cover earlier uploads or retry missed scans, choose **Image text (OCR) → Scan existing images → Start scan**. A manual selection limits scanning to those projects. Without a selection, the scan respects project filters and ignores the search phrase and scope so you can discover new matches. **Select all matching** uses the complete filtered search. Keep the dialog open while scanning. Stop after a batch and run again to resume.
 
-English Tesseract runs in a local WebAssembly worker. It reads referenced PNG, JPEG, WebP, AVIF and TIFF uploads or their previews. Remote URLs, inline data, SVG markup and video frames are excluded. Files above 32 MiB or 40 megapixels fail the size check. Recognition uses at most 2,000 pixels per side and retains up to 16,000 characters per asset.
+All project editors use the same upload endpoint. When Deep Zoom is enabled, the site's image policy routes large images and TIFFs to the tile worker. OCR never reads tiled assets, their previews or Martin tiles. The OCR limits below apply even when Deep Zoom is disabled. They do not change upload eligibility or wall rendering.
+
+- The scanner accepts single-frame local PNG, JPEG, WebP, AVIF and TIFF originals up to 10 MiB, 12 million pixels and 5,120 pixels on either edge. It checks the file size and image header before decoding.
+- English Tesseract runs locally in a WebAssembly worker. Input is scaled to fit within 2,000 × 2,000 pixels. Words below 60% confidence are discarded. A result needs at least two letters or digits in total. Up to 16,000 characters are retained.
 
 ## Work with several projects
 
@@ -32,6 +35,12 @@ The shared admin route owns navigation, the page title and action slot. ProjectL
 The staff server functions require operator middleware. Slide search applies project membership or administrator access to both pagination and bulk targeting. It follows current heads and published commits on non-archived stages. General project metadata remains available to staff. Project visibility alone does not confer access to a private draft.
 
 Search derives plain text from stored commits on demand. The first content search can take longer. MongoDB stores the derived projection in projectSlideIndex, keyed by commit ID with a stamp covering the projection version, updatedAt, contentRevision and _version. The database account needs permission to create its seven-day TTL index. On expiry projections rebuild from source as needed. Asset names and staff notes are matched at query time. No cluster listener or process-local index is required.
+
+After saving a regular image asset, the upload handler queues a single attempt on the local media node. Upload completion does not wait for recognition. A separate consumer processes one OCR job at a time and shares its reader limit with manual scans. Neither the job payload nor the asset contains the recognised text. Empty results are cached against the asset version.
+
+Queued jobs survive restarts. Regular image jobs and OCR are assigned to the hostname that finalised the upload. A replacement needs that hostname and access to the same originals. A different host does not automatically take over. Deep Zoom uses IMAGE_DEEP_ZOOM_NODE_ID. An interrupted OCR attempt or a missed enqueue can be recovered with **Scan existing images** once the asset is referenced by a slide.
+
+For the multi-instance review, check what happens when an upload host disappears permanently. Also check variant metadata when STRICT_BLOCKING is disabled. In a local restart test the media worker generated the variants and recorded their sizes on the job, but the asset still lacked the sizes.
 
 The Nitro build copies the worker, engine and English model to the server output. OCR results persist in projectImageText, keyed by asset ID. Searches recheck asset visibility, version, project membership and current slide references. Outdated entries are excluded and replaced on the next scan. Include this derived collection in data retention and permanent deletion procedures.
 
