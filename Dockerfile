@@ -15,6 +15,8 @@ ENV APP_COMMIT_SHA=${APP_COMMIT_SHA}
 # Install dependencies first for better cache reuse.
 COPY package.json bun.lock bunfig.toml turbo.json ./
 COPY apps/web/package.json apps/web/package.json
+COPY apps/agent/package.json apps/agent/package.json
+COPY packages/runtime-protocol/package.json packages/runtime-protocol/package.json
 COPY packages/auth/package.json packages/auth/package.json
 COPY packages/db/package.json packages/db/package.json
 COPY packages/emails/package.json packages/emails/package.json
@@ -114,7 +116,7 @@ RUN set -eux; \
 # Layer B: minimal process/runtime essentials.
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends tini ca-certificates curl xz-utils iputils-ping netcat-openbsd gosu libatomic1; \
+    apt-get install -y --no-install-recommends tini git ca-certificates curl xz-utils iputils-ping netcat-openbsd gosu libatomic1; \
     rm -rf /var/lib/apt/lists/*
 
 # Layer browser shared-library dependencies used by Playwright Chromium.
