@@ -46,7 +46,7 @@ Both canvas and DOM views paint decoded cells as they arrive. The preview and pr
 
 The browser marks speculative reads with **X-Vizzy-Tile: prefetch**. Forward this header through both load balancers. Each gateway admits at most two speculative loads and skips new ones when visible work is queued or only one slot remains. Visible requests can reuse in-flight reads.
 
-Use a coordinated restart with protocol 4 on every gateway. Configure identical S3 endpoint and bucket values. Gateways batch hashed tile availability hints over the mesh every 50 ms. Each gateway tracks up to 4,096 remote hints for up to 60 seconds. Up to eight peer reads can run concurrently with a 100 ms timeout. Peers serve completed cache entries only. Missing, slow or unavailable peers fall back to S3. Simultaneous cold misses on different gateways can still reach storage independently.
+Use a coordinated restart with protocol 5 on every gateway. Configure identical S3 endpoint and bucket values. Gateways batch hashed tile availability hints over the mesh every 50 ms. Each gateway tracks up to 4,096 remote hints for up to 60 seconds. Up to eight peer reads can run concurrently with a 100 ms timeout. Peers serve completed cache entries only. Missing, slow or unavailable peers fall back to S3. Simultaneous cold misses on different gateways can still reach storage independently.
 
 Keep the mesh port private on an encrypted network. Tile bytes use signed HTTP requests and responses on that port, separate from the playback WebSocket. Signatures do not encrypt the payload. Keep the peer route off the public load balancers.
 
