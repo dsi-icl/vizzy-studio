@@ -6,6 +6,7 @@ import { env, bootHealth } from '@repo/env';
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry';
 import { MongoClient } from 'mongodb';
 
+import { objectStore } from '~/lib/assetStorage';
 import { startMediaWorker } from '~/lib/jobs/mediaWorker';
 import { UPLOAD_DIR, TMP_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { getBootstrapStatus } from '~/server/bootstrap';
@@ -13,6 +14,11 @@ import { startGatewayCluster } from '~/server/cluster';
 import { startSignageRunner } from '~/server/signageRunner';
 
 const bootIssues: string[] = [...bootHealth.issues];
+try {
+    objectStore();
+} catch {
+    bootIssues.push('Invalid shared storage configuration. Check VIZZY_S3 settings.');
+}
 let startupChecksPromise: Promise<void> | null = null;
 
 try {

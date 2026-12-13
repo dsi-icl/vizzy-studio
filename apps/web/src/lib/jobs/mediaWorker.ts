@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readdir, stat, unlink } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +8,7 @@ import { computeBlurhash, generateVariants } from '~/lib/serverAssetUtils';
 import { ASSET_DIR, TMP_DIR } from '~/lib/serverVariables';
 import { collections } from '~/server/collections';
 
+import { publishAsset, publishVariants } from '../assetStorage';
 import {
     claimNextJob,
     completeJob,
@@ -23,7 +25,6 @@ const STALE_HEARTBEAT_MS = 2 * 60 * 1000;
 const REAPER_INTERVAL_MS = 10_000;
 const SWEEP_INTERVAL_MS = 5_000;
 
-const workerId = `media_worker_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
 const workerNodeId = hostname();
 
 let draining = false;
@@ -55,13 +56,14 @@ async function resolveVideoSourcePath(payload: ProcessVideoAssetPayload): Promis
     return join(TMP_DIR, `${payload.uploadId}_raw`);
 }
 
-async function processImageJob(job: JobDocument) {
+async function processImageJob(job: JobDocument, workerId: string) {
     const payload = job.payload as ProcessImageAssetPayload;
     const sourcePath =
         getCleanString(payload.sourcePath) ?? join(ASSET_DIR, payload.sourceFilename);
     const blurhash = await computeBlurhash(sourcePath);
     const sizes =
         payload.sourceExt === '.svg' ? [] : await generateVariants(sourcePath, payload.uploadId);
+    await publishVariants(payload.uploadId, sizes, payload.sourceExt === '.webp');
     await completeJob(job._id, workerId, {
         blurhash: blurhash ?? undefined,
         sizes: sizes.length > 0 ? sizes : undefined
@@ -170,7 +172,7 @@ async function extractVideoPreview(
     });
 }
 
-async function processVideoJob(job: JobDocument) {
+async function processVideoJob(job: JobDocument, workerId: string) {
     const payload = job.payload as ProcessVideoAssetPayload;
     const sourcePath = await resolveVideoSourcePath(payload);
     const outputPath =
@@ -216,7 +218,9 @@ async function processVideoJob(job: JobDocument) {
                     progress
                 });
             }
-            void heartbeatJob(job._id, workerId, progress);
+            void heartbeatJob(job._id, workerId, progress).catch((error) =>
+                console.error('[MediaWorker] Heartbeat failed', error)
+            );
         },
         payload.duration
     );
@@ -235,28 +239,35 @@ async function processVideoJob(job: JobDocument) {
         sizes = generated.length > 0 ? generated : undefined;
     }
 
-    await completeJob(job._id, workerId, {
+    await publishAsset(payload.uploadId + '.mp4', outputPath);
+    if (previewOk) {
+        await publishAsset(payload.uploadId + '.jpg', previewPath);
+        await publishVariants(payload.uploadId, sizes ?? []);
+    }
+    const accepted = await completeJob(job._id, workerId, {
         blurhash,
         sizes,
         previewFilename: `${payload.uploadId}.jpg`
     });
 
     // Only remove raw source after successful transcode so retries remain possible on failure.
-    await unlink(sourcePath).catch(() => {});
+    if (accepted) await unlink(sourcePath).catch(() => {});
 }
 
-async function processJob(job: JobDocument) {
+async function processJob(job: JobDocument, workerId: string) {
     const heartbeats = setInterval(() => {
-        void heartbeatJob(job._id, workerId);
+        void heartbeatJob(job._id, workerId).catch((error) =>
+            console.error('[MediaWorker] Heartbeat failed', error)
+        );
     }, HEARTBEAT_INTERVAL_MS);
 
     try {
         if (job.type === 'process_image_asset') {
-            await processImageJob(job);
+            await processImageJob(job, workerId);
             return;
         }
         if (job.type === 'process_video_asset') {
-            await processVideoJob(job);
+            await processVideoJob(job, workerId);
             return;
         }
         throw new Error('Unsupported job type');
@@ -277,9 +288,10 @@ async function drainQueue() {
     draining = true;
     try {
         while (true) {
+            const workerId = randomUUID();
             const job = await claimNextJob(workerId, workerNodeId);
             if (!job) break;
-            await processJob(job);
+            await processJob(job, workerId);
         }
     } finally {
         draining = false;

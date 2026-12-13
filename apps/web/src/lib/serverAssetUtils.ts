@@ -176,6 +176,9 @@ const MAX_TILE_BYTES = 2 * 1024 * 1024;
 
 export async function fetchImageTile(url: URL, signal: AbortSignal, fetcher: typeof fetch = fetch) {
     const upstream = await fetcher(url, { signal, redirect: 'manual' });
+    return readImageTile(upstream, signal);
+}
+export async function readImageTile(upstream: Response, signal: AbortSignal) {
     if (
         !upstream.ok ||
         upstream.headers.get('content-type')?.split(';')[0].trim() !== 'image/webp' ||

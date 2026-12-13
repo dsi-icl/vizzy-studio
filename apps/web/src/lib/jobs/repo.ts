@@ -10,6 +10,7 @@ import { ObjectId, type ClientSession } from 'mongodb';
 import { logAudit, type AuditLogInput } from '~/server/audit';
 import { dbCol, collections } from '~/server/collections';
 
+import { publishAsset } from '../assetStorage';
 import { PUBLIC_ASSET_PROJECT_ID } from '../constants';
 import { ASSET_DIR } from '../serverVariables';
 import type { ImageTileUploadSettings } from './imageTileRuntime';
@@ -142,63 +143,53 @@ export async function claimNextJob(
     nodeId: string,
     types: JobType[] = ['process_image_asset', 'process_video_asset']
 ) {
-    const now = new Date();
-    const claimed = await collections.jobs.findOneAndUpdate(
-        {
-            nodeId,
-            type: { $in: types },
-            status: 'queued',
-            runAfter: { $lte: now }
-        },
-        {
-            $set: {
-                status: 'running',
-                leaseOwner: workerId,
-                leaseUntil: new Date(now.getTime() + LEASE_MS),
-                startedAt: now,
-                lastHeartbeatAt: now,
-                updatedAt: now
-            },
-            $inc: { attempts: 1 }
-        },
-        {
-            sort: { createdAt: 1 },
-            returnDocument: 'after'
-        }
+    return collections.jobs.findOneAndUpdate(
+        { nodeId, type: { $in: types }, status: 'queued', $expr: { $lte: ['$runAfter', '$$NOW'] } },
+        [
+            {
+                $set: {
+                    status: 'running',
+                    leaseOwner: { $literal: workerId },
+                    leaseUntil: { $add: ['$$NOW', LEASE_MS] },
+                    startedAt: '$$NOW',
+                    lastHeartbeatAt: '$$NOW',
+                    updatedAt: '$$NOW',
+                    attempts: { $add: [{ $ifNull: ['$attempts', 0] }, 1] }
+                }
+            }
+        ],
+        { sort: { createdAt: 1 }, returnDocument: 'after', writeConcern: { w: 'majority' } }
     );
-    return claimed;
 }
 
-export async function heartbeatJob(
-    jobId: ObjectId,
-    workerId: string,
-    progress?: number,
-    requireLiveLease = false
-) {
-    const now = new Date();
-    const result = await collections.jobs.updateOne(
-        {
-            _id: jobId,
-            status: 'running',
-            leaseOwner: workerId,
-            ...(requireLiveLease ? { leaseUntil: { $gt: now } } : {})
-        },
+// Every claim uses a fresh owner ID. A delayed heartbeat cannot resurrect an
+// expired attempt, even in the interval before a reaper observes it.
+function running(jobId: ObjectId, owner: string) {
+    return {
+        _id: jobId,
+        status: 'running' as const,
+        leaseOwner: owner,
+        $expr: { $gt: ['$leaseUntil', '$$NOW'] }
+    };
+}
+export async function heartbeatJob(jobId: ObjectId, workerId: string, progress?: number) {
+    const result = await collections.jobs.updateOne(running(jobId, workerId), [
         {
             $set: {
-                leaseUntil: new Date(now.getTime() + LEASE_MS),
-                lastHeartbeatAt: now,
-                ...(typeof progress === 'number' ? { lastProgressAt: now } : {}),
-                updatedAt: now
+                leaseUntil: { $add: ['$$NOW', LEASE_MS] },
+                lastHeartbeatAt: '$$NOW',
+                updatedAt: '$$NOW',
+                ...(typeof progress === 'number' ? { lastProgressAt: '$$NOW' } : {})
             }
         }
-    );
+    ]);
     return result.matchedCount === 1;
 }
 
 export async function completeJob(jobId: ObjectId, workerId: string, result: JobResult) {
     const now = new Date();
-    await collections.jobs.updateOne(
-        { _id: jobId, status: 'running', leaseOwner: workerId },
+    const write = await collections.jobs.updateOne(
+        running(jobId, workerId),
         {
             $set: {
                 status: 'completed',
@@ -207,8 +198,10 @@ export async function completeJob(jobId: ObjectId, workerId: string, result: Job
                 updatedAt: now
             },
             $unset: { leaseOwner: '', leaseUntil: '' }
-        }
+        },
+        { writeConcern: { w: 'majority' } }
     );
+    return write.matchedCount === 1;
 }
 
 export async function failJob(jobId: ObjectId, workerId: string, error: string) {
@@ -218,7 +211,7 @@ export async function failJob(jobId: ObjectId, workerId: string, error: string) 
 
     const shouldRetry = current.attempts < current.maxAttempts;
     await collections.jobs.updateOne(
-        { _id: jobId, status: 'running', leaseOwner: workerId },
+        running(jobId, workerId),
         shouldRetry
             ? {
                   $set: {
@@ -245,12 +238,19 @@ export async function markStalledRunningJobs(
     staleMs: number,
     scope: { nodeId?: string; types?: JobType[] } = {}
 ) {
-    const cutoff = new Date(Date.now() - staleMs);
+    const expired = {
+        $expr: {
+            $or: [
+                { $lte: ['$leaseUntil', '$$NOW'] },
+                { $lt: ['$lastHeartbeatAt', { $subtract: ['$$NOW', staleMs] }] }
+            ]
+        }
+    };
     const cursor = collections.jobs.find({
         ...(scope.nodeId ? { nodeId: scope.nodeId } : {}),
         ...(scope.types ? { type: { $in: scope.types } } : {}),
         status: 'running',
-        $or: [{ lastHeartbeatAt: { $lt: cutoff } }, { leaseUntil: { $lt: new Date() } }]
+        ...expired
     });
     for await (const job of cursor) {
         const shouldRetry = job.attempts < job.maxAttempts;
@@ -261,7 +261,7 @@ export async function markStalledRunningJobs(
                 status: 'running',
                 leaseOwner: job.leaseOwner,
                 attempts: job.attempts,
-                $or: [{ lastHeartbeatAt: { $lt: cutoff } }, { leaseUntil: { $lt: now } }]
+                ...expired
             },
             shouldRetry
                 ? {
@@ -350,7 +350,7 @@ async function fenceLease(job: JobDocument, owner: string, session: ClientSessio
             status: 'running',
             leaseOwner: owner,
             attempts: job.attempts,
-            leaseUntil: { $gt: now }
+            $expr: { $gt: ['$leaseUntil', '$$NOW'] }
         },
         { $set: { updatedAt: now } },
         { session }
@@ -575,6 +575,7 @@ export async function finalizeImageTileUpload(input: {
     } finally {
         await rm(temporary, { recursive: true, force: true });
     }
+    await publishAsset(input.filename, destination);
     const id = imageTileUploadId(input.projectId, input.uploadId);
     return acceptImageTileUpload({
         id,

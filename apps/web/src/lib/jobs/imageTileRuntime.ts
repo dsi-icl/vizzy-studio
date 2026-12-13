@@ -13,7 +13,14 @@ const UploadSettings = z.object({
 });
 
 /** The web process only needs the destination, not the worker's executable paths. */
-export function readImageTileUploadSettings(settings: Record<string, unknown>) {
+export function readImageTileUploadSettings(settings: Record<string, unknown>, shared = false) {
+    if (shared)
+        return {
+            nodeId: UploadSettings.shape.IMAGE_DEEP_ZOOM_NODE_ID.parse(
+                settings.IMAGE_DEEP_ZOOM_NODE_ID
+            ),
+            martinUrl: ''
+        };
     const parsed = UploadSettings.parse(settings);
     return {
         nodeId: parsed.IMAGE_DEEP_ZOOM_NODE_ID,
@@ -31,8 +38,13 @@ const Settings = UploadSettings.extend({
     IMAGE_TILE_WORKER_PATH: z.string().refine(isAbsolute, 'Use an absolute worker entry path.')
 });
 
-export function readImageTileSettings(settings: Record<string, unknown>) {
-    const parsed = Settings.parse(settings);
+export function readImageTileSettings(settings: Record<string, unknown>, shared = false) {
+    const parsed = shared
+        ? Settings.extend({ IMAGE_MARTIN_URL: z.literal('') }).parse({
+              ...settings,
+              IMAGE_MARTIN_URL: ''
+          })
+        : Settings.parse(settings);
     return {
         nodeId: parsed.IMAGE_DEEP_ZOOM_NODE_ID,
         workers: parsed.IMAGE_DEEP_ZOOM_WORKERS,

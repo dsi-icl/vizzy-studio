@@ -13,6 +13,7 @@ import {
     SUPPORTED_IMAGE_EXTS,
     SUPPORTED_VIDEO_EXTS
 } from '~/lib/assetMime';
+import { publishAsset, objectStore } from '~/lib/assetStorage';
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
 import { readImageTileUploadSettings } from '~/lib/jobs/imageTileRuntime';
 import { finalizeImageTileUpload, findAcceptedImageTileUpload, enqueueJob } from '~/lib/jobs/repo';
@@ -244,7 +245,7 @@ const tusServer = new Server({
                 const policy = readImageUploadPolicy(env);
                 const plan = await inspectNewImageUpload(tusFilePath, policy);
                 if (plan.kind === 'deep-zoom' && policy.enabled) {
-                    const settings = readImageTileUploadSettings(env);
+                    const settings = readImageTileUploadSettings(env, !!objectStore());
                     retainTusSource = true;
                     tiledAsset = await finalizeImageTileUpload({
                         uploadId: upload.id,
@@ -264,6 +265,7 @@ const tusServer = new Server({
                     retainTusSource = false;
                 } else {
                     await copyFile(tusFilePath, finalPath);
+                    await publishAsset(assetFilename, finalPath);
                     const imageJobId = await enqueueJob({
                         nodeId: LOCAL_NODE_ID,
                         type: 'process_image_asset',
@@ -322,6 +324,7 @@ const tusServer = new Server({
                 assetFilename = `${upload.id}.woff2`;
                 const finalPath = join(ASSET_DIR, assetFilename);
                 await copyFile(tusFilePath, finalPath);
+                await publishAsset(assetFilename, finalPath);
                 mimeType = ASSET_MIME_TYPES['.woff2'];
             } else {
                 throw new Error(
@@ -392,6 +395,7 @@ const tusServer = new Server({
 
             return {};
         } catch (err) {
+            if (process.env.VIZZY_S3_ENDPOINT) retainTusSource = true;
             await logAuditFailure({
                 action: 'UPLOAD_FINALIZE_FAILED',
                 resourceType: 'asset',

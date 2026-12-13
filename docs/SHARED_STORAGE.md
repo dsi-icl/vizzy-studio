@@ -1,0 +1,76 @@
+# Shared media and SeaweedFS
+
+## Deployment recommendation
+
+Three independent hosts can each run Vizzy and one SeaweedFS master, volume server, filer and S3 gateway. Use separate service accounts and resource limits, dedicated storage disks and enough remaining CPU, RAM, disk throughput and network capacity to handle a full wall launch after losing any one host. Keep FFmpeg and Sharp scratch traffic away from volume disks. Schedule a simultaneous gateway and volume restart drill before production.
+
+| Connection                        | Allowed path                                                           |
+| --------------------------------- | ---------------------------------------------------------------------- |
+| Browsers, screens and controllers | Existing load balancers to Vizzy over HTTPS and WSS                    |
+| Vizzy and image workers           | Private HTTPS S3 endpoint with health checks across gateways           |
+| SeaweedFS peers                   | Private service network only, including required HTTP and gRPC traffic |
+| Metadata                          | Filers to a shared highly available metadata store                     |
+| Administration                    | Restricted management access only                                      |
+
+Do not expose filer, master, volume or S3 administration endpoints through the public balancers. Use service authentication and encrypted internal traffic. See [SeaweedFS security](https://github.com/seaweedfs/seaweedfs/wiki/Security-Overview) and [production setup](https://github.com/seaweedfs/seaweedfs/wiki/Production-Setup).
+
+Use three master voters on different hosts. Use real failure-domain labels. With one volume server per host in one rack, placement `001` stores a second copy on another server in the rack. Placement `010` needs two different racks in the same data center. The local test simulates racks on one computer. Confirm placement on the actual bucket, monitor under-replication and plan repairs. See [replication semantics](https://github.com/seaweedfs/seaweedfs/wiki/Replication).
+
+SeaweedFS [supports MongoDB for filer metadata](https://github.com/seaweedfs/seaweedfs/blob/master/weed/command/scaffold/filer.toml). Evaluate a separate database and restricted account on the existing replica set. Load test the extra metadata operations alongside binding and job leases. Avoid separate uncoordinated embedded stores on each filer. Back up both metadata and volumes and test restoration.
+
+## Enable shared media
+
+Create a private bucket. Configure these server-only settings on every Vizzy instance and image worker. Supply credentials through deployment secrets. Use bucket-scoped read, head and write permissions. Screenshot cleanup also deletes its previous generated assets. The test uses disposable credentials.
+
+| Variable                | Example             |
+| ----------------------- | ------------------- |
+| VIZZY_S3_ENDPOINT       | https://s3.internal |
+| VIZZY_S3_BUCKET         | vizzy-staging       |
+| VIZZY_S3_REGION         | us-east-1           |
+| VIZZY_S3_ACCESS_KEY     | Inject at runtime   |
+| VIZZY_S3_SECRET_KEY     | Inject at runtime   |
+| IMAGE_DEEP_ZOOM_NODE_ID | staging-image-pool  |
+
+Use an endpoint origin with path-style bucket addressing. Omit all five S3 variables for local files. Partial configuration fails validation. Shared mode uses the bucket as the origin. Cached immutable tiles may still be served after an object disappears. Verify migrations directly against storage. The existing image upload policy and pixel limits still apply.
+
+- `assets/<filename>` holds finished images, variants, fonts, screenshots, video outputs, previews and deep-zoom originals. Vizzy streams from storage after authorization and forwards single byte ranges. The application uses one signed PUT per object. Verify upload limits, proxy timeouts and available local disk for large media.
+- `tiles/<sourceId>/<z>/<x>/<y>.webp` holds image tiles. The Node worker downloads the source, creates a local MBTiles archive, converts TMS rows to XYZ and uploads eight tiles at a time. It verifies the root before marking the asset ready. Give workers sharing this bucket the same image pool ID. Keep scratch and local image output on the same filesystem for hard links.
+- Shared image serving bypasses `IMAGE_MARTIN_URL`. Geographic map routes still use `MARTIN_BASE_URL`. If object counts become expensive, benchmark [S3-backed PMTiles with Martin](https://maplibre.org/martin/sources-pmtiles/) against this implementation.
+- Each gateway caches up to 128 MiB of tile data with an allowance per key, merges concurrent requests for one tile and allows 32 active upstream tile requests with 1,536 queued. Each request checks access before serving bytes or a 304. Overload and storage outages return 503 for tile requests. A new gateway starts cold.
+- Local output copies still consume disk. Monitor capacity. Interrupted uploads may leave unreferenced objects. Retain local files and backups until rollback and retention procedures are validated. Raw video, ordinary media processing, resumable upload sessions and custom controller files still have host-local dependencies. Route each resumable upload to its originating host.
+
+## Wall tile delivery
+
+Both canvas and DOM views paint decoded cells as they arrive. The preview and previous complete grid cover gaps. Each new cell replaces the pixels beneath it so transparency is preserved. During consistent panning the browser can request up to two leading tiles at low priority. Changes in zoom or rotation suspend prediction. An idle browser check alone will not exercise this path.
+
+The browser marks speculative reads with **X-Vizzy-Tile: prefetch**. Forward this header through both load balancers. Each gateway admits at most two speculative loads and skips new ones when visible work is queued or only one slot remains. Visible requests can reuse in-flight reads.
+
+Use a coordinated restart with protocol 4 on every gateway. Configure identical S3 endpoint and bucket values. Gateways batch hashed tile availability hints over the mesh every 50 ms. Each gateway tracks up to 4,096 remote hints for up to 60 seconds. Up to eight peer reads can run concurrently with a 100 ms timeout. Peers serve completed cache entries only. Missing, slow or unavailable peers fall back to S3. Simultaneous cold misses on different gateways can still reach storage independently.
+
+Keep the mesh port private on an encrypted network. Tile bytes use signed HTTP requests and responses on that port, separate from the playback WebSocket. Signatures do not encrypt the payload. Keep the peer route off the public load balancers.
+
+## Copy existing data
+
+Pause writes and drain media jobs before the final pass. Use a fresh staging bucket first. From the repository root, build the tool for Node 26 and supply only Vizzy asset and image tile directories. Omit either directory flag if unused. Repeat for each host with unique files.
+
+```sh
+bun build apps/web/tools/migrate-storage.ts --target=node --outfile=apps/web/.output/migrate-storage.mjs
+node apps/web/.output/migrate-storage.mjs --assets /data/assets --tiles /data/image-tiles
+node apps/web/.output/migrate-storage.mjs --assets /data/assets --tiles /data/image-tiles --apply
+```
+
+The default pass counts missing objects and checks existing objects by SHA-256. Apply requests conditional creation and reads back each new object for verification. A mismatch stops the run. It skips hidden asset files, symlinks and subdirectories and reads only image MBTiles archives in the tile directory. It never deletes source files or updates MongoDB. Repeat the dry run until it reports no missing objects. Verify real assets and tile sets before enabling S3 across the deployment. Rollback after new writes requires reconciling those objects back to the old storage.
+
+## Repeatable test
+
+Use a verified [SeaweedFS release](https://github.com/seaweedfs/seaweedfs/releases) with the full weed executable. Tested with 4.57. The tool starts a single master, three volume processes and a filer with S3 on loopback, using temporary storage. Reserve ports 29330, 29333, 29336, 29337, 29801–29803, 29888 and corresponding gRPC ports offset by 10000.
+
+```sh
+bun --conditions=production apps/web/tools/seaweed-smoke.ts /path/to/weed
+```
+
+For the HTTP and queue tests, first build the Bun web server with `NITRO_PRESET=bun`, then run `bun tooling/scripts/prepare-image-worker.mjs`. Set `VIZZY_TEST_MONGO` to a disposable replica set URI before running the same command. The script creates and drops a unique test database. It tests a remote worker, an authorized public asset, revocation after warming the cache, suffix ranges, migration and reads after stopping a volume holding the sample data.
+
+The HTTP test warms a tile on B, removes its origin copy and verifies A can still serve it. It splits 768 logical requests between two gateways by alternating groups of 12 tiles per simulated screen. It repeats the burst warm, stops B, verifies storage fallback and runs both mixed and warm bursts on A alone. The HTTP test uses 768 keys with two alternating, approximately 125 kB WebP payloads. This is about 96 MB per burst. A 1 Gbit/s link would need roughly 0.77 seconds for the payload alone. Warm gateway caches remove storage reads but still send those bytes to the screens. Test controller traffic, both load balancers, real wall credentials, concurrent video, repeated pans, network contention and cold failover in staging. Loopback results exclude decoding and rendering. Loss of an entire host, master quorum changes and filer metadata failover require separate tests.
+
+Run `bun apps/web/tools/tile-browser.ts` with Playwright Chromium installed or set `CHROMIUM_PATH` to the executable. The fixture delays one tile, checks visible detail and transparent pixels before releasing it, then pans and checks that both predicted tiles are reused without duplicate downloads.

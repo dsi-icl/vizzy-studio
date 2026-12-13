@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { createFileRoute } from '@tanstack/react-router';
 
+import { publishAsset, publishVariants, objectStore, assetKey } from '~/lib/assetStorage';
 import { computeBlurhash, generateVariants } from '~/lib/serverAssetUtils';
 import { ASSET_DIR } from '~/lib/serverVariables';
 import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
@@ -343,6 +344,16 @@ export const Route = createFileRoute('/api/web-screenshot')({
                     if (previousAsset) {
                         await Promise.all([
                             cleanupPreviousFiles(candidateBaseId),
+                            ...[
+                                candidateBaseId + '.png',
+                                ...(previousAsset.sizes ?? []).map(
+                                    (n) => candidateBaseId + '_' + n + '.webp'
+                                )
+                            ].map((name) =>
+                                objectStore()
+                                    ?.remove(assetKey(name))
+                                    .catch(() => {})
+                            ),
                             dbCol.assets.hardDeleteByUrl(`${candidateBaseId}.png`)
                         ]);
                     }
@@ -406,6 +417,8 @@ export const Route = createFileRoute('/api/web-screenshot')({
                     // Generate blurhash and variants using the shared pipeline
                     const blurhash = await computeBlurhash(screenshotPath);
                     const sizes = await generateVariants(screenshotPath, baseId);
+                    await publishAsset(filename, screenshotPath);
+                    await publishVariants(baseId, sizes);
 
                     // Insert a hidden asset record so the serving route can auth-check it
                     // without the record appearing in asset library listings.
