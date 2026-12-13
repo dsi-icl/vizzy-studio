@@ -12,6 +12,9 @@ import {
     VideoCameraIcon
 } from '@phosphor-icons/react';
 import type { AssetDocument } from '@repo/db/documents';
+import { useDebouncedValue } from '@tanstack/react-pacer';
+
+import { SearchBox } from '~/components/ResourceTable';
 
 type Asset = Omit<AssetDocument, '_id' | '_version'>;
 import { Button } from '@repo/ui/components/button';
@@ -52,7 +55,7 @@ const assetColumnHelper = createColumnHelper<Asset>();
 
 export const Route = createFileRoute('/admin/assets')({
     loader: ({ context }) => {
-        context.queryClient.ensureQueryData(adminPublicAssetsQueryOptions());
+        return context.queryClient.ensureQueryData(adminPublicAssetsQueryOptions());
     },
     component: AdminAssetsPage,
     head: () => ({
@@ -100,12 +103,14 @@ function AdminAssetsTab() {
     } | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
+    const [search, setSearch] = useState('');
+    const [term] = useDebouncedValue(search.trim().toLowerCase(), { wait: 180 });
     const displayedAssets = useMemo(() => {
         const sorted = sortAssetsFontsLast(assets ?? []);
-        return sorted.filter((asset) =>
-            kindFilter === 'font' ? isFontAsset(asset) : !isFontAsset(asset)
-        );
-    }, [assets, kindFilter]);
+        return sorted
+            .filter((asset) => !term || asset.name.toLowerCase().includes(term))
+            .filter((asset) => (kindFilter === 'font' ? isFontAsset(asset) : !isFontAsset(asset)));
+    }, [assets, kindFilter, term]);
 
     const deleteAssetMutation = useMutation({
         mutationFn: (id: string) => $adminDeletePublicAsset({ data: { id } }),
@@ -300,7 +305,8 @@ function AdminAssetsTab() {
 
     useSubHeaderSlot(
         hydrated ? (
-            <div className="flex items-center gap-2">
+            <div className="flex max-w-full flex-wrap items-center gap-2">
+                <SearchBox placeholder="Search public assets" value={search} onChange={setSearch} />
                 <div className="flex items-center gap-1 rounded-lg border p-1">
                     <Button
                         variant={kindFilter === 'media' ? 'secondary' : 'ghost'}
@@ -359,7 +365,13 @@ function AdminAssetsTab() {
         <div className="flex flex-col gap-4">
             {displayedAssets.length === 0 && (
                 <div className="flex h-48 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed text-muted-foreground">
-                    <p>{kindFilter === 'font' ? 'No public fonts yet' : 'No public media yet'}</p>
+                    <p>
+                        {term
+                            ? 'No matching assets'
+                            : kindFilter === 'font'
+                              ? 'No public fonts yet'
+                              : 'No public media yet'}
+                    </p>
                     <UploadDialog
                         projectId={PUBLIC_ASSET_PROJECT_ID}
                         trigger={
@@ -375,7 +387,7 @@ function AdminAssetsTab() {
             )}
 
             {view === 'list' && displayedAssets.length > 0 && (
-                <div className="overflow-hidden rounded-2xl border">
+                <div className="overflow-x-auto rounded-lg border">
                     <table className="w-full text-sm">
                         <thead>
                             {table.getHeaderGroups().map((headerGroup) => (

@@ -11,8 +11,10 @@ import {
     SelectValue
 } from '@repo/ui/components/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@repo/ui/components/tooltip';
+import { useDebouncedValue } from '@tanstack/react-pacer';
 import { useQueryClient, useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { useDeferredValue } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -22,6 +24,14 @@ import {
 } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/audits')({
+    loader: async ({ context: { queryClient } }) => {
+        await Promise.all([
+            queryClient.ensureQueryData(adminProjectsQueryOptions()),
+            queryClient.ensureInfiniteQueryData(
+                adminAuditsInfiniteQueryOptions({ outcomes: NON_SUCCESS_AUDIT_OUTCOMES })
+            )
+        ]);
+    },
     component: AdminAudits,
     head: () => ({
         meta: [{ title: 'Audits · Admin · Vizzy Studio' }]
@@ -170,7 +180,9 @@ function AdminAudits() {
         ]
     );
 
-    const queryOptions = useMemo(() => adminAuditsInfiniteQueryOptions(filters), [filters]);
+    const [paced] = useDebouncedValue(filters, { wait: 220 });
+    const deferred = useDeferredValue(paced);
+    const queryOptions = useMemo(() => adminAuditsInfiniteQueryOptions(deferred), [deferred]);
     const { data, fetchNextPage, hasNextPage, isFetchingNextPage } =
         useSuspenseInfiniteQuery(queryOptions);
 
@@ -225,11 +237,14 @@ function AdminAudits() {
 
     return (
         <div className="space-y-4">
-            <div className="sticky top-2 z-10 rounded-xl border bg-background/90 p-3 backdrop-blur">
+            <div className="sticky top-0 z-10 rounded-lg border bg-background p-3">
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-medium text-foreground">
                         <FunnelIcon size={14} />
-                        Audit Explorer Filters
+                        Audit Explorer Filters{' '}
+                        {filters !== deferred && (
+                            <span className="text-muted-foreground">Updating…</span>
+                        )}
                     </div>
                     <Button
                         variant="outline"

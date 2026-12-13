@@ -9,6 +9,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { Suspense } from 'react';
 import { toast } from 'sonner';
 
+import { useAdminRows } from '~/components/ResourceTable';
 import {
     $adminCreateWall,
     $adminUnbindWall,
@@ -18,7 +19,7 @@ import { adminWallBindingMetaQueryOptions, adminWallsQueryOptions } from '~/serv
 
 export const Route = createFileRoute('/admin/walls/')({
     loader: ({ context }) => {
-        context.queryClient.ensureQueryData(adminWallsQueryOptions());
+        return context.queryClient.ensureQueryData(adminWallsQueryOptions());
     },
     component: AdminWalls,
     head: () => ({
@@ -76,6 +77,18 @@ function AdminWalls() {
         onError: (e: any) => toast.error(e.message ?? 'Failed to unbind wall')
     });
 
+    const filteredRows = useAdminRows(
+        walls,
+        'Search walls',
+        (w) => [w.name, w.wallId, w.id, w.boundProjectId].join(' '),
+        [
+            {
+                title: 'bindings',
+                options: ['Bound', 'Unbound'],
+                key: (w) => (w.boundProjectId ? 'Bound' : 'Unbound')
+            }
+        ]
+    );
     return (
         <div className="space-y-6">
             <div>
@@ -107,12 +120,12 @@ function AdminWalls() {
                     </form.Subscribe>
                 </div>
             </div>
-            {walls.length === 0 ? (
+            {filteredRows.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                    No walls registered
+                    {walls.length ? 'No matches' : 'No walls registered'}
                 </div>
             ) : (
-                <div className="overflow-hidden rounded-lg border border-border">
+                <div className="overflow-x-auto rounded-lg border border-border">
                     <table className="w-full text-sm">
                         <thead className="bg-muted/50 text-muted-foreground">
                             <tr>
@@ -126,7 +139,7 @@ function AdminWalls() {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
-                            {walls.map((wall) => {
+                            {filteredRows.map((wall) => {
                                 const assignedConnectedNodes = wall.assignedConnectedNodes ?? 0;
                                 const assignedScreenCount = wall.assignedScreenCount ?? 0;
                                 const intendedConnectedNodes = wall.intendedConnectedNodes ?? 0;

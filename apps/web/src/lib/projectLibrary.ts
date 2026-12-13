@@ -17,10 +17,23 @@ export const projectFilters = z.object({
 });
 export const staffFilters = projectFilters.extend({
     collection: z.union([libraryId, z.literal('none')]).optional(),
-    label: libraryId.optional()
+    // Keep existing single-label saved views readable.
+    label: libraryId.optional(),
+    labels: z.array(libraryId).max(100).optional()
 });
 export type ProjectFilters = z.infer<typeof projectFilters>;
 export type StaffFilters = z.infer<typeof staffFilters>;
+export function selectedLabels(f: StaffFilters) {
+    return f.labels ?? (f.label ? [f.label] : []);
+}
+export function toggleLabel(f: StaffFilters, id: string): StaffFilters {
+    const labels = selectedLabels(f);
+    return {
+        ...f,
+        label: undefined,
+        labels: labels.includes(id) ? labels.filter((l) => l !== id) : [...labels, id]
+    };
+}
 export const libraryPage = z.object({
     filters: staffFilters,
     cursor: z.object({ id: libraryId, value: z.union([z.string(), z.number()]) }).optional(),
@@ -38,7 +51,12 @@ export type Definition = z.infer<typeof saveDefinition> & { id: string; creator:
 export const libraryEdit = z.discriminatedUnion('action', [
     z.object({ action: z.literal('create'), item: saveDefinition }),
     z.object({ action: z.literal('remove'), id: libraryId }),
-    z.object({ action: z.literal('rename'), id: libraryId, name: title }),
+    z.object({
+        action: z.literal('rename'),
+        id: libraryId,
+        name: title,
+        colour: z.enum(labelColours).optional()
+    }),
     z.object({ action: z.literal('note'), id: libraryId, note: z.string().trim().max(3000) })
 ]);
 export const bulkAction = z.discriminatedUnion('type', [
@@ -50,7 +68,11 @@ export const bulkAction = z.discriminatedUnion('type', [
         role: z.enum(['editor', 'viewer'])
     }),
     z.object({ type: z.literal('collection'), id: libraryId, remove: z.boolean() }),
-    z.object({ type: z.literal('label'), id: libraryId, remove: z.boolean() })
+    z.object({
+        type: z.literal('label'),
+        ids: z.array(libraryId).min(1).max(100),
+        remove: z.boolean()
+    })
 ]);
 export type BulkAction = z.infer<typeof bulkAction>;
 export const batch = z.object({

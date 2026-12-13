@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 
+import { projectLibraryCollections } from '@repo/db/project-library';
 import { MongoClient, ObjectId } from 'mongodb';
 
 import { batch, staffFilters, type BulkAction } from '../lib/projectLibrary';
@@ -39,7 +40,7 @@ test.skipIf(!uri)('staff library pagination, isolation, views and batch safeguar
     const ids = Array.from({ length: 4 }, () => new ObjectId());
     const [first, second, third, fourth] = ids.map(String) as [string, string, string, string];
     const pub = new ObjectId();
-    const projects = db.collection('projects');
+    const projects = projectLibraryCollections(db).projects;
     const changed: string[] = [];
     const run = (action: BulkAction, preview = false) =>
         applyBatch(
@@ -111,12 +112,43 @@ test.skipIf(!uri)('staff library pagination, isolation, views and batch safeguar
         });
         expect((await staffOptions(db, other)).items.map((i) => i.id)).not.toContain(view);
         expect((await staffOptions(db, actor.email)).items.map((i) => i.id)).toContain(view);
-        await expect(editLibrary(db, other, { action: 'remove', id: view })).rejects.toThrow();
+        const denied = await editLibrary(db, other, { action: 'remove', id: view }).catch(
+            (e: unknown) => e
+        );
+        expect(denied).toBeInstanceOf(Error);
         await editLibrary(db, actor.email, { action: 'note', id: first, note: 'Reminder' });
-        await run({ type: 'label', id: label, remove: false });
+        await run({ type: 'label', ids: [label], remove: false });
         expect(
-            (await run({ type: 'label', id: label, remove: false }, true)).every((r) => r.reason)
+            (await run({ type: 'label', ids: [label], remove: false }, true)).every((r) => r.reason)
         ).toBe(true);
+        const secondLabel = await editLibrary(db, actor.email, {
+            action: 'create',
+            item: { kind: 'label', colour: 'green', name: 'Ready' }
+        });
+        const extra = await editLibrary(db, actor.email, {
+            action: 'create',
+            item: { kind: 'label', colour: 'blue', name: 'Extra' }
+        });
+        const action = { type: 'label' as const, ids: [secondLabel, extra], remove: false };
+        await applyBatch(
+            db,
+            actor,
+            { action, ids: [first], operation: crypto.randomUUID(), preview: false },
+            async () => {}
+        );
+        expect(await matchingIds(db, { labels: [label, secondLabel] })).toEqual([first]);
+        await editLibrary(db, actor.email, {
+            action: 'rename',
+            id: secondLabel,
+            name: 'Done',
+            colour: 'purple'
+        });
+        expect(
+            (await staffOptions(db, actor.email)).items.find((l) => l.id === secondLabel)
+        ).toMatchObject({ name: 'Done', colour: 'purple' });
+        await run({ ...action, remove: true });
+        expect(await matchingIds(db, { labels: [secondLabel] })).toHaveLength(0);
+        expect(await matchingIds(db, { labels: [label] })).toHaveLength(4);
         await run({ type: 'collection', id: collection, remove: false });
         expect((await staffPage(db, { filters: { label, collection }, limit: 2 })).total).toBe(4);
         expect((await staffDetail(db, first)).note).toBe('Reminder');
@@ -126,7 +158,7 @@ test.skipIf(!uri)('staff library pagination, isolation, views and batch safeguar
         expect(project).not.toHaveProperty('note');
         await editLibrary(db, actor.email, { action: 'remove', id: collection });
         expect((await staffPage(db, { filters: { collection: 'none' }, limit: 2 })).total).toBe(4);
-        await db.collection('signageSlideshows').insertOne({ entries: [{ projectId: third }] });
+        await projectLibraryCollections(db).signage.insertOne({ entries: [{ projectId: third }] });
         changed.length = 0;
         const preview = await run({ type: 'archive' }, true);
         expect(preview.filter((r) => r.reason).map((r) => r.id)).toEqual([second, third]);

@@ -3,15 +3,16 @@ import { Button } from '@repo/ui/components/button';
 import { Input } from '@repo/ui/components/input';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { useAdminRows } from '~/components/ResourceTable';
 import { $adminSendSmtpTest, $adminSetConfig } from '~/server/admin.fns';
 import { adminConfigQueryOptions } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/config')({
     loader: ({ context }) => {
-        context.queryClient.ensureQueryData(adminConfigQueryOptions());
+        return context.queryClient.ensureQueryData(adminConfigQueryOptions());
     },
     component: AdminConfig,
     head: () => ({
@@ -22,33 +23,27 @@ export const Route = createFileRoute('/admin/config')({
 function stringifyValue(value: unknown, type: string): string {
     if (value === null || value === undefined) return '';
     if (type === 'boolean') return value ? 'true' : 'false';
-    return String(value);
+    return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 }
 
 function AdminConfig() {
     const queryClient = useQueryClient();
     const { data: fields } = useSuspenseQuery(adminConfigQueryOptions());
 
-    const initialValues = useMemo(() => {
-        const out: Record<string, string> = {};
-        for (const field of fields) {
-            out[field.key] = stringifyValue(field.value, field.type);
-        }
-        return out;
-    }, [fields]);
-
-    const [values, setValues] = useState<Record<string, string>>(initialValues);
+    const [values, setValues] = useState<Record<string, string>>({});
     const [smtpTestTo, setSmtpTestTo] = useState('');
-
-    useEffect(() => {
-        setValues(initialValues);
-    }, [initialValues]);
 
     const saveMutation = useMutation({
         mutationFn: async ({ key, value }: { key: string; value: string }) =>
             $adminSetConfig({ data: { key, value } }),
-        onSuccess: async () => {
+        onSuccess: async (_, saved) => {
             await queryClient.invalidateQueries({ queryKey: ['admin', 'config'] });
+            setValues((current) => {
+                if (current[saved.key] !== saved.value) return current;
+                const next = { ...current };
+                delete next[saved.key];
+                return next;
+            });
             toast.success('Configuration updated');
         },
         onError: (e: any) => toast.error(e.message || 'Failed to update configuration')
@@ -60,9 +55,21 @@ function AdminConfig() {
         onError: (e: any) => toast.error(e.message || 'SMTP test failed')
     });
 
+    const filteredRows = useAdminRows(
+        fields,
+        'Search settings',
+        (f) => [f.label, f.key].join(' '),
+        [
+            {
+                title: 'statuses',
+                options: ['Configured', 'Unset'],
+                key: (f) => (f.isSet ? 'Configured' : 'Unset')
+            }
+        ]
+    );
     return (
         <div className="space-y-6">
-            <div className="overflow-hidden rounded-lg border border-border">
+            <div className="overflow-x-auto rounded-lg border border-border">
                 <table className="w-full text-sm">
                     <thead className="bg-muted/50 text-muted-foreground">
                         <tr>
@@ -73,8 +80,16 @@ function AdminConfig() {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                        {fields.map((field) => {
-                            const current = values[field.key] ?? '';
+                        {filteredRows.length === 0 && (
+                            <tr>
+                                <td colSpan={4} className="p-8 text-center text-muted-foreground">
+                                    No matches
+                                </td>
+                            </tr>
+                        )}
+                        {filteredRows.map((field) => {
+                            const current =
+                                values[field.key] ?? stringifyValue(field.value, field.type);
                             const isBoolean = field.type === 'boolean';
                             const inputType = field.type === 'secret' ? 'password' : 'text';
 

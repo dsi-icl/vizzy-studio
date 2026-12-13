@@ -1,3 +1,4 @@
+import { projectLibraryCollections } from '@repo/db/project-library';
 import type { Collaborator } from '@repo/db/schema';
 import { ObjectId, type Db, type Document } from 'mongodb';
 
@@ -11,6 +12,7 @@ import type {
     BatchResult,
     libraryEdit
 } from '../lib/projectLibrary';
+import { selectedLabels } from '../lib/projectLibrary';
 import type { z } from '../lib/zod';
 
 // Keep the common project filter independent of staff joins. Callers must supply
@@ -103,7 +105,8 @@ const publicationStages: Document[] = [
 ];
 
 function staffMatches(f: StaffFilters) {
-    const needsStaff = !!(f.collection || f.label);
+    const labels = selectedLabels(f);
+    const needsStaff = !!(f.collection || labels.length);
     const match = projectMatch(f);
     // Older projects may have BSON dates instead of epoch milliseconds.
     const { updatedAt, ...metadataMatch } = match;
@@ -130,7 +133,7 @@ function staffMatches(f: StaffFilters) {
                 ...(f.collection
                     ? { collections: f.collection === 'none' ? { $size: 0 } : f.collection }
                     : {}),
-                ...(f.label ? { labels: f.label } : {})
+                ...(labels.length ? { labels: { $all: labels } } : {})
             }
         });
 
@@ -142,9 +145,8 @@ function staffMatches(f: StaffFilters) {
 export async function matchingIds(db: Db, filters: StaffFilters) {
     const { pipeline } = staffMatches(filters);
     pipeline.push({ $project: { _id: 0, id: { $toString: '$_id' } } });
-    const rows = await db
-        .collection('projects')
-        .aggregate<{ id: string }>(pipeline, { collation: { locale: 'en', strength: 2 } })
+    const rows = await projectLibraryCollections(db)
+        .projects.aggregate<{ id: string }>(pipeline, { collation: { locale: 'en', strength: 2 } })
         .toArray();
     return rows.map((row) => row.id);
 }
@@ -194,9 +196,8 @@ export async function staffPage(db: Db, { filters: f, cursor, limit }: LibraryPa
         }
     });
     pipeline.push({ $facet: { rows, total: [{ $count: 'count' }] } });
-    const [page] = await db
-        .collection('projects')
-        .aggregate<{ rows: StaffRow[]; total: { count: number }[] }>(pipeline, {
+    const [page] = await projectLibraryCollections(db)
+        .projects.aggregate<{ rows: StaffRow[]; total: { count: number }[] }>(pipeline, {
             collation: { locale: 'en', strength: 2 }
         })
         .toArray();
@@ -209,25 +210,25 @@ export async function staffPage(db: Db, { filters: f, cursor, limit }: LibraryPa
     };
 }
 
-type Meta = { labels?: string[]; collections?: string[]; note?: string };
-const metadata = (db: Db) => db.collection<Meta>('projectAdminMetadata');
-const definitions = (db: Db) => db.collection('projectLibraryDefinitions');
+const metadata = (db: Db) => projectLibraryCollections(db).metadata;
+const definitions = (db: Db) => projectLibraryCollections(db).definitions;
 export async function staffOptions(db: Db, email: string) {
     const entries = await definitions(db)
         .find({ $or: [{ kind: { $ne: 'view' } }, { shared: true }, { creator: email }] })
         .sort({ name: 1 })
         .toArray();
-    const organisations = await db.collection('projects').distinct<string>('authorOrganisation');
+    const organisations =
+        await projectLibraryCollections(db).projects.distinct<string>('authorOrganisation');
     return {
         items: entries.map(({ _id, ...v }) => ({ ...v, id: String(_id) }) as Definition),
-        organisations: organisations.filter(Boolean).sort()
+        organisations: organisations.filter(Boolean).sort((a, b) => a.localeCompare(b))
     };
 }
 
 export async function staffDetail(db: Db, id: string) {
     const _id = new ObjectId(id);
     const [project, meta, signage] = await Promise.all([
-        db.collection('projects').findOne(
+        projectLibraryCollections(db).projects.findOne(
             { _id },
             {
                 projection: {
@@ -240,9 +241,10 @@ export async function staffDetail(db: Db, id: string) {
             }
         ),
         metadata(db).findOne({ _id }),
-        db
-            .collection('signageSlideshows')
-            .countDocuments({ deletedAt: null, 'entries.projectId': id })
+        projectLibraryCollections(db).signage.countDocuments({
+            deletedAt: null,
+            'entries.projectId': id
+        })
     ]);
     if (!project) throw new Error('Project no longer exists');
     return {
@@ -274,13 +276,27 @@ export async function editLibrary(db: Db, email: string, edit: z.infer<typeof li
     }
     const _id = new ObjectId(edit.id);
     if (edit.action === 'note') {
-        if (!(await db.collection('projects').findOne({ _id }, { projection: { _id: 1 } })))
+        if (
+            !(await projectLibraryCollections(db).projects.findOne(
+                { _id },
+                { projection: { _id: 1 } }
+            ))
+        )
             throw new Error('Project unavailable');
         await metadata(db).updateOne({ _id }, { $set: { note: edit.note } }, { upsert: true });
     } else {
         const filter = { _id, $or: [{ kind: { $ne: 'view' } }, { creator: email }] };
         if (edit.action === 'rename') {
-            if (!(await defs.updateOne(filter, { $set: { name: edit.name } })).matchedCount)
+            const update = edit.colour
+                ? { name: edit.name, colour: edit.colour }
+                : { name: edit.name };
+            if (
+                !(
+                    await defs.updateOne(edit.colour ? { ...filter, kind: 'label' } : filter, {
+                        $set: update
+                    })
+                ).matchedCount
+            )
                 throw new Error('Item unavailable');
         } else {
             const removed = await defs.findOneAndDelete(filter);
@@ -306,13 +322,7 @@ export async function applyBatch(
     { action: a, ids, preview }: Batch,
     onChange: (id: string) => Promise<void>
 ) {
-    const projects = db.collection<{
-        name: string;
-        collaborators: Collaborator[];
-        deletedAt?: number | null;
-        deletedBy?: string;
-        updatedAt: number;
-    }>('projects');
+    const projects = projectLibraryCollections(db).access;
     const targets = [...new Set(ids)];
     const records = await projects
         .find(
@@ -323,26 +333,33 @@ export async function applyBatch(
     const byId = new Map(records.map((p) => [String(p._id), p]));
     const referenced =
         a.type === 'archive'
-            ? await db.collection('signageSlideshows').distinct<string>('entries.projectId', {
+            ? await projectLibraryCollections(db).signage.distinct<string>('entries.projectId', {
                   deletedAt: null,
                   'entries.projectId': { $in: targets }
               })
             : [];
-    if (
-        (a.type === 'label' || a.type === 'collection') &&
-        !(await definitions(db).findOne({ _id: new ObjectId(a.id), kind: a.type }))
-    )
-        throw new Error('Item unavailable');
+    const assignments =
+        a.type === 'label' ? [...new Set(a.ids)] : a.type === 'collection' ? [a.id] : [];
     const assigned = new Set<string>();
-    if (preview && (a.type === 'label' || a.type === 'collection')) {
-        const field = a.type === 'label' ? 'labels' : 'collections';
-        const matches = await metadata(db)
-            .find(
-                { _id: { $in: records.map((r) => r._id) }, [field]: a.id },
-                { projection: { _id: 1 } }
-            )
-            .toArray();
-        for (const match of matches) assigned.add(String(match._id));
+    if (a.type === 'label' || a.type === 'collection') {
+        const count = await definitions(db).countDocuments({
+            _id: { $in: assignments.map((id) => new ObjectId(id)) },
+            kind: a.type
+        });
+        if (count !== assignments.length) throw new Error('Item unavailable');
+        if (preview) {
+            const field = a.type === 'label' ? 'labels' : 'collections';
+            const matches = await metadata(db)
+                .find(
+                    {
+                        _id: { $in: records.map((r) => r._id) },
+                        [field]: a.remove ? { $in: assignments } : { $all: assignments }
+                    },
+                    { projection: { _id: 1 } }
+                )
+                .toArray();
+            for (const m of matches) assigned.add(String(m._id));
+        }
     }
     const results: BatchResult[] = [];
     for (const id of targets) {
@@ -415,10 +432,12 @@ export async function applyBatch(
                     continue;
                 }
                 const field = a.type === 'label' ? 'labels' : 'collections';
-                const change = { [field]: a.id };
+
                 const updated = await metadata(db).updateOne(
                     { _id },
-                    a.remove ? { $pull: change } : { $addToSet: change },
+                    a.remove
+                        ? { $pullAll: { [field]: assignments } }
+                        : { $addToSet: { [field]: { $each: assignments } } },
                     { upsert: !a.remove }
                 );
                 if (!updated.modifiedCount && !updated.upsertedCount) {

@@ -23,6 +23,7 @@
         "SOURCE_VERSION",
         "PROD",
         "TEST_BASE_URL",
+        "LIBRARY_TEST_MONGO",
         "TEST_EXTERNAL_CAPTURE_URL",
         "TEST_PREPARE_DELAY_MS",
         "TEST_PREPARE_MAX_ATTEMPTS",

@@ -2,8 +2,10 @@ import { MagnifyingGlassIcon, SlidersHorizontalIcon, XIcon } from '@phosphor-ico
 import { Button } from '@repo/ui/components/button';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import { Input } from '@repo/ui/components/input';
+import type { ColumnDef } from '@tanstack/react-table';
 import { useState, type ReactNode } from 'react';
 
+import { ResourceTable } from '~/components/ResourceTable';
 import type { ProjectFilters, ProjectRow } from '~/lib/projectLibrary';
 
 export const field = 'rounded-lg border bg-background px-2 py-2 text-sm min-w-0 max-w-full';
@@ -94,6 +96,83 @@ export function ProjectLibrary<T extends ProjectRow>({
             </button>
         );
     };
+    const columns: ColumnDef<T>[] = [];
+    if (selection)
+        columns.push({
+            id: 'select',
+            header: () => (
+                <input
+                    type="checkbox"
+                    aria-label="Select this page"
+                    checked={all}
+                    disabled={selection.all || loading || !rows.length}
+                    onChange={(e) => toggle(rows, e.target.checked)}
+                />
+            ),
+            cell: ({ row: { original: r, index } }) => (
+                <input
+                    type="checkbox"
+                    aria-label={'Select ' + r.name}
+                    disabled={selection.all || loading}
+                    checked={selection.all || selection.ids.has(r.id)}
+                    onChange={(e) => {
+                        const from = rows.findIndex((x) => x.id === anchor);
+                        toggle(
+                            (e.nativeEvent as MouseEvent).shiftKey && from >= 0
+                                ? rows.slice(Math.min(index, from), Math.max(index, from) + 1)
+                                : [r],
+                            e.target.checked
+                        );
+                        setAnchor(r.id);
+                    }}
+                />
+            )
+        });
+    columns.push(
+        {
+            id: 'name',
+            header: () => sort('Project', 'name'),
+            cell: ({ row: { original: r } }) => (
+                <div className="max-w-72 min-w-36 wrap-anywhere">
+                    <button
+                        className="block text-left font-semibold hover:underline"
+                        disabled={loading}
+                        onClick={() => onOpen(r)}
+                    >
+                        {r.name}
+                    </button>
+                    <span className="text-xs text-muted-foreground">{r.authorOrganisation}</span>
+                </div>
+            )
+        },
+        {
+            id: 'owners',
+            header: 'Owners',
+            cell: ({ row }) => (
+                <div className="max-w-48 wrap-anywhere text-muted-foreground">
+                    {row.original.owners.join(', ') || 'Unassigned'}
+                </div>
+            )
+        },
+        {
+            id: 'publication',
+            header: 'Publication',
+            cell: ({ row }) => <Publication row={row.original} />
+        }
+    );
+    if (extra)
+        columns.push({
+            id: 'extra',
+            header: extra.heading,
+            cell: ({ row }) => extra.render(row.original)
+        });
+    columns.push({
+        id: 'updatedAt',
+        header: () => sort('Updated', 'updatedAt'),
+        cell: ({ row }) => (
+            <DateDisplay className="text-muted-foreground" value={row.original.updatedAt} />
+        )
+    });
     const chips = (['owner', 'tag', 'visibility', 'since', 'until'] as const).filter((k) => f[k]);
     return (
         <div className="space-y-3 text-sm [&_input[type=checkbox]]:accent-foreground">
@@ -225,94 +304,14 @@ export function ProjectLibrary<T extends ProjectRow>({
                 </div>
             )}
             {toolbar}
-            <div className="overflow-x-auto rounded-lg border" aria-busy={loading}>
-                <table className="w-full text-left text-[13px] [&_td]:px-3 [&_td]:py-2.5 [&_th]:px-3 [&_th]:py-3 [&_th]:font-medium">
-                    <thead className="bg-muted/70 text-muted-foreground">
-                        <tr>
-                            {selection && (
-                                <th>
-                                    <input
-                                        type="checkbox"
-                                        aria-label="Select this page"
-                                        checked={all}
-                                        disabled={selection.all || loading || !rows.length}
-                                        onChange={(e) => toggle(rows, e.target.checked)}
-                                    />
-                                </th>
-                            )}
-                            <th>{sort('Project', 'name')}</th>
-                            <th>Owners</th>
-                            <th>Publication</th>
-                            {extra && <th>{extra.heading}</th>}
-                            <th>{sort('Updated', 'updatedAt')}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {rows.map((r, index) => (
-                            <tr
-                                key={r.id}
-                                className={
-                                    'border-t hover:bg-muted/50 ' +
-                                    (selection?.all || selection?.ids.has(r.id)
-                                        ? 'bg-blue-500/5'
-                                        : '')
-                                }
-                            >
-                                {selection && (
-                                    <td>
-                                        <input
-                                            type="checkbox"
-                                            aria-label={'Select ' + r.name}
-                                            disabled={selection.all}
-                                            checked={selection.all || selection.ids.has(r.id)}
-                                            onChange={(e) => {
-                                                const from = rows.findIndex((x) => x.id === anchor);
-                                                toggle(
-                                                    (e.nativeEvent as MouseEvent).shiftKey &&
-                                                        from >= 0
-                                                        ? rows.slice(
-                                                              Math.min(index, from),
-                                                              Math.max(index, from) + 1
-                                                          )
-                                                        : [r],
-                                                    e.target.checked
-                                                );
-                                                setAnchor(r.id);
-                                            }}
-                                        />
-                                    </td>
-                                )}
-                                <td className="max-w-72 min-w-36 wrap-anywhere">
-                                    <button
-                                        className="block text-left font-semibold hover:underline"
-                                        onClick={() => onOpen(r)}
-                                    >
-                                        {r.name}
-                                    </button>
-                                    <span className="text-xs text-muted-foreground">
-                                        {r.authorOrganisation}
-                                    </span>
-                                </td>
-                                <td className="max-w-48 wrap-anywhere text-muted-foreground">
-                                    {r.owners.join(', ') || 'Unassigned'}
-                                </td>
-                                <td>
-                                    <Publication row={r} />
-                                </td>
-                                {extra && <td>{extra.render(r)}</td>}
-                                <td className="text-muted-foreground">
-                                    <DateDisplay value={r.updatedAt} />
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-                {!rows.length && (
-                    <div className="p-8 text-center text-muted-foreground">
-                        {loading ? 'Loading projects…' : 'No projects found'}
-                    </div>
-                )}
-            </div>
+            <ResourceTable
+                data={rows}
+                columns={columns}
+                getId={(r) => r.id}
+                loading={loading}
+                selected={(r) => !!selection && (!!selection.all || selection.ids.has(r.id))}
+                empty={loading ? 'Loading projects…' : 'No projects found'}
+            />
             <div className="flex items-center justify-end gap-3">
                 <Button
                     size="sm"

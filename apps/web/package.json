@@ -41,6 +41,7 @@
         "@repo/ui": "workspace:*",
         "@rsbuild/core": "catalog:",
         "@tanstack/react-form-start": "catalog:",
+        "@tanstack/react-pacer": "catalog:",
         "@tanstack/react-query": "catalog:",
         "@tanstack/react-router": "catalog:",
         "@tanstack/react-router-ssr-query": "catalog:",

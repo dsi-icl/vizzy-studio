@@ -12,6 +12,7 @@ import {
 } from '~/lib/projectLibrary';
 import { $libraryBatch, $libraryMatchingIds } from '~/server/projectLibrary.fns';
 
+import { LabelPicker } from './LabelManager';
 import { field } from './ProjectLibrary';
 import { popup } from './StaffTools';
 
@@ -163,6 +164,11 @@ export function BulkActions({
                                 onSubmit={(e) => {
                                     e.preventDefault();
                                     const data = new FormData(e.currentTarget);
+                                    const labels = data.getAll('labels') as string[];
+                                    if (mode === 'label' && !labels.length) {
+                                        toast.error('Choose at least one label');
+                                        return;
+                                    }
                                     void run(
                                         mode === 'access'
                                             ? {
@@ -177,11 +183,17 @@ export function BulkActions({
                                               }
                                             : mode === 'archive' || mode === 'restore'
                                               ? { type: mode }
-                                              : {
-                                                    type: mode,
-                                                    id: data.get('id') as string,
-                                                    remove: data.has('remove')
-                                                },
+                                              : mode === 'label'
+                                                ? {
+                                                      type: mode,
+                                                      ids: labels,
+                                                      remove: data.has('remove')
+                                                  }
+                                                : {
+                                                      type: mode,
+                                                      id: data.get('id') as string,
+                                                      remove: data.has('remove')
+                                                  },
                                         true
                                     );
                                 }}
@@ -189,19 +201,23 @@ export function BulkActions({
                                 <p>{count} selected projects</p>
                                 {(mode === 'label' || mode === 'collection') && (
                                     <>
-                                        <label className="grid gap-1">
-                                            Choose {mode}
-                                            <select required className={field} name="id">
-                                                <option value="">Select…</option>
-                                                {items
-                                                    .filter((i) => i.kind === mode)
-                                                    .map((i) => (
-                                                        <option value={i.id} key={i.id}>
-                                                            {i.name}
-                                                        </option>
-                                                    ))}
-                                            </select>
-                                        </label>
+                                        {mode === 'label' ? (
+                                            <LabelPicker items={items} />
+                                        ) : (
+                                            <label className="grid gap-1">
+                                                Choose {mode}
+                                                <select required className={field} name="id">
+                                                    <option value="">Select…</option>
+                                                    {items
+                                                        .filter((i) => i.kind === mode)
+                                                        .map((i) => (
+                                                            <option value={i.id} key={i.id}>
+                                                                {i.name}
+                                                            </option>
+                                                        ))}
+                                                </select>
+                                            </label>
+                                        )}
                                         {!items.some((i) => i.kind === mode) && (
                                             <p>Create a {mode} from the sidebar first.</p>
                                         )}
@@ -246,10 +262,16 @@ export function BulkActions({
                                 <p>
                                     {action.type === 'access'
                                         ? 'Add ' + action.email + ' as ' + action.role
-                                        : 'id' in action
+                                        : action.type === 'label'
                                           ? (action.remove ? 'Remove ' : 'Add ') +
-                                            items.find((i) => i.id === action.id)?.name
-                                          : action.type}{' '}
+                                            items
+                                                .filter((i) => action.ids.includes(i.id))
+                                                .map((i) => i.name)
+                                                .join(', ')
+                                          : 'id' in action
+                                            ? (action.remove ? 'Remove ' : 'Add ') +
+                                              items.find((i) => i.id === action.id)?.name
+                                            : action.type}{' '}
                                     · {eligible.length} {complete ? 'updated' : 'eligible'} ·{' '}
                                     {results.length - eligible.length} skipped
                                 </p>

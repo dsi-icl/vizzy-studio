@@ -1,8 +1,9 @@
 import { BookmarkIcon, PlusIcon, SidebarIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
-import { useQuery } from '@tanstack/react-query';
+import { useDebouncedValue } from '@tanstack/react-pacer';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 
 import { BulkActions } from '~/components/library/BulkActions';
 import { ProjectLibrary } from '~/components/library/ProjectLibrary';
@@ -13,7 +14,9 @@ import {
     ProjectDrawer,
     Labels
 } from '~/components/library/StaffTools';
+import { selectedLabels, toggleLabel } from '~/lib/projectLibrary';
 import type { StaffFilters, StaffRow, LibraryPage } from '~/lib/projectLibrary';
+import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
 import { $libraryPage, $libraryOptions } from '~/server/projectLibrary.fns';
 
 export const Route = createFileRoute('/admin/projects')({
@@ -27,7 +30,7 @@ function AdminProjects() {
 }
 function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
     const [filters, setFilters] = useState<StaffFilters>({});
-    const [query, setQuery] = useState(filters);
+    const [query] = useDebouncedValue(filters, { wait: 220 });
     const [stack, paginate] = useState<NonNullable<LibraryPage['cursor']>[]>([]);
     const [selected, setSelected] = useState(new Set<string>());
     const [all, setAll] = useState(false);
@@ -38,10 +41,7 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
     const [drawer, open] = useState<StaffRow>();
     const [editor, edit] = useState<Editor>();
     const [mobile, toggle] = useState(false);
-    useEffect(() => {
-        const timeout = setTimeout(() => setQuery(filters), 250);
-        return () => clearTimeout(timeout);
-    }, [filters]);
+
     const options = useQuery({
         queryKey: ['staffLibrary', email, 'options'],
         queryFn: () => $libraryOptions()
@@ -50,6 +50,7 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
     const page = useQuery({
         queryKey: ['staffLibrary', email, 'page', query, cursor],
         queryFn: () => $libraryPage({ data: { filters: query, cursor, limit: 25 } }),
+        placeholderData: keepPreviousData,
         enabled: query === filters
     });
     const next = page.data?.next;
@@ -65,7 +66,26 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
     const common = { items: options.data?.items ?? [], filters, set, email };
     const total = page.data?.total ?? 0;
     const error = page.error ?? options.error;
-    const loading = page.isPending || filters !== query;
+    const loading = page.isPending || page.isPlaceholderData || filters !== query;
+    const labels = selectedLabels(filters);
+    useSubHeaderSlot(
+        <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-xs text-muted-foreground" aria-live="polite">
+                {loading ? '…' : total + (total === 1 ? ' project' : ' projects')}
+            </span>
+            <Button variant="outline" size="sm" onClick={() => edit('label')}>
+                Manage labels
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => edit('view')}>
+                <BookmarkIcon />
+                Save view
+            </Button>
+            <Button size="sm" onClick={() => edit('collection')}>
+                <PlusIcon />
+                New collection
+            </Button>
+        </div>
+    );
     return (
         <div id="staff-projects" className="flex min-w-0 flex-col gap-5 lg:flex-row lg:gap-6">
             <Button
@@ -80,24 +100,25 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
                 <Sidebar {...common} edit={edit} />
             </div>
             <section className="min-w-0 flex-1 space-y-4">
-                <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-xl font-semibold tracking-tight">Project library</h2>
-                    <span className="font-mono text-xs text-muted-foreground" aria-live="polite">
-                        {loading ? '…' : total + (total === 1 ? ' project' : ' projects')}
-                    </span>
-                    <div className="grow" />
-                    <Button variant="outline" size="sm" onClick={() => edit('view')}>
-                        <BookmarkIcon />
-                        Save view
-                    </Button>
-                    <Button size="sm" onClick={() => edit('collection')}>
-                        <PlusIcon />
-                        New collection
-                    </Button>
-                </div>
-                {(filters.archived || filters.collection || filters.label) && (
+                {(filters.archived || filters.collection || labels.length > 0) && (
                     <div className="flex flex-wrap gap-2">
-                        {(['archived', 'collection', 'label'] as const).map(
+                        {labels.length > 1 && (
+                            <span className="self-center text-xs text-muted-foreground">
+                                All labels
+                            </span>
+                        )}
+                        {labels.map((id) => (
+                            <Button
+                                key={id}
+                                size="xs"
+                                variant="secondary"
+                                onClick={() => set(toggleLabel(filters, id))}
+                            >
+                                {common.items.find((i) => i.id === id)?.name ?? 'Unavailable label'}
+                                <XIcon />
+                            </Button>
+                        ))}
+                        {(['archived', 'collection'] as const).map(
                             (k) =>
                                 filters[k] && (
                                     <Button
@@ -137,7 +158,7 @@ function StaffLibrary({ email, admin }: { email: string; admin: boolean }) {
                     onFilter={(patch) => set({ ...filters, ...patch })}
                     onReset={() => set({})}
                     organisations={options.data?.organisations ?? []}
-                    rows={filters === query ? (page.data?.items ?? []) : []}
+                    rows={page.data?.items ?? []}
                     onOpen={open}
                     selection={{ ids: selected, change: select, all }}
                     extra={{

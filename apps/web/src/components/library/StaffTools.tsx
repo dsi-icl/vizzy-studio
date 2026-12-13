@@ -16,7 +16,8 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 
 import {
-    labelColours,
+    selectedLabels,
+    toggleLabel,
     type Definition,
     type StaffFilters,
     type StaffRow
@@ -24,16 +25,9 @@ import {
 import { $editLibrary, $libraryDetail } from '~/server/projectLibrary.fns';
 
 import { Collaborators } from './Collaborators';
+import { LabelDot, LabelManager } from './LabelManager';
 import { field, Publication } from './ProjectLibrary';
 
-const colours = {
-    green: 'bg-emerald-500',
-    blue: 'bg-sky-500',
-    amber: 'bg-amber-500',
-    purple: 'bg-purple-500',
-    red: 'bg-rose-500',
-    grey: 'bg-zinc-400'
-};
 export const caption = 'font-mono text-[11px] uppercase tracking-widest text-muted-foreground';
 export const popup = 'w-[min(94vw,440px)] max-h-[90vh] overflow-auto p-6 space-y-4 text-sm';
 export function Labels({ items, row }: { items: Definition[]; row: StaffRow }) {
@@ -47,7 +41,7 @@ export function Labels({ items, row }: { items: Definition[]; row: StaffRow }) {
                             key={l.id}
                             className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs wrap-anywhere"
                         >
-                            <span className={'size-2 shrink-0 rounded-full ' + colours[l.colour]} />
+                            <LabelDot colour={l.colour} />
                             {l.name}
                         </span>
                     )
@@ -94,7 +88,7 @@ export function Sidebar({
             .map((d) => {
                 const active =
                     d.kind === 'label'
-                        ? f.label === d.id
+                        ? selectedLabels(f).includes(d.id)
                         : d.kind === 'collection'
                           ? f.collection === d.id
                           : false;
@@ -111,7 +105,9 @@ export function Sidebar({
                                     set(
                                         d.kind === 'view'
                                             ? d.filters
-                                            : { ...f, [d.kind]: active ? undefined : d.id }
+                                            : d.kind === 'label'
+                                              ? toggleLabel(f, d.id)
+                                              : { ...f, [d.kind]: active ? undefined : d.id }
                                     )
                                 }
                             >
@@ -120,11 +116,7 @@ export function Sidebar({
                                 ) : d.kind === 'view' ? (
                                     <BookmarkIcon className="shrink-0" size={16} />
                                 ) : (
-                                    <span
-                                        className={
-                                            'size-2 shrink-0 rounded-full ' + colours[d.colour]
-                                        }
-                                    />
+                                    <LabelDot colour={d.colour} />
                                 )}
                                 <span className="truncate" title={d.name}>
                                     {d.name}
@@ -152,7 +144,7 @@ export function Sidebar({
         <aside className="space-y-1 border-b pb-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-16rem)] lg:w-52 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:pr-4">
             <button
                 className={row}
-                aria-pressed={!f.archived && !f.collection && !f.label}
+                aria-pressed={!f.archived && !f.collection && !selectedLabels(f).length}
                 onClick={() => set({})}
             >
                 <FolderIcon size={16} />
@@ -225,6 +217,17 @@ export function DefinitionDialog({
         if (remove) set({});
         close();
     });
+    if (kind === 'label')
+        return (
+            <LabelManager
+                items={items}
+                initial={existing?.kind === 'label' ? existing : undefined}
+                close={close}
+                removed={(id) => {
+                    if (selectedLabels(filters).includes(id)) set(toggleLabel(filters, id));
+                }}
+            />
+        );
     return (
         <Dialog
             open
@@ -255,19 +258,11 @@ export function DefinitionDialog({
                                 item:
                                     kind === 'view'
                                         ? { kind, name, filters, shared: data.has('shared') }
-                                        : kind === 'label'
-                                          ? {
-                                                kind,
-                                                name,
-                                                colour: data.get(
-                                                    'colour'
-                                                ) as (typeof labelColours)[number]
-                                            }
-                                          : {
-                                                kind,
-                                                name,
-                                                parent: (data.get('parent') as string) || undefined
-                                            }
+                                        : {
+                                              kind,
+                                              name,
+                                              parent: (data.get('parent') as string) || undefined
+                                          }
                             });
                     }}
                 >
@@ -294,16 +289,7 @@ export function DefinitionDialog({
                                     admins and operators
                                 </label>
                             )}
-                            {!existing && kind === 'label' && (
-                                <label className="grid gap-1">
-                                    Colour
-                                    <select className={field} name="colour">
-                                        {labelColours.map((c) => (
-                                            <option key={c}>{c}</option>
-                                        ))}
-                                    </select>
-                                </label>
-                            )}
+
                             {!existing && kind === 'collection' && (
                                 <label className="grid gap-1">
                                     Parent collection

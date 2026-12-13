@@ -120,7 +120,7 @@ export async function adminListUsers() {
         const id =
             typeof userFields.id === 'string' && userFields.id.trim().length > 0
                 ? userFields.id.trim()
-                : _id.toHexString();
+                : String(_id);
         return { ...userFields, id, isActiveSession: activeUserIds.has(id) };
     });
 }
