@@ -202,6 +202,7 @@ function AdminLayout() {
                     <div
                         ref={container}
                         data-admin-content=""
+                        data-scroll-restoration-id={pathname}
                         className={
                             staff
                                 ? 'mx-auto min-h-0 w-full max-w-[1392px] flex-1 scrollbar-none overflow-y-auto px-4 py-5 sm:px-6'

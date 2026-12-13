@@ -72,14 +72,14 @@ test.skipIf(!uri)(
                 stream: async () => new Blob(['hello']).stream()
             };
             await inspectAssets(other, 'test', remote);
-            await expect(
-                inspectAssets(db, 'test', {
-                    ...remote,
-                    size: async () => {
-                        throw Error('Offline');
-                    }
-                })
-            ).rejects.toThrow('Offline');
+            const failure = await inspectAssets(db, 'test', {
+                ...remote,
+                size: async () => {
+                    throw Error('Offline');
+                }
+            }).catch((error: unknown) => error);
+            expect(failure).toBeInstanceOf(Error);
+            expect((failure as Error).message).toBe('Offline');
             expect(
                 await operationsCollections(db).inspections.countDocuments({ missing: true })
             ).toBe(0);

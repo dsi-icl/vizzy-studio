@@ -105,6 +105,7 @@ async function createActor(testHelpers, input) {
             email: input.email,
             name: input.name,
             role: input.role,
+            canManageSignage: input.canManageSignage ?? false,
             emailVerified: true
         })
     );
@@ -516,6 +517,19 @@ async function seed() {
             email: 'admin@test.local',
             name: 'Admin Test',
             role: 'admin'
+        }),
+        user_operator: await createActor(testHelpers, {
+            id: 'usr_operator',
+            email: 'operator@test.local',
+            name: 'Pilot Operator',
+            role: 'operator'
+        }),
+        user_signage: await createActor(testHelpers, {
+            id: 'usr_signage',
+            email: 'signage@test.local',
+            name: 'Signage Manager',
+            role: 'user',
+            canManageSignage: true
         }),
         user_editor: await createActor(testHelpers, {
             id: 'usr_editor',
@@ -1432,6 +1446,13 @@ async function seed() {
 
     const authDir = resolve('apps/web/tests/.auth');
     await mkdir(authDir, { recursive: true });
+    for (const name of ['user_operator', 'user_signage']) {
+        await writeFile(
+            resolve(authDir, name + '.json'),
+            JSON.stringify(toPlaywrightStorageState(baseUrl, actors[name].cookies), null, 2) + '\n',
+            'utf8'
+        );
+    }
     await writeFile(
         resolve(authDir, 'user_admin.json'),
         `${JSON.stringify(toPlaywrightStorageState(baseUrl, actors.user_admin.cookies), null, 2)}\n`,

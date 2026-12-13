@@ -238,3 +238,112 @@ test.describe('regular user', () => {
         await expect(page.getByRole('heading', { name: 'Project library' })).toHaveCount(0);
     });
 });
+
+test.describe('operator pilot', () => {
+    test.use({ storageState: actorStorageState('user_operator') });
+    test('searches metadata but cannot read another owner’s draft or archive their project', async ({
+        page
+    }) => {
+        await page.goto('/admin/projects');
+        const search = page.getByLabel('Search projects');
+        await search.fill('Toolbar inputs primary');
+        await expect(page.getByText('No projects found')).toBeVisible();
+        await search.fill('Harness Private Project');
+        await page.getByLabel('Select Harness Private Project', { exact: true }).check();
+        await page.getByRole('button', { name: 'Archive', exact: true }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByRole('button', { name: 'Preview changes' }).click();
+        await expect(dialog).toContainText('0 eligible · 1 skipped');
+        await expect(dialog.getByRole('button', { name: /Apply to/ })).toBeDisabled();
+    });
+    test('can save smart collections and inspect processing without admin actions', async ({
+        page
+    }) => {
+        await page.goto('/admin/projects');
+        const b = (name: string) => page.getByRole('button', { name, exact: true });
+        const name = 'Pilot ' + Date.now();
+        await page.getByLabel('Search projects').fill('Harness Private Project');
+        await expect(page.locator('tbody tr')).toHaveCount(1);
+        await b('New collection').click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByLabel('Name', { exact: true }).fill(name);
+        await dialog.getByRole('checkbox', { name: /Smart collection/ }).check();
+        await b('Save').click();
+        await b('All active').click();
+        await b(name).click();
+        await expect(page.locator('tbody tr')).toHaveCount(1);
+        await b('Manage ' + name).click();
+        await b('Remove…').click();
+        await b('Confirm removal').click();
+        await expect(b(name)).toHaveCount(0);
+        await page.getByRole('tab', { name: 'Processing' }).click();
+        await expect(page.getByRole('heading', { name: 'Search coverage' })).toBeVisible();
+        await expect(b('Check library')).toHaveCount(0);
+        await expect(b('Retry')).toHaveCount(0);
+        await expect(
+            page.getByRole('tab', { name: /Stats|Config|Audits|Devices|Walls/ })
+        ).toHaveCount(0);
+        for (const section of ['stats', 'config', 'audits', 'walls', 'devices']) {
+            await page.goto('/admin/' + section);
+            await expect(page).toHaveURL(/\/admin\/users\/?$/);
+        }
+    });
+});
+test.describe('signage manager', () => {
+    test.use({ storageState: actorStorageState('user_signage') });
+    test('only sees signage even when opening a staff deep link', async ({ page }) => {
+        for (const path of ['/admin/projects', '/admin/processing', '/admin']) {
+            await page.goto(path);
+            await expect(page).toHaveURL(/\/admin\/signage\/?$/);
+            await expect(page.getByRole('tab')).toHaveText(['Signage']);
+            await expect(page.getByRole('button', { name: 'Create slideshow' })).toBeVisible();
+            await expect(page.getByLabel('Search projects')).toHaveCount(0);
+        }
+    });
+});
+test.describe('admin navigation', () => {
+    test.use({
+        storageState: actorStorageState('user_admin'),
+        viewport: { width: 768, height: 850 }
+    });
+    test('restores keyboard focus, search and scroll on a tablet', async ({ page }) => {
+        await page.goto('/admin/projects');
+        const search = page.getByLabel('Search projects');
+        await expect(page.getByLabel('Select this page')).toBeEnabled();
+        await page.keyboard.press('/');
+        await expect(search).toBeFocused();
+        await search.fill('Harness');
+        await expect(page.getByRole('button', { name: 'Reset filters' })).toBeVisible();
+        const first = page.locator('[data-open-project]').first();
+        await expect(first).toBeEnabled();
+        await expect(async () => {
+            await search.press('ArrowDown');
+            await expect(first).toBeFocused({ timeout: 400 });
+        }).toPass({ timeout: 5000 });
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(first).toBeFocused();
+        const panel = page.locator('[data-admin-content]');
+        await panel.evaluate((el) => el.scrollTo(0, 180));
+        await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBe(180);
+        await page.getByRole('tab', { name: 'Users', exact: true }).click();
+        await expect(page.getByPlaceholder('Search users by email')).toBeVisible();
+        await page.getByRole('tab', { name: 'Projects', exact: true }).click();
+        await expect(search).toHaveValue('Harness');
+        await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBe(180);
+        await expect.poll(() => panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    });
+    test('confirms a full check and signals an offline browser', async ({ page, context }) => {
+        await page.goto('/admin/processing');
+        await page.getByRole('button', { name: 'Check library' }).click();
+        await expect(page.getByRole('dialog')).toContainText('Check the library?');
+        await page.getByRole('button', { name: 'Cancel' }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await context.setOffline(true);
+        const notice = page.getByText(/browser is offline/);
+        await expect(notice).toBeVisible();
+        await context.setOffline(false);
+        await expect(notice).toHaveCount(0);
+    });
+});
