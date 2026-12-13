@@ -648,6 +648,8 @@ export async function publishCommit(
     if (commitId) {
         const commit = await dbCol.commits.findById(commitId);
         if (!commit) throw new Error('Commit not found');
+        if (commit.isMutableHead || commit.isAutoSave)
+            throw Error('Save an immutable revision before publishing');
         if (commit.projectId !== projectId || commit.stageId !== stageId) {
             throw new Error('Commit does not belong to this stage');
         }
@@ -924,28 +926,31 @@ export async function copySlideInCommit(
             }
         }
 
-        // Find the highest numericId across ALL slides + live scopes to avoid conflicts
-        let maxId = 0;
+        const used = new Set<number>();
         for (const slide of slides) {
             for (const layer of slide.layers ?? []) {
-                if (typeof layer.numericId === 'number' && layer.numericId > maxId) {
-                    maxId = layer.numericId;
-                }
+                if (typeof layer.numericId === 'number') used.add(layer.numericId);
             }
         }
         // Also check all live scopes for the same commit (other slides may have unsaved layers)
         for (const scope of scopedState.values()) {
             if (scope.commitId === commitId) {
                 for (const [numericId] of scope.layers) {
-                    if (numericId > maxId) maxId = numericId;
+                    used.add(numericId);
                 }
             }
         }
 
         // Deep-copy layers with new numericIds
-        const copiedLayers = sourceLayers.map((layer, i) => ({
+        let candidate = 1;
+        const allocate = () => {
+            while (used.has(candidate)) candidate++;
+            if (candidate > 65535) throw Error('No free layer IDs');
+            return candidate++;
+        };
+        const copiedLayers = sourceLayers.map((layer) => ({
             ...JSON.parse(JSON.stringify(layer)),
-            numericId: maxId + i + 1
+            numericId: allocate()
         }));
 
         const newSlide = {
@@ -994,7 +999,7 @@ export async function deleteSlideFromCommit(
     // Read-modify-write of the whole slides array, so it must serialize against
     // scope saves and other slide mutations on the same commit.
     return runCommitPersistenceTask(commitId, async () => {
-        const commit = await dbCol.commits.findById(commitId);
+        const commit = await dbCol.commits.readCanvasHead(commitId);
         if (!commit?.content?.slides) throw new Error('Commit not found');
 
         const slides = commit.content.slides as Array<{
@@ -1026,7 +1031,9 @@ export async function deleteSlideFromCommit(
         await dbCol.commits.updateSlides(
             commitId,
             updatedSlides as CommitDocument['content']['slides'],
-            commit.contentRevision ?? 0
+            commit.contentRevision ?? 0,
+            undefined,
+            commit.checkpoints.filter((c) => c.slideId !== slideId)
         );
 
         // Do not retry persistence for an intentionally removed slide.

@@ -29,6 +29,8 @@ import { getCluster } from '~/server/cluster/access';
 import type { BusHooks, Relay } from '~/server/cluster/protocol';
 import { dbCol } from '~/server/collections';
 
+import { canvasFor, receiveCanvas, sendCanvas } from '../yjs/canvasBridge';
+import { receiveFlush } from '../yjs/canvasSave';
 import {
     applyDecision,
     broadcastWallNodeCountToEditors,
@@ -36,7 +38,6 @@ import {
     refreshBinding
 } from './bus.binding';
 import { relayScope } from './bus.relay';
-import { forgetTransforms } from './transformHistory';
 
 type Routed = Extract<Relay, { targets: unknown }>;
 
@@ -102,10 +103,10 @@ function deliver(event: Routed) {
         broadcastToEditorsRaw(id, event.payload);
         return;
     }
+    if (canvasFor(scope)) return;
     if (data.type === 'hydrate') {
         if (event.snapshot && (editorsByScope.get(id)?.size || scope.dirty)) return;
         clearActiveVideosForScope(id);
-        forgetTransforms(scope.layers);
         scope.layers.clear();
         for (const layer of data.layers) {
             scope.layers.set(layer.numericId, layer);
@@ -121,7 +122,6 @@ function deliver(event: Routed) {
             registerActiveVideo(layer.numericId, id, layer);
         else unregisterActiveVideo(layer.numericId, id);
     } else if (data.type === 'delete_layer') {
-        forgetTransforms(scope.layers, data.numericId);
         scope.layers.delete(data.numericId);
         unregisterActiveVideo(data.numericId, id);
     } else return;
@@ -138,6 +138,22 @@ function deliver(event: Routed) {
 
 async function receive(event: Relay, from: string) {
     switch (event.kind) {
+        case 'canvas_flush':
+        case 'canvas_flushed':
+            return receiveFlush(event, from);
+        case 'canvas_request': {
+            for (const scope of scopedState.values())
+                if (
+                    !scope.retired &&
+                    scope.projectId === event.projectId &&
+                    scope.commitId === event.commitId &&
+                    scope.slideId === event.slideId
+                )
+                    sendCanvas(scope, from);
+            return;
+        }
+        case 'canvas':
+            return receiveCanvas(event);
         case 'yjs':
             return (await import('../yjs/replication')).receiveYjs(event);
         case 'binding':
@@ -171,7 +187,24 @@ async function receive(event: Relay, from: string) {
                 wallRevisions.get(event.wallId) === event.revision &&
                 editorsByScope.get(id)?.size
             ) {
-                relayScope(id, getEditorHydratePayload(id), event.wallId, from);
+                const current = scopedState.get(id);
+                if (current && canvasFor(current)) {
+                    sendCanvas(current, from);
+                    // The canvas intentionally excludes the running playback clock.
+                    for (const layer of current.layers.values()) {
+                        if (layer.type === 'video')
+                            relayScope(
+                                id,
+                                JSON.stringify({
+                                    type: 'video_sync',
+                                    numericId: layer.numericId,
+                                    playback: layer.playback
+                                }),
+                                event.wallId,
+                                from
+                            );
+                    }
+                } else relayScope(id, getEditorHydratePayload(id), event.wallId, from);
             }
             return;
         }
@@ -211,6 +244,7 @@ export const busHooks: BusHooks = {
         });
     },
     ready(peer) {
+        for (const scope of scopedState.values()) if (!scope.retired) sendCanvas(scope, peer);
         for (const [wallId, revision] of wallRevisions) {
             if (wallBindings.has(wallId) && wallBindingSources.get(wallId) !== 'signage') {
                 getCluster()?.relay({ kind: 'snapshot_request', wallId, revision }, peer);

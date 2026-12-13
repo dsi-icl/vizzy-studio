@@ -296,3 +296,27 @@ test('a failed hydration read cannot masquerade as an empty slide', async () => 
     expect(await seedScopeFromDb(SCOPE_ID)).toBe(true);
     expect(scope.layers.get(MAP.numericId)).toEqual(MAP);
 });
+
+test('HEAD checkpoints stay private and immutable releases hydrate without history', async () => {
+    const { canvasFor, storeLayer } = await import('../server/yjs/canvasBridge');
+    scope.layers.clear();
+    scope.dirty = false;
+    expect(await seedScopeFromDb(SCOPE_ID)).toBe(true);
+    const editor = {};
+    storeLayer(scope, EDITED_MAP, editor);
+    scope.dirty = true;
+    const result = await saveScope(SCOPE_ID, 'Release', false);
+    expect(result.success).toBe(true);
+    const head = await commits.readCanvasHead(headId);
+    expect(head?.checkpoints).toHaveLength(1);
+    expect(await commits.findById(headId)).not.toHaveProperty('canvasCheckpoints');
+    expect((await commits.readCanvasHead(result.commitId!))?.checkpoints).toHaveLength(0);
+    for (const commitId of [headId, result.commitId!]) {
+        const fresh = { ...scope, commitId, dirty: false, layers: new Map() };
+        scopedState.set(SCOPE_ID, fresh);
+        expect(await seedScopeFromDb(SCOPE_ID)).toBe(true);
+        expect(fresh.layers.get(MAP.numericId)).toMatchObject(EDITED_MAP);
+        if (commitId === headId) expect(canvasFor(fresh)?.replay(editor, 'undo')).toBe('empty');
+        else expect(canvasFor(fresh)).toBeUndefined();
+    }
+});

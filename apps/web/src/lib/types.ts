@@ -242,7 +242,7 @@ const LayerVariantSchema = z.discriminatedUnion('type', [
         .extend(LayerBaseSchema.shape)
 ]);
 
-const LayerSchema = z.preprocess(migrateLegacyLayer, LayerVariantSchema);
+export const LayerSchema = z.preprocess(migrateLegacyLayer, LayerVariantSchema);
 
 export type Layer = z.infer<typeof LayerSchema>;
 
@@ -377,6 +377,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         origin: z.string().regex(/^(editor|controller|yjs):[a-z0-9_]+$/),
         layer: LayerSchema,
         /** Set when creating a layer, to correlate the persistence acknowledgement. */
+        fields: z.array(z.string().max(128)).max(128).optional(),
         createRequestId: z.string().optional()
     }),
     z.object({
@@ -500,6 +501,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('update_slides'),
+        intent: z.object({ names: z.array(z.string()), order: z.boolean() }).optional(),
         requestId: z.string().optional(),
         createSlideId: z.string().optional(),
         createSlideIds: z.array(z.string()).optional(),
@@ -508,6 +510,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('slides_updated'),
+        revision: z.number().optional(),
         commitId: z.string(),
         slides: z.array(z.object({ id: z.string(), order: z.number(), name: z.string() }))
     }),

@@ -43,7 +43,7 @@ export async function startCluster(options: {
     const identity = {
         _id: boot,
         node: options.node,
-        protocol: 4,
+        protocol: 5,
         endpoint: 'ws://' + options.advertise + ':' + mesh.port + '/'
     };
     let members: Member[] = [];

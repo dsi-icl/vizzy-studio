@@ -30,6 +30,7 @@ import {
     wallsByWallId,
     type PeerEntry
 } from '~/lib/busState';
+import { reconcileCanvases } from '~/lib/busState.persistence';
 import { persistDirtyProjectContexts } from '~/lib/busState.projectContext';
 import { wallRevisions } from '~/lib/busState.state';
 import { markScopeDirty } from '~/lib/scopePersistence';
@@ -63,6 +64,7 @@ import { handleEditorScopeVacated, recomputePeerAuthContexts } from '~/server/bu
 import { relayScope } from '~/server/bus/bus.relay';
 import { markDeviceDisconnectedById } from '~/server/devices';
 import { startSignageRunner } from '~/server/signageRunner';
+import { canvasFor, storeLayer } from '~/server/yjs/canvasBridge';
 
 // ── Binary opcodes ──────────────────────────────────────────────────────────
 
@@ -569,7 +571,7 @@ process.__YJS_UPSERT_LAYER__ = (payload: {
             return false;
         }
 
-        scope.layers.set(layerId, nextLayer);
+        storeLayer(scope, nextLayer);
         markScopeDirty(scope);
         invalidateHydrateCache(scopeId);
         const message = {
@@ -578,7 +580,7 @@ process.__YJS_UPSERT_LAYER__ = (payload: {
             layer: nextLayer
         } satisfies GSMessage;
         broadcastToScope(scopeId, message);
-        relayScope(scopeId, JSON.stringify(message));
+        if (!canvasFor(scope)) relayScope(scopeId, JSON.stringify(message));
         return true;
     } catch (error) {
         console.error('[WS] YJS upsert bridge failed:', error);
@@ -631,6 +633,18 @@ process.__VSYNC_INTERVAL__ = setInterval(() => {
     if (batch.length > 0) broadcastVideoSyncBatchToWalls(batch);
 }, 500);
 
+const canvasTimers = process as typeof process & { __canvasTimer?: ReturnType<typeof setInterval> };
+clearInterval(canvasTimers.__canvasTimer);
+let checkingCanvas = false;
+canvasTimers.__canvasTimer = setInterval(() => {
+    if (checkingCanvas) return;
+    checkingCanvas = true;
+    void reconcileCanvases()
+        .catch((e) => console.warn('[Canvas] Could not reconcile', e))
+        .finally(() => {
+            checkingCanvas = false;
+        });
+}, 2000).unref();
 const AUTO_SAVE_INTERVAL = 30_000;
 
 if (process.__AUTO_SAVE_INTERVAL__) clearInterval(process.__AUTO_SAVE_INTERVAL__);
