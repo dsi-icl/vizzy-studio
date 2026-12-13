@@ -14,6 +14,12 @@ The prototype starts automatically during the web server's existing startup chec
 - Open Yjs text documents exchange updates and awareness over the mesh. MongoDB holds one seed per document and versioned snapshots. Competing writers merge and retry. Active documents check for missed state on the existing one-second flush loop. Unflushed edits can be lost if all replicas disappear. Text undo remains local to the editing session. This does not provide shared undo history or merge concurrent shape, image or layer changes.
 - Manual saves commit the snapshot and working copy together. Autosaves and slide metadata changes check the working copy revision. An overlapping save can fail. Preserve local changes before reloading a conflicted slide. There is no automatic non-text conflict resolution.
 
+## Canvas undo and redo
+
+Use **Undo transform** and **Redo transform**, Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z, or Ctrl+Y. Text inputs and collaborative text keep their own history. The gateway stores up to 100 transforms per editor connection and slide. Holding an arrow key produces one transform when released. Drag, resize, rotation and parameter updates are recorded per committed layer update. A multi-layer action may take several undo steps.
+
+Undo checks the properties that changed against the gateway's current layer before applying any of them. A colleague's change to a different property survives. A conflicting, deleted or locked layer produces a notice and consumes the stale step. The result follows the existing scope broadcast and autosave path. This check can only account for edits the gateway has received. Reconnecting or switching slides starts a new history. Layer creation, deletion, ordering and styling are outside this history.
+
 ## Staging setup
 
 1. Use a dedicated staging database on a replica set. The service needs transaction support and permission to create membership, Portal expiry, Yjs scope and signage target indexes. Use the same application secrets across the deployment.

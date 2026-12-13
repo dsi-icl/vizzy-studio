@@ -36,6 +36,7 @@ import {
     refreshBinding
 } from './bus.binding';
 import { relayScope } from './bus.relay';
+import { forgetTransforms } from './transformHistory';
 
 type Routed = Extract<Relay, { targets: unknown }>;
 
@@ -104,6 +105,7 @@ function deliver(event: Routed) {
     if (data.type === 'hydrate') {
         if (event.snapshot && (editorsByScope.get(id)?.size || scope.dirty)) return;
         clearActiveVideosForScope(id);
+        forgetTransforms(scope.layers);
         scope.layers.clear();
         for (const layer of data.layers) {
             scope.layers.set(layer.numericId, layer);
@@ -119,6 +121,7 @@ function deliver(event: Routed) {
             registerActiveVideo(layer.numericId, id, layer);
         else unregisterActiveVideo(layer.numericId, id);
     } else if (data.type === 'delete_layer') {
+        forgetTransforms(scope.layers, data.numericId);
         scope.layers.delete(data.numericId);
         unregisterActiveVideo(data.numericId, id);
     } else return;

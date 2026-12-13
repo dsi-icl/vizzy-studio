@@ -362,6 +362,17 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({ type: z.literal('rehydrate_please') }),
     z.object({
+        type: z.literal('transform_history'),
+        direction: z.enum(['undo', 'redo']),
+        projectId: z.string(),
+        commitId: z.string(),
+        slideId: z.string()
+    }),
+    z.object({
+        type: z.literal('transform_history_notice'),
+        reason: z.enum(['empty', 'conflict'])
+    }),
+    z.object({
         type: z.literal('upsert_layer'),
         origin: z.string().regex(/^(editor|controller|yjs):[a-z0-9_]+$/),
         layer: LayerSchema,

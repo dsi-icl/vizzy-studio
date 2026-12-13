@@ -10,6 +10,8 @@ import {
     ArrowsClockwiseIcon,
     ArrowsInLineHorizontalIcon,
     ArrowsOutLineHorizontalIcon,
+    ArrowBendUpLeftIcon,
+    ArrowBendUpRightIcon,
     CircleNotchIcon,
     CheckCircleIcon,
     EraserIcon,
@@ -365,6 +367,24 @@ export function EditorToolbar({ fileInputRef, onUpload }: EditorToolbarProps) {
                 </div>
                 <Separator orientation="vertical" className="mx-1 my-1 h-6" />
 
+                <div className="flex items-center gap-0.5">
+                    <TipButton
+                        tip="Undo transform (Ctrl/⌘ Z)"
+                        aria-label="Undo transform"
+                        variant="ghost"
+                        onClick={() => engine?.transformHistory('undo')}
+                    >
+                        <ArrowBendUpLeftIcon />
+                    </TipButton>
+                    <TipButton
+                        tip="Redo transform (Ctrl/⌘ Shift Z)"
+                        aria-label="Redo transform"
+                        variant="ghost"
+                        onClick={() => engine?.transformHistory('redo')}
+                    >
+                        <ArrowBendUpRightIcon />
+                    </TipButton>
+                </div>
                 {/* ── Danger Zone ── */}
                 <div className="flex items-center gap-0.5">
                     <TipButton
