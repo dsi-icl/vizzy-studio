@@ -334,6 +334,15 @@ test.describe('admin navigation', () => {
         await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBe(180);
         await expect.poll(() => panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     });
+    test('moves between operational views and retains the job filter', async ({ page }) => {
+        await page.goto('/admin/processing');
+        await page.getByLabel('Job type').selectOption('process_image_tiles');
+        await page.getByRole('link', { name: /Statistics/ }).click();
+        await page.getByRole('link', { name: /Audit explorer/ }).click();
+        await expect(page.getByRole('button', { name: 'Show filters' })).toBeVisible();
+        await page.getByRole('link', { name: /Processing/ }).click();
+        await expect(page.getByLabel('Job type')).toHaveValue('process_image_tiles');
+    });
     test('confirms a full check and signals an offline browser', async ({ page, context }) => {
         await page.goto('/admin/processing');
         await page.getByRole('button', { name: 'Check library' }).click();

@@ -13,11 +13,13 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@repo/ui/components/tooltip';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 import { useQueryClient, useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { useDeferredValue } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { EmptyList, Notice } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
+import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
 import {
     adminAuditsInfiniteQueryOptions,
     adminProjectsQueryOptions,
@@ -186,8 +188,15 @@ function AdminAudits() {
     const [paced] = useDebouncedValue(filters, { wait: 220 });
     const deferred = useDeferredValue(paced);
     const queryOptions = useMemo(() => adminAuditsInfiniteQueryOptions(deferred), [deferred]);
-    const { data, fetchNextPage, hasNextPage, isFetchingNextPage } =
-        useSuspenseInfiniteQuery(queryOptions);
+    const {
+        data,
+        fetchNextPage,
+        hasNextPage,
+        isFetchingNextPage,
+        isFetchNextPageError,
+        isRefetchError,
+        refetch
+    } = useSuspenseInfiniteQuery(queryOptions);
 
     const items = useMemo(() => data.pages.flatMap((page) => page.items), [data.pages]);
     const { data: adminProjects } = useSuspenseQuery(adminProjectsQueryOptions());
@@ -229,14 +238,28 @@ function AdminAudits() {
             (entries) => {
                 const first = entries[0];
                 if (!first?.isIntersecting) return;
-                if (!hasNextPage || isFetchingNextPage) return;
+                if (!hasNextPage || isFetchingNextPage || isFetchNextPageError) return;
                 void fetchNextPage();
             },
             { rootMargin: '300px 0px' }
         );
         observer.observe(node);
         return () => observer.disconnect();
-    }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+    }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError]);
+
+    useSubHeaderSlot(
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+            <Link to="/admin/processing" className="hover:underline">
+                Processing ↗
+            </Link>
+            <Link to="/admin/stats" className="hover:underline">
+                Statistics ↗
+            </Link>
+            <span className="text-muted-foreground" role="status">
+                Loaded {items.length} event{items.length === 1 ? '' : 's'}
+            </span>
+        </div>
+    );
 
     return (
         <div className="space-y-4">
@@ -244,7 +267,7 @@ function AdminAudits() {
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-medium text-foreground">
                         <FunnelIcon size={14} />
-                        Audit Explorer Filters{' '}
+                        Audit filters{' '}
                         {filters !== deferred && (
                             <span className="text-muted-foreground">Updating…</span>
                         )}
@@ -252,6 +275,7 @@ function AdminAudits() {
                     <Button
                         variant="outline"
                         size="sm"
+                        aria-expanded={filtersOpen}
                         onClick={() => setFiltersOpen((prev) => !prev)}
                     >
                         {filtersOpen ? 'Hide filters' : 'Show filters'}
@@ -387,23 +411,23 @@ function AdminAudits() {
                             >
                                 Reset
                             </Button>
-                            <span className="text-xs text-muted-foreground">
-                                Loaded {items.length} event{items.length === 1 ? '' : 's'}
-                                {!items.length &&
-                                    ' · No matching events. Expand filters to review other outcomes.'}
-                            </span>
                         </div>
                     </>
                 ) : null}
             </div>
 
-            <div className="rounded-xl border bg-card p-3 text-xs text-muted-foreground">
-                <div className="mb-1 flex items-center gap-2 font-medium text-foreground">
-                    <FunnelIcon size={14} />
-                    Audit Explorer
-                </div>
-                Loaded {items.length} event{items.length === 1 ? '' : 's'}
-            </div>
+            {isRefetchError && (
+                <Notice state="delayed" retry={() => void refetch()}>
+                    The audit feed could not refresh. Showing the last available events.
+                </Notice>
+            )}
+            {!items.length && !isRefetchError && (
+                <EmptyList title="No matching events">
+                    {filtersOpen
+                        ? 'Try a different outcome or clear the filters.'
+                        : 'Open the filters to review other outcomes.'}
+                </EmptyList>
+            )}
 
             <div className="space-y-3">
                 {groupedItems.map((group) => {
@@ -614,13 +638,21 @@ function AdminAudits() {
             </div>
 
             <div ref={sentinelRef} className="h-10" />
-            <div className="pb-6 text-center text-xs text-muted-foreground">
-                {isFetchingNextPage
-                    ? 'Loading more events...'
-                    : hasNextPage
-                      ? 'Scroll for more'
-                      : 'End of audit stream'}
-            </div>
+            {isFetchNextPageError ? (
+                <Notice state="error" retry={() => void fetchNextPage()}>
+                    Could not load older events.
+                </Notice>
+            ) : (
+                items.length > 0 && (
+                    <div className="pb-6 text-center text-xs text-muted-foreground">
+                        {isFetchingNextPage
+                            ? 'Loading more events...'
+                            : hasNextPage
+                              ? 'Scroll for more'
+                              : 'End of audit stream'}
+                    </div>
+                )
+            )}
         </div>
     );
 }
