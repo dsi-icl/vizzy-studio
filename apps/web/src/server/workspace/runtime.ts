@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
+import { getConfigValue } from '@repo/db/config';
+
 import { objectStore } from '~/lib/assetStorage';
 import { collections, dbCol } from '~/server/collections';
 
+import { feedBroker, feedKey, type BitcoinSnapshot } from './feed';
 import { executionAvailable } from './isolate';
 import { scheduler } from './runs';
 import { repository } from './store';
@@ -10,12 +13,14 @@ import { repository } from './store';
 export function startWorkspaceRuntime() {
     const db = collections.workspace;
     const runner = scheduler(db.runs, randomUUID());
+    const feeds = feedBroker(db.runs, async (id) => (await getConfigValue(feedKey(id))) === true);
     let checkedUntil = 0;
     let eligible = false;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
         stopped = true;
+        feeds.stop();
         clearTimeout(timer);
         runner.prune(new Set());
     };
@@ -23,6 +28,7 @@ export function startWorkspaceRuntime() {
     process.once('SIGINT', stop);
     async function tick() {
         const active = new Set<string>();
+        const samples = new Map<string, BitcoinSnapshot | undefined>();
         try {
             const candidates = await db.releases
                 .find({ $or: [{ backend: true }, { 'tasks.0': { $exists: true } }] })
@@ -50,6 +56,8 @@ export function startWorkspaceRuntime() {
                 const project = await dbCol.projects.findById(release.project);
                 if (!project || project.deletedAt) continue;
                 const repo = repository(db, objectStore(), release.project);
+                if (release.backend && targets.length && !samples.has(release.project))
+                    samples.set(release.project, await feeds.sample(release.project));
                 if (release.backend)
                     for (const wall of targets) {
                         active.add(release._id + ':backend:' + wall.wallId);
@@ -58,7 +66,8 @@ export function startWorkspaceRuntime() {
                             release,
                             'backend',
                             wall.wallId,
-                            wall.boundSlideId ?? undefined
+                            wall.boundSlideId ?? undefined,
+                            samples.get(release.project)
                         );
                     }
                 if (
@@ -76,6 +85,7 @@ export function startWorkspaceRuntime() {
         } catch {
             console.warn('[Workspace] Runtime reconciliation delayed');
         } finally {
+            feeds.prune(new Set(samples.keys()));
             runner.prune(stopped ? new Set() : active);
             if (!stopped) timer = setTimeout(() => void tick(), 2000).unref();
         }

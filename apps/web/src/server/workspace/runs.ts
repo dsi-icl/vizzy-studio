@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { Collection } from 'mongodb';
 
 import type { Bundle } from './build';
+import type { BitcoinSnapshot } from './feed';
 import { hasRuntimeCapacity, isolate } from './isolate';
 import type { Repository } from './store';
 
@@ -30,6 +31,13 @@ export type Run = {
     error?: boolean;
 };
 const majority = { writeConcern: { w: 'majority' as const } };
+export async function publicSnapshot(runs: Collection<Run>, commit: string, wall: string) {
+    const snapshot = await runs.findOne(
+        { _id: commit + ':backend:' + wall, $expr: { $gt: ['$until', '$$NOW'] } },
+        { projection: { state: 1 }, readConcern: { level: 'majority' } }
+    );
+    return JSON.parse(snapshot?.state ?? 'null')?.public ?? null;
+}
 export async function claim(runs: Collection<Run>, id: string, owner: string, previous?: string) {
     const attempt = randomUUID();
     try {
@@ -146,7 +154,8 @@ export function scheduler(runs: Collection<Run>, owner: string) {
         release: Release,
         kind: 'task' | 'backend',
         key: string,
-        slide?: string
+        slide?: string,
+        bitcoin?: BitcoinSnapshot
     ) {
         const id = release._id + ':' + kind + ':' + key;
         if (!live.has(id) && !hasRuntimeCapacity()) return;
@@ -189,6 +198,7 @@ export function scheduler(runs: Collection<Run>, owner: string) {
                     type: session.attempt === run.attempt ? 'start' : 'tick',
                     commands: commands.map((value) => JSON.parse(value)),
                     wall: key,
+                    feeds: bitcoin ? { bitcoin } : {},
                     slide
                 });
                 // Retain ownership across ticks. Other gateways can take over after expiry.

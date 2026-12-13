@@ -6,7 +6,7 @@ import { actorFromAuthContext, canEditProject, canPublishProject } from '~/serve
 import { buildRevision } from './build';
 import { limitedBody } from './git';
 import { invoke } from './isolate';
-import { readBundle, type Release } from './runs';
+import { publicSnapshot, readBundle, type Release } from './runs';
 import { settings } from './settings';
 import { WorkspaceError, type Head, type Repository } from './store';
 
@@ -116,6 +116,10 @@ export async function program(
     if (!call) return { code: screen?.code ?? null };
     if (!screen) throw forbidden();
     const { name, input } = JSON.parse((await limitedBody(request, 65536)).toString());
+    if (name === '#public') {
+        if (preview || !bundle.programs.some((p) => p.kind === 'backend')) return { result: null };
+        return { result: await publicSnapshot(db.runs, commit, wall) };
+    }
     if (name === '#dispatch') {
         if (preview || !bundle.programs.some((p) => p.kind === 'backend'))
             throw new WorkspaceError('Launch a backend to send commands', 409);
