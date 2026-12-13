@@ -20,7 +20,21 @@ export class SlideUpdates {
         );
         if (update.createSlideId) additions.add(update.createSlideId);
         const createSlideIds = update.slides.map((s) => s.id).filter((id) => additions.has(id));
-        const message = { ...update, createSlideIds, requestId: crypto.randomUUID() };
+        const pending =
+            this.pending?.commitId === update.commitId ? this.pending.intent : undefined;
+        const message = {
+            ...update,
+            ...(pending && update.intent
+                ? {
+                      intent: {
+                          names: [...new Set([...pending.names, ...update.intent.names])],
+                          order: pending.order || update.intent.order
+                      }
+                  }
+                : {}),
+            createSlideIds,
+            requestId: crypto.randomUUID()
+        };
         this.pending = message;
         const retry = () => {
             if (this.pending === message && current()) this.send(update, send, failed, current);

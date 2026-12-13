@@ -131,7 +131,7 @@ export class BusClient {
     /** Returns whether the message was actually handed to the socket. */
     public sendRaw(data: string | Blob | BufferSource): boolean {
         if (!this.isAuthenticated) return false;
-        if (this.rws.status !== 'connected') return false;
+        if (this.rws.status !== 'connected' || this.ws.readyState !== WebSocket.OPEN) return false;
         this.rws.send(data);
         return true;
     }

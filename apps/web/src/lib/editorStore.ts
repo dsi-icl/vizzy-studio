@@ -19,6 +19,7 @@ export type EditorStateCreator = ReturnType<ReturnType<typeof create<EditorState
 // ── Module-level allocator state ─────────────────────────────────────────────
 
 let _nextId = 1;
+const reserved = new Set<number>();
 let _nextZIndex = 10;
 
 // ── Store creation ────────────────────────────────────────────────────────────
@@ -68,7 +69,8 @@ export const useEditorStore =
               /** Broadcast slide metadata — needs get() for commitId */
               function broadcastSlides(
                   slides: Parameters<SliceHelpers['broadcastSlides']>[0],
-                  createSlideId?: string
+                  createSlideId?: string,
+                  renameId?: string
               ) {
                   const engine = EditorEngine.getInstance();
                   const commitId = get().commitId;
@@ -77,6 +79,10 @@ export const useEditorStore =
                   engine.slideUpdates.send(
                       {
                           type: 'update_slides',
+                          intent: {
+                              names: renameId ? [renameId] : [],
+                              order: !renameId && !createSlideId
+                          },
                           createSlideId,
                           commitId,
                           slides: slides.map((s) => ({ id: s.id, order: s.order, name: s.name }))
@@ -101,10 +107,24 @@ export const useEditorStore =
                   queueMapLayerUpdate,
                   flushMapViewUpdate: () => sendMapViewUpdate.flush(),
                   broadcastSlides,
-                  allocateId: () => _nextId++,
+                  allocateId: () => {
+                      // Keep motion packets uint16-compatible. Editors sharing a hydration must
+                      // not all propose the same next ID when adding layers concurrently.
+                      const layers = get().layers;
+                      const start = crypto.getRandomValues(new Uint16Array(1))[0];
+                      for (let i = 0; i < 65535; i++) {
+                          const id = 1 + ((start + i) % 65535);
+                          if (!layers.has(id) && !reserved.has(id)) {
+                              reserved.add(id);
+                              return id;
+                          }
+                      }
+                      throw Error('No free layer addresses on this slide');
+                  },
                   allocateZIndex: () => _nextZIndex++,
                   setNextId: (n) => {
                       _nextId = n;
+                      reserved.clear();
                   },
                   setNextZIndex: (n) => {
                       _nextZIndex = n;

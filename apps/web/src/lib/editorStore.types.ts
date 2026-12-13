@@ -138,7 +138,7 @@ export interface SliceHelpers {
     queueMapLayerUpdate: (numericId: number) => void;
     flushMapViewUpdate: () => void;
     /** Broadcast slide metadata to bus — needs get() for commitId. */
-    broadcastSlides: (slides: Slide[], createSlideId?: string) => void;
+    broadcastSlides: (slides: Slide[], createSlideId?: string, renameId?: string) => void;
     /** ID counter access — module-level state owned by editorStore.ts. */
     allocateId: () => number;
     allocateZIndex: () => number;

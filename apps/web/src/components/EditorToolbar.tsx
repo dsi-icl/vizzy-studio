@@ -369,16 +369,16 @@ export function EditorToolbar({ fileInputRef, onUpload }: EditorToolbarProps) {
 
                 <div className="flex items-center gap-0.5">
                     <TipButton
-                        tip="Undo transform (Ctrl/⌘ Z)"
-                        aria-label="Undo transform"
+                        tip="Undo canvas edit (Ctrl/⌘ Z)"
+                        aria-label="Undo canvas edit"
                         variant="ghost"
                         onClick={() => engine?.transformHistory('undo')}
                     >
                         <ArrowBendUpLeftIcon />
                     </TipButton>
                     <TipButton
-                        tip="Redo transform (Ctrl/⌘ Shift Z)"
-                        aria-label="Redo transform"
+                        tip="Redo canvas edit (Ctrl/⌘ Shift Z)"
+                        aria-label="Redo canvas edit"
                         variant="ghost"
                         onClick={() => engine?.transformHistory('redo')}
                     >
