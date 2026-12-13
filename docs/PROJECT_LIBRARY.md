@@ -1,6 +1,8 @@
 # Project library pilot
 
-Open **Administration → Projects** as an administrator or operator. The Quarry project list is unchanged.
+Open **Administration → Projects** as an administrator or operator. The Quarry project list is unchanged. See the [screen catalogue](admin-review/index.html) for both themes and the [multi-instance handover](MULTI_INSTANCE_HANDOVER.md) for integration requirements.
+
+While you stay in Administration, returning to a tab restores its search, page and scroll position. A reload clears these temporary filters. Save a view to reuse the same project filters later. In Projects, press **/** or **Ctrl/⌘ K** to focus search, **↑** or **↓** to focus a result, **Enter** to open its details and **Esc** to return to the result.
 
 ## Review the library
 
