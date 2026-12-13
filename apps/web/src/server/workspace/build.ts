@@ -1,36 +1,9 @@
 import { manifest, type Settings } from '~/lib/workspace';
 
+import sdk from '../../../../../packages/sdk/index.js?raw';
 import { compileGuest } from './isolate';
 import { WorkspaceError, type Head, type Repository } from './store';
 
-const sdk = String.raw`
-export function defineElement(render){return render}
-export function h(tag,props,...children){
- if(typeof tag==='function')return tag({...props,children});
- const node=document.createElement(tag);
- for(const [key,value] of Object.entries(props||{})){
- if(key.startsWith('on')&&typeof value==='function')node.addEventListener(key.slice(2).toLowerCase(),value);
- else node.setAttribute(key==='className'?'class':key,String(value));
- }
- node.append(...children.flat(Infinity).filter(x=>x!=null&&x!==false));
- return node;
-}
-export function dispatch(input){return call('#dispatch',input)}
-export function call(name,input){
- const id=crypto.randomUUID();
- return new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>{cleanup();reject(Error('Function timeout'))},10000);
-   function cleanup(){clearTimeout(timer);vizzyPort.removeEventListener('message',receive)}
-   function receive(event){
-     if(event.data?.id!==id)return;
-     cleanup();
-     if(event.data.error)reject(Error(event.data.error));else resolve(event.data.result);
-   }
-   vizzyPort.addEventListener('message',receive);vizzyPort.start();
-   vizzyPort.postMessage({id,name,input});
- });
-}
-`;
 // This fixed compiler runs in the same private namespaces as backend calls.
 const compiler = String.raw`
 globalThis.invoke=async ({sources,entries,sdk})=>{

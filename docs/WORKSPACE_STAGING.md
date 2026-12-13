@@ -113,13 +113,23 @@ The MongoDB config collection stores a unique workspace record per project. Edit
 
 On first authorized workspace or Git access, Studio imports a valid legacy root `vizzy.json` once. For a clean repository it adds a removal commit. For a dirty draft it removes the file from the working tree and leaves the draft uncommitted. Previous history and pinned artifacts remain available. Unrecognized legacy content stays visible for manual review. Save the intended schedules and delete that file to unblock builds. Pull before pushing from existing clones. New Git trees containing the retired filename are rejected.
 
+## Read-only Bitcoin example
+
+The [SDK and local playground](../packages/sdk/README.md) share Studio's browser SDK implementation. A project editor can read the feed setting at `feeds/bitcoin`. Only an administrator editing the project without impersonation can PUT `{"enabled":true}` or disable it. The setting is live and independent of pinned builds.
+
+While a backend is launched, one gateway per enabled project claims the MongoDB feed lease. Allow that gateway outbound TLS to `ws.blockchain.info` on port 443. The gateway subscribes to unconfirmed transactions at a fixed endpoint. Guests receive summaries in `event.feeds.bitcoin` and have no direct network access. Failover resumes from up to 64 recent hash-deduplicated summaries. Disconnects can leave gaps and a handover can briefly overlap upstream connections. Treat this as a visual sample. Revocation stops new samples on the next configuration check and leaves existing checkpoints intact.
+
 ## Linux execution requirements
 
-Use a non-root Vizzy service account with a functioning systemd user manager, delegated cgroup v2 CPU, memory and process controls, and user namespaces enabled. The launcher expects Linux glibc with Debian-style library paths on x86-64 or arm64, Bun, /usr/bin/systemd-run and /usr/bin/bwrap with --disable-userns support. Tested on Ubuntu x86-64 under WSL with Bubblewrap 0.11.1 and Bun 1.3.14. The standard Vizzy Docker image lacks a systemd user manager. Do not run a privileged container or expose the host service manager to work around this. Use a dedicated Linux gateway for execution.
+Use the [packaged supervisor](DEBIAN.md) on Ubuntu 26.04 LTS with rootless Podman. Studio communicates through the mounted supervisor socket. Keep the user service manager and Podman socket on the host.
+
+### Alternative native Bubblewrap runner
+
+Use a non-root Vizzy service account with a functioning systemd user manager, delegated cgroup v2 CPU, memory and process controls, and user namespaces enabled. The launcher expects Linux glibc with Debian-style library paths on x86-64 or arm64, Bun, /usr/bin/systemd-run and /usr/bin/bwrap with --disable-userns support. Tested on Ubuntu x86-64 under WSL with Bubblewrap 0.11.1 and Bun 1.4.4. The standard Vizzy Docker image lacks a systemd user manager. Do not run a privileged container or expose the host service manager to work around this. Use a dedicated Linux gateway for execution.
 
 - Route builds, release pinning and function calls to eligible gateways. These HTTP operations execute locally. Ineligible gateways return 503 and can still serve source editing and already compiled browser code. They skip backend and task claims. There is no unsandboxed execution fallback.
 - The compiler and guests get a fresh network namespace, a private PID namespace with read-only procfs, the Bun executable, the dynamic loader, selected shared libraries, null and random devices, and an 8 MiB temporary filesystem. No project directory, service credentials or host network access is provided. Source and results travel over bounded pipes. Persist state through checkpoints.
-- Each child runs in its own systemd scope with 256 MiB memory, zero swap, 48 tasks and one CPU equivalent. The launcher checks controllers before starting the sandbox. Resource limits are per guest. Reserve capacity on the host for Vizzy. Bubblewrap shares the Linux kernel. Review the deployment boundary and kernel hardening before accepting untrusted tenants. No outbound connection broker is enabled.
+- Each child runs in its own systemd scope with 256 MiB memory, zero swap, 48 tasks and one CPU equivalent. The launcher checks controllers before starting the sandbox. Resource limits are per guest. Reserve capacity on the host for Vizzy. Bubblewrap shares the Linux kernel. Review the deployment boundary and kernel hardening before accepting untrusted tenants. The optional Bitcoin subscription runs outside the guest.
 - These restrictions apply to server-side execution. Browser programs still use the separate iframe sandbox and content security policy. Mixed slide metadata remains a separate design decision.
 
 ## Repeatable checks

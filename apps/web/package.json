@@ -57,6 +57,7 @@
         "@uppy/core": "catalog:",
         "@uppy/react": "catalog:",
         "@uppy/tus": "catalog:",
+        "@vizzy/sdk": "workspace:*",
         "@yudiel/react-qr-scanner": "catalog:",
         "aws4fetch": "1.0.20",
         "better-auth": "catalog:",

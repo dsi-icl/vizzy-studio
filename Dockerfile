@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:26.0.0-bookworm-slim AS image-worker-node
+FROM docker.io/node:26.0.0-bookworm-slim AS image-worker-node
 
-FROM oven/bun:1.4.4 AS source
+FROM docker.io/oven/bun:1.4.4 AS source
 ARG BUILD_SOURCEMAPS=false
 ARG VITE_GIT_SHA=
 ARG APP_COMMIT_SHA=
@@ -17,6 +17,7 @@ COPY package.json bun.lock bunfig.toml turbo.json ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/agent/package.json apps/agent/package.json
 COPY packages/runtime-protocol/package.json packages/runtime-protocol/package.json
+COPY packages/sdk/package.json packages/sdk/package.json
 COPY packages/auth/package.json packages/auth/package.json
 COPY packages/db/package.json packages/db/package.json
 COPY packages/emails/package.json packages/emails/package.json
@@ -63,7 +64,7 @@ ENTRYPOINT ["tini", "--", "sh", "-ec", \
     fi; \
     exec node /app/image-worker/queue.mjs"]
 
-FROM oven/bun:1.4.4 AS runtime
+FROM docker.io/oven/bun:1.4.4 AS runtime
 ARG KEEP_SOURCE_MAPS=false
 
 ARG OCI_CREATED=unknown
