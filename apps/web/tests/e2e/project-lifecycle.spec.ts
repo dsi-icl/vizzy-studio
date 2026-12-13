@@ -66,7 +66,13 @@ test('create, publish, rename, and archive transitions update the public gallery
 
         await adminPage.goto(`/quarry/projects/${projectId}/commits`);
         await expect(adminPage.getByText('HEAD', { exact: true })).toBeVisible();
-        await adminPage.getByRole('button', { name: 'Publish', exact: true }).click();
+        await adminPage.getByRole('button', { name: 'Save and publish', exact: true }).click();
+        await expect(
+            adminPage
+                .getByRole('row')
+                .filter({ hasText: 'Published snapshot' })
+                .getByRole('button', { name: 'Unpublish', exact: true })
+        ).toBeVisible();
         await expect(
             adminPage.getByRole('button', { name: 'Unpublish', exact: true })
         ).toBeVisible();

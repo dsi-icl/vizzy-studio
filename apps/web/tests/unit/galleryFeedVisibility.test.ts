@@ -39,6 +39,7 @@ const STUBBED_MODULES: Record<string, string[]> = {
         'updateRuntimeStageLayout'
     ],
     '~/lib/uploadTokens': ['revokeUploadToken', 'validateUploadToken'],
+    './yjs/canvasSave': ['flushPeers', 'flushLocal'],
     '~/lib/scopePersistence': ['KeyedSerialQueue']
 };
 

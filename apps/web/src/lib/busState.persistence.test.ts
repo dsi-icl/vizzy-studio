@@ -320,3 +320,57 @@ test('HEAD checkpoints stay private and immutable releases hydrate without histo
         else expect(canvasFor(fresh)).toBeUndefined();
     }
 });
+
+test('a disconnected gateway retries a stale checkpoint and merges both edits before branching', async () => {
+    const { canvasFor, storeLayer } = await import('../server/yjs/canvasBridge');
+    const a = { ...scope, layers: new Map<number, Layer>(), dirty: false };
+    const b = { ...a, layers: new Map<number, Layer>() };
+    for (const gateway of [a, b]) {
+        scopedState.set(SCOPE_ID, gateway);
+        await seedScopeFromDb(SCOPE_ID);
+    }
+    storeLayer(b, { ...MAP, style: EDITED_MAP.style }, {});
+    markScopeDirty(b);
+    expect((await saveScope(SCOPE_ID, 'Gateway B', true)).success).toBe(true);
+    scopedState.set(SCOPE_ID, a);
+    const editor = {};
+    storeLayer(a, { ...MAP, config: EDITED_MAP.config }, editor);
+    markScopeDirty(a);
+    const save = spyOn(commits, 'updateSlides').mockRejectedValueOnce(
+        Error('Working copy changed during save. Retry the save.')
+    );
+    try {
+        expect((await saveScope(SCOPE_ID, 'Gateway A', true)).success).toBe(true);
+        expect(save).toHaveBeenCalledTimes(2);
+    } finally {
+        save.mockRestore();
+    }
+    const result = await saveScope(SCOPE_ID, 'Branch point', false);
+    const snapshot = await commits.findById(result.commitId!);
+    expect(snapshot?.content.slides[0].layers[0]).toMatchObject({
+        style: EDITED_MAP.style,
+        config: EDITED_MAP.config
+    });
+    const branch = await commits.insert({
+        projectId: PROJECT_ID,
+        stageId: 'main',
+        parentId: snapshot!.id,
+        authorEmail: null,
+        message: 'HEAD',
+        isAutoSave: false,
+        isMutableHead: true,
+        content: snapshot!.content
+    });
+    const fork = { ...a, commitId: branch.id, layers: new Map<number, Layer>(), dirty: false };
+    scopedState.set(SCOPE_ID, fork);
+    await seedScopeFromDb(SCOPE_ID);
+    expect(canvasFor(fork)?.replay(editor, 'undo')).toBe('empty');
+    expect(canvasFor(fork)?.identity(3)).not.toBe(canvasFor(a)?.identity(3));
+    storeLayer(fork, MAP, editor);
+    markScopeDirty(fork);
+    expect((await saveScope(SCOPE_ID, 'Fork only', true)).success).toBe(true);
+    expect((await commits.findById(headId))?.content.slides).toEqual(snapshot?.content.slides);
+    expect((await commits.findById(snapshot!.id))?.content.slides).toEqual(
+        snapshot?.content.slides
+    );
+});

@@ -41,10 +41,14 @@ export async function receiveFlush(
         pending.get(event.request)?.(from, event.ok);
         return;
     }
+    const ok = await flushLocal(event.commitId);
+    getCluster()?.relay({ kind: 'canvas_flushed', request: event.request, ok }, from);
+}
+export async function flushLocal(commitId: string) {
     let ok = true;
     try {
         for (const [id, s] of scopedState) {
-            if (s.commitId !== event.commitId || !s.dirty || s.retired) continue;
+            if (s.commitId !== commitId || !s.dirty || s.retired) continue;
             if (!(await saveScope(id, 'Checkpoint for remote save', true)).success) {
                 ok = false;
                 break;
@@ -53,5 +57,5 @@ export async function receiveFlush(
     } catch {
         ok = false;
     }
-    getCluster()?.relay({ kind: 'canvas_flushed', request: event.request, ok }, from);
+    return ok;
 }
