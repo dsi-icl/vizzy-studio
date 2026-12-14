@@ -1,0 +1,30 @@
+name: Workspace acceptance
+on:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    linux-workspace:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 25
+        env:
+            VIZZY_TEST_MONGO: mongodb://127.0.0.1:37017/vizzy?replicaSet=rs0&directConnection=true
+        steps:
+            - uses: actions/checkout@v6
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: '26'
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+            - run: bun install --frozen-lockfile
+            - run: bunx playwright install --with-deps chromium
+            - run: sudo apt-get install -y bubblewrap
+            - run: |
+                  docker compose -f docker-compose.test.yml up -d --wait mongo
+                  docker compose -f docker-compose.test.yml run --rm mongo-init
+            - run: bash tooling/testing/workspace-acceptance.sh
+            - if: always()
+              run: docker compose -f docker-compose.test.yml down -v

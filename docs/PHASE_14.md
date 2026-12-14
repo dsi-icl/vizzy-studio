@@ -1,5 +1,7 @@
 # Testing and observing programmable presentations
 
+> Historical implementation notes. For current source branches, test fixtures and named inputs, use the [workspace guide](WORKSPACE_STAGING.md). Application-specific examples and installers have been retired.
+
 ## Studio
 
 Select a server file in Code, commit the changes and build. Choose **Run test** under the built revision. Each run starts a fresh isolated guest. It uses only the supplied sample and immutable artifact. No live backend, feed connection, task lease, project record or command queue is used.

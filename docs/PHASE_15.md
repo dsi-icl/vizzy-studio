@@ -1,5 +1,7 @@
 # Authoring and restoring programmable presentations
 
+> Historical implementation notes. For current source branches, test fixtures and named inputs, use the [workspace guide](WORKSPACE_STAGING.md). Application-specific examples and installers have been retired.
+
 ## Place a configurable element
 
 Create an element in **Code**, then select it from **Insert element** in the slide editor. Select the layer and open **Settings** to edit that placement or open its source in the same workspace branch. The layer retains its existing position and size. Two placements of the same program can have different settings.

@@ -105,27 +105,44 @@ git pull --ff-only
 git push origin main
 ```
 
-Git Smart HTTP accepts fast-forward updates to main at the existing workspace Git URL. For a fork, replace the final `/workspace/git` with `/workspace/branches/<branchId>/git`. The advertised ref is `stage-<branchId>`. Use the full 32-character branch ID. Clean working copies follow pushes. If the shared draft has edits, commit them in Studio and pull before pushing. A changed file generation during an edit stops synchronisation. Copy outstanding local edits before reloading a conflicted file. CodeMirror uses Yjs updates over versioned HTTP polling. Saving code and undoing an edit are independent of the slide undo stack.
+Use one Git remote for each Vizzy project. The project URL advertises all committed source heads available to a project editor. A project can accept its first push on a named branch. Until main exists, clone with `--branch` or explicitly check out a remote branch. To keep an application's upstream separate, run these commands from its source-only port checkout.
+
+```sh
+git remote add vizzy https://staging.example.org/api/projects/PROJECT_ID/workspace/git
+git push -u vizzy HEAD:refs/heads/feat/chart
+git fetch vizzy
+git branch -r
+```
+
+**Source and presentation history.** Git stores code ancestry, including merges you make locally. MongoDB stores slide revisions, parent edges and stage pointers. A Git push changes only a source head. In Code, create a named source branch from a clean commit or switch branches. In the presentation version viewer, select **Link feat/chart** and choose **Edit from this version** to create a presentation child attached to that source. Explicit links share one draft. Promotion changes the stage HEAD independently of Git. Without an explicit link, editing the current stage continues it. Forking an earlier version creates independent code, with the option to use its pin. Review and publish pins the source SHA and artifact. Restoring a pin leaves Git and already bound walls alone.
+
+**Compatibility.** The existing Mongo `workspaceBranch` value is the stable ID. A missing ID selects main. Existing forks keep their `stage-<32 hex digits>` names and scoped `/workspace/branches/<id>/git` URLs. Named branches store the Git name alongside a generated ID. Prefix branch-specific HTTP paths with `branches/<id>/`. Pass IDs to Studio links, never display names.
+
+**Git limits.** Use one fast-forward branch update per push. Merge locally and push the resulting commit. Deletion, forced rewinds, tags, server-side rename and multi-ref updates are unsupported. There are up to 128 named branches per project. Use slash-separated ASCII names of up to 128 characters. Main, HEAD, automatic stage names, case collisions and path-prefix conflicts are reserved. Only ordinary UTF-8 source files are accepted at the tip (mode 100644, up to 200 files, 256 kB each, 2 MB total). Keep media in the asset library. The push body and each stored history pack are limited to 10 MB. The gateway reconstructs a temporary repository from distinct reachable packs on each project Git request. Measure cost with representative branch counts before increasing limits. A source-only branch with unrelated large ancestors may still exceed the pack limit.
+
+Clean working copies follow pushes. If the shared draft has edits, commit them in Studio and pull before pushing. A changed file generation during an edit stops synchronisation. Copy outstanding local edits before reloading a conflicted file. CodeMirror uses Yjs updates over versioned HTTP polling. Saving code and undoing an edit are independent of the slide undo stack.
 
 The API base is `/api/projects/<projectId>/workspace/`. Studio uses its normal authenticated session. Send `X-Vizzy-Workspace: 1` on writes and JSON bodies with the version returned by tree. A stale version returns 409.
 
-| Method        | Path            | Purpose                                                                       |
-| ------------- | --------------- | ----------------------------------------------------------------------------- |
-| GET           | tree            | Current version, files, entries, commit and dirty state                       |
-| GET           | files/<path>    | Source and Yjs snapshot                                                       |
-| PUT           | files/<path>    | Replace or create using text and version                                      |
-| POST          | files/<path>    | Merge base64 Yjs update and version                                           |
-| DELETE        | files/<path>    | Delete using version                                                          |
-| POST          | commits         | Commit the shared draft with message and version                              |
-| GET / PUT     | settings        | Read or replace project SDK and schedules with their own version check        |
-| GET           | history         | Latest 50 commits                                                             |
-| POST          | builds          | Compile a clean source revision                                               |
-| POST          | review / freeze | Validate a stage and save a reviewed snapshot                                 |
-| GET           | preview-walls   | List preview targets                                                          |
-| POST          | wall-preview    | Start or end a temporary wall preview                                         |
-| POST          | releases        | Pin stageCommit, artifact and version                                         |
-| POST / DELETE | token           | Issue or revoke Git access                                                    |
-| GET / POST    | program / call  | Load client code or invoke a function for an authorized preview or bound wall |
+| Method        | Path            | Purpose                                                                              |
+| ------------- | --------------- | ------------------------------------------------------------------------------------ |
+| GET / POST    | branches        | List source IDs, names and draft state or create from a clean version with name      |
+| GET / PUT     | inputs          | List operator-defined names and project grants or change a grant as an administrator |
+| GET           | tree            | Current version, files, entries, commit and dirty state                              |
+| GET           | files/<path>    | Source and Yjs snapshot                                                              |
+| PUT           | files/<path>    | Replace or create using text and version                                             |
+| POST          | files/<path>    | Merge base64 Yjs update and version                                                  |
+| DELETE        | files/<path>    | Delete using version                                                                 |
+| POST          | commits         | Commit the shared draft with message and version                                     |
+| GET / PUT     | settings        | Read or replace branch SDK and schedules with their own version check                |
+| GET           | history         | Latest 50 commits                                                                    |
+| POST          | builds          | Compile a clean source revision                                                      |
+| POST          | review / freeze | Validate a stage and save a reviewed snapshot                                        |
+| GET           | preview-walls   | List preview targets                                                                 |
+| POST          | wall-preview    | Start or end a temporary wall preview                                                |
+| POST          | releases        | Pin stageCommit, artifact and version                                                |
+| POST / DELETE | token           | Issue or revoke Git access                                                           |
+| GET / POST    | program / call  | Load client code or invoke a function for an authorized preview or bound wall        |
 
 ## Backend storage and recovery
 
@@ -145,7 +162,7 @@ Set `VIZZY_TEST_MONGO` to a disposable replica set. On an eligible Ubuntu runner
 bun --no-env-file --conditions=production apps/web/tools/workspace-continuity.ts --crash
 ```
 
-The harness uses a unique database, a local WebSocket simulator, two wall IDs and two worker processes. It compiles the SDK example, checks task and release continuity, kills the child owner and waits for the real lease timeout. It checks the recovered feed, saved update counter and number of connections. The Linux section reports a skip on ineligible hosts. This exercise covers process loss on one host. A Mongo primary election, network partition and physical wall timing still need separate staging checks.
+The harness uses a unique database, a local WebSocket simulator, two wall IDs and two worker processes. It compiles a synthetic telemetry fixture, checks task and release continuity, kills the child owner and waits for the real lease timeout. It checks the recovered feed, saved update counter and number of connections. The Linux section reports a skip on ineligible hosts. This exercise covers process loss on one host. A Mongo primary election, network partition and physical wall timing still need separate staging checks.
 
 ## Operational limits
 
@@ -156,17 +173,31 @@ The harness uses a unique database, a local WebSocket simulator, two wall IDs an
 
 ## Configuration migration
 
-The MongoDB config collection stores a unique workspace record per project. Editors can manage schedules. SDK version 1 is fixed. Each build captures the settings and their revision. Pinning verifies the build hash again. A schedule change cannot alter a running or previously pinned release.
+The MongoDB config collection keeps the existing project record for main. Named source branches start with no schedules. Presentation forks copy settings from the chosen source or pinned build. Legacy forks snapshot main settings on first access. Explicit links share settings with the source branch. Editors can manage schedules. SDK version 1 is fixed. Each build captures the settings and their revision. Pinning verifies the build hash again. A schedule change cannot alter a running or previously pinned release.
 
 On first authorized workspace or Git access, Studio imports a valid legacy root `vizzy.json` once. For a clean repository it adds a removal commit. For a dirty draft it removes the file from the working tree and leaves the draft uncommitted. Previous history and pinned artifacts remain available. Unrecognized legacy content stays visible for manual review. Save the intended schedules and delete that file to unblock builds. Pull before pushing from existing clones. New Git trees containing the retired filename are rejected.
 
-## Read-only Bitcoin example
+## Named read-only inputs
 
-See [element settings, the built-in Bitcoin starter and restoring releases](PHASE_15.md).
+Provision the operator-owned configuration key `workspace-inputs.catalog` through the existing database configuration service. Its value is an array of up to four unique entries. For example, in trusted provisioning code using `@repo/db/config`:
 
-The [SDK and local playground](../packages/sdk/README.md) share Studio's browser SDK implementation. A project editor can read the feed setting at `feeds/bitcoin`. Only an administrator editing the project without impersonation can PUT `{"enabled":true}` or disable it. The setting is live and independent of pinned builds.
+```ts
+await setConfigValue({
+    key: 'workspace-inputs.catalog',
+    value: [
+        {
+            name: 'ticker',
+            url: 'wss://stream.example.org/events',
+            subscribe: '{"channel":"samples"}'
+        }
+    ],
+    updatedBy: operatorEmail
+});
+```
 
-While a backend is launched, one gateway per enabled project claims the MongoDB feed lease. Allow that gateway outbound TLS to `ws.blockchain.info` on port 443. The gateway subscribes to unconfirmed transactions at a fixed endpoint. Guests receive summaries in `event.feeds.bitcoin` and have no direct network access. Failover resumes from up to 64 recent hash-deduplicated summaries. Disconnects can leave gaps and a handover can briefly overlap upstream connections. Treat this as a visual sample. Revocation stops new samples on the next configuration check and leaves existing checkpoints intact.
+Use vetted WSS endpoints and restrict gateway egress accordingly. The gateway opens the connection. A project can neither supply destinations nor send arbitrary messages. An absent catalogue enables no inputs. An invalid one stops delivery without blocking schedule edits. A non-impersonating administrator with project edit access can enable or revoke a name under **Tasks and feeds** or PUT `{"name":"ticker","enabled":true}` to `inputs`. Settings are project-wide and live across pins. An approval matches the configured endpoint and subscription. A changed binding needs a matching approval. Old provider-specific grants are ignored. Update any experimental guest code to parse its own data and republish it. No application source or immutable history is rewritten.
+
+For each active project and approved input the gateway holding the MongoDB lease sends the optional subscription once per connection. Consumers read `event.feeds.ticker?.messages` newest first. The broker accepts JSON text up to 16 KiB and checkpoints up to 64 messages within a 24 KiB window per input. Sequence numbers describe local observation order. Applications must validate data, deduplicate domain events and tolerate gaps, stale samples and brief connection overlap during handover. There is no durable replay guarantee. Revocation stops future delivery at the next configuration check and retains existing checkpoints.
 
 ## Linux execution requirements
 
@@ -178,7 +209,7 @@ Use a non-root Vizzy service account with a functioning systemd user manager, de
 
 - Route builds, release pinning and function calls to eligible gateways. These HTTP operations execute locally. Ineligible gateways return 503 and can still serve source editing and already compiled browser code. They skip backend and task claims. There is no unsandboxed execution fallback.
 - The compiler and guests get a fresh network namespace, a private PID namespace with read-only procfs, the Bun executable, the dynamic loader, selected shared libraries, null and random devices, and an 8 MiB temporary filesystem. No project directory, service credentials or host network access is provided. Source and results travel over bounded pipes. Persist state through checkpoints.
-- Each child runs in its own systemd scope with 256 MiB memory, zero swap, 48 tasks and one CPU equivalent. The launcher checks controllers before starting the sandbox. Resource limits are per guest. Reserve capacity on the host for Vizzy. Bubblewrap shares the Linux kernel. Review the deployment boundary and kernel hardening before accepting untrusted tenants. The optional Bitcoin subscription runs outside the guest.
+- Each child runs in its own systemd scope with 256 MiB memory, zero swap, 48 tasks and one CPU equivalent. The launcher checks controllers before starting the sandbox. Resource limits are per guest. Reserve capacity on the host for Vizzy. Bubblewrap shares the Linux kernel. Review the deployment boundary and kernel hardening before accepting untrusted tenants. Approved input subscriptions run outside the guest.
 - These restrictions apply to server-side execution. Browser programs still use the separate iframe sandbox and content security policy. Mixed slide metadata remains a separate design decision.
 
 ## Repeatable checks
@@ -188,8 +219,8 @@ Use a disposable MongoDB replica set in `VIZZY_TEST_MONGO`. Build the Bun gatewa
 ```sh
 bun test --conditions=production apps/web/tests/unit/workspace.test.ts
 bun --conditions=production apps/web/tools/workspace-smoke.ts
-bun apps/web/tools/test-bitcoin-feed.ts
-# Optional public subscription for up to 30 seconds
-bun apps/web/tools/test-bitcoin-feed.ts --live
+bun --conditions=production apps/web/tools/test-workspace-inputs.ts
 bun --no-env-file --conditions=production apps/web/tools/workspace-http.ts
 ```
+
+Run `bash tooling/testing/workspace-acceptance.sh` from the repository root with a local disposable replica set URI in `VIZZY_TEST_MONGO`, an eligible Linux runner and installed Chromium. The script builds the gateway, seeds disposable fixtures, starts two gateways on ports 29486 and 29487, exercises the installed SDK and runs the required Chromium cases. It fails on unavailable execution or skipped cases. Standard CI runs the portable Git, input and packaged SDK checks. The full Linux workflow is manually dispatched. SeaweedFS replication remains a separate fixture.

@@ -1,5 +1,7 @@
 # Gateway upgrades and runtime recovery
 
+> Historical implementation notes. For current source branches, test fixtures and named inputs, use the [workspace guide](WORKSPACE_STAGING.md). Application-specific examples and installers have been retired.
+
 ## Rolling a compatible build
 
 This change keeps the protocol 5 frames, discovery key, checkpoint representation and existing indexes compatible. New heartbeat and execution fields are optional. Previous gateways appear as legacy in Admin → Stats. A matching protocol number alone cannot guarantee application compatibility.

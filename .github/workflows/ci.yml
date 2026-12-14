@@ -158,6 +158,14 @@ jobs:
             - name: Prepare harness fixtures
               run: bun run test:harness:prepare
 
+            - name: Check Git branches, named inputs and installed SDK
+              env:
+                  VIZZY_TEST_MONGO: mongodb://127.0.0.1:37017/vizzy?replicaSet=rs0&directConnection=true
+              run: |
+                  bun --no-env-file --conditions=production apps/web/tools/workspace-smoke.ts
+                  bun --no-env-file --conditions=production apps/web/tools/test-workspace-inputs.ts
+                  bun --no-env-file apps/web/tools/sdk-playground.ts
+
             - name: Run integration suite
               run: bun run test:integration
 
