@@ -1,0 +1,9 @@
+footer code,
+[data-sonner-toaster] {
+    visibility: hidden !important;
+}
+[data-git-variable] {
+    color: transparent !important;
+    background: #334155;
+    border-radius: 4px;
+}

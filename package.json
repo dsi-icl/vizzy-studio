@@ -156,7 +156,7 @@
         "test": "bun run test:unit",
         "test:unit": "bun test --conditions=production apps/web/src apps/web/tests/unit packages/db/src",
         "test:e2e": "bunx playwright test --config apps/web/tests/playwright.config.ts",
-        "test:ui": "bun run test:e2e application-posture.spec.ts ui-regression.spec.ts surface-smoke.spec.ts public-smoke.spec.ts project-library.spec.ts",
+        "test:ui": "bun run test:e2e application-posture.spec.ts ui-regression.spec.ts project-surfaces.visual.spec.ts surface-smoke.spec.ts public-smoke.spec.ts project-library.spec.ts",
         "test:e2e:smoke": "bunx playwright test --config apps/web/tests/playwright.config.ts --grep-invert @visual",
         "test:e2e:update": "bunx playwright test --config apps/web/tests/playwright.config.ts --grep @visual --update-snapshots",
         "test:e2e:full": "bun run tooling/testing/e2e-full.mjs",
