@@ -11,10 +11,12 @@ import { AwsClient } from 'aws4fetch';
 import { MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
+import { encryptValue, decryptValue } from '../../../packages/db/src/configEnvelope';
 import { createObjectStore, assetReader, assetKey, tileKey } from '../src/lib/assetStorage';
 import { readImageTile } from '../src/lib/serverAssetUtils';
 import { createTileCache } from '../src/lib/tileCache';
 import { visibleTile } from '../src/lib/visibleTile';
+import { backup, restore } from './storage-archive';
 import { run, scenario } from './wall-load';
 import { smokeWorkspace } from './workspace-smoke';
 
@@ -144,6 +146,74 @@ try {
     const source = join(root, 'test.mp4');
     await writeFile(source, data);
     await store.file(assetKey('test.mp4'), source);
+    if (process.env.VIZZY_TEST_MONGO) {
+        const client = await MongoClient.connect(process.env.VIZZY_TEST_MONGO);
+        const sourceDb = client.db('vizzy_archive_' + randomUUID()),
+            targetDb = client.db('vizzy_archive_' + randomUUID());
+        const path = join(root, 'archive');
+        const dest = {
+            ...env,
+            VIZZY_S3_BUCKET: 'restore-' + randomUUID(),
+            SERVER_CONFIG_ENCRYPTION_KEY: 'test'
+        };
+        try {
+            assert.ok(
+                (await signer.fetch(endpoint + '/' + dest.VIZZY_S3_BUCKET, { method: 'PUT' })).ok
+            );
+            const release = new ObjectId();
+            await sourceDb.collection('config').insertOne({
+                key: 'storage.s3',
+                encrypted: true,
+                secret: encryptValue(env, 'test')
+            });
+            await sourceDb.collection('releases').createIndex({ revision: 1 }, { unique: true });
+            await sourceDb
+                .collection('releases')
+                .insertOne({ _id: release, revision: 1, object: assetKey('test.mp4') });
+            await sourceDb
+                .collection('workspacePartitions')
+                .insertOne({ release, bytes: Buffer.from('checkpoint') });
+            await store.put('workspaces/demo/objects/example', new Blob(['release']));
+            const hash = await backup(sourceDb, env, path);
+            await sourceDb
+                .collection('releases')
+                .updateOne({ _id: release }, { $set: { revision: 2 } });
+            await assert.rejects(restore(targetDb, dest, path, 'invalid'), /checksum/);
+            await assert.rejects(
+                restore(targetDb, { ...dest, SERVER_CONFIG_ENCRYPTION_KEY: 'wrong' }, path, hash)
+            );
+            await restore(targetDb, dest, path, hash);
+            assert.equal(
+                (await targetDb.collection('releases').findOne({ _id: release }))?.revision,
+                1
+            );
+            assert.ok(await targetDb.collection('releases').indexExists('revision_1'));
+            assert.equal(
+                (
+                    await targetDb.collection('workspacePartitions').findOne({ release })
+                )?.bytes.buffer.toString(),
+                'checkpoint'
+            );
+            const saved = await targetDb.collection('config').findOne({ key: 'storage.s3' });
+            assert.equal(
+                (decryptValue(saved!.secret, 'test') as typeof env).VIZZY_S3_BUCKET,
+                dest.VIZZY_S3_BUCKET
+            );
+            assert.ok(
+                Buffer.from(
+                    await (await createObjectStore(dest)!.read(assetKey('test.mp4'))).arrayBuffer()
+                ).equals(data)
+            );
+            await assert.rejects(restore(targetDb, dest, path, hash), /empty targets/);
+            console.log(
+                'PASS offline database and S3 archive, encrypted configuration, indexes and target isolation'
+            );
+        } finally {
+            await sourceDb.dropDatabase();
+            await targetDb.dropDatabase();
+            await client.close();
+        }
+    }
     assert.equal(await other.size('test.mp4'), data.length);
     assert.equal(await other.size('missing.mp4'), null);
     const range = { start: 4194280, end: 4194320 };

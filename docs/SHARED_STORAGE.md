@@ -20,7 +20,18 @@ SeaweedFS [supports MongoDB for filer metadata](https://github.com/seaweedfs/sea
 
 ## Enable shared media
 
-Create a private bucket. Configure these server-only settings on every Vizzy instance and image worker. Supply credentials through deployment secrets. Use bucket-scoped read, head and write permissions. Screenshot cleanup also deletes its previous generated assets. The test uses disposable credentials.
+Operate SeaweedFS separately from the Vizzy supervisor. A stable, private S3 origin can front multiple gateways. Vizzy does not provision the storage cluster or control replication, placement or upgrades.
+
+### Agent deployments
+
+Use the normal MongoDB `config` collection for shared connection settings. The agent resolves the single encrypted `storage.s3` record during setup and writes the resolved settings into the service environment files with mode 0600. Workers receive only their own settings. The cluster encryption key remains outside the storage record. The settings are deployment-wide and are never exposed as project inputs.
+
+1. For the first node, provide the values below during `sudo vizzy setup`. If the record is absent, setup retains the existing environment-based behaviour. Run `sudo vizzy storage-import` once on a configured S3 node to create the encrypted record. This command refuses to replace an existing record.
+2. Subsequent `sudo vizzy setup` calls obtain the S3 settings from the collection. Existing environment-only nodes can opt in with `sudo vizzy storage-sync` followed by `sudo vizzy restart` on each node in turn. Verify service readiness before proceeding.
+3. On managed nodes, `sudo vizzy activate` resolves the record again. A service restart alone and rollback reuse the local settings. For credential rotation, update the encrypted record with the configuration service and sync each node before revoking the previous credentials. No live switch occurs. A missing managed record, decryption failure, or conflicting endpoint or bucket stops resolution. A destination change requires an offline migration and fresh provisioning.
+4. Direct container deployments still use environment values. The agent owns discovery and rendering. No per-request database read or storage admin account is required.
+
+Create a dedicated private bucket. Use bucket-scoped read, head and write permissions. Screenshot cleanup also deletes its previous generated assets. The test uses disposable credentials.
 
 | Variable                | Example             |
 | ----------------------- | ------------------- |
@@ -81,3 +92,24 @@ Run `bun apps/web/tools/tile-browser.ts` with Playwright Chromium installed or s
 On Windows the SeaweedFS exercise completed 768 logical tile requests per burst with `BUN_CONFIG_MAX_HTTP_REQUESTS=128` on the load generator. Uncapped runs were intermittent. One diagnostic run recorded 112 connection refusals out of 768 immediately after losing a gateway. The surviving process stayed up. The failure occurred before HTTP, so the tile cache counters alone cannot explain it.
 
 By default the test issues raw requests and reports failures without retrying. Set `VIZZY_WARM_BURSTS=5` for five more warm rounds on the survivor. Set `VIZZY_TILE_RETRY=1` to use the foreground client's one jittered retry on transport failure within the original deadline. Initial failures are reported separately. The retry run completed all rounds locally without an initial refusal. Unit tests cover recovery, cancellation, denial and persistent failure. Reproduce that step with separate load generators and real load balancers before choosing production concurrency limits. The capped run does not establish capacity for 768 simultaneous connections.
+
+## Offline application archive
+
+Use a trusted, access-restricted backup host with Bun and this checkout. Stop all gateways, workers and other writers, including maintenance jobs. Confirm the source DB name and bucket, set SERVER_DATABASE_URL and the server-only S3 variables in the process environment, and allow bucket listing and reads. The flag below records operator confirmation. It does not stop writers.
+
+```sh
+export VIZZY_WRITERS_STOPPED=yes
+bun --no-env-file apps/web/tools/storage-archive.ts backup /secure/vizzy-copy
+```
+
+Keep the printed SHA-256 digest separately from the archive. Protect both the directory and its transport. The archive contains the application database, including potentially sensitive records, and the current objects of the dedicated bucket. It does not include deployment secrets such as SERVER_CONFIG_ENCRYPTION_KEY. Escrow these separately. Keep the source offline until successful completion. A failed export lacks a trusted final digest. Retry into a new directory.
+
+For recovery, use **an empty database and empty bucket**. Supply the destination SERVER_DATABASE_URL, S3 values and the original SERVER_CONFIG_ENCRYPTION_KEY. Give the recovery account permission to create collections, indexes and objects. Keep writers stopped.
+
+```sh
+bun --no-env-file apps/web/tools/storage-archive.ts restore /secure/vizzy-copy "$EXPECTED_DIGEST"
+```
+
+Restore verifies the manifest and payloads before writes, re-reads each restored object, and checks collection counts. The encrypted storage.s3 record, if present, is re-encrypted with destination settings. Other encrypted configuration entries must decrypt with the original key. A failure after writes can leave partial data. Start over with fresh empty targets. Before directing traffic there, provision isolated gateways, inspect restored schedules, external feed grants and pending tasks, and verify representative releases, Git refs, media and wall checkpoints. Reconcile external side effects separately.
+
+This is a logical offline backup of ordinary application collections and current object bytes. It does not preserve S3 versions, object metadata, bucket policies, database users, custom host files, in-progress local uploads or SeaweedFS internals. Views, capped collections, time-series collections and text indexes require separate procedures. The database snapshot must fit the available MongoDB snapshot window. Storage is checked against a second listing. There is no distributed point-in-time transaction spanning S3 and MongoDB.
