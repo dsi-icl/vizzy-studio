@@ -24,6 +24,7 @@ import {
     wallBindingSources,
     wallsByWallId
 } from '~/lib/busState';
+import { wallNavigation } from '~/lib/busState.state';
 import {
     controllersByWallId,
     wallRevisions,
@@ -364,6 +365,14 @@ async function performLiveBindNow(
             await seedScopeFromDb(scopeId);
         }
 
+        const launchId =
+            expectedRevision !== undefined &&
+            wallExists.boundCommitId === commitId &&
+            wallExists.boundSource === source &&
+            wallExists.launchId
+                ? wallExists.launchId
+                : crypto.randomUUID();
+        const bindingTime = Date.now();
         // Persist authorization metadata before telling wall clients to request
         // the newly bound project's assets.
         if (
@@ -371,10 +380,13 @@ async function performLiveBindNow(
                 projectId,
                 commitId,
                 slideId: resolvedSlideId,
+                launchId,
+                bindingTime,
                 source
             }))
         )
             return { ok: false, error: 'stale_binding' };
+        wallNavigation.set(wallId, { launchId, sequence: revision + 1, effectiveAt: bindingTime });
         applyBinding(wallId, revision + 1, scopeId, source);
         getCluster()?.relay({ kind: 'binding', wallId });
         console.log(
@@ -438,6 +450,7 @@ function applyBinding(
 }
 
 function applyUnbound(wallId: string, revision: number) {
+    wallNavigation.delete(wallId);
     installRevision(wallId, revision);
     cancelWallUnbindGrace(wallId);
     if (!wallBindings.has(wallId)) return;
@@ -547,6 +560,11 @@ export function refreshBinding(wallId: string, minRevision?: number) {
             stage.id
         );
         if (!state.layers.size) await seedScopeFromDb(id);
+        wallNavigation.set(wallId, {
+            launchId: wall.launchId ?? commitId,
+            sequence: revision,
+            effectiveAt: wall.bindingTime ?? wall.updatedAt ?? Date.now()
+        });
         applyBinding(wallId, revision, id, source);
     });
 }

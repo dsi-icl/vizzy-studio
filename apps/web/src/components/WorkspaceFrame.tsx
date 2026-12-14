@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { signedFetch } from '~/lib/signedFetch';
+import type { SlideEvent } from '~/lib/slideNavigation';
 import { workspaceUrl } from '~/lib/workspaceClient';
 
 type Props = {
@@ -11,6 +12,7 @@ type Props = {
     preview?: string;
     controller?: boolean;
     context?: Record<string, unknown>;
+    slide?: SlideEvent;
     ready?: () => void;
 };
 export function WorkspaceFrame({
@@ -21,15 +23,19 @@ export function WorkspaceFrame({
     preview,
     controller,
     context,
+    slide,
     ready
 }: Props) {
     const frame = useRef<HTMLIFrameElement>(null);
     const [loaded, setLoaded] = useState<{ key: string; code: string }>();
-    const refs = useRef({ ready, context });
+    const refs = useRef({ ready, context, slide });
     const port = useRef<MessagePort | null>(null);
     useEffect(() => {
-        refs.current = { ready, context };
-    }, [ready, context]);
+        refs.current = { ready, context, slide };
+    }, [ready, context, slide]);
+    useEffect(() => {
+        if (slide) port.current?.postMessage({ type: 'slide_change', slide });
+    }, [slide]);
     const params = new URLSearchParams({
         entry,
         commit: commit ?? '',
@@ -100,7 +106,7 @@ export function WorkspaceFrame({
                     }
                 };
                 frame.current?.contentWindow?.postMessage(
-                    { code, context: refs.current.context ?? {} },
+                    { code, context: { ...refs.current.context, slide: refs.current.slide } },
                     '*',
                     [channel.port2]
                 );

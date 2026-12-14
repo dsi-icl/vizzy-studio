@@ -13,6 +13,7 @@ import {
     invalidateHydrateCache,
     removeFromIndex,
     scopedState,
+    wallNavigation,
     wallBindingSources,
     wallBindings,
     type PeerEntry,
@@ -127,6 +128,7 @@ export function getWallHydratePayload(scopeId: ScopeId, wallId: string): string 
             projectId: scope.projectId,
             commitId: scope.commitId,
             slideId: scope.slideId,
+            navigation: wallNavigation.get(wallId),
             layout: scope.layout,
             ...(scope.customRenderUrl
                 ? {
@@ -156,6 +158,7 @@ export function getWallHydratePayload(scopeId: ScopeId, wallId: string): string 
         projectId: scope.projectId,
         commitId: scope.commitId,
         slideId: scope.slideId,
+        navigation: wallNavigation.get(wallId),
         layout: scope.layout,
         ...(scope.customRenderUrl
             ? {

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { getConfigValue } from '@repo/db/config';
 
 import { objectStore } from '~/lib/assetStorage';
+import { navigateSlide, type Placement, type SlideEvent } from '~/lib/slideNavigation';
 import { collections, dbCol } from '~/server/collections';
 
 import { feedBroker, feedKey, type BitcoinSnapshot } from './feed';
@@ -58,8 +59,38 @@ export function startWorkspaceRuntime() {
                 const repo = repository(db, objectStore(), release.project);
                 if (release.backend && targets.length && !samples.has(release.project))
                     samples.set(release.project, await feeds.sample(release.project));
-                if (release.backend)
+                if (release.backend && targets.length) {
+                    const content = await dbCol.commits.findById(release._id);
                     for (const wall of targets) {
+                        const navigation: SlideEvent[] = [];
+                        let last: Placement | undefined;
+                        const history = wall.launchId
+                            ? await dbCol.walls.navigationLog(
+                                  wall.wallId,
+                                  wall.launchId,
+                                  release._id
+                              )
+                            : [];
+                        if (wall.launchId && !history.length) continue;
+                        if (!history.length && wall.boundSlideId)
+                            history.push({
+                                slideId: wall.boundSlideId,
+                                launchId: wall.launchId ?? release._id,
+                                sequence: wall.bindingRevision ?? 0,
+                                effectiveAt: wall.bindingTime ?? Date.now()
+                            });
+                        for (const nav of history.filter(
+                            (e) => e.sequence <= (wall.bindingRevision ?? 0)
+                        )) {
+                            const slide = content?.content.slides.find((s) => s.id === nav.slideId);
+                            last = navigateSlide(last, {
+                                commitId: release._id,
+                                slideId: nav.slideId,
+                                program: slide?.program,
+                                navigation: nav
+                            });
+                            if (last) navigation.push(last.event);
+                        }
                         active.add(release._id + ':backend:' + wall.wallId);
                         await runner.step(
                             repo,
@@ -67,9 +98,11 @@ export function startWorkspaceRuntime() {
                             'backend',
                             wall.wallId,
                             wall.boundSlideId ?? undefined,
-                            samples.get(release.project)
+                            samples.get(release.project),
+                            navigation
                         );
                     }
+                }
                 if (
                     project.stages.some(
                         (s) =>

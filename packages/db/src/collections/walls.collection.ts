@@ -30,6 +30,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             boundCommitId?: unknown;
             boundSlideId?: unknown;
         };
+        Reflect.deleteProperty(base, 'navigationLog');
         return {
             ...base,
             wallId: typeof base.wallId === 'string' ? base.wallId : String(base.wallId ?? ''),
@@ -40,6 +41,15 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         };
     }
 
+    async navigationLog(wallId: string, launchId: string, commit: string) {
+        const row = await this.raw.findOne(
+            { wallId, launchId, boundCommitId: commit },
+            { projection: { navigationLog: 1 } }
+        );
+        return (row?.navigationLog ?? []).filter(
+            (n: { launchId: string }) => n.launchId === launchId
+        ) as { launchId: string; sequence: number; slideId: string; effectiveAt: number }[];
+    }
     async findByWallId(wallId: string): Promise<PublicDoc<WallDocument> | null> {
         return this.findOne({ wallId });
     }
@@ -53,10 +63,22 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             projectId: string;
             commitId: string;
             slideId: string;
+            launchId?: string;
+            bindingTime?: number;
             source: NonNullable<WallDocument['boundSource']>;
         } | null
     ): Promise<boolean> {
-        const result = await this.raw.updateOne(
+        const bindings = this.raw as unknown as import('mongodb').Collection<
+            WallDocument & {
+                navigationLog: {
+                    launchId: string;
+                    sequence: number;
+                    slideId: string;
+                    effectiveAt: number;
+                }[];
+            }
+        >;
+        const result = await bindings.updateOne(
             {
                 wallId,
                 ...(expected === 0
@@ -65,12 +87,31 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             },
             {
                 $set: {
+                    launchId: next?.launchId ?? null,
+                    bindingTime: next?.bindingTime ?? Date.now(),
                     boundProjectId: next?.projectId ?? null,
                     boundCommitId: next?.commitId ?? null,
                     boundSlideId: next?.slideId ?? null,
                     boundSource: next?.source ?? null,
                     updatedAt: Date.now()
                 },
+                ...(next?.launchId && next.source === 'gallery'
+                    ? {
+                          $push: {
+                              navigationLog: {
+                                  $each: [
+                                      {
+                                          launchId: next.launchId,
+                                          sequence: expected + 1,
+                                          slideId: next.slideId,
+                                          effectiveAt: next.bindingTime ?? Date.now()
+                                      }
+                                  ],
+                                  $slice: -128
+                              }
+                          }
+                      }
+                    : {}),
                 $inc: { bindingRevision: 1 }
             },
             { writeConcern: { w: 'majority' } }
@@ -93,7 +134,15 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         };
         const result = await this.raw.updateMany(
             { wallId: { $in: ids }, boundSource: { $ne: 'live' }, $nor: [desired] },
-            { $set: { ...desired, updatedAt: Date.now() }, $inc: { bindingRevision: 1 } },
+            {
+                $set: {
+                    ...desired,
+                    launchId: null,
+                    bindingTime: Date.now(),
+                    updatedAt: Date.now()
+                },
+                $inc: { bindingRevision: 1 }
+            },
             { session }
         );
         return result.modifiedCount;

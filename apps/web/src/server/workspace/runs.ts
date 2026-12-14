@@ -26,6 +26,7 @@ export type Run = {
     until: Date;
     due: Date;
     commands?: string[];
+    navigationSequence?: number;
     state?: string;
     updated?: Date;
     error?: boolean;
@@ -155,7 +156,8 @@ export function scheduler(runs: Collection<Run>, owner: string) {
         kind: 'task' | 'backend',
         key: string,
         slide?: string,
-        bitcoin?: BitcoinSnapshot
+        bitcoin?: BitcoinSnapshot,
+        navigation: import('~/lib/slideNavigation').SlideEvent[] = []
     ) {
         const id = release._id + ':' + kind + ':' + key;
         if (!live.has(id) && !hasRuntimeCapacity()) return;
@@ -194,7 +196,17 @@ export function scheduler(runs: Collection<Run>, owner: string) {
                     live.set(id, session);
                 }
                 const commands = run.commands ?? [];
+                const transitions = navigation.filter(
+                    (n) => n.sequence > (run.navigationSequence ?? 0)
+                );
+                if (
+                    transitions.length &&
+                    transitions[0].sequence > (run.navigationSequence ?? 0) + 1 &&
+                    run.navigationSequence
+                )
+                    transitions[0] = { ...transitions[0], reason: 'resync' };
                 const next = await session.vm.invoke(state ?? {}, {
+                    transitions,
                     type: session.attempt === run.attempt ? 'start' : 'tick',
                     commands: commands.map((value) => JSON.parse(value)),
                     wall: key,
@@ -208,6 +220,8 @@ export function scheduler(runs: Collection<Run>, owner: string) {
                         {
                             $set: {
                                 state: { $literal: JSON.stringify(next) },
+                                navigationSequence:
+                                    transitions.at(-1)?.sequence ?? run.navigationSequence ?? 0,
                                 // Remove only the prefix read under this claim. Concurrent appends survive.
                                 commands: {
                                     $slice: [{ $ifNull: ['$commands', []] }, commands.length, 32]

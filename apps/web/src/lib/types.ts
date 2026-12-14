@@ -385,6 +385,9 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('hydrate'),
+        navigation: z
+            .object({ launchId: z.string(), sequence: z.number(), effectiveAt: z.number() })
+            .optional(),
         program: SlideProgramSchema.optional(),
         layers: LayerSchema.array(),
         projectId: z.string().optional(),
