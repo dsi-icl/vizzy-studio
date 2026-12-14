@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { GalleryProjectCard } from '~/components/GalleryProjectCard';
-import { isCustomProject } from '~/lib/customProject';
+import { customControlTarget } from '~/lib/customProject';
 import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { initGalleryStore, useGalleryStore } from '~/lib/galleryStore';
@@ -493,7 +493,8 @@ function HomePage() {
                     description: p.description,
                     tags: p.tags,
                     publishedCommitId: presentedStage.publishedCommitId,
-                    controlPath: isCustomProject(p) ? serveControlPath(p.id) : undefined,
+                    // CUTOVER: back to `isCustomProject(p) ? serveControlPath(p.id) : undefined`.
+                    controlPath: customControlTarget(p, serveControlPath(p.id)),
                     imageUrl: p.heroImages[0] ?? '',
                     blurhash: (p as { heroImageBlurhash?: string }).heroImageBlurhash,
                     sizes: (p as { heroImageSizes?: number[] }).heroImageSizes,

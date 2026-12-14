@@ -48,6 +48,8 @@ export function GalleryProjectCard({
     const canBindWall = allowWallActions && (canAdminBindWall || isEnrolledDevice);
 
     const isCustom = Boolean(project.controlPath);
+    // CUTOVER: an unmigrated demo serves its controller from its own URL, with no serve grant.
+    const usesServeLaunch = project.controlPath?.startsWith('/serve/') === true;
 
     const handleLoadProject = useCallback(
         async (wallId: string) => {
@@ -208,11 +210,16 @@ export function GalleryProjectCard({
             onLoadProject={canBindWall ? handleLoadProject : undefined}
             onWallRebootRequest={canBindWall ? handleWallRebootRequest : undefined}
             onWallUnbindRequest={canBindWall ? handleWallUnbindRequest : undefined}
+            // CUTOVER: these two conditions revert to `!isCustom` and `isCustom`.
             onControllerTokenRequest={
-                canBindWall && !isCustom ? handleControllerTokenRequest : undefined
+                canBindWall && (!isCustom || !usesServeLaunch)
+                    ? handleControllerTokenRequest
+                    : undefined
             }
             onControllerLaunchRequest={
-                canBindWall && isCustom ? handleControllerLaunchRequest : undefined
+                canBindWall && isCustom && usesServeLaunch
+                    ? handleControllerLaunchRequest
+                    : undefined
             }
             presetWallId={wallId}
             hideWallPicker={!canAdminBindWall && isEnrolledDevice}

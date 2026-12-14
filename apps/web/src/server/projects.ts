@@ -15,7 +15,7 @@ import {
     type ProjectVisibility
 } from '@repo/db/schema';
 
-import { isCustomProject, withoutLegacyCustomUrls } from '~/lib/customProject';
+import { customRenderTarget, isCustomProject, withoutLegacyCustomUrls } from '~/lib/customProject';
 import { serveWallPath } from '~/lib/serveUrls';
 import type { AuditExecutionContextInput } from '~/server/audit';
 
@@ -373,11 +373,17 @@ export async function updateProject(
     });
 
     // Live-push custom render settings changes to any bound walls
-    if ('customPort' in updates || 'customRenderCompat' in updates) {
+    // CUTOVER: drop the `customRenderUrl` arm.
+    if (
+        'customPort' in updates ||
+        'customRenderCompat' in updates ||
+        'customRenderUrl' in updates
+    ) {
         const merged = { ...existing, ...updates };
         updateProjectCustomRenderSettings(
             projectId,
-            isCustomProject(merged) ? serveWallPath(projectId) : undefined,
+            // CUTOVER: back to `isCustomProject(merged) ? serveWallPath(projectId) : undefined`.
+            customRenderTarget(merged, serveWallPath(projectId)),
             updates.customRenderCompat
         );
     }

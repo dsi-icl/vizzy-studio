@@ -27,7 +27,7 @@ import {
     wallsByWallId
 } from '~/lib/busState';
 import { releaseProjectContextIfUnused } from '~/lib/busState.projectContext';
-import { isCustomProject } from '~/lib/customProject';
+import { customRenderTarget } from '~/lib/customProject';
 import { serveWallPath } from '~/lib/serveUrls';
 import { makeScopeLabel, type GSMessage } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
@@ -68,7 +68,8 @@ async function restoreWallBinding(wallId: string): Promise<void> {
                 project.id,
                 commit.id,
                 wall.boundSlideId,
-                isCustomProject(project) ? serveWallPath(project.id) : undefined,
+                // CUTOVER: back to `isCustomProject(project) ? serveWallPath(project.id) : undefined`.
+                customRenderTarget(project, serveWallPath(project.id)),
                 project.customRenderCompat,
                 stage.layout,
                 stage.id

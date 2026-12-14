@@ -23,7 +23,7 @@ import {
     wallBindingSources,
     wallsByWallId
 } from '~/lib/busState';
-import { isCustomProject } from '~/lib/customProject';
+import { customRenderTarget } from '~/lib/customProject';
 import { serveWallPath } from '~/lib/serveUrls';
 import { makeScopeLabel, type GSMessage } from '~/lib/types';
 import { dbCol } from '~/server/collections';
@@ -333,7 +333,8 @@ async function performLiveBindNow(
             projectId,
             commitId,
             resolvedSlideId,
-            isCustomProject(project) ? serveWallPath(projectId) : undefined,
+            // CUTOVER: back to `isCustomProject(project) ? serveWallPath(projectId) : undefined`.
+            customRenderTarget(project, serveWallPath(projectId)),
             project?.customRenderCompat,
             stage.layout,
             stage.id

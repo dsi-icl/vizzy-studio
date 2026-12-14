@@ -199,12 +199,14 @@ function WallApp() {
         setLayers(next.layers);
         setProjectId(next.projectId);
         setBoundProjectId(next.projectId ?? null);
-        if (!next.customRenderUrl) setServeLaunchStatus(null);
+        // CUTOVER: an unmigrated demo has no grant to wait for; back to `!next.customRenderUrl`.
+        const awaitsLaunch = next.customRenderUrl?.startsWith('/serve/') === true;
+        if (!awaitsLaunch) setServeLaunchStatus(null);
         else if (next.bindingId !== serveLaunch?.bindingId) setServeLaunchStatus('authorizing');
         setCustomRenderUrl(next.customRenderUrl);
         setCustomRenderCompat(next.customRenderCompat);
-        setCustomRenderProjectId(next.customRenderUrl ? next.projectId : undefined);
-        setCustomRenderBindingId(next.customRenderUrl ? next.bindingId : undefined);
+        setCustomRenderProjectId(awaitsLaunch ? next.projectId : undefined);
+        setCustomRenderBindingId(awaitsLaunch ? next.bindingId : undefined);
         setStageLayout(next.layout);
         lastHydrateContextRef.current = {
             hasContent: hasHydrateContent(next),
@@ -970,32 +972,39 @@ function WallApp() {
 
     const stageContent = (() => {
         if (!customRenderUrl) return stage;
+        // CUTOVER: delete `legacy` and every branch below that tests it.
+        const legacy = !customRenderUrl.startsWith('/serve/');
         const serveLaunchReady =
+            !legacy &&
             !!customRenderProjectId &&
             serveLaunch?.projectId === customRenderProjectId &&
             serveLaunch.bindingId === customRenderBindingId;
-        const finalSrc = serveLaunchReady
-            ? (() => {
-                  const launchUrl = new URL(serveLaunch.url);
-                  if (!customRenderCompat) {
-                      launchUrl.searchParams.set('c', String(col));
-                      launchUrl.searchParams.set('r', String(row));
-                  }
-                  return launchUrl.toString();
-              })()
-            : 'about:blank';
+        const withTileParams = (base: string, relativeTo?: string) => {
+            const url = new URL(base, relativeTo);
+            if (!customRenderCompat) {
+                url.searchParams.set('c', String(col));
+                url.searchParams.set('r', String(row));
+            }
+            return url.toString();
+        };
+        const finalSrc = legacy
+            ? withTileParams(customRenderUrl, window.location.origin)
+            : serveLaunchReady
+              ? withTileParams(serveLaunch.url)
+              : 'about:blank';
         const worldWidth = screenWidth * columns;
         const worldHeight = screenHeight * rows;
-        const statusText =
-            serveLaunchStatus === 'binding'
-                ? 'Binding wall…'
-                : serveLaunchStatus === 'authorizing'
-                  ? 'Authorizing demo…'
-                  : serveLaunchStatus === 'loading'
-                    ? 'Loading demo…'
-                    : serveLaunchStatus === 'failed'
-                      ? `Demo launch failed (${serveLaunchErrorCode ?? 'unknown'}); retrying…`
-                      : null;
+        const statusText = legacy
+            ? null
+            : serveLaunchStatus === 'binding'
+              ? 'Binding wall…'
+              : serveLaunchStatus === 'authorizing'
+                ? 'Authorizing demo…'
+                : serveLaunchStatus === 'loading'
+                  ? 'Loading demo…'
+                  : serveLaunchStatus === 'failed'
+                    ? `Demo launch failed (${serveLaunchErrorCode ?? 'unknown'}); retrying…`
+                    : null;
         return (
             <>
                 <iframe
@@ -1015,6 +1024,11 @@ function WallApp() {
                     }}
                     allow="autoplay; fullscreen"
                     onLoad={() => {
+                        // CUTOVER: delete.
+                        if (legacy) {
+                            markIframeReady('custom-render', iframeGateCycle);
+                            return;
+                        }
                         if (serveLaunchReady) {
                             markIframeReady('custom-render', iframeGateCycle);
                             const bindingId = customRenderBindingId;
@@ -1049,6 +1063,11 @@ function WallApp() {
                         }
                     }}
                     onError={() => {
+                        // CUTOVER: delete.
+                        if (legacy) {
+                            markIframeReady('custom-render', iframeGateCycle);
+                            return;
+                        }
                         if (serveLaunchReady) {
                             setServeLaunchStatus('failed');
                             setServeLaunchErrorCode('iframe-load-failed');
