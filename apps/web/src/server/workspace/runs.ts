@@ -186,7 +186,8 @@ export async function controlTask(
     project: string,
     id: string,
     controlVersion: string,
-    action: 'cancel' | 'restart'
+    action: 'cancel' | 'restart',
+    session?: ClientSession
 ) {
     const control = action + ':' + controlVersion;
     const saved = await runs.updateOne(
@@ -210,11 +211,11 @@ export async function controlTask(
             $unset: { state: '', operation: '' },
             $currentDate: { updated: true }
         },
-        majority
+        session ? { session } : majority
     );
     return (
         !!saved.matchedCount ||
-        !!(await runs.findOne({ _id: id, project, control }, { projection: { _id: 1 } }))
+        !!(await runs.findOne({ _id: id, project, control }, { projection: { _id: 1 }, session }))
     );
 }
 export async function checkpoint(

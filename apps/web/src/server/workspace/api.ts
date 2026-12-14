@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import type { AuthContext } from '@repo/db/documents';
+import type { ClientSession } from 'mongodb';
 import * as Y from 'yjs';
 
 import { objectStore } from '~/lib/assetStorage';
@@ -51,66 +52,95 @@ export async function workspaceRequest(
         : target.startsWith('git/')
           ? 'git'
           : target;
+    let recorded = false;
     const audit = {
+        record: async (session: ClientSession, details: Record<string, string | boolean> = {}) => {
+            await report(new Response(), session, details);
+        },
         entry: undefined as string | undefined,
         actorId: undefined as string | undefined,
         readOnly: false,
         action: operation
     };
     const response = await handleRequest(request, auth, id, path, audit);
-    const denied = response.status === 401 || response.status === 403;
-    // Keep continuous reads off the audit write path. Never store bodies, query strings or Git credentials.
-    if (
-        denied ||
-        response.status >= 500 ||
-        (!audit.readOnly &&
-            ((request.method !== 'GET' && operation !== 'review') || operation === 'program'))
-    ) {
-        const action = /^[a-z-]{1,32}(?:\/tasks)?$/.test(audit.action) ? audit.action : 'unknown';
-        const query = new URL(request.url).searchParams;
-        const entry = audit.entry ?? query.get('entry');
-        const commit = query.get('commit');
-        const wall = query.get('wall');
-        await logAudit({
-            action: 'workspace.' + action.replace('/', '.'),
-            authContext: operation === 'git' ? null : auth,
-            actorId: audit.actorId,
-            projectId: id,
-            resourceId: id,
-            resourceType: 'project',
-            outcome: denied
-                ? 'denied'
-                : response.ok
-                  ? 'success'
-                  : response.status >= 500
-                    ? 'error'
-                    : 'failure',
-            reasonCode: response.ok ? null : 'HTTP_' + response.status,
-            executionContext: {
-                request,
-                surface: 'http',
-                operation: action,
-                path: '/api/projects/:projectId/workspace/' + action,
-                details: {
-                    status: response.status,
-                    ...(wall && /^[a-zA-Z0-9_-]{1,128}$/.test(wall) ? { wall } : {}),
-                    ...(commit && /^[a-f0-9]{24}$/.test(commit) ? { commit } : {}),
-                    ...(entry &&
-                    /^(application|slide|controller|element)\/[A-Za-z0-9_-]{1,96}$/.test(entry)
-                        ? { entry }
-                        : {})
-                }
-            }
-        });
-    }
+    if (!recorded || !response.ok) await report(response);
     return response;
+    async function report(
+        response: Response,
+        session?: ClientSession,
+        details?: Record<string, string | boolean>
+    ) {
+        const denied = response.status === 401 || response.status === 403;
+        // Keep continuous reads off the audit write path. Never store bodies, query strings or Git credentials.
+        if (
+            denied ||
+            response.status >= 500 ||
+            (!audit.readOnly &&
+                ((request.method !== 'GET' && operation !== 'review') || operation === 'program'))
+        ) {
+            const action = /^[a-z-]{1,32}(?:\/tasks)?$/.test(audit.action)
+                ? audit.action
+                : 'unknown';
+            const query = new URL(request.url).searchParams;
+            const entry = audit.entry ?? query.get('entry');
+            const commit = query.get('commit');
+            const wall = query.get('wall');
+            await logAudit(
+                {
+                    action: 'workspace.' + action.replace('/', '.'),
+                    authContext: operation === 'git' ? null : auth,
+                    actorId: audit.actorId,
+                    projectId: id,
+                    resourceId: id,
+                    resourceType: 'project',
+                    outcome: denied
+                        ? 'denied'
+                        : response.ok
+                          ? 'success'
+                          : response.status >= 500
+                            ? 'error'
+                            : 'failure',
+                    reasonCode: response.ok ? null : 'HTTP_' + response.status,
+                    executionContext: {
+                        request,
+                        surface: 'http',
+                        operation: action,
+                        path: '/api/projects/:projectId/workspace/' + action,
+                        details: {
+                            ...details,
+                            status: response.status,
+                            ...(wall && /^[a-zA-Z0-9_-]{1,128}$/.test(wall) ? { wall } : {}),
+                            ...(commit && /^[a-f0-9]{24}$/.test(commit) ? { commit } : {}),
+                            ...(entry &&
+                            /^(application|slide|controller|element)\/[A-Za-z0-9_-]{1,96}$/.test(
+                                entry
+                            )
+                                ? { entry }
+                                : {})
+                        }
+                    }
+                },
+                session
+            );
+            if (session) recorded = true;
+        }
+    }
 }
 async function handleRequest(
     request: Request,
     auth: AuthContext,
     id: string,
     path: string,
-    audit: { entry?: string; actorId?: string; readOnly: boolean; action: string }
+    audit: {
+        record: (
+            session: ClientSession,
+            details?: Record<string, string | boolean>
+        ) => Promise<void>;
+        entry?: string;
+        actorId?: string;
+        readOnly: boolean;
+        action: string;
+    }
 ) {
     try {
         const branch = /^branches\/([a-f0-9]{32})\//.exec(path);
@@ -180,6 +210,20 @@ async function handleRequest(
             return json(
                 await diagnostics(collections.workspace.runs, id, collections.workspace.journal)
             );
+        const mutate = <T>(
+            details: Record<string, string | boolean>,
+            write: (session: ClientSession) => Promise<T>
+        ) =>
+            collections.workspace.client.withSession((session) =>
+                session.withTransaction(
+                    async () => {
+                        const result = await write(session);
+                        await audit.record(session, details);
+                        return result;
+                    },
+                    { writeConcern: { w: 'majority' } }
+                )
+            );
         if (path === 'runtime/tasks' && method === 'POST') {
             if (!canPublishProject(actor) || auth.user?.impersonatedBy)
                 return json({ error: 'Publisher access required' }, 403);
@@ -191,8 +235,19 @@ async function handleRequest(
                 })
                 .strict()
                 .parse(JSON.parse((await limitedBody(request, 1024)).toString()));
-            if (!(await controlTask(collections.workspace.runs, id, run, controlVersion, action)))
-                throw conflict();
+            await mutate({ run, action }, async (session) => {
+                if (
+                    !(await controlTask(
+                        collections.workspace.runs,
+                        id,
+                        run,
+                        controlVersion,
+                        action,
+                        session
+                    ))
+                )
+                    throw conflict();
+            });
             return json({ ok: true });
         }
         if (path === 'inputs') {
@@ -208,7 +263,12 @@ async function handleRequest(
             } else if (method !== 'GET') return json({ error: 'Method not allowed' }, 405);
             return json({
                 admin,
-                inputs: (await inputSettings(id, change)).map(({ name, enabled }) => ({
+                inputs: (change
+                    ? await mutate({ name: change.name, enabled: change.enabled }, (session) =>
+                          inputSettings(id, change, session)
+                      )
+                    : await inputSettings(id)
+                ).map(({ name, enabled }) => ({
                     name,
                     enabled
                 }))
@@ -341,7 +401,9 @@ async function handleRequest(
                     .strict()
                     .parse(JSON.parse(raw));
                 return json(
-                    await updateSettings(repo, base, input.version, input.value, actor.email)
+                    await mutate({}, (session) =>
+                        updateSettings(repo, base, input.version, input.value, actor.email, session)
+                    )
                 );
             }
             const body = z
@@ -387,7 +449,11 @@ async function handleRequest(
             if (path === 'builds' && method === 'POST')
                 return json(await buildRevision(repo, base, await settings(repo)));
             if (path === 'releases' && method === 'POST' && body.stageCommit)
-                return json(await pin(repo, base, auth, body.stageCommit, body.artifact));
+                return json(
+                    await pin(repo, base, auth, body.stageCommit, body.artifact, (session) =>
+                        audit.record(session, { stageCommit: body.stageCommit! })
+                    )
+                );
             if (file && method === 'DELETE')
                 return json(summary(await editFile(repo, base, file, null)));
             if (file && method === 'PUT' && body.text !== undefined)

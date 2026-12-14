@@ -1,4 +1,5 @@
 import { getWorkspaceSettings, saveWorkspaceSettings } from '@repo/db/config';
+import type { ClientSession } from 'mongodb';
 
 import { workspaceSettings, type Settings, discover } from '~/lib/workspace';
 import { z } from '~/lib/zod';
@@ -32,7 +33,8 @@ export async function updateSettings(
     base: Head,
     version: number,
     value: Settings,
-    email: string
+    email: string,
+    session?: ClientSession
 ) {
     const tasks = new Set(
         discover(base.files.map((f) => f.path))
@@ -44,7 +46,7 @@ export async function updateSettings(
         Object.keys(value.schedules).some((name) => !tasks.has(name))
     )
         throw new WorkspaceError('Select an existing task');
-    if (!(await saveWorkspaceSettings(scope(repo), value, version, email)))
+    if (!(await saveWorkspaceSettings(scope(repo), value, version, email, session)))
         throw new WorkspaceError(
             'Schedules changed elsewhere. Reopen schedules before saving.',
             409
