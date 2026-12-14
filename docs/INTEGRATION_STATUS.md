@@ -1,6 +1,6 @@
 # Vizzy integration status
 
-**The seven requested workstreams have implementations on `feat/studio-integration`. Acceptance is still open.** This record covers implementation through `fae003e9`. The goal is to let projects combine designed slides, versioned code, on-demand backends and scheduled work. Vizzy still renders browser code in sandboxed frames.
+**The seven requested workstreams have implementations on `feat/studio-integration`. Acceptance is still open.** This record covers implementation through `75d347cc`. The goal is to let projects combine designed slides, versioned code, on-demand backends and scheduled work. Vizzy still renders browser code in sandboxed frames.
 
 See the [application boundary and Git workflow audit](WORKSPACE_BOUNDARY_AUDIT.md) for reproduced branch behaviour, test coverage and acceptance criteria.
 
@@ -24,12 +24,18 @@ The operator catalogue and per-project approvals supply named JSON snapshots. Ap
 | Workspace  | Implicit project repository, immutable revisions, MongoDB coordination, SeaweedFS objects             | Verify backup and restore of both stores, define retention and reclamation                |
 | Discovery  | Conventions for elements, slides, controllers, applications, functions and tasks. Settings in MongoDB | Confirm ordering, renaming and mixed slides with an author                                |
 | HTTP       | File operations, history and optimistic concurrency                                                   | Replay conflicts against independent gateways                                             |
-| Git        | Project Git remote, named branches, explicit presentation links and revocation                        | Measure larger real histories and many refs within pack limits                            |
+| Git        | Project Git remote, named branches, explicit presentation links and revocation                        | Deferred pending a concrete project need or measured performance issue                    |
 | Studio     | Code explorer and collaborative editor, staff library, OCR and search                                 | Staff acceptance on real projects, storage migration and recovery drills                  |
 | SDK        | Shared runtime, installed SDK tarball and standalone preview                                          | Verify the publishing scope, publish an approved version and run an external author pilot |
 | Execution  | Rootless guests, functions, leased backend ticks, checkpointed scheduled work, read-only feed         | Test host loss, capacity and task recovery during a database election                     |
 
 Use the [workspace guide](WORKSPACE_STAGING.md) for supported paths and limits. A long task works in bounded steps. Guest memory is disposable. The checkpoint, command queue and current lease are the durable state. External inputs may have gaps or duplicates.
+
+## Deferred Git work
+
+The [current Git limits](WORKSPACE_STAGING.md#git-and-http) are accepted for now. Revisit branch deletion or renaming, tags, forced rewrites and multi-ref pushes when a real authoring workflow requires them. Before changing a ref lifecycle, account for linked presentation branches, drafts and immutable releases. Preserve the MongoDB presentation DAG and existing branch IDs.
+
+Keep the 10 MB push and pack limits and the 128 named branches per project for now. If a port hits a limit or fetch latency becomes a problem, measure representative histories, ref counts and pack reconstruction costs before changing storage. This work does not block execution testing.
 
 ## Acceptance possible without physical walls
 
