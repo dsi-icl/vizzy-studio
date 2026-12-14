@@ -28,6 +28,7 @@ trap cleanup EXIT
 export APP_DATA_DIR="$tmp/files"
 mkdir "$APP_DATA_DIR"
 run(){ bun --no-env-file --conditions=production "apps/web/tools/$1.ts" "${@:2}"; }
+run workspace-publication
 run test-workspace-inputs
 run workspace-smoke
 run workspace-continuity --crash

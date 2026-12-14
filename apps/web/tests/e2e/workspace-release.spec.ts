@@ -89,6 +89,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             'export default (prev)=>({public:{count:(prev.public?.count??0)+1}})'
         );
         await writeFile(join(root, 'tasks', 'Probe.ts'), 'export default ()=>42');
+        await writeFile(join(root, 'tasks', 'Bound.ts'), 'export default (job,n=0)=>(n??0)+1');
         await git('add', '.');
         await git(
             '-c',
@@ -109,7 +110,10 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         expect(first.commit).toBe(sha);
         const settings = await page.request.put(base + 'settings', {
             headers,
-            data: { version: 0, value: { sdk: 1, schedules: { Probe: 60 } } }
+            data: {
+                version: 0,
+                value: { sdk: 1, schedules: { Probe: 60, Bound: 60 }, boundTasks: ['Bound'] }
+            }
         });
         expect(settings.ok(), await settings.text()).toBe(true);
         await page.goto('/quarry/view/' + project + '/' + f.commit);
@@ -155,6 +159,19 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             })
             .toContain('London tally');
         const stages = '/quarry/projects/' + project + '/commits';
+        // Lose the first acknowledgements after Mongo has committed. Retry the actual browser requests.
+        const replayed = new Set<string>();
+        await page.route(/\/workspace\/branches\/[^/]+\/(freeze|releases)$/, async (route) => {
+            const path = new URL(route.request().url()).pathname.split('/').pop()!;
+            if (replayed.has(path)) return route.continue();
+            const initial = await route.fetch();
+            if (!initial.ok()) return route.fulfill({ response: initial });
+            const retried = await route.fetch();
+            expect(retried.status()).toBe(200);
+            expect(await retried.json()).toEqual(await initial.json());
+            replayed.add(path);
+            await route.fulfill({ response: retried });
+        });
         async function publish() {
             await page.goto(stages);
             await page
@@ -177,6 +194,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             await expect(dialog).toBeHidden({ timeout: 20000 });
         }
         await publish();
+        expect([...replayed]).toEqual(['freeze', 'releases']);
         const live = await review(first.version);
         expect(live.comparison.changes).toEqual([]);
         const wallNames = wallIds.map((id) => 'fixture-' + String(id));
@@ -201,6 +219,28 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                 { timeout: 20000 }
             )
             .toBe('42');
+        const task = live.published + ':task:Probe';
+        const activity = async () =>
+            (await (await page.request.get(base + 'runtime')).json()).recent.find(
+                (row: { id: string }) => row.id === task
+            );
+        const receipt = await activity();
+        expect(receipt.progress).toBe(100);
+        const cancel = { run: task, controlVersion: receipt.controlVersion, action: 'cancel' };
+        await post('runtime/tasks', cancel);
+        await post('runtime/tasks', cancel);
+        const stopped = await activity();
+        expect(stopped.status).toBe('cancelled');
+        await post('runtime/tasks', {
+            run: task,
+            controlVersion: stopped.controlVersion,
+            action: 'restart'
+        });
+        await expect
+            .poll(async () => (await activity()).status, { timeout: 15000 })
+            .toBe('complete');
+        const stale = await page.request.post(base + 'runtime/tasks', { headers, data: cancel });
+        expect(stale.status()).toBe(409);
         await git(
             '-c',
             'user.email=fixture@example.test',
@@ -242,6 +282,23 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         expect(next).not.toBe(live.published);
         await walls.updateOne({ _id: wallIds[0] }, { $set: { boundCommitId: next } });
         await expect.poll(() => count(next, wallNames[0]), { timeout: 20000 }).toBeGreaterThan(0);
+        const oldBound = live.published + ':task:Bound';
+        const oldShared = live.published + ':task:Probe';
+        await expect
+            .poll(async () => (await runs.findOne({ _id: oldBound }))?.state, { timeout: 15000 })
+            .toBe('1');
+        await runs.updateMany(
+            { _id: { $in: [oldBound, oldShared] } },
+            { $set: { due: new Date(0) } }
+        );
+        await expect
+            .poll(async () => (await runs.findOne({ _id: oldBound }))?.state, { timeout: 15000 })
+            .toBe('2');
+        const held = await db
+            .db()
+            .collection<{ _id: string; due: Date }>('workspaceRuns')
+            .findOne({ _id: oldShared });
+        expect(held?.due.getTime()).toBe(0);
         const before = await count(live.published, wallNames[1]);
         await page.getByRole('button', { name: 'Compare and restore' }).first().click();
         await expect(dialog).toContainText('Changes from published revision');
@@ -249,9 +306,37 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await expect(dialog).toBeHidden();
         expect((await review(second.version)).published).toBe(live.published);
         await expect
+            .poll(
+                async () =>
+                    (
+                        await db
+                            .db()
+                            .collection<{ _id: string; due: Date }>('workspaceRuns')
+                            .findOne({ _id: oldShared })
+                    )?.due.getTime(),
+                { timeout: 15000 }
+            )
+            .toBeGreaterThan(0);
+        await expect
             .poll(() => count(live.published, wallNames[1]), { timeout: 20000 })
             .toBeGreaterThan(before);
         expect(String((await currentStage()).headCommitId)).toBe(f.commit);
+        // The new pin is now unpublished. After its last gallery binding leaves,
+        // only the restored release is allowed to publish another result.
+        const former = next + ':task:Bound';
+        await walls.updateOne({ _id: wallIds[0] }, { $set: { boundCommitId: live.published } });
+        await runs.updateMany({ _id: { $in: [former, oldBound] } }, { $set: { due: new Date(0) } });
+        await expect
+            .poll(async () => (await runs.findOne({ _id: oldBound }))?.state, { timeout: 15000 })
+            .toBe('3');
+        expect(
+            (
+                await db
+                    .db()
+                    .collection<{ _id: string; due: Date }>('workspaceRuns')
+                    .findOne({ _id: former })
+            )?.due.getTime()
+        ).toBe(0);
         expect((await tree()).commit).toBe(second.commit);
         expect((await (await page.request.get(main + 'tree')).json()).commit).toBe(starting.commit);
     } finally {
