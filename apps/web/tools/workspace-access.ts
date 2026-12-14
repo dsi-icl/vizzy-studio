@@ -53,6 +53,7 @@ export async function checkWorkspaceAccess(
     });
     const bindings = { [path]: upload.id, [mural]: tiled.id };
     await assert.rejects(indexLibrary(repo, bindings), /indexing is incomplete/);
+    assert.equal((await dbCol.assets.mediaIndexStatus(project)).processing, 1);
     assert.equal(await indexNextUpload(upload.id), false);
     // Finish a non-blocking upload, even when processing yielded no poster or widths.
     const { operationsCollections, projectLibraryCollections } =
@@ -85,6 +86,13 @@ export async function checkWorkspaceAccess(
     }
     assert.equal(await dbCol.assets.finishMediaIndex(upload.id, 'crashed'), false);
 
+    assert.deepEqual(await dbCol.assets.mediaIndexStatus(project), {
+        processing: 0,
+        queued: 0,
+        indexing: 0,
+        retry: 0,
+        failed: 0
+    });
     const media = await indexLibrary(repo, bindings);
     await assert.rejects(
         indexLibrary(repo, { 'library/missing': new ObjectId().toString() }),

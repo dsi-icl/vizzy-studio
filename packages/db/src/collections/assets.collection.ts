@@ -25,6 +25,64 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
         super(db.collection('assets'));
     }
 
+    async mediaIndexStatus(projectId: string) {
+        const rows = await this.raw
+            .aggregate<{ _id: string; count: number }>([
+                {
+                    $match: {
+                        projectId: new OID(projectId),
+                        hidden: { $ne: true },
+                        public: { $ne: true },
+                        deletedAt: null,
+                        'mediaIndex.version': null
+                    }
+                },
+                {
+                    $group: {
+                        _id: {
+                            $switch: {
+                                branches: [
+                                    {
+                                        case: { $eq: ['$deepZoom.status', 'failed'] },
+                                        then: 'failed'
+                                    },
+                                    {
+                                        case: {
+                                            $or: [
+                                                { $eq: ['$mediaProcessing', true] },
+                                                {
+                                                    $in: [
+                                                        '$deepZoom.status',
+                                                        ['queued', 'processing']
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        then: 'processing'
+                                    },
+                                    {
+                                        case: { $gt: ['$mediaRetryAt', { $toLong: '$$NOW' }] },
+                                        then: { $cond: ['$mediaIndexOwner', 'indexing', 'retry'] }
+                                    }
+                                ],
+                                default: 'queued'
+                            }
+                        },
+                        count: { $sum: 1 }
+                    }
+                }
+            ])
+            .toArray();
+        const count = (name: string) => rows.find((r) => r._id === name)?.count ?? 0;
+        return {
+            processing: count('processing'),
+            queued: count('queued'),
+            indexing: count('indexing'),
+            retry: count('retry'),
+            failed: count('failed')
+        };
+    }
+
     async ensureMediaIndexQueue() {
         await this.raw.createIndex({ 'mediaIndex.version': 1, mediaRetryAt: 1, _id: -1 });
     }

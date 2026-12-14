@@ -17,6 +17,9 @@ export async function diagnostics(
             status?: string;
             progress?: number;
             active: boolean;
+            workerNode?: string | null;
+            expires: number | null;
+            pending: number;
             error: boolean;
             due: number | null;
             updated: number | null;
@@ -39,6 +42,9 @@ export async function diagnostics(
                         progress: 1,
                         controlVersion: 1,
                         active: { $gt: ['$until', '$$NOW'] },
+                        workerNode: 1,
+                        expires: { $toLong: '$until' },
+                        pending: { $size: { $ifNull: ['$commands', []] } },
                         error: { $ifNull: ['$error', false] },
                         due: { $toLong: '$due' },
                         updated: { $toLong: '$updated' },

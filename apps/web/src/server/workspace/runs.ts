@@ -32,6 +32,7 @@ export type Run = {
     control?: string;
     controlVersion?: string;
     owner: string;
+    workerNode?: string;
     attempt: string;
     until: Date;
     continued?: boolean;
@@ -146,6 +147,7 @@ export async function claim(
                                               }
                                             : {}),
                                         owner,
+                                        workerNode: { $literal: process.env.VIZZY_NODE_ID || null },
                                         attempt,
                                         until: { $add: ['$$NOW', 15000] },
                                         claimed: '$$NOW',
