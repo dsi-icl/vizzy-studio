@@ -8,6 +8,7 @@ import type { BitcoinSnapshot } from './feed';
 import { hasRuntimeCapacity, isolate } from './isolate';
 import { openStorage, StoreConflict, type StorageDB } from './persistence';
 import type { Repository } from './store';
+import { observe, type Journal } from './trace';
 
 export type Release = {
     _id: string;
@@ -202,7 +203,12 @@ export async function readBundle(repo: Repository, hash: string): Promise<Bundle
     pending.set(key, job);
     return job;
 }
-export function scheduler(runs: Collection<Run>, owner: string, storage?: StorageDB) {
+export function scheduler(
+    runs: Collection<Run>,
+    owner: string,
+    storage?: StorageDB,
+    journal?: Collection<Journal>
+) {
     const live = new Map<string, { vm: Awaited<ReturnType<typeof isolate>>; attempt: string }>();
     function stop(id: string) {
         live.get(id)?.vm.close();
@@ -236,6 +242,7 @@ export function scheduler(runs: Collection<Run>, owner: string, storage?: Storag
                 (p) => p.kind === kind && (kind === 'backend' || p.name === key)
             );
             if (!program) throw Error('Missing entry');
+            const listener = observe(journal, repo.id, program, release.artifact, key);
             if (program.storage && !storage) throw Error('Missing storage');
             const store =
                 program.storage && storage
@@ -249,7 +256,7 @@ export function scheduler(runs: Collection<Run>, owner: string, storage?: Storag
                 };
             }
             if (kind === 'task') {
-                const vm = await isolate(program.code, repo.id);
+                const vm = await isolate(program.code, repo.id, 'request', listener);
                 try {
                     const { result: output, save } = await execute(
                         vm,
@@ -276,7 +283,7 @@ export function scheduler(runs: Collection<Run>, owner: string, storage?: Storag
                 if (!session) {
                     if (live.size >= 12) throw Error('Local runtime capacity reached');
                     session = {
-                        vm: await isolate(program.code, repo.id, 'backend'),
+                        vm: await isolate(program.code, repo.id, 'backend', listener),
                         attempt: run.attempt
                     };
                     live.set(id, session);

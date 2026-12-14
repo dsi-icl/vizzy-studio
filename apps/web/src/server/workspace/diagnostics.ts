@@ -3,8 +3,13 @@ import type { Collection } from 'mongodb';
 import { budgetMs } from '../../../../../packages/runtime-protocol';
 import { limits } from './budget';
 import type { Run } from './runs';
+import { recentEvents, type Journal } from './trace';
 
-export async function diagnostics(runs: Collection<Run>, project: string) {
+export async function diagnostics(
+    runs: Collection<Run>,
+    project: string,
+    journal?: Collection<Journal>
+) {
     const recent = await runs
         .aggregate<{
             id: string;
@@ -43,5 +48,9 @@ export async function diagnostics(runs: Collection<Run>, project: string) {
             { readConcern: { level: 'majority' } }
         )
         .toArray();
-    return { recent, limits: { ...limits, budgetMs } };
+    return {
+        events: journal ? await recentEvents(journal, project) : [],
+        recent,
+        limits: { ...limits, budgetMs }
+    };
 }

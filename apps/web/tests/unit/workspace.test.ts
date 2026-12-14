@@ -1,12 +1,14 @@
 import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
+import { createSimulation } from '../../../../packages/sdk/testing.js';
 import { manifest, scaffold, kinds } from '../../src/lib/workspace';
 import { projectPool, limits, failure } from '../../src/server/workspace/budget';
 import { compile } from '../../src/server/workspace/build';
 import { executionAvailable, invoke, isolate } from '../../src/server/workspace/isolate';
 import { WorkspaceError } from '../../src/server/workspace/store';
 import { checkPath, validateTree } from '../../src/server/workspace/store';
+import { decodeTrace } from '../../src/server/workspace/trace';
 
 test('workspace entries, schedules and file boundaries', () => {
     const files = new Map(
@@ -105,4 +107,48 @@ test('project guest reservations keep short calls independent and release exactl
     expect(failure(new WorkspaceError('private', 504))).toBe('execution deadline');
     expect(failure(new WorkspaceError('private', 413))).toBe('message size');
     expect(failure(new Error('private'))).toBe('execution failed');
+});
+
+test('guest logs are bounded and raw stacks never leave the trace decoder', () => {
+    const program = {
+        kind: 'function' as const,
+        name: 'Demo',
+        path: 'server/functions/Demo.ts',
+        parameters: undefined,
+        storage: undefined,
+        code: '',
+        map: undefined
+    };
+    const trace = decodeTrace(program, {
+        logs: Array(20).fill('x'.repeat(800)),
+        exception: 'oops',
+        stack: 'at /host/file.ts:2:6',
+        state: 'private'
+    });
+    expect(trace.logs).toHaveLength(8);
+    expect(trace.logs[0]).toHaveLength(400);
+    expect(trace).toEqual({ logs: trace.logs, exception: 'oops' });
+    expect(decodeTrace(program, { logs: [{}, null, 8] })).toEqual({ logs: [] });
+});
+test('SDK simulation serializes commands and drops failed writes', async () => {
+    const sim = createSimulation({
+        backend: (_prev, event) => {
+            const store = event.store.collection<number>('demo');
+            const old = store.get('count');
+            const count = (old?.value ?? 0) + 1;
+            store.set('count', count, old?.version ?? null);
+            if (event.slide === 'fail') throw Error('abort');
+            return { private: 42, public: { count } };
+        },
+        tasks: { Summary: (event) => event.store.collection<number>('demo').get('count')?.value },
+        functions: {
+            Report: (_input: unknown, _state: unknown, tasks: { Summary: number }) => tasks.Summary
+        }
+    });
+    await Promise.all([sim.tick(), sim.tick()]);
+    await assert.rejects(sim.tick({ slide: 'fail' }), /abort/);
+    expect(sim.publicState()).toEqual({ count: 2 });
+    expect(await sim.task('Summary')).toBe(2);
+    expect(await sim.call('Report')).toBe(2);
+    await assert.rejects(sim.call('toString'), /Unknown function/);
 });

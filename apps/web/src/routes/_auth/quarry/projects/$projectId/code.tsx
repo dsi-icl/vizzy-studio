@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import * as Y from 'yjs';
 
+import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { WorkspaceSchedules } from '~/components/WorkspaceSchedules';
 import { kinds, scaffold, type Kind } from '~/lib/workspace';
@@ -45,6 +46,29 @@ function RuntimePanel({ id }: { id: string }) {
                 {limits.budgetMs / 1000} seconds per exchange. Requests allow {limits.input} bytes
                 in and {limits.output} bytes out. Guests have no direct network access.
             </p>
+            <h3 className="font-medium">Guest console · latest 32 calls with output</h3>
+            <p>Shared with project editors for up to one hour. Avoid logging sensitive data.</p>
+            <div className="max-h-64 overflow-auto rounded bg-muted p-2 font-mono text-xs">
+                {!data.events.length
+                    ? 'No guest output yet.'
+                    : data.events.map((event, i) => (
+                          <div className="border-b py-1" key={event.at + '-' + i}>
+                              <div>
+                                  {time(event.at)} · {event.path} · {event.target} ·{' '}
+                                  {event.artifact.slice(0, 12)}
+                              </div>
+                              <pre className="break-all whitespace-pre-wrap">
+                                  {event.logs.join('\n')}
+                              </pre>
+                              {event.exception && (
+                                  <p className="break-all text-destructive">
+                                      {event.location} {event.exception}
+                                  </p>
+                              )}
+                          </div>
+                      ))}
+            </div>
+            <h3 className="font-medium">Leases</h3>
             {!recent.length ? (
                 <p>No leases recorded yet.</p>
             ) : (
@@ -563,6 +587,16 @@ function Code() {
                     <p>
                         Built revision {tree?.commit.slice(0, 8)} · {artifact.slice(0, 12)}
                     </p>
+                    {tree?.entries.some(
+                        (e) => e.path === path && ['backend', 'task', 'function'].includes(e.kind)
+                    ) && (
+                        <WorkspaceDebug
+                            key={artifact + path}
+                            id={id}
+                            artifact={artifact}
+                            path={path}
+                        />
+                    )}
                     {preview && (
                         <div className="aspect-video overflow-hidden rounded border">
                             <WorkspaceFrame

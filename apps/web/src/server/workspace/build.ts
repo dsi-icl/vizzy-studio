@@ -25,6 +25,7 @@ globalThis.invoke=async ({sources,entries,sdk})=>{
         const result = await Bun.build({
             entrypoints: ['vizzy:root'],
             format: 'iife',
+            sourcemap:client?'none':'external',
             target: 'browser',
             throw: false,
             env: 'disable',
@@ -69,13 +70,18 @@ globalThis.invoke=async ({sources,entries,sdk})=>{
                 }
             ]
         });
-        if (!result.success || result.outputs.length !== 1)
-            return {error:entry.path+' '+result.logs.map(log=>log.message).join(' ').slice(0,500)};
+        if (!result.success || result.outputs.length !== (client?1:2))
+            return {error:entry.path+' '+result.logs.map(log=>(log.position?log.position.file+':'+log.position.line+':'+log.position.column+' ':'')+log.message).join(' ').slice(0,500)};
         const code = await result.outputs[0].text();
-        programs.push({ ...entry, code });
+        let map;
+        if(!client){
+            const {sources,mappings}=JSON.parse(await result.outputs[1].text());
+            map={sources,mappings};
+        }
+        programs.push({code,map});
     }
 
-    return {output:programs.map(p=>p.code)};
+    return {output:programs};
 };
 `;
 export async function compile(files: Map<string, string>, settings?: Settings) {
@@ -88,21 +94,32 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
         sources: [...files],
         entries: config.entries,
         sdk
-    })) as { error?: string; output?: string[] };
+    })) as {
+        error?: string;
+        output?: { code: string; map?: { sources: string[]; mappings: string } }[];
+    };
     if (typeof response?.error === 'string')
         throw new WorkspaceError(response.error.slice(0, 600), 422);
     const output = response?.output;
     if (
         !Array.isArray(output) ||
         output.length !== config.entries.length ||
-        output.some((code) => typeof code !== 'string')
+        output.some(
+            (p) =>
+                typeof p?.code !== 'string' ||
+                (p.map &&
+                    (!Array.isArray(p.map.sources) ||
+                        p.map.sources.some((v) => typeof v !== 'string') ||
+                        typeof p.map.mappings !== 'string'))
+        )
     )
         throw new WorkspaceError('Invalid compiler result', 422);
     const programs = config.entries.map((entry, i) => ({
         ...entry,
         parameters: fields[i],
         storage: entry.kind === 'backend' || entry.kind === 'task' ? 1 : undefined,
-        code: output[i]
+        code: output[i].code,
+        map: output[i].map
     }));
     return { sdk: config.sdk, programs, schedules: config.schedules };
 }

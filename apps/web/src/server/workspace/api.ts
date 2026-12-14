@@ -85,7 +85,9 @@ export async function workspaceRequest(
         if (branch && !(await repo.head()).version)
             return json({ error: 'Unknown source branch' }, 404);
         if (method === 'GET' && path === 'runtime')
-            return json(await diagnostics(collections.workspace.runs, id));
+            return json(
+                await diagnostics(collections.workspace.runs, id, collections.workspace.journal)
+            );
         if (path === 'feeds/bitcoin') {
             const admin = actor.role === 'admin' && !auth.user?.impersonatedBy;
             const key = feedKey(id);
@@ -189,6 +191,15 @@ export async function workspaceRequest(
             if (path === 'token' && method === 'DELETE') {
                 await tokens.deleteMany({ email: actor.email, project: id });
                 return json({ revoked: true });
+            }
+            if (path === 'debug' && method === 'POST') {
+                const { debugInvocation } = await import('./debug');
+                return json(
+                    await debugInvocation(
+                        repo,
+                        JSON.parse((await limitedBody(request, 128000)).toString())
+                    )
+                );
             }
             const raw = (await limitedBody(request)).toString();
             if (
