@@ -1,16 +1,31 @@
 import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import { chromium } from 'playwright';
-const sdk = resolve(import.meta.dir, '../../../packages/sdk');
+const source = resolve(import.meta.dir, '../../../packages/sdk');
+const temp = await mkdtemp(resolve(tmpdir(), 'vizzy-sdk-test-'));
+const sdk = resolve(temp, 'node_modules/@vizzy/sdk');
 const browser = await chromium.launch();
 try {
+    execFileSync(process.execPath, ['pm', 'pack', '--filename', resolve(temp, 'sdk.tgz')], {
+        cwd: source
+    });
+    await writeFile(
+        resolve(temp, 'package.json'),
+        JSON.stringify({ private: true, dependencies: { '@vizzy/sdk': 'file:./sdk.tgz' } })
+    );
+    execFileSync(process.execPath, ['install', '--ignore-scripts'], { cwd: temp });
     for (const simulate of [false, true]) {
         const child = Bun.spawn(
             [
                 process.execPath,
                 'playground.ts',
-                simulate ? 'pulse/project/screen.tsx' : 'example/project/screen.tsx',
+                simulate
+                    ? resolve(import.meta.dir, '../tests/fixtures/pulse/project/screen.tsx')
+                    : 'example/project/screen.tsx',
                 ...(simulate ? ['--simulate'] : [])
             ],
             { cwd: sdk, stdout: 'pipe', stderr: 'inherit' }
@@ -48,4 +63,5 @@ try {
     }
 } finally {
     await browser.close();
+    await rm(temp, { recursive: true, force: true });
 }

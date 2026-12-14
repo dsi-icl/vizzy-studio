@@ -1,0 +1,93 @@
+/// <reference types="node" />
+import { strict as assert } from 'node:assert';
+import { randomUUID } from 'node:crypto';
+
+import { MongoClient } from 'mongodb';
+
+import { feedBroker } from '../src/server/workspace/feed';
+import { type Run } from '../src/server/workspace/runs';
+
+const uri = process.env.VIZZY_TEST_MONGO;
+if (!uri) throw Error('Set VIZZY_TEST_MONGO to a disposable replica set');
+const client = await MongoClient.connect(uri);
+const fixture = client.db('vizzy_feed_test_' + randomUUID().replaceAll('-', ''));
+const runs = fixture.collection<Run>('workspaceRuns');
+let enabled = false;
+const open = () => {
+    const socket = {
+        readyState: 1,
+        close() {
+            Object.assign(socket, { readyState: 3 });
+        },
+        send(text: string) {
+            assert.equal(text, 'start');
+        }
+    } as unknown as WebSocket;
+    sockets.push(socket);
+    return socket;
+};
+const sockets: WebSocket[] = [];
+
+const bindings = [
+    { name: 'ticker', url: 'wss://example.invalid', subscribe: 'start', digest: 'fixture' }
+];
+const brokers = [0, 1].map(() => feedBroker(runs, async () => (enabled ? bindings : []), open));
+const [a, b] = brokers;
+const send = (s: WebSocket, data: string) => s.onmessage?.(new MessageEvent('message', { data }));
+try {
+    assert.deepEqual(await a.sample('one'), {});
+    assert.equal(sockets.length, 0);
+    enabled = true;
+    await a.sample('one');
+    await b.sample('one');
+    assert.equal(sockets.length, 1);
+    const first = sockets[0];
+    first.onopen?.(new Event('open'));
+    send(first, '{');
+    send(first, JSON.stringify('a'.repeat(17000)));
+    assert.equal((await a.sample('one')).ticker?.messages.length, 0);
+    send(first, '{"value":3}');
+    send(first, '[1,2]');
+    const saved = (await a.sample('one')).ticker!;
+    assert.deepEqual(
+        saved.messages.map((m) => m.data),
+        [[1, 2], { value: 3 }]
+    );
+    assert.deepEqual((await b.sample('one')).ticker, saved);
+    await b.sample('two');
+    assert.equal(sockets.length, 2);
+    send(first, '42');
+    await runs.updateOne({ _id: 'input:one:ticker:fixture' }, { $set: { until: new Date(0) } });
+    assert.deepEqual((await b.sample('one')).ticker, saved);
+    send(first, '77');
+    await a.sample('one');
+    assert.equal(first.readyState, 3);
+    assert.deepEqual((await b.sample('one')).ticker, saved);
+    for (let i = 0; i < 80; i++) send(sockets[2], String(i));
+    assert.equal((await b.sample('one')).ticker?.messages.length, 64);
+    for (let i = 0; i < 4; i++) send(sockets[2], JSON.stringify('x'.repeat(12000)));
+    assert.equal((await b.sample('one')).ticker?.messages.length, 2);
+    bindings.push({ ...bindings[0], name: 'other', digest: 'another' });
+    await b.sample('one');
+    assert.equal(sockets.length, 4);
+    send(sockets[3], '{"reading":8}');
+    const together = await b.sample('one');
+    assert.deepEqual(together.other?.messages[0].data, { reading: 8 });
+    assert.equal(together.ticker?.messages.length, 2);
+    bindings.pop();
+    await b.sample('one');
+    assert.equal(sockets[3].readyState, 3);
+    assert.equal(sockets[2].readyState, 1);
+    enabled = false;
+    assert.deepEqual(await b.sample('one'), {});
+    assert.equal(sockets[2].readyState, 3);
+    b.prune(new Set());
+    assert.equal(sockets[1].readyState, 3);
+    console.log(
+        'PASS named inputs, bounds, competing owners, recovery, stale callbacks, revocation and independent projects'
+    );
+} finally {
+    brokers.forEach((b) => b.stop());
+    await fixture.dropDatabase();
+    await client.close();
+}

@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import type { Settings } from '~/lib/workspace';
 import { workspace } from '~/lib/workspaceClient';
 
+type Inputs = { admin: boolean; inputs: Array<{ name: string; enabled: boolean }> };
 type RecordVersion = { version: number; value: Settings };
 export function WorkspaceSchedules({
     project,
@@ -16,7 +17,7 @@ export function WorkspaceSchedules({
     changed: () => void;
 }) {
     const [data, setData] = useState<RecordVersion>();
-    const [feed, setFeed] = useState<{ admin: boolean; enabled: boolean }>();
+    const [feed, setFeed] = useState<Inputs>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     async function toggle() {
@@ -27,10 +28,9 @@ export function WorkspaceSchedules({
         }
         setBusy(true);
         try {
-            setFeed(
-                await workspace<{ admin: boolean; enabled: boolean }>(project, 'feeds/bitcoin')
-            );
             setData(await workspace<RecordVersion>(project, 'settings'));
+            setFeed(undefined);
+            setFeed(await workspace<Inputs>(project, 'inputs').catch(() => undefined));
         } catch (e) {
             toast.error((e as Error).message);
         } finally {
@@ -64,39 +64,40 @@ export function WorkspaceSchedules({
             <Button variant="outline" disabled={busy} aria-expanded={!!data} onClick={toggle}>
                 Tasks and feeds
             </Button>
-            {data && feed && (
-                <div className="rounded border p-3 text-sm">
-                    <label className="flex items-center gap-2">
-                        <input
-                            type="checkbox"
-                            checked={feed.enabled}
-                            disabled={!feed.admin || busy}
-                            onChange={async (e) => {
-                                setBusy(true);
-                                try {
-                                    setFeed(
-                                        await workspace<{ admin: boolean; enabled: boolean }>(
-                                            project,
-                                            'feeds/bitcoin',
-                                            'PUT',
-                                            { enabled: e.currentTarget.checked }
-                                        )
-                                    );
-                                } catch (e) {
-                                    toast.error((e as Error).message);
-                                } finally {
-                                    setBusy(false);
-                                }
-                            }}
-                        />
-                        Bitcoin transactions from Blockchain.com
-                    </label>
-                    <p className="mt-1 text-muted-foreground">
-                        An administrator can enable this read-only feed for active project backends.
-                        Changes apply on the next tick.
-                    </p>
-                </div>
-            )}
+            {data &&
+                feed?.inputs.map((input) => (
+                    <div key={input.name}>
+                        <div className="rounded border p-3 text-sm">
+                            <label className="flex items-center gap-2">
+                                <input
+                                    type="checkbox"
+                                    checked={input.enabled}
+                                    disabled={!feed.admin || busy}
+                                    onChange={async (e) => {
+                                        setBusy(true);
+                                        try {
+                                            setFeed(
+                                                await workspace<Inputs>(project, 'inputs', 'PUT', {
+                                                    name: input.name,
+                                                    enabled: e.currentTarget.checked
+                                                })
+                                            );
+                                        } catch (e) {
+                                            toast.error((e as Error).message);
+                                        } finally {
+                                            setBusy(false);
+                                        }
+                                    }}
+                                />
+                                Project input · {input.name}
+                            </label>
+                            <p className="mt-1 text-muted-foreground">
+                                An administrator can enable this read-only feed for active project
+                                backends. Changes apply on the next tick.
+                            </p>
+                        </div>
+                    </div>
+                ))}
             {data && (
                 <form
                     className="space-y-3 rounded border p-4"

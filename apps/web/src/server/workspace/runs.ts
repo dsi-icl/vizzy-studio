@@ -4,7 +4,7 @@ import type { ClientSession, Collection } from 'mongodb';
 
 import { failure } from './budget';
 import type { Bundle } from './build';
-import type { BitcoinSnapshot } from './feed';
+import type { FeedSamples } from './feed';
 import { hasRuntimeCapacity, isolate } from './isolate';
 import { openStorage, StoreConflict, type StorageDB } from './persistence';
 import type { Repository } from './store';
@@ -108,7 +108,7 @@ export async function claim(
                                         claimed: '$$NOW',
                                         continued,
                                         ...(project ? { project: { $literal: project } } : {}),
-                                        ...(id.includes(':backend:') || id.startsWith('bitcoin:')
+                                        ...(id.includes(':backend:') || id.startsWith('input:')
                                             ? {
                                                   recoveries: {
                                                       $add: [
@@ -220,7 +220,7 @@ export function scheduler(
         kind: 'task' | 'backend',
         key: string,
         slide?: string,
-        bitcoin?: BitcoinSnapshot,
+        samples?: FeedSamples,
         navigation: import('~/lib/slideNavigation').SlideEvent[] = []
     ) {
         const id = release._id + ':' + kind + ':' + key;
@@ -303,7 +303,7 @@ export function scheduler(
                     type: session.attempt === run.attempt ? 'start' : 'tick',
                     commands: commands.map((value) => JSON.parse(value)),
                     wall: key,
-                    feeds: bitcoin ? { bitcoin } : {},
+                    feeds: samples ?? {},
                     slide
                 });
                 // Retain ownership across ticks. Other gateways can take over after expiry.

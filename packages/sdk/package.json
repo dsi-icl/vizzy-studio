@@ -13,7 +13,6 @@
         "frame.html",
         "testing.js",
         "testing.d.ts",
-        "pulse",
         "example"
     ],
     "type": "module",

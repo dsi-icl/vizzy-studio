@@ -37,8 +37,10 @@ export namespace h {
 export function call<T = unknown>(name: string, input?: unknown): Promise<T>;
 export function publicState<T = unknown>(): Promise<T | null>;
 export function dispatch(input: unknown): Promise<{ queued: true }>;
-export type BitcoinTransaction = { hash: string; time: number; outputs: number; satoshis: number };
-export type BitcoinSnapshot = { transactions: BitcoinTransaction[]; updated: number };
+export type InputSnapshot = {
+    messages: ReadonlyArray<{ sequence: number; data: unknown }>;
+    updated: number;
+};
 export interface StoredCollection<T> {
     get(key: string): { value: T; version: string } | null;
     /** Stage one change against the invocation snapshot. Use null to insert. */
@@ -60,5 +62,5 @@ export interface BackendEvent {
     slide?: string;
     transitions: SlideEvent[];
     commands: Array<{ entry: string; input: unknown }>;
-    feeds: { bitcoin?: BitcoinSnapshot };
+    feeds: Readonly<Record<string, InputSnapshot | undefined>>;
 }

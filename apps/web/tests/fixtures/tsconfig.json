@@ -1,0 +1,1 @@
+{ "extends": "../../../../packages/sdk/tsconfig.json", "include": ["pulse", "telemetry.ts"] }

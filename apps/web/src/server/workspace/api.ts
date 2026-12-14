@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 
-import { getConfigValue, setConfigValue } from '@repo/db/config';
 import type { AuthContext } from '@repo/db/documents';
 import * as Y from 'yjs';
 
@@ -13,8 +12,8 @@ import { actorFromAuthContext, canEditProject, canPublishProject } from '~/serve
 import { buildRevision } from './build';
 import { diagnostics } from './diagnostics';
 import { document, editFile, merge } from './drafts';
-import { feedKey } from './feed';
 import { createSourceBranch, commitFiles, gitHttp, history, limitedBody } from './git';
+import { inputSettings } from './inputs';
 import { parameters } from './parameters';
 import { program, pin } from './program';
 import { freeze, review } from './review';
@@ -105,18 +104,24 @@ export async function workspaceRequest(
             return json(
                 await diagnostics(collections.workspace.runs, id, collections.workspace.journal)
             );
-        if (path === 'feeds/bitcoin') {
+        if (path === 'inputs') {
             const admin = actor.role === 'admin' && !auth.user?.impersonatedBy;
-            const key = feedKey(id);
+            let change;
             if (method === 'PUT') {
                 if (!admin) return json({ error: 'Administrator access required' }, 403);
-                const { enabled } = z
-                    .object({ enabled: z.boolean() })
+                const { name, enabled } = z
+                    .object({ name: z.string(), enabled: z.boolean() })
                     .strict()
                     .parse(JSON.parse((await limitedBody(request, 256)).toString()));
-                await setConfigValue({ key, value: enabled, updatedBy: actor.email });
+                change = { name, enabled, email: actor.email };
             } else if (method !== 'GET') return json({ error: 'Method not allowed' }, 405);
-            return json({ admin, enabled: (await getConfigValue(key)) === true });
+            return json({
+                admin,
+                inputs: (await inputSettings(id, change)).map(({ name, enabled }) => ({
+                    name,
+                    enabled
+                }))
+            });
         }
         const base = await openWorkspace(repo);
         const file = path.startsWith('files/') ? path.slice(6) : '';
@@ -268,10 +273,7 @@ export async function workspaceRequest(
                 const created = await createSourceBranch(repo, base, name);
                 return json({ key: created._id.slice(25), name });
             }
-            if (path === 'starters/bitcoin' && method === 'POST') {
-                const { addBitcoin } = await import('./starter');
-                return json(summary(await addBitcoin(repo, base)));
-            }
+
             if (path === 'review' && method === 'POST' && body.stageCommit)
                 return json(await review(repo, base, body.stageCommit));
             if (

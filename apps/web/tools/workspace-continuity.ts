@@ -47,7 +47,9 @@ const repo = repository(
 function broker(port: number) {
     return feedBroker(
         runs,
-        async () => true,
+        async () => [
+            { name: 'ticker', url: 'wss://example.invalid', subscribe: 'start', digest: 'fixture' }
+        ],
         () => new WebSocket('ws://127.0.0.1:' + port)
     );
 }
@@ -56,7 +58,7 @@ if (childMode) {
     const release = JSON.parse(process.argv[6]);
     for (;;) {
         const sample = await owner.sample(project);
-        if (sample?.transactions.length)
+        if (sample?.ticker?.messages.length)
             await one.step(repo, release, 'backend', 'simulated', undefined, sample);
         await Bun.sleep(500);
     }
@@ -108,7 +110,7 @@ try {
     console.log('PASS isolation, version checks, stale owner rejection and transaction rollback');
     if (await executionAvailable()) {
         const source = await readFile(
-            new URL('../../../packages/sdk/example/server/index.ts', import.meta.url),
+            new URL('../tests/fixtures/telemetry.ts', import.meta.url),
             'utf8'
         );
         const bundle = await compile(
@@ -117,7 +119,7 @@ try {
                 [
                     'tasks/Report.ts',
                     `export default ({store})=>{
-                const count=store.collection('bitcoin').get('summary').value.updates;
+                const count=store.collection('samples').get('summary').value.updates;
                 store.collection('reports').set('result',count,null);
                 return {count};
             }`
@@ -138,8 +140,7 @@ try {
             created: new Date()
         };
         const feed = (hash: string) => ({
-            transactions: [{ hash: hash.repeat(64), time: 1, outputs: 1, satoshis: 1 }],
-            updated: 1
+            ticker: { messages: [{ sequence: 1, data: hash.repeat(64) }], updated: 1 }
         });
         const step = (gateway: typeof one, wall: string, hash: string, version = release) =>
             gateway.step(repo, version, 'backend', wall, undefined, feed(hash));
@@ -182,7 +183,7 @@ try {
         assert.equal((await runs.findOne({ _id: 'release:task:Report' }))?.state, '{"count":2}');
         assert.equal((await snapshot()).records.find((r) => r.name === 'reports')?.value, 2);
         console.log(
-            'PASS isolated Bitcoin example on two walls, owner takeover, release change and scheduled report'
+            'PASS isolated telemetry fixture on two walls, owner takeover, release change and scheduled report'
         );
         const files = new Map<string, string>();
         for (const path of [
@@ -194,10 +195,7 @@ try {
         ]) {
             files.set(
                 path,
-                await readFile(
-                    new URL('../../../packages/sdk/pulse/' + path, import.meta.url),
-                    'utf8'
-                )
+                await readFile(new URL('../tests/fixtures/pulse/' + path, import.meta.url), 'utf8')
             );
         }
         files.set(
@@ -317,16 +315,7 @@ try {
                         connections++;
                     },
                     message(socket) {
-                        socket.send(
-                            JSON.stringify({
-                                op: 'utx',
-                                x: {
-                                    hash: (connections === 1 ? 'c' : 'd').repeat(64),
-                                    time: 1,
-                                    out: [{ value: 7 }]
-                                }
-                            })
-                        );
+                        socket.send(JSON.stringify((connections === 1 ? 'c' : 'd').repeat(64)));
                     }
                 }
             });
@@ -354,7 +343,7 @@ try {
                     );
                     await Bun.sleep(250);
                 }
-                assert.equal((await peer.sample(project))?.transactions.length, 1);
+                assert.equal((await peer.sample(project))?.ticker?.messages.length, 1);
                 assert.equal(connections, 1);
                 child.kill('SIGKILL');
                 await child.exited;
@@ -365,7 +354,7 @@ try {
                         'Timed out waiting for a new feed owner'
                     );
                     const sample = await peer.sample(project);
-                    if (sample?.transactions.length === 2) {
+                    if (sample?.ticker?.messages.length === 2) {
                         await two.step(repo, release, 'backend', 'simulated', undefined, sample);
                         break;
                     }
@@ -393,7 +382,9 @@ try {
                 upstream.stop(true);
             }
         }
-    } else console.log('SKIP Linux-only isolated build and takeover');
+    } else if (process.env.TEST_WORKSPACE_RUNNER === '1')
+        throw Error('Required Linux execution unavailable');
+    else console.log('SKIP Linux-only isolated build and takeover');
 } finally {
     one.prune(new Set());
     two.prune(new Set());
