@@ -279,9 +279,14 @@ async function handleRequest(
             );
         }
         if (method === 'GET' && path === 'runtime')
-            return json(
-                await diagnostics(collections.workspace.runs, id, collections.workspace.journal)
-            );
+            return json({
+                ...(await diagnostics(
+                    collections.workspace.runs,
+                    id,
+                    collections.workspace.journal
+                )),
+                media: await dbCol.assets.mediaIndexStatus(id)
+            });
         const mutate = <T>(
             details: Record<string, string | boolean>,
             write: (session: ClientSession) => Promise<T>

@@ -24,7 +24,9 @@ function encode(bytes: Uint8Array) {
     return btoa(str);
 }
 
-type RuntimeReport = Awaited<ReturnType<typeof diagnostics>>;
+type RuntimeReport = Awaited<ReturnType<typeof diagnostics>> & {
+    media?: { processing: number; queued: number; indexing: number; retry: number; failed: number };
+};
 function RuntimePanel({ id }: { id: string }) {
     const { data, error, refetch } = useQuery({
         queryKey: ['workspace-runtime', id],
@@ -70,6 +72,16 @@ function RuntimePanel({ id }: { id: string }) {
                           </div>
                       ))}
             </div>
+            {data.media && (
+                <section aria-label="Media processing">
+                    <h3 className="font-medium">Unindexed project uploads</h3>
+                    <p>
+                        {data.media.processing} processing · {data.media.queued} queued ·{' '}
+                        {data.media.indexing} indexing · {data.media.retry} waiting to retry ·{' '}
+                        {data.media.failed} failed tiling
+                    </p>
+                </section>
+            )}
             <h3 className="font-medium">Leases</h3>
             {!recent.length ? (
                 <p>No leases recorded yet.</p>
@@ -148,6 +160,13 @@ function RuntimePanel({ id }: { id: string }) {
                                             : r.id.includes(':task:')
                                               ? 'Next due ' + time(r.due)
                                               : 'Inactive'}
+                                    {r.active && (
+                                        <div>
+                                            {r.workerNode ?? 'Unnamed worker'} · expires{' '}
+                                            {time(r.expires)}
+                                        </div>
+                                    )}
+                                    {r.pending > 0 && <div>{r.pending} pending commands</div>}
                                 </td>
                                 <td>
                                     {time(r.updated)}{' '}

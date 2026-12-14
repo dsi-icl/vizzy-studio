@@ -351,7 +351,8 @@ try {
                 !timeout.active &&
                 timeout.due &&
                 timeout.updated &&
-                timeout.due - timeout.updated === 30000
+                timeout.due - timeout.updated === 30000,
+            JSON.stringify(timeout)
         );
         console.log(
             'PASS timed out task fenced, failure classified and retry scheduled',
@@ -403,7 +404,32 @@ try {
                     );
                     await Bun.sleep(250);
                 }
-                assert.equal((await peer.sample(project))?.ticker?.messages.length, 1);
+                const shared = await peer.sample(project);
+                assert.equal(shared?.ticker?.messages.length, 1);
+                const companion = 'release:backend:companion';
+                await two.step(repo, release, 'backend', 'companion', undefined, shared);
+                await runs.updateOne(
+                    { _id: companion },
+                    {
+                        $push: {
+                            commands: JSON.stringify({
+                                entry: 'controller/Project',
+                                input: 'value'
+                            })
+                        }
+                    }
+                );
+                assert.equal(
+                    (await diagnostics(runs, project)).recent.find((r) => r.id === companion)
+                        ?.pending,
+                    1
+                );
+                await two.step(repo, release, 'backend', 'companion', undefined, shared);
+                assert.equal((await publicSnapshot(runs, 'release', 'companion'))?.metric, 'value');
+                assert.equal(
+                    (await publicSnapshot(runs, 'release', 'simulated'))?.metric,
+                    'outputs'
+                );
                 assert.equal(connections, 1);
                 child.kill('SIGKILL');
                 await child.exited;
@@ -414,6 +440,8 @@ try {
                         'Timed out waiting for a new feed owner'
                     );
                     const sample = await peer.sample(project);
+                    if (sample?.ticker?.messages.length)
+                        await two.step(repo, release, 'backend', 'companion', undefined, sample);
                     if (sample?.ticker?.messages.length === 2) {
                         await two.step(repo, release, 'backend', 'simulated', undefined, sample);
                         break;
@@ -421,6 +449,13 @@ try {
                     await Bun.sleep(500);
                 }
                 assert.equal(connections, 2);
+                const other = await publicSnapshot(runs, 'release', 'companion');
+                assert.equal(other?.metric, 'value');
+                assert.equal(other?.updates, 4);
+                assert.equal(
+                    (await publicSnapshot(runs, 'release', 'simulated'))?.metric,
+                    'outputs'
+                );
                 const report = await diagnostics(runs, project);
                 const recovered = report.recent.find((r) => r.id === 'release:backend:simulated')!;
                 assert.equal(recovered.recoveries, 1);

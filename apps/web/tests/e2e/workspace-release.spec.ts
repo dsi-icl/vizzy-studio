@@ -121,7 +121,10 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         );
         await writeFile(
             join(root, 'server', 'index.ts'),
-            'export default (prev)=>({public:{count:(prev.public?.count??0)+1}})'
+            `export default (prev,event)=>({public:{
+                count:(prev.public?.count??0)+1,
+                clicks:(prev.public?.clicks??0)+event.commands.filter(c=>c.entry==='controller/Project'&&c.input==='click').length
+            }})`
         );
         await writeFile(join(root, 'tasks', 'Probe.ts'), 'export default ()=>42');
         await writeFile(join(root, 'tasks', 'Bound.ts'), 'export default (job,n=0)=>(n??0)+1');
@@ -281,13 +284,43 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                 { timeout: 20000 }
             )
             .toBe('42');
+        // A request retried on one wall must not suppress the same key on another.
+        const invoke = async (wall: string, name: string, input?: unknown) =>
+            (
+                await post(
+                    'call?entry=controller/Project&commit=' + live.published + '&wall=' + wall,
+                    { name, input }
+                )
+            ).result;
+        for (const [index, wall] of wallNames.entries()) {
+            for (let repeat = 0; repeat < 2; repeat++)
+                await invoke(wall, '#dispatchOnce', { key: 'local-action', value: 'click' });
+            await expect
+                .poll(async () => (await invoke(wall, '#public')).clicks, { timeout: 15000 })
+                .toBe(1);
+            if (index === 0) expect((await invoke(wallNames[1], '#public')).clicks).toBe(0);
+        }
         const task = live.published + ':task:Probe';
         const activity = async () =>
             (await (await page.request.get(base + 'runtime')).json()).recent.find(
                 (row: { id: string }) => row.id === task
             );
         const receipt = await activity();
-        expect(receipt.progress).toBe(100);
+        expect(receipt).toMatchObject({
+            progress: 100,
+            pending: 0,
+            active: false,
+            expires: expect.any(Number)
+        });
+        expect(receipt).not.toHaveProperty('commands');
+        const report = await (await page.request.get(base + 'runtime')).json();
+        expect(report.media).toEqual({
+            processing: 0,
+            queued: 0,
+            indexing: 0,
+            retry: 0,
+            failed: 0
+        });
         const cancel = { run: task, controlVersion: receipt.controlVersion, action: 'cancel' };
         await post('runtime/tasks', cancel);
         await post('runtime/tasks', cancel);
@@ -399,6 +432,20 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                     .findOne({ _id: former })
             )?.due.getTime()
         ).toBe(0);
+        await walls.deleteOne({ _id: wallIds[0] });
+        const rejected = await page.request.post(
+            base +
+                'call?entry=controller/Project&commit=' +
+                live.published +
+                '&wall=' +
+                wallNames[0],
+            { headers, data: { name: '#public' } }
+        );
+        expect(rejected.status()).toBe(403);
+        await invoke(wallNames[1], '#dispatchOnce', { key: 'after-stop', value: 'click' });
+        await expect
+            .poll(async () => (await invoke(wallNames[1], '#public')).clicks, { timeout: 15000 })
+            .toBe(2);
         expect((await tree()).commit).toBe(second.commit);
         expect((await (await page.request.get(main + 'tree')).json()).commit).toBe(starting.commit);
     } finally {
