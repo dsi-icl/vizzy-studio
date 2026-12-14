@@ -2,6 +2,8 @@
 
 Open **Clone repository** in Studio and copy the command. The [first clone](../../docs/WORKSPACE_STAGING.md#first-clone) of an untouched project creates a Vite workspace with this SDK and a Welcome element. Run `bun install` and `bun run dev` in the clone. To import an existing application instead, push it before any clone, fetch or `git ls-remote`.
 
+A Vizzy-generated workspace points to the versioned SDK archive on the installation that created it. Keep that host running during installation. Bun 1.4.4 and Node 26 are the tested toolchain. A registry release is unnecessary for a first clone. For contributors running the full server see [local setup](../../docs/DEVELOPMENT.md).
+
 ## Workspace layout
 
 Paths are relative to the root of the Git branch pushed to Vizzy. Studio discovers entry points by filename. Configure schedules in Studio. No `vizzy.json` is needed.
@@ -26,7 +28,7 @@ Use only the entries you need. Named entries start with a letter and may contain
 
 ### Existing Vite application
 
-Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.5.0.tgz` from the Vite project. Keep host tooling outside the branch pushed to Vizzy. Add the plugin to the existing Vite configuration.
+Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.5.0.tgz` from the Vite project. The generated project keeps its Vite setup at the branch root. Keep host-only dependencies out of programmable entry points. Add the plugin to the existing Vite configuration.
 
 ```ts
 import { defineConfig } from 'vite';

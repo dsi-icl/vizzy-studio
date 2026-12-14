@@ -1,5 +1,7 @@
 # Programmable presentations in staging
 
+For local onboarding start with [the development guide](DEVELOPMENT.md). The [media guide](WORKSPACE_MEDIA.md) covers version binding and tile access.
+
 See the [integration record](INTEGRATION_STATUS.md) for scope and acceptance, [mixed slides](MIXED_SLIDES.md) for the design and [Phase 15](PHASE_15.md) for element settings and release restoration.
 
 This implementation gives each project an implicit workspace. The project repository upgrades version 2 to 3 on read. The project ID identifies its workspace. No source, runtime or Git repository is created by migration. The first edit creates a draft. Legacy slides and existing custom render and controller settings remain usable.
@@ -304,9 +306,17 @@ Use a non-root Vizzy service account with a functioning systemd user manager, de
 - Route builds, release pinning and function calls to eligible gateways. These HTTP operations execute locally. Ineligible gateways return 503 and can still serve source editing and already compiled browser code. They skip backend and task claims. There is no unsandboxed execution fallback.
 - The compiler and guests get a fresh network namespace, a private PID namespace with read-only procfs, the Bun executable, the dynamic loader, selected shared libraries, null and random devices, and an 8 MiB temporary filesystem. No project directory, service credentials or host network access is provided. Source and results travel over bounded pipes. Persist state through checkpoints.
 - Each child runs in its own systemd scope with 256 MiB memory, zero swap, 48 tasks and one CPU equivalent. The launcher checks controllers before starting the sandbox. Resource limits are per guest. Reserve capacity on the host for Vizzy. Bubblewrap shares the Linux kernel. Review the deployment boundary and kernel hardening before accepting untrusted tenants. Approved input subscriptions run outside the guest.
-- These restrictions apply to server-side execution. Browser programs still use the separate iframe sandbox and content security policy. Mixed slide metadata remains a separate design decision.
+- These restrictions apply to server-side execution. Browser programs still use the separate iframe sandbox and content security policy. See [mixed slides](MIXED_SLIDES.md) for editor ordering and programmable backgrounds.
+
+## Runtime activity
+
+In Project → Code, open Runtime activity. The latest 50 leases show active ownership using the configured `VIZZY_NODE_ID`, expiry, queued command count, checkpoint duration, resumes and last failure. Supply distinct node labels to distinguish gateways. A missing label appears as an unnamed worker. A released task can still show its most recent checkpoint. The report omits private state, command contents and lease tokens.
+
+The unindexed upload counts distinguish processing, waiting for a worker, active indexing, retry backoff and failed deep-zoom processing. These counts cover the project's eligible library uploads across branches. Inspect worker logs by upload ID for persistent retries. Runtime activity is a recent snapshot. It does not measure historical CPU, storage or end-to-end viewport latency.
 
 ## Repeatable checks
+
+With a freshly built server, set `TEST_WORKSPACE_ONBOARDING=1` for the HTTP fixture to install the exact SDK served to an empty first clone, launch its Vite project and verify the project title and organisation at both `/` and `/wall` in Chromium. This requires access to the Vite package registry. The separate SDK playground check exercises the two controllers and simulated backend.
 
 Use a disposable MongoDB replica set in `VIZZY_TEST_MONGO`. Build the Bun gateway first. Set `CHROMIUM_PATH` to run browser checks. On a host without sandbox support the tests verify refusal. Run them on an eligible Linux gateway to exercise actual compilation and execution. The HTTP fixture uses port 29339 and test-only Better Auth helpers. The [SeaweedFS test](SHARED_STORAGE.md#repeatable-test) repeats the Git and takeover checks against shared storage.
 
@@ -335,6 +345,6 @@ Start the original from a clean revision of its own repository. Capture its scre
 
 ### Recovery evidence and boundaries
 
-Run `apps/web/tools/workspace-smoke.ts` on Linux and the SeaweedFS fixture described in [Shared storage](SHARED_STORAGE.md). The restore check saves one immutable head, its Git pack and referenced source objects, advances the original branch, then reads the earlier commit and history from separate MongoDB collections without access to the original object store. It does not back up release bundles, configuration, media, branch sets, credentials, presentation history or runtime partitions together.
+Run `apps/web/tools/workspace-smoke.ts` on Linux and the SeaweedFS fixture described in [Shared storage](SHARED_STORAGE.md). The restore check saves one immutable head, its Git pack and referenced source objects, advances the original branch, then reads the earlier commit and history from separate MongoDB collections without access to the original object store. For paired MongoDB and object storage checks, also run the [offline archive fixture](SHARED_STORAGE.md#restoring-a-programmable-project-in-a-disposable-fixture). Neither test verifies full installation playback after restore.
 
 For a rolling change, run the previous and candidate gateway against the same disposable replica set, push to the previous gateway and publish on the candidate. Stop the previous process and verify the candidate can still read the source and eventually review the same SHA. Record the duration of blocked reviews separately from read availability. For execution ownership run the Linux continuity check with `--crash`. A local process loss, a browser going offline and an election on one machine cannot establish network partition tolerance, multi-host throughput or synchronized physical display timing.
