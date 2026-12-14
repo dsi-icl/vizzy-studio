@@ -136,6 +136,10 @@ export class GalleryEngine {
         this.galleryStateCallbacks.clear();
     }
 
+    public waitUntilReady(timeoutMs: number) {
+        return this.bus.waitUntilReady(timeoutMs);
+    }
+
     public sendJSON = (data: GSMessage) => {
         this.bus.sendJSON(data);
     };
