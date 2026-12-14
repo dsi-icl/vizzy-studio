@@ -53,7 +53,7 @@ import {
     wallLayoutTemplatesQueryOptions
 } from '~/server/projects.queries';
 
-type Commit = PublicDoc<CommitDocument>;
+type Commit = PublicDoc<CommitDocument> & { pinnedBuild?: string };
 
 function topoSort(commits: Commit[], headCommitId: string | null): Commit[] {
     if (commits.length === 0) return [];
@@ -381,7 +381,14 @@ function StageDetail({
     });
     const publishMutation = useMutation({
         mutationFn: (commitId: string | null) =>
-            $publishCommit({ data: { projectId, stageId: stage.id, commitId } }),
+            $publishCommit({
+                data: {
+                    projectId,
+                    stageId: stage.id,
+                    commitId,
+                    expectedPublished: stage.publishedCommitId ?? null
+                }
+            }),
         onSuccess: (published) => {
             invalidate();
             toast.success(published ? 'Stage published' : 'Stage unpublished');
@@ -545,6 +552,11 @@ function StageDetail({
                                     </TableCell>
                                     <TableCell className="font-medium">
                                         {commit.message}
+                                        {commit.pinnedBuild && (
+                                            <div className="font-mono text-xs text-muted-foreground">
+                                                Pinned · {commit.pinnedBuild}
+                                            </div>
+                                        )}
                                         {commit.workspaceBranch && (
                                             <a
                                                 className="block text-xs underline"
@@ -605,6 +617,7 @@ function StageDetail({
                                             )}
                                         {canPublish &&
                                             !isPublished &&
+                                            !commit.pinnedBuild &&
                                             !requiresPrograms(commit.content) && (
                                                 <Button
                                                     variant="ghost"
@@ -628,17 +641,21 @@ function StageDetail({
                                                     variant="outline"
                                                     size="xs"
                                                     onClick={() =>
+                                                        commit.pinnedBuild ||
                                                         requiresPrograms(commit.content)
                                                             ? setReview(commit.id)
                                                             : publishMutation.mutate(commit.id)
                                                     }
                                                 >
                                                     <GlobeIcon />{' '}
-                                                    {requiresPrograms(commit.content)
-                                                        ? 'Review and publish'
-                                                        : commit.isMutableHead
-                                                          ? 'Save and publish'
-                                                          : 'Publish'}
+                                                    {commit.pinnedBuild && stage.publishedCommitId
+                                                        ? 'Compare and restore'
+                                                        : commit.pinnedBuild ||
+                                                            requiresPrograms(commit.content)
+                                                          ? 'Review and publish'
+                                                          : commit.isMutableHead
+                                                            ? 'Save and publish'
+                                                            : 'Publish'}
                                                 </Button>
                                             ))}
                                     </TableCell>

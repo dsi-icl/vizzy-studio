@@ -24,7 +24,13 @@ type Plan = {
     mutable: boolean;
     source: string;
     artifact: string;
-    programs: ProgramInfo[];
+    programs: (ProgramInfo & { path?: string; dependencies?: string[]; uses: string[] })[];
+    published: string | null;
+    comparison?: {
+        artifact: string | null;
+        source: string | null;
+        changes: { action: string; label: string; from: string | null }[];
+    };
     schedules: Record<string, number>;
 };
 function ComposedPreview({
@@ -151,7 +157,11 @@ function ComposedPreview({
                                 }}
                             >
                                 {layer.type === 'web' && layer.url.startsWith('vizzy:') ? (
-                                    <WorkspaceFrame {...props} entry={layer.url.slice(6)} />
+                                    <WorkspaceFrame
+                                        {...props}
+                                        context={{ ...context, parameters: layer.programValues }}
+                                        entry={layer.url.slice(6)}
+                                    />
                                 ) : layer.type === 'image' ? (
                                     <img className="size-full" src={layer.url} alt="" />
                                 ) : layer.type === 'video' ? (
@@ -237,7 +247,7 @@ export function ReleaseReview({
         [error, setError] = useState('');
     const [saved, setSaved] = useState(''),
         [pinned, setPinned] = useState(false);
-    const [previous] = useState(stage.publishedCommitId ?? null);
+
     async function load() {
         setError('');
         setPlan(undefined);
@@ -329,7 +339,7 @@ export function ReleaseReview({
                     projectId: project,
                     stageId: stage.id,
                     commitId: id,
-                    expectedPublished: previous
+                    expectedPublished: plan.published
                 }
             });
             onClose();
@@ -354,6 +364,43 @@ export function ReleaseReview({
                 </DialogDescription>
                 {plan && (
                     <>
+                        {plan.comparison && (
+                            <section className="space-y-1 rounded-md border p-3 text-sm">
+                                <h3 className="font-medium">
+                                    Changes from published revision {plan.published?.slice(-8)}
+                                </h3>
+                                <p className="text-xs text-muted-foreground">
+                                    {plan.comparison.artifact
+                                        ? 'Source ' +
+                                          plan.comparison.source?.slice(0, 10) +
+                                          ' · Build ' +
+                                          plan.comparison.artifact.slice(0, 12)
+                                        : 'Canvas only'}
+                                </p>
+                                {plan.pinned && (
+                                    <p>
+                                        Restoring switches future launches and scheduled tasks to
+                                        this pinned build. Current walls, stored records and the
+                                        working copy stay as they are.
+                                    </p>
+                                )}
+                                {plan.comparison.changes.length ? (
+                                    <ul className="max-h-36 overflow-auto">
+                                        {plan.comparison.changes.map((change, i) => (
+                                            <li key={i}>
+                                                <strong>{change.action}</strong>{' '}
+                                                {change.from && change.from !== change.label
+                                                    ? change.from + ' → '
+                                                    : ''}
+                                                {change.label}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p>No slide, program or schedule changes detected.</p>
+                                )}
+                            </section>
+                        )}
                         <ComposedPreview
                             select={setActive}
                             plan={plan}
@@ -398,9 +445,35 @@ export function ReleaseReview({
                                 Source {plan.source.slice(0, 10)} · Build{' '}
                                 {plan.artifact.slice(0, 12)} · {pinned ? 'Pinned' : 'New release'}
                             </p>
-                            <p className="mt-2 break-words">
-                                {plan.programs.map((p) => p.kind + '/' + p.name).join(' · ')}
-                            </p>
+                            <h3 className="mt-3 font-medium">Programs and dependencies</h3>
+                            {plan.programs.map((p) => (
+                                <details key={p.kind + '/' + p.name} className="border-b py-1">
+                                    <summary className="cursor-pointer">
+                                        {p.kind}/{p.name} ·{' '}
+                                        {p.uses.length
+                                            ? p.uses.length + ' placements'
+                                            : p.kind === 'element' || p.kind === 'slide'
+                                              ? 'No placements'
+                                              : 'Project'}
+                                        {p.dependencies?.length
+                                            ? ' · ' + p.dependencies.length + ' imports'
+                                            : ''}
+                                    </summary>
+                                    <div className="pl-4 text-xs">
+                                        <code>{p.path}</code>
+                                        {p.uses.map((use, i) => (
+                                            <p key={i}>{use}</p>
+                                        ))}
+                                        <p>
+                                            {p.dependencies === undefined
+                                                ? 'Import details unavailable for this build'
+                                                : p.dependencies.length
+                                                  ? 'Imports ' + p.dependencies.join(', ')
+                                                  : 'No local imports'}
+                                        </p>
+                                    </div>
+                                </details>
+                            ))}
                             {Object.keys(plan.schedules).length > 0 && (
                                 <p className="mt-2 font-medium">
                                     Publishing enables{' '}
@@ -434,7 +507,11 @@ export function ReleaseReview({
                     )}
                     {plan && (
                         <Button disabled={!!step || !!token} onClick={publish}>
-                            {pinned ? 'Publish pinned revision' : 'Pin and publish'}
+                            {plan.pinned && plan.published
+                                ? 'Restore pinned release'
+                                : pinned
+                                  ? 'Publish pinned revision'
+                                  : 'Pin and publish'}
                         </Button>
                     )}
                 </div>
