@@ -1,8 +1,32 @@
 # Vizzy SDK
 
+## Workspace layout
+
+Paths are relative to the root of the Git branch pushed to Vizzy. Studio discovers entry points by filename. Configure schedules in Studio. No `vizzy.json` is needed.
+
+| Path                                        | Purpose                                           |
+| ------------------------------------------- | ------------------------------------------------- |
+| `project/screen.tsx`                        | Project application rendered on each wall screen  |
+| `project/controller.tsx`                    | Optional project controller UI                    |
+| `server/index.ts`                           | Project backend handling commands and feeds       |
+| `elements/Chart.tsx`                        | Reusable element for an editor slide              |
+| `slides/Map.tsx` or `slides/Map/screen.tsx` | Programmable slide named Map                      |
+| `slides/Map/controller.tsx`                 | Controller for the Map slide                      |
+| `server/functions/lookup.ts`                | Function invoked with `call('lookup', input)`     |
+| `tasks/refresh.ts`                          | Task scheduled in Studio                          |
+| `shared/`                                   | Shared modules imported by relative path          |
+| `assets/`                                   | UTF-8 data read with `asset()` or `assetChunks()` |
+| `vendor/`                                   | Prebundled browser libraries                      |
+
+Use only the entries you need. Named entries start with a letter and may contain ASCII letters, digits, underscores and hyphens. Studio also accepts `Name/index.ts` or `Name/index.tsx` in the named element, slide, function and task directories. Define each kind and name once. Use the flat function and task paths above for local simulation.
+
+## Local preview
+
+The SDK ships `vizzy-playground` as a standalone Bun CLI. It builds the entry with Bun and serves the wall layout and one optional controller in browser frames. There is no Vite plugin or second simultaneous controller preview. The controller UI itself belongs in the project.
+
 From the repository root run `bun packages/sdk/playground.ts packages/sdk/example/project/screen.tsx` with Bun 1.4.4. Open the printed loopback URL. Choose one screen, a 2×2, 3×2 or 3×3 wall. For a 16×4 wall, choose one tile at a time to avoid starting 64 frames. Edit the JSON for public state and function responses, then reload. Dispatches appear in the log. A sibling project/controller.tsx opens next to the screens and shares the simulated service. Saving a source file in project, shared, vendor, assets, elements, slides, server or tasks restarts the preview, including local backend state. This is a clean rebuild, so use manual Tick and commands to replay an interaction.
 
-Install a packed SDK with `bun add -d ./vizzy-sdk-0.2.0.tgz` in your application, then run `bunx vizzy-playground project/screen.tsx --simulate`. Keep dependencies and tooling outside your Vizzy source tree. Use relative source imports and @vizzy/sdk for deployable code. Local npm resolution alone cannot establish release compatibility. Use the Code tab Git URL as a separate remote, push the source branch, then check the linked stage and source hash in release review.
+Install a packed SDK with `bun add -d ./vizzy-sdk-0.2.1.tgz` in a separate tooling directory, then run `bunx vizzy-playground ../presentation/project/screen.tsx --simulate` for a sibling checkout named `presentation`. Keep dependencies and tooling outside your Vizzy source tree. Use relative source imports and @vizzy/sdk for deployable code. Local npm resolution alone cannot establish release compatibility. Use the Code tab Git URL as a separate remote, push the source branch, then check the linked stage and source hash in release review.
 
 Pass a trusted local TSX entry to preview your own code. The default preview uses a local Bun build and mock responses. The optional simulation below runs project logic inside a separate sandboxed browser frame. Use trusted code locally. Neither mode claims leases, connects to live inputs or enforces the Studio compiler’s import rules.
 
