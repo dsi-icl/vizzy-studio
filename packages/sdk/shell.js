@@ -366,7 +366,6 @@ async function rebuild() {
     reset = false;
     reflect(snapshot);
     const wall = el('wall');
-    for (const name of ['view', 'wall', 'controller']) el(name).replaceChildren();
     const single = standalone || columns * rows > 9;
     const n = single ? 1 : columns,
         m = single ? 1 : rows;
@@ -385,6 +384,8 @@ async function rebuild() {
     const program = (id) => read('program?entry=' + encodeURIComponent(id));
     const code = total ? await program(active) : null;
     const control = count ? await program(controller) : null;
+    // Keep the last painted view until both replacement programs are available.
+    for (const name of ['view', 'wall', 'controller']) el(name).replaceChildren();
     wall.style.aspectRatio = 16 * n + '/' + 9 * m;
     wall.style.gridTemplateColumns = 'repeat(' + n + ',minmax(0,1fr))';
     wall.style.gridTemplateRows = 'repeat(' + m + ',minmax(0,1fr))';

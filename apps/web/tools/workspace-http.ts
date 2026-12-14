@@ -273,6 +273,61 @@ try {
             return (await read('.git/refs/heads/main')).trim();
         })
     );
+    if (process.env.TEST_WORKSPACE_ONBOARDING === '1') {
+        const cwd = join(root, 'first');
+        // Install the actual SDK served by this gateway, with a fresh package cache.
+        const install = Bun.spawn([process.execPath, 'install', '--ignore-scripts'], {
+            cwd,
+            env: { ...process.env, BUN_INSTALL_CACHE_DIR: join(root, 'install-cache') },
+            stdout: 'inherit',
+            stderr: 'inherit'
+        });
+        assert.equal(await install.exited, 0);
+        const node = Bun.spawnSync(['node', '-p', 'process.execPath']).stdout.toString().trim();
+        const preview = Bun.spawn(
+            [
+                node,
+                '--input-type=module',
+                '-e',
+                `
+import {createServer} from 'vite';
+import {writeFile} from 'node:fs/promises';
+const server=await createServer({server:{host:'127.0.0.1',port:0}});
+await server.listen();
+await writeFile('.preview-url',server.resolvedUrls.local[0]);
+`
+            ],
+            { cwd, stderr: 'inherit', stdout: 'inherit' }
+        );
+        try {
+            const address = Bun.file(join(cwd, '.preview-url'));
+            for (let i = 0; i < 150 && !(await address.exists()) && preview.exitCode === null; i++)
+                await Bun.sleep(100);
+            const url = await Bun.file(join(cwd, '.preview-url')).text();
+            const browser = await chromium.launch();
+            try {
+                const page = await browser.newPage();
+                page.setDefaultTimeout(15000);
+                for (const route of ['', 'wall']) {
+                    await page.goto(new URL(route, url).href);
+                    const frame = page
+                        .locator(route ? '#view iframe' : '#wall iframe')
+                        .first()
+                        .contentFrame();
+                    await frame.getByText(name, { exact: true }).waitFor();
+                    await frame.getByText('Ocean group', { exact: true }).waitFor();
+                }
+                console.log(
+                    'PASS first clone installed the served SDK and rendered project metadata in Vite'
+                );
+            } finally {
+                await browser.close();
+            }
+        } finally {
+            preview.kill();
+            await preview.exited;
+        }
+    }
     const seeded = await starter('tree');
     assert.equal(seeded.version, 1);
     assert.deepEqual(snapshots, [seeded.commit, seeded.commit]);

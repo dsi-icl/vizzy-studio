@@ -29,7 +29,16 @@ if (app)
         const base = '/api/projects/' + project + '/workspace/';
         const headers = { 'x-vizzy-workspace': '1' };
         const post = async (path: string, data: unknown) => {
-            const r = await page.request.post(base + path, { headers, data });
+            const send = () => page.request.post(base + path, { headers, data });
+            let r = await send();
+            // Membership can change between opening the dialog and the independent API review.
+            // Only retry a read-only review blocked by the peer confirmation barrier.
+            for (let attempt = 0; attempt < 4 && path === 'review' && !r.ok(); attempt++) {
+                if (!(await r.text()).includes('Unable to confirm edits on every gateway. Retry.'))
+                    break;
+                await page.waitForTimeout(1000);
+                r = await send();
+            }
             expect(r.ok(), await r.text()).toBe(true);
             return r.json();
         };
