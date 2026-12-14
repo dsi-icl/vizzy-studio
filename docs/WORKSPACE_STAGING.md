@@ -4,6 +4,64 @@ See the [integration record](INTEGRATION_STATUS.md) for scope and acceptance, [m
 
 This implementation gives each project an implicit workspace. The project repository upgrades version 2 to 3 on read. The project ID identifies its workspace. No source, runtime or Git repository is created by migration. The first edit creates a draft. Legacy slides and existing custom render and controller settings remain usable.
 
+## Routing, permissions and audit
+
+Studio and the SDK use [one entry discovery implementation](../packages/sdk/discovery.ts). Project files define modules. They are never exposed as a public directory of executable scripts. See the [local preview routes](../packages/sdk/README.md#preview-routes) for Vite and CLI behaviour.
+
+| Production surface                           | Routing and authority                                                                                                                                    |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                                          | Vizzy Studio home                                                                                                                                        |
+| `/wall/?w=lab&c=2&r=1`                       | Wall client. The current binding selects the project and commit.                                                                                         |
+| `/controller?w=lab&l=gallery`                | Native controller. Project placement uses the project controller. A slide controller is selected by slide name and falls back to the project controller. |
+| `/api/projects/:projectId/workspace/program` | GET the selected entry for an editor preview or the current wall release.                                                                                |
+| `/api/projects/:projectId/workspace/call`    | POST an SDK request with the same entry and playback context.                                                                                            |
+| `/workspace-host.html`                       | Static sandbox host receiving the selected bundle, context and a MessagePort. It does not resolve projects.                                              |
+
+For live requests the client passes `wall`, `commit` and `entry`. The server checks the current binding and release or an approved, unexpired wall preview. A matching enrolled wall or controller, a matching controller Portal grant or an authorized editor is required. A Gallery device alone cannot fetch a program. Entry labels identify modules and do not confer device permissions. Calls from the project fallback use `controller/Project` for command delivery and receipt keys. For an editor preview the client supplies an artifact hash in `preview`. Source and preview access require project editing rights. Publishing, freezing and wall preview require a publisher outside impersonation. Branch-specific editing uses the optional `branches/:branchKey/` prefix after `workspace/`. A new hostname per project is unnecessary.
+
+### From publication to playback
+
+```mermaid
+sequenceDiagram
+    participant Studio
+    participant Gallery
+    participant Wall as Wall tiles
+    participant Phone as Native controller
+    participant API as Vizzy gateways
+    participant Run as Wall backend
+    Studio->>API: Publish the stage commit and pinned build
+    Gallery->>API: Bind the wall to that release
+    API-->>Wall: Binding and slide event via the bus
+    Wall->>API: Load the renderer with device identity
+    Gallery->>API: Request a controller grant
+    API-->>Gallery: Grant for this wall binding
+    Gallery->>Phone: Open the native controller
+    Phone->>API: Load controls using the grant
+    Phone->>API: SDK dispatch via the parent frame
+    API->>Run: Queue command for this release and wall
+    Run-->>API: Commit public state and checkpoint
+    Wall->>API: SDK publicState via the parent frame
+    API-->>Wall: Public data for this wall
+```
+
+The bus synchronizes binding and slide events. Workspace programs use the parent frame's HTTP bridge for SDK calls. For example a city selection on one controller becomes a command for the release and wall. Each tile reads the same public city and renders its own viewport. Reads are application-driven. The SDK does not open a project WebSocket for each tile.
+
+An eligible runner claims the backend by release and wall. Gateways may serve different screens. The runtime can resume from a committed checkpoint after reassignment. A live process's private memory is not shared across gateways. Scheduled tasks have their own run records and can continue without a bound wall when configured to do so. A Studio review or local simulation does not start the production wall backend.
+
+### Gallery grants and the SDK
+
+1. A Gallery user loads a publication. Vizzy records the selected project, commit and slide against the wall with a binding revision. A Gallery device or administrator requests a controller grant for the current binding. The grant service checks that the wall is bound. A Gallery device scoped to a wall can request a grant for that wall only.
+2. MongoDB stores a digest of the temporary grant with the wall record, revision and a 12-hour expiry. Gateways validate it against the current wall incarnation and binding. Changing the revision, removing the binding or expiring the grant invalidates it. Refresh the Gallery controller for a fresh grant.
+3. Gallery loads its native controller with the grant. The trusted controller uses it for the bus and presents it as a bearer grant on controller program and call requests. Vizzy validates those requests independently. An invalid grant on this path cannot silently fall back to a logged-in editor. This path does not authorize source, release management, preview artifacts or screen entries.
+4. The nested workspace frame receives code, slide context and a private message port. It calls SDK functions such as `dispatch` and `publicState`. The parent makes the HTTP requests. SDK code never needs the grant or device credentials. Enrollment remains the authentication method for a standalone wall or controller. A Portal grant is not a general SDK permission for administrative Portal operations.
+5. The server records the resolved module label in backend commands and scopes idempotency keys to that label. A command sent by a slide-specific controller is distinct from one sent by the project fallback. Audit records identify the Portal wall, device or user. A grant identifies a wall session, not a named human operator.
+
+The legacy custom URL fields are separate. Gallery fills the configured controller URL with the wall and mount location and may append Portal credentials. Use trusted destinations only. A legacy external controller receives its grant in the configured URL and is outside the native SDK frame boundary. The renderer receives `c` and `r` in tiled mode and a full canvas in compatibility mode. It does not automatically receive `w`. For a local pair set the matching wall explicitly on the renderer URL. Neither a custom URL nor the SDK dev server inherits Studio authorization.
+
+The workspace HTTP handler uses the existing best-effort audit logger for denials, server errors, program requests and changes including command submissions, Git writes and release operations. It omits request bodies and query strings, records selected metadata such as the resolved entry, and skips successful state polls and asset reads. A dispatch audit describes the request outcome, not a guarantee that a backend processed the command. Runtime diagnostics and Git history remain separate.
+
+The disposable HTTP harness checks guest and signed-in requests against a running gateway. The access fixture also supplies device and Portal contexts after authentication to exercise binding, permission, command and audit behaviour. The separate external application browser test exercises enrolled devices, Gallery issuance, the nested controller and audited delivery through a running gateway. The packed SDK browser test exercises grid and standalone paths, controller fallback, wall separation and command delivery.
+
 ## First element
 
 1. Install the updated Bun lockfile and Git on each gateway. The runtime Docker image includes Git. Use the Bun production server for builds. Give gateways the same replica set, S3 endpoint and bucket. Keep S3 private. Serve Studio and Git through HTTPS.
