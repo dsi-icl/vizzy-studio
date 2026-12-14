@@ -11,6 +11,7 @@ type Props = {
     wall?: string;
     preview?: string;
     controller?: boolean;
+    portalToken?: string | null;
     context?: Record<string, unknown>;
     slide?: SlideEvent;
     ready?: () => void;
@@ -22,6 +23,7 @@ export function WorkspaceFrame({
     wall,
     preview,
     controller,
+    portalToken,
     context,
     slide,
     ready
@@ -47,14 +49,20 @@ export function WorkspaceFrame({
         wall: wall ?? ''
     }).toString();
     const base = workspaceUrl(project);
+    const grant = controller && wall && !preview ? portalToken : null;
     useEffect(() => {
         let live = true;
         const abort = new AbortController();
 
         void signedFetch(
             base + 'program?' + params,
-            { signal: abort.signal },
-            wall ? { deviceKind: controller ? 'controller' : 'wall', wallId: wall } : undefined
+            {
+                signal: abort.signal,
+                headers: grant ? { authorization: 'Bearer ' + grant } : undefined
+            },
+            wall && !grant
+                ? { deviceKind: controller ? 'controller' : 'wall', wallId: wall }
+                : undefined
         )
             .then(async (res) => {
                 if (!res.ok) throw Error('Program unavailable');
@@ -76,12 +84,13 @@ export function WorkspaceFrame({
             abort.abort();
             port.current?.close();
         };
-    }, [base, controller, params, wall]);
+    }, [base, controller, params, wall, grant]);
     const code = loaded?.key === base + params ? loaded.code : '';
     if (!code) return null;
     return (
         <iframe
             ref={frame}
+            referrerPolicy="no-referrer"
             title={entry}
             sandbox="allow-scripts"
             className="h-full w-full border-0"
@@ -100,11 +109,12 @@ export function WorkspaceFrame({
                                 method: 'POST',
                                 headers: {
                                     'content-type': 'application/json',
-                                    'x-vizzy-workspace': '1'
+                                    'x-vizzy-workspace': '1',
+                                    ...(grant ? { authorization: 'Bearer ' + grant } : {})
                                 },
                                 body: JSON.stringify({ name: data.name, input: data.input })
                             },
-                            wall
+                            wall && !grant
                                 ? { deviceKind: controller ? 'controller' : 'wall', wallId: wall }
                                 : undefined
                         );

@@ -1090,6 +1090,7 @@ function Controller() {
                     </button>
                     <WorkspaceFrame
                         controller
+                        portalToken={portalToken}
                         project={binding.projectId}
                         commit={binding.commitId}
                         wall={wallId}

@@ -71,7 +71,7 @@ function buildControllerUrl(
     wallId: string,
     portalToken?: string | null
 ): string {
-    const fallback = `/controller/?l=gallery&w=${encodeURIComponent(wallId)}`;
+    const fallback = `/controller?l=gallery&w=${encodeURIComponent(wallId)}`;
     const withPortalToken = (input: string) => {
         if (!portalToken) return input;
         try {

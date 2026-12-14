@@ -72,6 +72,7 @@ const stage = 'default';
 // Raw fixtures exercise the migration of legacy documents before any repository reads.
 const legacyDatabase = db;
 const collections = {
+    audits: legacyDatabase.collection('audits'),
     projects: legacyDatabase.collection('projects'),
     commits: legacyDatabase.collection('commits'),
     walls: legacyDatabase.collection('walls'),
@@ -142,6 +143,9 @@ try {
         access: legacyDatabase.collection('workspaceAccess')
     };
     const repo = repository(fixtures, null, String(project));
+    await (
+        await import('./workspace-access')
+    ).checkWorkspaceAccess(collections, repo, base, headers);
     const before = await repo.head();
     const oldFile = await repo.entry(
         'vizzy.json',

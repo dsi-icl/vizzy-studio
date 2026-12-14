@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 import { objectStore } from '~/lib/assetStorage';
 import { discover, workspaceSettings } from '~/lib/workspace';
 import { z } from '~/lib/zod';
+import { logAudit } from '~/server/audit';
 import { collections, dbCol } from '~/server/collections';
 import { actorFromAuthContext, canEditProject, canPublishProject } from '~/server/projectAuthz';
 
@@ -43,6 +44,74 @@ export async function workspaceRequest(
     id: string,
     path: string
 ) {
+    const auth = (context as { authContext?: AuthContext })?.authContext ?? {};
+    const target = path.replace(/^branches\/[a-f0-9]{32}\//, '');
+    const operation = target.startsWith('files/')
+        ? 'files'
+        : target.startsWith('git/')
+          ? 'git'
+          : target;
+    const audit = {
+        entry: undefined as string | undefined,
+        actorId: undefined as string | undefined,
+        readOnly: false,
+        action: operation
+    };
+    const response = await handleRequest(request, auth, id, path, audit);
+    const denied = response.status === 401 || response.status === 403;
+    // Keep continuous reads off the audit write path. Never store bodies, query strings or Git credentials.
+    if (
+        denied ||
+        response.status >= 500 ||
+        (!audit.readOnly &&
+            ((request.method !== 'GET' && operation !== 'review') || operation === 'program'))
+    ) {
+        const action = /^[a-z-]{1,32}(?:\/tasks)?$/.test(audit.action) ? audit.action : 'unknown';
+        const query = new URL(request.url).searchParams;
+        const entry = audit.entry ?? query.get('entry');
+        const commit = query.get('commit');
+        const wall = query.get('wall');
+        await logAudit({
+            action: 'workspace.' + action.replace('/', '.'),
+            authContext: operation === 'git' ? null : auth,
+            actorId: audit.actorId,
+            projectId: id,
+            resourceId: id,
+            resourceType: 'project',
+            outcome: denied
+                ? 'denied'
+                : response.ok
+                  ? 'success'
+                  : response.status >= 500
+                    ? 'error'
+                    : 'failure',
+            reasonCode: response.ok ? null : 'HTTP_' + response.status,
+            executionContext: {
+                request,
+                surface: 'http',
+                operation: action,
+                path: '/api/projects/:projectId/workspace/' + action,
+                details: {
+                    status: response.status,
+                    ...(wall && /^[a-zA-Z0-9_-]{1,128}$/.test(wall) ? { wall } : {}),
+                    ...(commit && /^[a-f0-9]{24}$/.test(commit) ? { commit } : {}),
+                    ...(entry &&
+                    /^(application|slide|controller|element)\/[A-Za-z0-9_-]{1,96}$/.test(entry)
+                        ? { entry }
+                        : {})
+                }
+            }
+        });
+    }
+    return response;
+}
+async function handleRequest(
+    request: Request,
+    auth: AuthContext,
+    id: string,
+    path: string,
+    audit: { entry?: string; actorId?: string; readOnly: boolean; action: string }
+) {
     try {
         const branch = /^branches\/([a-f0-9]{32})\//.exec(path);
         if (branch) path = path.slice(branch[0].length);
@@ -50,7 +119,6 @@ export async function workspaceRequest(
 
         const project = await dbCol.projects.findById(id);
         if (!project || project.deletedAt) return json({ error: 'Project unavailable' }, 404);
-        const auth = (context as { authContext?: AuthContext })?.authContext ?? {};
         const method = request.method;
         const tokens = collections.workspace.access;
         if (path.startsWith('git/')) {
@@ -73,6 +141,7 @@ export async function workspaceRequest(
                     status: 401,
                     headers: { 'WWW-Authenticate': 'Basic realm="Vizzy workspace"' }
                 });
+            audit.actorId = 'user:' + user.email.toLowerCase();
             if (branch && !(await repo.head()).version)
                 return json({ error: 'Unknown source branch' }, 404);
             return await gitHttp(repo, await openWorkspace(repo), request, path.slice(4));
@@ -81,9 +150,15 @@ export async function workspaceRequest(
         if (method !== 'GET' && request.headers.get('x-vizzy-workspace') !== '1')
             return json({ error: 'Missing workspace header' }, 403);
         if ((path === 'program' && method === 'GET') || (path === 'call' && method === 'POST'))
-            return json(await program(repo, request, auth, path === 'call'));
+            return json(await program(repo, request, auth, path === 'call', audit));
         if (!actor || !(await canEditProject(actor, id)))
             return json({ error: 'Project editor access required' }, 403);
+        if (
+            method === 'POST' &&
+            ['freeze', 'wall-preview', 'releases'].includes(path) &&
+            (!canPublishProject(actor) || auth.user?.impersonatedBy)
+        )
+            return json({ error: 'Publisher access required' }, 403);
         if (branch && !(await repo.head()).version)
             return json({ error: 'Unknown source branch' }, 404);
         if (method === 'GET' && path === 'branches') {

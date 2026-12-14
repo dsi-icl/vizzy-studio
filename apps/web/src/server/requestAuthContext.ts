@@ -272,7 +272,28 @@ export async function resolveRequestAuthContext(request: Request) {
         device: deviceAuthContext.device
     };
 
-    const pathname = new URL(request.url).pathname;
+    const { pathname, searchParams } = new URL(request.url);
+    // The Gallery embeds a controller on the current wall. Its grant never authorizes source access.
+    const workspaceController =
+        /^\/api\/projects\/[a-f0-9]{24}\/workspace\/(program|call)$/.test(pathname) &&
+        searchParams.get('entry')?.startsWith('controller/') &&
+        !searchParams.get('preview');
+    // A controller presenting a grant must stand on that grant alone, even with an editor cookie.
+    if (workspaceController && request.headers.has('authorization')) {
+        const token = readBearerToken(request);
+        const grant = token && (await validatePortalToken(token));
+        const scoped: AuthContext =
+            grant && grant.wallId === searchParams.get('wall')
+                ? {
+                      portal: {
+                          wallId: grant.wallId,
+                          revision: grant.revision,
+                          expiresAt: grant.expiresAt
+                      }
+                  }
+                : { guest: true };
+        return { authContext: scoped };
+    }
     if (pathname.startsWith('/api/portal/')) {
         const token = readBearerToken(request);
         if (token) {
