@@ -71,7 +71,10 @@ test('link an external Git branch, compare builds and restore a pin without movi
             'remote',
             'add',
             'origin',
-            new URL(main + 'git', process.env.TEST_SECOND_GATEWAY ?? page.url()).href
+            new URL(
+                '/api/projects/' + project + '/git',
+                process.env.TEST_SECOND_GATEWAY ?? page.url()
+            ).href
         );
         for (const dir of ['project', 'elements', 'server', 'tasks']) await mkdir(join(root, dir));
         await writeFile(

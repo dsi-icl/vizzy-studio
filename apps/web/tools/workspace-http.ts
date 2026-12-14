@@ -68,6 +68,7 @@ const web = Bun.spawn(
 const project = new ObjectId(),
     commit = new ObjectId();
 const base = origin + '/api/projects/' + project + '/workspace/';
+const projectGit = origin + '/api/projects/' + project + '/git';
 const stage = 'default';
 // Raw fixtures exercise the migration of legacy documents before any repository reads.
 const legacyDatabase = db;
@@ -234,8 +235,10 @@ try {
     });
     const remote = base.replace(String(project), String(blank));
     const starter = (path: string, method = 'GET') => request(path, method, undefined, remote);
-    const discovery = remote + 'git/info/refs?service=git-';
+    const gitUrl = origin + '/api/projects/' + blank + '/git';
+    const discovery = gitUrl + '/info/refs?service=git-';
     assert.equal((await fetch(discovery + 'upload-pack')).status, 401);
+    assert.equal((await fetch(remote + 'git/info/refs?service=git-upload-pack')).status, 404);
     const grant = await starter('token', 'POST');
     const authorization = 'Basic ' + Buffer.from(email + ':' + grant.token).toString('base64');
     assert.equal(
@@ -246,7 +249,7 @@ try {
     const snapshots = await Promise.all(
         ['first', 'second'].map(async (folder) => {
             const dir = join(root, folder);
-            const proc = Bun.spawn(['git', 'clone', '--quiet', remote + 'git', dir], {
+            const proc = Bun.spawn(['git', 'clone', '--quiet', gitUrl, dir], {
                 env: { ...gitEnv, GIT_CONFIG_VALUE_0: 'Authorization: ' + authorization },
                 stderr: 'inherit'
             });
@@ -283,7 +286,13 @@ try {
             await request('files/hello.ts', 'PUT', { text: 'export default 1', version: 0 }, url);
         } else {
             const push = Bun.spawn(
-                ['git', 'push', '--quiet', url + 'git', 'HEAD:refs/heads/feat/tides'],
+                [
+                    'git',
+                    'push',
+                    '--quiet',
+                    origin + '/api/projects/' + target + '/git',
+                    'HEAD:refs/heads/feat/tides'
+                ],
                 {
                     cwd: join(root, 'first'),
                     env: { ...gitEnv, GIT_CONFIG_VALUE_0: 'Authorization: ' + authHeader },
@@ -296,9 +305,12 @@ try {
         assert.equal(treeBefore.commit, '');
         assert.equal(
             (
-                await fetch(url + 'git/info/refs?service=git-upload-pack', {
-                    headers: { authorization: authHeader }
-                })
+                await fetch(
+                    origin + '/api/projects/' + target + '/git/info/refs?service=git-upload-pack',
+                    {
+                        headers: { authorization: authHeader }
+                    }
+                )
             ).status,
             200
         );
@@ -316,7 +328,7 @@ try {
     }
     console.log('Draft and named-branch first projects retained their original source');
     console.log('Concurrent initial clones share a single starter commit');
-    const clone = Bun.spawn(['git', 'clone', '--quiet', base + 'git', join(root, 'repo')], {
+    const clone = Bun.spawn(['git', 'clone', '--quiet', projectGit, join(root, 'repo')], {
         env: gitEnv,
         stdout: 'ignore',
         stderr: 'pipe'
@@ -359,15 +371,7 @@ try {
     assert.equal(restored.commit, original.commit);
     const forkPath = 'branches/' + branch + '/';
     const branchClone = Bun.spawn(
-        [
-            'git',
-            'clone',
-            '--quiet',
-            '--branch',
-            'stage-' + branch,
-            base + forkPath + 'git',
-            join(root, 'fork')
-        ],
+        ['git', 'clone', '--quiet', '--branch', 'stage-' + branch, projectGit, join(root, 'fork')],
         { env: gitEnv, stdout: 'ignore', stderr: 'pipe' }
     );
     assert.equal(await branchClone.exited, 0, 'Branch Git clone failed');
@@ -384,7 +388,7 @@ try {
     assert.equal((await request(forkPath + 'backgrounds')).entries[0].name, 'Globe');
     console.log('Presentation branch clone, independent commit and slide discovery passed');
     await request('token', 'DELETE');
-    const revoked = Bun.spawn(['git', 'ls-remote', base + 'git'], {
+    const revoked = Bun.spawn(['git', 'ls-remote', projectGit], {
         env: gitEnv,
         stdout: 'ignore',
         stderr: 'ignore'

@@ -662,7 +662,7 @@ function Code() {
                                     variant="outline"
                                     onClick={() => setGit(true)}
                                 >
-                                    Set up Git and Vite
+                                    Set up repository
                                 </Button>
                             )}
                         </div>

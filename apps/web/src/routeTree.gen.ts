@@ -68,6 +68,7 @@ import { Route as AuthQuarryProjectsProjectIdRouteRouteImport } from './routes/_
 import { Route as AuthQuarryProjectsProjectIdIndexRouteImport } from './routes/_auth/quarry/projects/$projectId/index'
 import { Route as AuthQuarryEditorProjectIdIndexRouteImport } from './routes/_auth/quarry/editor/$projectId/index'
 import { Route as ApiProjectsProjectIdWorkspaceSplatRouteImport } from './routes/api/projects/$projectId/workspace/$'
+import { Route as ApiProjectsProjectIdGitSplatRouteImport } from './routes/api/projects/$projectId/git/$'
 import { Route as ApiPortalV1ControllersProjectIdRouteImport } from './routes/api/portal/v1/controllers/$projectId'
 import { Route as AuthQuarryViewProjectIdCommitIdRouteImport } from './routes/_auth/quarry/view/$projectId/$commitId'
 import { Route as AuthQuarryProjectsProjectIdPermissionsRouteImport } from './routes/_auth/quarry/projects/$projectId/permissions'
@@ -378,6 +379,12 @@ const ApiProjectsProjectIdWorkspaceSplatRoute =
     path: '/api/projects/$projectId/workspace/$',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiProjectsProjectIdGitSplatRoute =
+  ApiProjectsProjectIdGitSplatRouteImport.update({
+    id: '/api/projects/$projectId/git/$',
+    path: '/api/projects/$projectId/git/$',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPortalV1ControllersProjectIdRoute =
   ApiPortalV1ControllersProjectIdRouteImport.update({
     id: '/api/portal/v1/controllers/$projectId',
@@ -515,6 +522,7 @@ export interface FileRoutesByFullPath {
   '/quarry/projects/$projectId/permissions': typeof AuthQuarryProjectsProjectIdPermissionsRoute
   '/quarry/view/$projectId/$commitId': typeof AuthQuarryViewProjectIdCommitIdRoute
   '/api/portal/v1/controllers/$projectId': typeof ApiPortalV1ControllersProjectIdRoute
+  '/api/projects/$projectId/git/$': typeof ApiProjectsProjectIdGitSplatRoute
   '/api/projects/$projectId/workspace/$': typeof ApiProjectsProjectIdWorkspaceSplatRoute
   '/quarry/editor/$projectId/': typeof AuthQuarryEditorProjectIdIndexRoute
   '/quarry/projects/$projectId/': typeof AuthQuarryProjectsProjectIdIndexRoute
@@ -582,6 +590,7 @@ export interface FileRoutesByTo {
   '/quarry/projects/$projectId/permissions': typeof AuthQuarryProjectsProjectIdPermissionsRoute
   '/quarry/view/$projectId/$commitId': typeof AuthQuarryViewProjectIdCommitIdRoute
   '/api/portal/v1/controllers/$projectId': typeof ApiPortalV1ControllersProjectIdRoute
+  '/api/projects/$projectId/git/$': typeof ApiProjectsProjectIdGitSplatRoute
   '/api/projects/$projectId/workspace/$': typeof ApiProjectsProjectIdWorkspaceSplatRoute
   '/quarry/editor/$projectId': typeof AuthQuarryEditorProjectIdIndexRoute
   '/quarry/projects/$projectId': typeof AuthQuarryProjectsProjectIdIndexRoute
@@ -656,6 +665,7 @@ export interface FileRoutesById {
   '/_auth/quarry/projects/$projectId/permissions': typeof AuthQuarryProjectsProjectIdPermissionsRoute
   '/_auth/quarry/view/$projectId/$commitId': typeof AuthQuarryViewProjectIdCommitIdRoute
   '/api/portal/v1/controllers/$projectId': typeof ApiPortalV1ControllersProjectIdRoute
+  '/api/projects/$projectId/git/$': typeof ApiProjectsProjectIdGitSplatRoute
   '/api/projects/$projectId/workspace/$': typeof ApiProjectsProjectIdWorkspaceSplatRoute
   '/_auth/quarry/editor/$projectId/': typeof AuthQuarryEditorProjectIdIndexRoute
   '/_auth/quarry/projects/$projectId/': typeof AuthQuarryProjectsProjectIdIndexRoute
@@ -729,6 +739,7 @@ export interface FileRouteTypes {
     | '/quarry/projects/$projectId/permissions'
     | '/quarry/view/$projectId/$commitId'
     | '/api/portal/v1/controllers/$projectId'
+    | '/api/projects/$projectId/git/$'
     | '/api/projects/$projectId/workspace/$'
     | '/quarry/editor/$projectId/'
     | '/quarry/projects/$projectId/'
@@ -796,6 +807,7 @@ export interface FileRouteTypes {
     | '/quarry/projects/$projectId/permissions'
     | '/quarry/view/$projectId/$commitId'
     | '/api/portal/v1/controllers/$projectId'
+    | '/api/projects/$projectId/git/$'
     | '/api/projects/$projectId/workspace/$'
     | '/quarry/editor/$projectId'
     | '/quarry/projects/$projectId'
@@ -869,6 +881,7 @@ export interface FileRouteTypes {
     | '/_auth/quarry/projects/$projectId/permissions'
     | '/_auth/quarry/view/$projectId/$commitId'
     | '/api/portal/v1/controllers/$projectId'
+    | '/api/projects/$projectId/git/$'
     | '/api/projects/$projectId/workspace/$'
     | '/_auth/quarry/editor/$projectId/'
     | '/_auth/quarry/projects/$projectId/'
@@ -912,6 +925,7 @@ export interface RootRouteChildren {
   ApiPortalV1RebootRoute: typeof ApiPortalV1RebootRoute
   ApiPortalV1SlidesRoute: typeof ApiPortalV1SlidesRouteWithChildren
   ApiPortalV1ControllersProjectIdRoute: typeof ApiPortalV1ControllersProjectIdRoute
+  ApiProjectsProjectIdGitSplatRoute: typeof ApiProjectsProjectIdGitSplatRoute
   ApiProjectsProjectIdWorkspaceSplatRoute: typeof ApiProjectsProjectIdWorkspaceSplatRoute
   ApiProjectsProjectIdTilesLayerZXYRoute: typeof ApiProjectsProjectIdTilesLayerZXYRoute
 }
@@ -1331,6 +1345,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiProjectsProjectIdWorkspaceSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/projects/$projectId/git/$': {
+      id: '/api/projects/$projectId/git/$'
+      path: '/api/projects/$projectId/git/$'
+      fullPath: '/api/projects/$projectId/git/$'
+      preLoaderRoute: typeof ApiProjectsProjectIdGitSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/portal/v1/controllers/$projectId': {
       id: '/api/portal/v1/controllers/$projectId'
       path: '/api/portal/v1/controllers/$projectId'
@@ -1626,6 +1647,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPortalV1RebootRoute: ApiPortalV1RebootRoute,
   ApiPortalV1SlidesRoute: ApiPortalV1SlidesRouteWithChildren,
   ApiPortalV1ControllersProjectIdRoute: ApiPortalV1ControllersProjectIdRoute,
+  ApiProjectsProjectIdGitSplatRoute: ApiProjectsProjectIdGitSplatRoute,
   ApiProjectsProjectIdWorkspaceSplatRoute:
     ApiProjectsProjectIdWorkspaceSplatRoute,
   ApiProjectsProjectIdTilesLayerZXYRoute:

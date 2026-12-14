@@ -3,7 +3,7 @@ import { Button } from '@repo/ui/components/button';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
-import { workspace, workspaceUrl, type SourceBranch, type Tree } from '~/lib/workspaceClient';
+import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 
 export function WorkspaceGit({
     refs,
@@ -23,7 +23,7 @@ export function WorkspaceGit({
     const [token, setToken] = useState('');
     const [command, setCommand] = useState(true);
     const branch = tree.refName ?? 'main';
-    const url = window.location.origin + workspaceUrl(projectId) + 'git';
+    const url = window.location.origin + '/api/projects/' + projectId + '/git';
     const clone =
         'git clone ' +
         (branch === 'main' ? '' : '--branch ' + branch + ' ') +
@@ -93,7 +93,7 @@ export function WorkspaceGit({
                                 <>
                                     <span data-git-variable>{window.location.origin}</span>
                                     /api/projects/<span data-git-variable>{projectId}</span>
-                                    /workspace/git
+                                    /git
                                 </>
                             )}
                         </code>
@@ -176,11 +176,11 @@ export function WorkspaceGit({
             {empty && (
                 <div className="flex flex-wrap items-center gap-4 border-t bg-muted/20 px-5 py-4">
                     <div className="min-w-48 flex-1">
-                        <h4 className="font-semibold">Start with Vite</h4>
+                        <h4 className="font-semibold">Create starter code</h4>
                         <p className="mt-1 text-muted-foreground">
-                            The first clone, fetch or remote listing of an empty repository creates
-                            a Vite project with the SDK and a Welcome element using your project
-                            title and organisation. You can also create it here.
+                            Your first clone, fetch or remote listing creates a Welcome element with
+                            your project title and organisation, plus the SDK and local preview. You
+                            can also create it here.
                         </p>
                     </div>
                     <Button disabled={blocked} onClick={initialize}>

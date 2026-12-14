@@ -90,7 +90,12 @@ if (app)
             await git('init', '-b', 'main');
             await git('fetch', '--no-tags', resolve(app), 'HEAD');
             const sha = await git('rev-parse', 'FETCH_HEAD');
-            await git('remote', 'add', 'origin', new URL(base + 'git', gateway).href);
+            await git(
+                'remote',
+                'add',
+                'origin',
+                new URL('/api/projects/' + project + '/git', gateway).href
+            );
             await git('push', 'origin', 'FETCH_HEAD:refs/heads/main');
             const tree = await (await page.request.get(base + 'tree')).json();
             expect(tree.commit).toBe(sha);
