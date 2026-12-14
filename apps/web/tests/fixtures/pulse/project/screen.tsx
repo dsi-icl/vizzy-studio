@@ -1,4 +1,4 @@
-import { defineElement, h, onSlideChange, publicState, call } from '@vizzy/sdk';
+import { defineElement, h, onSlideChange, subscribe, call } from '@vizzy/sdk';
 
 export default defineElement(({ col, row }) => {
     const count = document.createElement('strong');
@@ -8,14 +8,9 @@ export default defineElement(({ col, row }) => {
     onSlideChange((event) => {
         title.textContent = event.current.cue || event.current.id;
     });
-    async function refresh() {
-        try {
-            const live = await publicState<{ votes: number }>();
-            count.textContent = String(live?.votes ?? 0);
-        } catch {
-            count.textContent = '…';
-        }
-    }
+    subscribe<number>('votes', (votes) => {
+        count.textContent = String(votes ?? 0);
+    });
     async function summary() {
         try {
             report.textContent = 'Last report · ' + (await call<number>('Report'));
@@ -23,8 +18,6 @@ export default defineElement(({ col, row }) => {
             report.textContent = 'Waiting for report';
         }
     }
-    void refresh();
-    setInterval(refresh, 2000);
     if (!col && !row) {
         void summary();
         setInterval(summary, 60000);

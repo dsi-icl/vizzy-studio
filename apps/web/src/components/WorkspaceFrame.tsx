@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { signedFetch } from '~/lib/signedFetch';
 import type { SlideEvent } from '~/lib/slideNavigation';
 import { workspaceUrl } from '~/lib/workspaceClient';
+import { followSnapshot } from '~/lib/workspaceSnapshots';
 
 type Props = {
     project: string;
@@ -35,6 +36,7 @@ export function WorkspaceFrame({
         defaults?: Record<string, unknown>;
     }>();
     const refs = useRef({ ready, context, slide });
+    const unsubscribe = useRef<() => void>(undefined);
     const port = useRef<MessagePort | null>(null);
     useEffect(() => {
         refs.current = { ready, context, slide };
@@ -49,8 +51,14 @@ export function WorkspaceFrame({
         wall: wall ?? ''
     }).toString();
     const base = workspaceUrl(project);
-    const grant = controller && wall && !preview ? portalToken : null;
+    const credential = controller && wall && !preview ? portalToken : null;
+    const token = useRef(credential);
+    const hasGrant = !!credential;
     useEffect(() => {
+        token.current = credential;
+    }, [credential]);
+    useEffect(() => {
+        const grant = token.current;
         let live = true;
         const abort = new AbortController();
 
@@ -82,9 +90,10 @@ export function WorkspaceFrame({
         return () => {
             live = false;
             abort.abort();
+            unsubscribe.current?.();
             port.current?.close();
         };
-    }, [base, controller, params, wall, grant]);
+    }, [base, controller, params, wall, hasGrant]);
     const code = loaded?.key === base + params ? loaded.code : '';
     if (!code) return null;
     return (
@@ -97,12 +106,37 @@ export function WorkspaceFrame({
             src="/workspace-host.html"
             onLoad={() => {
                 const channel = new MessageChannel();
+                unsubscribe.current?.();
                 port.current?.close();
                 port.current = channel.port1;
                 channel.port1.onmessage = async ({ data }) => {
+                    if (data?.type === 'follow_public') {
+                        unsubscribe.current?.();
+                        if (wall && commit && !preview)
+                            unsubscribe.current = followSnapshot(
+                                wall,
+                                project,
+                                commit,
+                                channel.port1
+                            );
+                        else
+                            channel.port1.postMessage({
+                                type: 'workspace_public',
+                                value: null,
+                                generation: 'preview',
+                                sequence: 0,
+                                updated: 0
+                            });
+                        return;
+                    }
+                    if (data?.type === 'unfollow_public') {
+                        unsubscribe.current?.();
+                        return;
+                    }
                     if (!data || typeof data.name !== 'string' || typeof data.id !== 'string')
                         return;
                     try {
+                        const grant = token.current;
                         const res = await signedFetch(
                             base + 'call?' + params,
                             {

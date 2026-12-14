@@ -24,7 +24,7 @@ Use only the entries you need. Named entries start with a letter and may contain
 
 ### Existing Vite application
 
-Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.3.0.tgz` from the Vite project. Keep host tooling outside the branch pushed to Vizzy. Add the plugin to the existing Vite configuration.
+Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.4.0.tgz` from the Vite project. Keep host tooling outside the branch pushed to Vizzy. Add the plugin to the existing Vite configuration.
 
 ```ts
 import { defineConfig } from 'vite';
@@ -68,6 +68,48 @@ The local compiler uses the same virtual import resolver, JSX settings, browser 
 
 - Import `h` for JSX and export a render function with `defineElement`.
 - Use `call(name, input)` for server functions and `dispatch(input)` for backend commands. Acknowledgement means queued.
+
+### Live state, events and cues
+
+Use SDK 0.4 or later. Rebuild and publish a new release for the new exports. Already published code keeps its bundled SDK.
+
+```ts
+import { subscribe, subscribeEvents, subscribeCue } from '@vizzy/sdk';
+
+const stop = subscribe<number>('votes', (votes) => {
+    counter.textContent = String(votes ?? 0);
+});
+const stopEvents = subscribeEvents<string>('recent', (message, { gap }) => {
+    if (gap) clearHistory();
+    appendMessage(message);
+});
+const stopCue = subscribeCue<string>('scene', (name, { lateBy }) => {
+    playScene(name, lateBy);
+});
+// On teardown call stop(), stopEvents() and stopCue().
+```
+
+The backend might return the following checkpoint. Keep the history short and store the event counter in the checkpoint so it survives takeover.
+
+```ts
+return {
+    privateCounter: sequence,
+    public: {
+        votes: 42,
+        recent: [...recent, { sequence, value: 'vote' }].slice(-32),
+        scene: { effectiveAt, value: 'results' }
+    }
+};
+```
+
+- `subscribe(field, callback)` replays the latest available value and suppresses unchanged values. Use `'*'` for the complete public projection. Missing fields read as null. A live subscription waits for a checkpoint and retains the last value through a temporary outage. Release preview has no live backend.
+- A field name filters callbacks. Every authorized playback client receives the complete public projection. Keep anything private outside `public`. No frame opens a socket or needs a grant of its own.
+- `subscribeEvents` reads a bounded array in ascending sequence order, ignoring repeats within a launch. Late joiners replay the retained window. A gap after the first observed event sets `gap`. Keep authoritative totals in ordinary fields. Intermediate checkpoints may be skipped, and remounting starts fresh.
+- `subscribeCue` schedules one pending cue per subscription. Set `effectiveAt` to a future Unix timestamp in milliseconds, allowing for backend ticks and delivery time. A replacement or null cancels the previous timer. Late arrivals fire immediately with `lateBy` in milliseconds. Wall frames use the wall clock correction at receipt. Controllers and local preview use local time. Browser scheduling cannot guarantee frame accuracy.
+- Production uses the existing Vizzy bus. Vite uses the shared preview session and its existing synchronization loop. Test the release separately for actual permissions, clock behavior and failover.
+
+### One-off reads and commands
+
 - Use `publicState()` to read the backend's latest `public` field. It returns null when no live state is available. Keep private fields outside that projection.
 - Read optional named inputs from `event.feeds[name]?.messages`. Newest first, each entry contains a sequence and untyped JSON data. Validate and deduplicate in the application. Snapshots can repeat, miss messages or be stale.
 
