@@ -97,6 +97,16 @@ On Windows the SeaweedFS exercise completed 768 logical tile requests per burst 
 
 By default the test issues raw requests and reports failures without retrying. Set `VIZZY_WARM_BURSTS=5` for five more warm rounds on the survivor. Set `VIZZY_TILE_RETRY=1` to use the foreground client's one jittered retry on transport failure within the original deadline. Initial failures are reported separately. The retry run completed all rounds locally without an initial refusal. Unit tests cover recovery, cancellation, denial and persistent failure. Reproduce that step with separate load generators and real load balancers before choosing production concurrency limits. The capped run does not establish capacity for 768 simultaneous connections.
 
+## Restoring a programmable project in a disposable fixture
+
+Set `VIZZY_TEST_MONGO` to a disposable replica set, then run from the checkout root with a verified SeaweedFS 4.57 binary and Git installed.
+
+```sh
+bun --no-env-file --conditions=production apps/web/tools/seaweed-smoke.ts /path/to/weed --archive-only
+```
+
+This starts a local master, filer and three volumes, creates separate source and destination databases and buckets, and checks a named branch and its Git history, a release pointer, stored media manifest, original bytes, one tile and a wall partition. It checks an invalid digest, a mismatched configuration key and attempts to restore over existing data. The release record and media sample are fixture data. Rehearse actual Gallery playback and pending schedules on an isolated restored installation before relying on the procedure in production.
+
 ## Offline application archive
 
 Use a trusted, access-restricted backup host with Bun and this checkout. Stop all gateways, workers and other writers, including maintenance jobs. Confirm the source DB name and bucket, set SERVER_DATABASE_URL and the server-only S3 variables in the process environment, and allow bucket listing and reads. The flag below records operator confirmation. It does not stop writers.

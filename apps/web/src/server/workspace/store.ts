@@ -210,7 +210,9 @@ export function repository(
             version: 1,
             dirty: false,
             refName: name,
-            ...patch
+            files: patch.files,
+            commit: patch.commit,
+            pack: patch.pack
         };
         await db.client.withSession((session) =>
             session.withTransaction(

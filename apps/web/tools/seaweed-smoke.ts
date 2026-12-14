@@ -17,19 +17,23 @@ import { createObjectStore, assetReader, assetKey, tileKey } from '../src/lib/as
 import { readImageTile } from '../src/lib/serverAssetUtils';
 import { createTileCache } from '../src/lib/tileCache';
 import { visibleTile } from '../src/lib/visibleTile';
+import { archiveProject } from './archive-project';
 import { backup, restore } from './storage-archive';
 import { run, scenario } from './wall-load';
 import { smokeWorkspace } from './workspace-smoke';
 
 // Resolve version-manager shims so stop() owns the queue process itself.
-const nodePath = execFileSync('node', ['-p', 'process.execPath'], { encoding: 'utf8' }).trim();
+const nodePath = process.argv.includes('--archive-only')
+    ? ''
+    : execFileSync('node', ['-p', 'process.execPath'], { encoding: 'utf8' }).trim();
 const exe = process.argv[2];
 const warmRounds = Number(process.env.VIZZY_WARM_BURSTS ?? 1);
 assert.ok(
     Number.isInteger(warmRounds) && warmRounds >= 1 && warmRounds <= 20,
     'Expected 1–20 warm bursts'
 );
-if (!exe) throw Error('Pass the path to weed');
+if (!exe || !(await Bun.file(exe).exists()))
+    throw Error('Pass the path to an existing weed executable');
 const root = await mkdtemp(join(tmpdir(), 'vizzy-weed-'));
 const children: ChildProcess[] = [];
 const host = '127.0.0.1';
@@ -76,7 +80,7 @@ async function wait(check: () => Promise<boolean>) {
     }
     throw Error('Timed out waiting for SeaweedFS');
 }
-try {
+fixture: try {
     await writeFile(
         join(root, 's3.json'),
         JSON.stringify({
@@ -184,6 +188,7 @@ try {
                 .collection('workspacePartitions')
                 .insertOne({ release, bytes: Buffer.from('checkpoint') });
             await store.put('workspaces/demo/objects/example', new Blob(['release']));
+            const verifyProject = await archiveProject(sourceDb, store);
             const hash = await backup(sourceDb, env, path);
             await sourceDb
                 .collection('releases')
@@ -219,6 +224,7 @@ try {
                     await (await createObjectStore(dest)!.read(assetKey('test.mp4'))).arrayBuffer()
                 ).equals(data)
             );
+            await verifyProject(targetDb, createObjectStore(dest)!);
             await assert.rejects(restore(targetDb, dest, path, hash), /empty targets/);
             console.log(
                 'PASS offline database and S3 archive, encrypted configuration, indexes and target isolation'
@@ -228,6 +234,10 @@ try {
             await targetDb.dropDatabase();
             await client.close();
         }
+    }
+    if (process.argv.includes('--archive-only')) {
+        if (!process.env.VIZZY_TEST_MONGO) throw Error('Set VIZZY_TEST_MONGO');
+        break fixture;
     }
     assert.equal(await other.size('test.mp4'), data.length);
     assert.equal(await other.size('missing.mp4'), null);

@@ -3,7 +3,7 @@ import { manifest, type Settings } from '~/lib/workspace';
 import compiler from '../../../../../packages/sdk/compiler.js?raw';
 import sdk from '../../../../../packages/sdk/index.js?raw';
 import { compileGuest } from './isolate';
-import { indexLibrary, type LibraryIndex } from './library';
+import type { LibraryIndex } from './library';
 import { parameters } from './parameters';
 import { editorLimit, digest, WorkspaceError, type Head, type Repository } from './store';
 
@@ -118,7 +118,9 @@ export async function buildRevision(
     const assetSizes = Object.fromEntries(
         base.files.filter((f) => f.path.startsWith('assets/')).map((f) => [f.path, f.size])
     );
-    const media = config.value.library ? await indexLibrary(repo, config.value.library) : undefined;
+    const media = config.value.library
+        ? await (await import('./library')).indexLibrary(repo, config.value.library)
+        : undefined;
     const hash = await repo.put(
         Buffer.from(
             JSON.stringify({

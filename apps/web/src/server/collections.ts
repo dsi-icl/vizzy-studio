@@ -2,6 +2,7 @@ import '@tanstack/react-start/server-only';
 import { db } from '@repo/db';
 import { createCollections } from '@repo/db/collections';
 import type { SessionDocument, UserDocument } from '@repo/db/documents';
+import { workspaceCollections } from '@repo/db/project-library';
 
 import { JobDocument } from '~/lib/jobs/types';
 import type { PortalGrant } from '~/lib/portalTokens';
@@ -19,18 +20,18 @@ export const dbCol = createCollections(db);
 // Better Auth owns users/sessions write path — kept raw permanently.
 // jobs uses Date timestamps and is an infrastructure concern — kept raw.
 
+export type WorkspaceDocuments = {
+    releases: Release;
+    partitions: Partition;
+    journal: Journal;
+    runs: Run;
+    heads: Head;
+    objects: Stored;
+    access: Access;
+};
 export const collections = {
     portalGrants: db.collection<PortalGrant>('vizzyPortalGrants'),
-    workspace: {
-        releases: db.collection<Release>('workspaceReleases'),
-        client: db.client,
-        partitions: db.collection<Partition>('workspacePartitions'),
-        journal: db.collection<Journal>('workspaceJournal'),
-        runs: db.collection<Run>('workspaceRuns'),
-        heads: db.collection<Head>('workspaceHeads'),
-        objects: db.collection<Stored>('workspaceObjects'),
-        access: db.collection<Access>('workspaceAccess')
-    },
+    workspace: workspaceCollections<WorkspaceDocuments>(db),
     cluster: {
         members: db.collection<Member>('vizzyClusterMembers'),
         monitors: db.collection<WallMonitor>('vizzyWallMonitors')
