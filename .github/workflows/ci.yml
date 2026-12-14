@@ -24,6 +24,8 @@ jobs:
             - uses: oven-sh/setup-bun@v2
               with:
                   bun-version: 1.4.4
+            - name: Install agent dependencies
+              run: bun install --frozen-lockfile --ignore-scripts --filter @repo/agent
             - run: bun test apps/agent/tests
             - run: sudo apt-get update && sudo apt-get install -y apt-utils podman
             - name: Check the real rootless guest handshake and session lifecycle
