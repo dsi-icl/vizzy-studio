@@ -10,6 +10,7 @@ import type { Member, WallMonitor } from '~/server/cluster/registry';
 import type { Partition } from './workspace/persistence';
 import type { Release, Run } from './workspace/runs';
 import type { Access, Head, Stored } from './workspace/store';
+import type { Journal } from './workspace/trace';
 // ── Typed collection layer ────────────────────────────────────────────────────
 
 export const dbCol = createCollections(db);
@@ -24,6 +25,7 @@ export const collections = {
         releases: db.collection<Release>('workspaceReleases'),
         client: db.client,
         partitions: db.collection<Partition>('workspacePartitions'),
+        journal: db.collection<Journal>('workspaceJournal'),
         runs: db.collection<Run>('workspaceRuns'),
         heads: db.collection<Head>('workspaceHeads'),
         objects: db.collection<Stored>('workspaceObjects'),

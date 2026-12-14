@@ -12,6 +12,7 @@ import {
 import { guest } from '../../../../../packages/runtime-protocol/guest';
 import { limits, projectPool } from './budget';
 import { WorkspaceError } from './store';
+import type { Observer } from './trace';
 
 // Only fixed host code is passed on argv. No workspace bytes are sent until
 // the limited scope, mount namespace and guest process have all started.
@@ -199,12 +200,18 @@ async function launch(
     code: string,
     compiler: boolean,
     project?: string,
-    kind: 'backend' | 'request' = 'request'
+    kind: 'backend' | 'request' = 'request',
+    observe?: Observer
 ) {
     const child = await start(compiler ? maxPacket : limits.input, project, kind);
     try {
-        if ((await child.exchange(JSON.stringify({ code } satisfies GuestRequest))) !== 'loaded')
+        const loaded = await child.exchange(
+            JSON.stringify({ code, trace: !!observe } satisfies GuestRequest)
+        );
+        if (loaded !== 'loaded') {
+            if (observe && loaded.startsWith('{')) observe(JSON.parse(loaded));
             throw new WorkspaceError('Guest failed to start', 422);
+        }
     } catch (e) {
         child.close();
         throw e;
@@ -215,24 +222,36 @@ async function launch(
             if (Buffer.byteLength(packet) > (compiler ? maxPacket : limits.input))
                 throw new WorkspaceError('Guest input too large', 413);
             const response = await child.exchange(packet);
-            if (!compiler && Buffer.byteLength(response) > limits.output) {
+            if (!compiler && !observe && Buffer.byteLength(response) > limits.output) {
                 child.close();
                 throw new WorkspaceError('Guest output too large', 413);
             }
             try {
                 const message = JSON.parse(response);
+                observe?.(message);
                 if (!Object.hasOwn(message, 'result')) throw Error();
+                if (
+                    observe &&
+                    Buffer.byteLength(JSON.stringify({ result: message.result })) > limits.output
+                )
+                    throw new WorkspaceError('Guest output too large', 413);
                 return message.result;
-            } catch {
+            } catch (error) {
                 child.close();
+                if (error instanceof WorkspaceError) throw error;
                 throw new WorkspaceError('Guest failed or returned an invalid result', 422);
             }
         },
         close: child.close
     };
 }
-export function isolate(code: string, project?: string, kind: 'backend' | 'request' = 'request') {
-    return launch(code, false, project, kind);
+export function isolate(
+    code: string,
+    project?: string,
+    kind: 'backend' | 'request' = 'request',
+    observe?: Observer
+) {
+    return launch(code, false, project, kind, observe);
 }
 export async function compileGuest(compiler: string, input: unknown) {
     const sandbox = await launch(compiler, true);
@@ -243,14 +262,15 @@ export async function compileGuest(compiler: string, input: unknown) {
     }
 }
 export async function invoke(code: string, ...args: unknown[]) {
-    return invokeForProject(undefined, code, ...args);
+    return invokeForProject(undefined, code, undefined, ...args);
 }
 export async function invokeForProject(
     project: string | undefined,
     code: string,
+    observe: Observer | undefined,
     ...args: unknown[]
 ) {
-    const sandbox = await isolate(code, project);
+    const sandbox = await isolate(code, project, 'request', observe);
     try {
         return await sandbox.invoke(...args);
     } finally {

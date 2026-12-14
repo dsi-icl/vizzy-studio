@@ -10,6 +10,7 @@ import { invokeForProject } from './isolate';
 import { publicSnapshot, readBundle, type Release } from './runs';
 import { settings } from './settings';
 import { WorkspaceError, type Head, type Repository } from './store';
+import { observe } from './trace';
 
 const forbidden = () => new WorkspaceError('Program unavailable', 403);
 export async function pin(
@@ -186,6 +187,7 @@ export async function program(
         result: await invokeForProject(
             repo.id,
             fn.code,
+            observe(db.journal, repo.id, fn, hash, preview ? 'preview' : wall),
             input,
             JSON.parse(state?.state ?? 'null'),
             tasks

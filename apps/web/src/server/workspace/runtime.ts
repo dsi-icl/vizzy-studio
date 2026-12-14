@@ -17,7 +17,10 @@ export function startWorkspaceRuntime() {
     void db.runs
         .createIndex({ project: 1, claimed: -1 })
         .catch(() => console.warn('[Workspace] Runtime activity index unavailable'));
-    const runner = scheduler(db.runs, randomUUID(), db);
+    void db.journal
+        .createIndex({ expires: 1 }, { expireAfterSeconds: 0 })
+        .catch(() => console.warn('[Workspace] Log expiry index unavailable'));
+    const runner = scheduler(db.runs, randomUUID(), db, db.journal);
     const feeds = feedBroker(db.runs, async (id) => (await getConfigValue(feedKey(id))) === true);
     let checkedUntil = 0;
     let eligible = false;

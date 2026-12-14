@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { MongoClient, ObjectId } from 'mongodb';
 
 import { compile } from '../src/server/workspace/build';
+import { debugInvocation } from '../src/server/workspace/debug';
 import { diagnostics } from '../src/server/workspace/diagnostics';
 import { feedBroker } from '../src/server/workspace/feed';
 import { executionAvailable } from '../src/server/workspace/isolate';
@@ -17,6 +18,7 @@ import {
     type Run
 } from '../src/server/workspace/runs';
 import { repository } from '../src/server/workspace/store';
+import { recentEvents, type Journal } from '../src/server/workspace/trace';
 
 const uri = process.env.VIZZY_TEST_MONGO;
 if (!uri) throw Error('Set VIZZY_TEST_MONGO to a disposable replica set');
@@ -29,7 +31,8 @@ const fixture = client.db(
 const storage = { client, partitions: fixture.collection<Partition>('workspacePartitions') };
 const runs = fixture.collection<Run>('workspaceRuns');
 const project = childMode ? process.argv[4] : new ObjectId().toString();
-const one = scheduler(runs, 'one', storage),
+const journal = fixture.collection<Journal>('journal');
+const one = scheduler(runs, 'one', storage, journal),
     two = scheduler(runs, 'two', storage);
 const repo = repository(
     {
@@ -157,6 +160,86 @@ try {
         assert.equal((await snapshot()).records.find((r) => r.name === 'reports')?.value, 2);
         console.log(
             'PASS isolated Bitcoin example on two walls, owner takeover, release change and scheduled report'
+        );
+        const files = new Map<string, string>();
+        for (const path of [
+            'project/screen.tsx',
+            'project/controller.tsx',
+            'server/index.ts',
+            'server/functions/Report.ts',
+            'tasks/Summary.ts'
+        ]) {
+            files.set(
+                path,
+                await readFile(
+                    new URL('../../../packages/sdk/pulse/' + path, import.meta.url),
+                    'utf8'
+                )
+            );
+        }
+        files.set(
+            'server/functions/Fail.ts',
+            "import fail from '../../shared'\nexport default ()=>fail()"
+        );
+        files.set(
+            'shared.ts',
+            "export default function fail(){\n console.warn('test');\n throw Error('Expected failure')\n}"
+        );
+        const pulse = await compile(files, { sdk: 1, schedules: { Summary: 60 } });
+        assert.deepEqual(
+            await compile(files, { sdk: 1, schedules: { Summary: 60 } }),
+            pulse,
+            'Rebuilding identical sources must produce the same release'
+        );
+        const hash = await repo.put(Buffer.from(JSON.stringify(pulse)));
+        const test = (path: string, sample: unknown) =>
+            debugInvocation(repo, { artifact: hash, path, sample });
+        const error = await test('server/functions/Fail.ts', {});
+        assert.equal(error.exception, 'Expected failure');
+        assert.match(error.location ?? '', /^shared.ts:3:/);
+        assert.deepEqual(error.logs, ['warn test']);
+        const reportTest = await test('server/functions/Report.ts', {
+            tasks: { Summary: { votes: 5 } }
+        });
+        assert.ok('output' in reportTest);
+        assert.equal(reportTest.output, 5);
+        const command = { entry: 'controller/Project', input: 'vote' };
+        const dry = await test('server/index.ts', { input: { commands: [command] } });
+        assert.ok('output' in dry);
+        assert.equal((dry.output as { changes: unknown[] }).changes.length, 1);
+        assert.equal(
+            (await snapshot()).records.some((r) => r.name === 'pulse'),
+            false
+        );
+        assert.deepEqual(await recentEvents(journal, project), []);
+        const live = { ...release, _id: 'pulse', artifact: hash, tasks: ['Summary'] };
+        one.prune(new Set());
+        two.prune(new Set());
+        await one.step(repo, live, 'backend', 'demo');
+        await runs.updateOne(
+            { _id: 'pulse:backend:demo' },
+            { $push: { commands: JSON.stringify(command) } }
+        );
+        await one.step(repo, live, 'backend', 'demo');
+        assert.equal((await publicSnapshot(runs, 'pulse', 'demo'))?.votes, 1);
+        await one.step(repo, live, 'task', 'Summary');
+        assert.equal((await runs.findOne({ _id: 'pulse:task:Summary' }))?.state, '{"votes":1}');
+        for (let n = 0; n < 30 && (await recentEvents(journal, project)).length < 2; n++)
+            await Bun.sleep(50);
+        const events = await recentEvents(journal, project);
+        assert.ok(
+            events.some(
+                (e) => e.path === 'server/index.ts' && e.logs.includes('info Votes recorded 1')
+            )
+        );
+        assert.ok(
+            events.some(
+                (e) => e.path === 'tasks/Summary.ts' && e.logs.includes('info Latest tally 1')
+            )
+        );
+        assert.deepEqual(await recentEvents(journal, 'other'), []);
+        console.log(
+            'PASS deterministic builds, mapped exception in imported source, dry run isolation and live Pulse backend, task and console'
         );
         const slow = await repo.put(
             Buffer.from(
