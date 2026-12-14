@@ -96,7 +96,12 @@ if (app)
             expect(tree.commit).toBe(sha);
             const pendingPeers = 'Unable to confirm edits on every gateway. Retry.';
             await page.goto('/quarry/projects/' + project + '/commits');
-            await page.getByRole('button', { name: 'Review code' }).first().click();
+            // The server-rendered button can be visible before hydration finishes.
+            await expect(async () => {
+                if (!(await page.getByRole('dialog').isVisible()))
+                    await page.getByRole('button', { name: 'Review code' }).first().click();
+                await expect(page.getByRole('dialog')).toBeVisible({ timeout: 2000 });
+            }).toPass({ timeout: 12000 });
             const preview = page
                 .frameLocator('iframe[title="application/Project"]')
                 .locator('canvas');
