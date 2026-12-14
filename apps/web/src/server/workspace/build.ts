@@ -2,6 +2,7 @@ import { manifest, type Settings } from '~/lib/workspace';
 
 import sdk from '../../../../../packages/sdk/index.js?raw';
 import { compileGuest } from './isolate';
+import { parameters } from './parameters';
 import { WorkspaceError, type Head, type Repository } from './store';
 
 // This fixed compiler runs in the same private namespaces as backend calls.
@@ -77,6 +78,9 @@ globalThis.invoke=async ({sources,entries,sdk})=>{
 `;
 export async function compile(files: Map<string, string>, settings?: Settings) {
     const config = manifest(files, settings);
+    const fields = config.entries.map((e) =>
+        e.kind === 'slide' ? parameters(files.get(e.path)!, e.path) : undefined
+    );
     if (config.entries.length > 32) throw new WorkspaceError('Maximum 32 entry points');
     const response = (await compileGuest(compiler, {
         sources: [...files],
@@ -92,7 +96,11 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
         output.some((code) => typeof code !== 'string')
     )
         throw new WorkspaceError('Invalid compiler result', 422);
-    const programs = config.entries.map((entry, i) => ({ ...entry, code: output[i] }));
+    const programs = config.entries.map((entry, i) => ({
+        ...entry,
+        parameters: fields[i],
+        code: output[i]
+    }));
     return { sdk: config.sdk, programs, schedules: config.schedules };
 }
 export type Bundle = Awaited<ReturnType<typeof compile>>;
@@ -126,7 +134,11 @@ export async function buildRevision(
     return {
         hash,
         commit: base.commit,
-        programs: bundle.programs.map((p) => ({ kind: p.kind, name: p.name })),
+        programs: bundle.programs.map((p) => ({
+            kind: p.kind,
+            name: p.name,
+            parameters: p.parameters
+        })),
         schedules: bundle.schedules
     };
 }

@@ -14,6 +14,7 @@ import { buildRevision } from './build';
 import { document, editFile, merge } from './drafts';
 import { feedKey } from './feed';
 import { commitFiles, gitHttp, history, limitedBody } from './git';
+import { parameters } from './parameters';
 import { program, pin } from './program';
 import { openWorkspace, settings, updateSettings } from './settings';
 import { repository, WorkspaceError, conflict, digest, type Head } from './store';
@@ -91,6 +92,45 @@ export async function workspaceRequest(
         const file = path.startsWith('files/') ? path.slice(6) : '';
         if (method === 'GET') {
             if (path === 'settings') return json(await settings(id));
+            if (path === 'backgrounds') {
+                const entries = summary(base).entries.filter((e) => e.kind === 'slide');
+                const sources = await repo.source(
+                    base.files.filter((f) => entries.some((e) => e.path === f.path))
+                );
+                const project = await dbCol.projects.findById(id);
+                const usage = await Promise.all(
+                    (project?.stages ?? [])
+                        .filter((s) => !s.archivedAt && s.headCommitId)
+                        .map(async (stage) => {
+                            const head = await dbCol.commits.findById(stage.headCommitId!);
+                            return head?.projectId === id
+                                ? head.content.slides.flatMap((slide) =>
+                                      slide.program
+                                          ? [
+                                                {
+                                                    entry: slide.program.name,
+                                                    stage: stage.name,
+                                                    commit: stage.headCommitId,
+                                                    slide: slide.name
+                                                }
+                                            ]
+                                          : []
+                                  )
+                                : [];
+                        })
+                );
+                return json({
+                    version: base.version,
+                    usage: usage.flat(),
+                    entries: entries.map((e) => {
+                        try {
+                            return { ...e, fields: parameters(sources.get(e.path) ?? '', e.path) };
+                        } catch (error) {
+                            return { ...e, fields: {}, error: (error as Error).message };
+                        }
+                    })
+                });
+            }
             if (path === 'tree') return json(summary(base));
             if (path === 'history') return json(await history(repo, base));
             if (file) {

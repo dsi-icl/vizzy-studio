@@ -10,15 +10,11 @@ export function WorkspaceInsert({ project }: { project: string }) {
     return (
         <select
             className="max-w-32 rounded border bg-background p-1 text-xs"
-            aria-label="Insert programmable element or slide"
+            aria-label="Insert programmable element"
             value=""
             onFocus={() => {
                 void workspace<Tree>(project, 'tree')
-                    .then((tree) =>
-                        setItems(
-                            tree.entries.filter((e) => e.kind === 'element' || e.kind === 'slide')
-                        )
-                    )
+                    .then((tree) => setItems(tree.entries.filter((e) => e.kind === 'element')))
                     .catch(() => toast.error('Cannot load project code'));
             }}
             onChange={(e) => {
@@ -31,7 +27,7 @@ export function WorkspaceInsert({ project }: { project: string }) {
             }}
         >
             <option value="" disabled>
-                Insert code
+                Insert element
             </option>
             {items.map((e) => (
                 <option key={e.path} value={'vizzy:' + e.kind + '/' + e.name}>

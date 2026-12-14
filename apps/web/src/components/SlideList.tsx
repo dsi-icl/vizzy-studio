@@ -4,6 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 
 import { useEditorStore } from '~/lib/editorStore';
 
+import { BackgroundPicker } from './BackgroundPicker';
 import { DraggableList } from './DraggableList';
 import { SlideItem } from './SlideItem';
 
@@ -101,6 +102,13 @@ export function SlideList({ collapsed, onCollapse, onExpand, titleBarSize = 48 }
 
             {!collapsed && (
                 <div className="flex-1 space-y-1 overflow-y-auto p-2">
+                    {projectId && activeSlideId && (
+                        <BackgroundPicker
+                            key={activeSlideId}
+                            project={projectId}
+                            id={activeSlideId}
+                        />
+                    )}
                     <DraggableList
                         items={sortedSlides}
                         selectedIds={selectedSlides}

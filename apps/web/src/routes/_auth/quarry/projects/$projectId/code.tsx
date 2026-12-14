@@ -174,7 +174,11 @@ function Code() {
     };
     useEffect(() => {
         void workspace<Tree>(id, 'tree')
-            .then(setTree)
+            .then((tree) => {
+                setTree(tree);
+                const requested = new URLSearchParams(window.location.search).get('file');
+                if (requested && tree.files.some((f) => f.path === requested)) setPath(requested);
+            })
             .catch((err) => setProblem(err.message));
     }, [id]);
     async function action(f: () => Promise<void>) {

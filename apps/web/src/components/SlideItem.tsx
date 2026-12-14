@@ -77,6 +77,15 @@ export function SlideItem({
                     }}
                 >
                     {slide.name}
+                    {slide.program && (
+                        <span
+                            className="block truncate text-xs text-muted-foreground"
+                            title="Programmable background"
+                        >
+                            {slide.program.name}
+                            {slide.program.cue ? ' · ' + slide.program.cue : ''}
+                        </span>
+                    )}
                 </div>
             )}
             {!editing && (
