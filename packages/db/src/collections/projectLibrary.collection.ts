@@ -74,3 +74,27 @@ export function operationsCollections<Job extends Document = Document>(db: Db) {
         }>('processingWorkers')
     };
 }
+
+/** Allow isolated restore checks to open the same collection set on a separate database. */
+export function workspaceCollections<
+    T extends {
+        releases: Document;
+        partitions: Document;
+        journal: Document;
+        runs: Document;
+        heads: Document;
+        objects: Document;
+        access: Document;
+    }
+>(db: Db) {
+    return {
+        client: db.client,
+        releases: db.collection<T['releases']>('workspaceReleases'),
+        partitions: db.collection<T['partitions']>('workspacePartitions'),
+        journal: db.collection<T['journal']>('workspaceJournal'),
+        runs: db.collection<T['runs']>('workspaceRuns'),
+        heads: db.collection<T['heads']>('workspaceHeads'),
+        objects: db.collection<T['objects']>('workspaceObjects'),
+        access: db.collection<T['access']>('workspaceAccess')
+    };
+}

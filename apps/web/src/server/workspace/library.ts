@@ -7,7 +7,6 @@ import { ASSET_MIME_TYPES } from '~/lib/assetMime';
 import { assetReader } from '~/lib/assetStorage';
 import { isImageTileInBounds } from '~/lib/mediaUtils';
 import { ASSET_DIR } from '~/lib/serverVariables';
-import { dbCol } from '~/server/collections';
 import { imageTileBytes } from '~/server/imageTileBytes';
 
 import { digest, WorkspaceError, type Repository } from './store';
@@ -116,6 +115,7 @@ export type LibraryIndex = Record<
     { id: string; version: string; index: string; name: string }
 >;
 export async function indexLibrary(repo: Repository, bindings: Record<string, string>) {
+    const { dbCol } = await import('~/server/collections');
     const library: LibraryIndex = {};
     const done = new Map<string, LibraryIndex[string]>();
     for (const path of Object.keys(bindings).sort()) {
@@ -225,6 +225,7 @@ export async function libraryCall(
     if (s.id !== record.id || s.version !== record.version) throw changed();
     if (name === '#assetInfo') return { ...describeUpload(s), name: record.name };
     if (name !== '#assetTile' && name !== '#assetPart') throw missing();
+    const { dbCol } = await import('~/server/collections');
     const row = await dbCol.assets.findById(s.id);
     if (!row || row.projectId !== repo.id || row.public || row.hidden) throw missing();
     if (name === '#assetTile') {
