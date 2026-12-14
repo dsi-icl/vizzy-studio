@@ -53,7 +53,7 @@ export async function review(repo: Repository, base: Head, id: string) {
         );
     const build = release
         ? await validatePinned(repo.id, commit.content, release)
-        : await buildRevision(repo, base, await settings(repo.id));
+        : await buildRevision(repo, base, await settings(repo));
     try {
         checkPrograms(commit.content, build.programs);
     } catch (e) {

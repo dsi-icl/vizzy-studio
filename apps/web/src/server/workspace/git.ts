@@ -13,8 +13,9 @@ import {
     type Repository
 } from './store';
 
-const branchName = (repo: Repository) => (repo.branch ? 'stage-' + repo.branch : 'main');
-const ref = (repo: Repository) => 'refs/heads/' + branchName(repo);
+const branchName = (repo: Repository, base: Head) =>
+    base.refName ?? (repo.branch ? 'stage-' + repo.branch : 'main');
+const ref = (repo: Repository, base: Head) => 'refs/heads/' + branchName(repo, base);
 type Git = (args: string[], input?: string | Uint8Array) => Promise<Buffer>;
 let active = 0;
 async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Promise<T>) {
@@ -83,12 +84,12 @@ async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Pro
             'init',
             '--quiet',
             '--bare',
-            '--initial-branch=' + branchName(repo),
+            '--initial-branch=' + branchName(repo, base),
             '--object-format=sha1'
         ]);
         if (base.commit) {
             await git(['index-pack', '--stdin'], await repo.read(base.pack));
-            await git(['update-ref', ref(repo), base.commit]);
+            await git(['update-ref', ref(repo, base), base.commit]);
         }
         return await work(git);
     } finally {
@@ -139,7 +140,7 @@ export function commitFiles(repo: Repository, base: Head, message: string) {
 export function history(repo: Repository, base: Head) {
     if (!base.commit) return Promise.resolve([]);
     return withRepo(repo, base, async (git) =>
-        (await git(['log', '-50', '--format=%H %s', ref(repo)])).toString().trim().split('\n')
+        (await git(['log', '-50', '--format=%H %s', ref(repo, base)])).toString().trim().split('\n')
     );
 }
 async function importTree(repo: Repository, git: Git, commit: string) {
@@ -181,6 +182,73 @@ export async function limitedBody(request: Request, max = 1500000) {
         }
     return Buffer.concat(parts);
 }
+const zero = '0'.repeat(40);
+export function validateBranch(name: string) {
+    if (
+        name.length > 128 ||
+        /^(?:main|head|stage-[a-f0-9]{32})(?:\/|$)/i.test(name) ||
+        name
+            .split('/')
+            .some(
+                (p) =>
+                    !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(p) ||
+                    /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p) ||
+                    p.includes('..') ||
+                    p.endsWith('.') ||
+                    p.toLowerCase().endsWith('.lock')
+            )
+    )
+        throw new WorkspaceError(
+            'Use a new branch name such as feat/chart. Main and stage refs are reserved.',
+            409
+        );
+}
+export async function createSourceBranch(repo: Repository, base: Head, name: string) {
+    validateBranch(name);
+    if (!base.commit || base.dirty)
+        throw new WorkspaceError('Commit your source before branching.', 409);
+    return repo.createNamed(name, { files: base.files, commit: base.commit, pack: base.pack });
+}
+function packet(s: string) {
+    return (Buffer.byteLength(s) + 4).toString(16).padStart(4, '0') + s;
+}
+function result(service: string, advertise: boolean, body: Buffer) {
+    const prefix = advertise ? packet('# service=' + service + '\n') + '0000' : '';
+    return new Response(new Uint8Array(Buffer.concat([Buffer.from(prefix), body])), {
+        headers: {
+            'cache-control': 'no-store',
+            'content-type': 'application/x-' + service + (advertise ? '-advertisement' : '-result')
+        }
+    });
+}
+function commands(input: Buffer) {
+    let offset = 0;
+    const refs = [];
+    let capabilities: string[] = [];
+    while (true) {
+        const header = input.subarray(offset, offset + 4).toString();
+        if (header === '0000') break;
+        const length = parseInt(header, 16);
+        if (
+            !/^[0-9a-f]{4}$/i.test(header) ||
+            length < 5 ||
+            offset + length > input.length ||
+            refs.length >= 128
+        )
+            throw new WorkspaceError('Invalid push');
+        const [line, caps] = input
+            .subarray(offset + 4, offset + length)
+            .toString()
+            .split('\0');
+        const m = /^([a-f0-9]{40}) ([a-f0-9]{40}) (refs\/[^\s\x00-\x1f]+)$/.exec(line.trimEnd());
+        if (!m) throw new WorkspaceError('Invalid ref command');
+        if (!offset) capabilities = caps?.trim().split(' ') ?? [];
+        refs.push({ old: m[1], next: m[2], ref: m[3] });
+        offset += length;
+    }
+    if (!refs.length) throw new WorkspaceError('Missing Git ref');
+    return { refs, capabilities };
+}
 export function gitHttp(repo: Repository, base: Head, request: Request, path: string) {
     const advertise = request.method === 'GET' && path === 'info/refs';
     const service = advertise ? new URL(request.url).searchParams.get('service') : path;
@@ -189,53 +257,108 @@ export function gitHttp(repo: Repository, base: Head, request: Request, path: st
         (service !== 'git-upload-pack' && service !== 'git-receive-pack')
     )
         throw new WorkspaceError('Invalid Git request');
-    const receive = service === 'git-receive-pack';
     return withRepo(repo, base, async (git) => {
+        // The project URL exposes committed refs only. Old branch URLs stay scoped.
+        const others = repo.branch ? [] : (await repo.refs()).filter((row) => row.key);
+        const loaded = new Set([base.pack]);
+        for (const row of others) {
+            if (!row.commit) continue;
+            if (!loaded.has(row.pack)) {
+                await git(['index-pack', '--stdin'], await repo.read(row.pack));
+                loaded.add(row.pack);
+            }
+            await git(['update-ref', 'refs/heads/' + row.name, row.commit]);
+        }
         let input = await limitedBody(request, 10000000);
         if (request.headers.get('content-encoding') === 'gzip')
             input = gunzipSync(input, { maxOutputLength: 10000000 });
-        if (receive && !advertise) {
-            if (base.dirty) throw conflict();
-            const length = parseInt(input.subarray(0, 4).toString(), 16);
-            const command = input.subarray(4, length).toString().split('\0')[0].trim();
-            const match =
-                /^([a-f0-9]{40}) ([a-f0-9]{40}) refs\/heads\/(main|stage-[a-f0-9]{32})$/.exec(
-                    command
+        const execute = () =>
+            git(
+                [
+                    service.slice(4),
+                    '--stateless-rpc',
+                    ...(advertise ? ['--advertise-refs'] : []),
+                    '.'
+                ],
+                input
+            );
+        if (advertise || service !== 'git-receive-pack')
+            return result(service, advertise, await execute());
+        const { refs, capabilities } = commands(input);
+        function reject(reason: string) {
+            if (!capabilities.some((c) => c === 'report-status' || c === 'report-status-v2'))
+                throw new WorkspaceError(reason, 409);
+            const status =
+                packet('unpack ok\n') +
+                refs.map((r) => packet('ng ' + r.ref + ' ' + reason + '\n')).join('') +
+                '0000';
+            return result(
+                'git-receive-pack',
+                false,
+                Buffer.from(
+                    capabilities.includes('side-band-64k')
+                        ? packet('\x01' + status) + '0000'
+                        : status
+                )
+            );
+        }
+        if (refs.length !== 1) return reject('Push one branch at a time');
+        const change = refs[0];
+        if (!change.ref.startsWith('refs/heads/')) return reject('Only branches are supported');
+        const name = change.ref.slice(11);
+        if (change.next === zero) return reject('Deleting project branches is disabled');
+        if (repo.branch && name !== branchName(repo, base))
+            return reject('Use the project Git URL for other branches');
+        const existing = others.find((r) => r.name === name);
+        const target = existing ? repo.at(existing.key) : repo;
+        const current = existing ? await target.head() : base;
+        const creating = !existing && name !== branchName(repo, base);
+        try {
+            if (creating) {
+                validateBranch(name);
+                if (
+                    others.some(
+                        (r) => name.startsWith(r.name + '/') || r.name.startsWith(name + '/')
+                    )
+                )
+                    return reject('Conflicting branch name');
+            } else {
+                if (current.dirty) return reject('Commit the shared draft in Studio first');
+                if (
+                    change.old !== (current.commit || zero) ||
+                    (existing && current.version !== existing.version)
+                )
+                    return reject('Branch advanced. Fetch and retry');
+            }
+            if (creating && change.old !== zero) return reject('Unknown source branch');
+            const bytes = await execute();
+            const tip = (await git(['rev-parse', '--verify', change.ref + '^{commit}']))
+                .toString()
+                .trim();
+            if (tip !== change.next) return reject('Git did not accept the requested commit');
+            if (change.old !== zero) {
+                try {
+                    await git(['merge-base', '--is-ancestor', change.old, tip]);
+                } catch {
+                    return reject('Non-fast-forward update. Merge locally and retry');
+                }
+            }
+            const files = await importTree(target, git, tip);
+            if (creating) {
+                const pack = await repo.put(
+                    await git(['pack-objects', '--stdout', '--revs'], tip + '\n')
                 );
-            if (
-                !match ||
-                match[3] !== branchName(repo) ||
-                match[1] !== (base.commit || '0'.repeat(40)) ||
-                /^0+$/.test(match[2]) ||
-                input.subarray(length, length + 4).toString() !== '0000'
-            )
-                throw conflict();
+                await repo.createNamed(name, { commit: tip, pack, files });
+            } else await advance(target, current, git, tip, files);
+            return result(service, false, bytes);
+        } catch (error) {
+            if (error instanceof WorkspaceError) return reject(error.message);
+            if ((error as { code?: number }).code === 11000)
+                return reject('Concurrent branch creation. Fetch and retry');
+            throw error;
         }
-        const bytes = await git(
-            [service.slice(4), '--stateless-rpc', ...(advertise ? ['--advertise-refs'] : []), '.'],
-            input
-        );
-        if (receive && !advertise) {
-            const commit = (await git(['rev-parse', '--verify', ref(repo)])).toString().trim();
-            if (commit !== base.commit) {
-                if (base.commit) await git(['merge-base', '--is-ancestor', base.commit, commit]);
-                await advance(repo, base, git, commit, await importTree(repo, git, commit));
-            }
-        }
-        const line = '# service=' + service + '\n';
-        const prefix = advertise
-            ? (line.length + 4).toString(16).padStart(4, '0') + line + '0000'
-            : '';
-        return new Response(new Uint8Array(Buffer.concat([Buffer.from(prefix), bytes])), {
-            headers: {
-                'cache-control': 'no-store',
-                'content-type':
-                    'application/x-' + service + (advertise ? '-advertisement' : '-result')
-            }
-        });
     });
 }
-
 export async function forkSource(
     source: Repository,
     target: Repository,

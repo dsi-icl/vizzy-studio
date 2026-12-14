@@ -28,6 +28,7 @@ import { ViewerSlatePreview } from '~/components/ViewerSlatePreview';
 import { useFonts } from '~/hooks/useFonts';
 import { getStageGridLines } from '~/lib/editorHelpers';
 import { migrateLegacyLayers, type LayerWithEditorState } from '~/lib/types';
+import { workspace, type SourceBranch } from '~/lib/workspaceClient';
 import { $createBranchHead } from '~/server/projects.fns';
 import { commitQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
@@ -62,6 +63,8 @@ function CommitViewer() {
     const stageSlot = useRef<HTMLDivElement>(null);
     const [stageScaleFactor, setStageScaleFactor] = useState(DEFAULT_STAGE_SCALE_FACTOR);
     const [selection, setActiveSlideId] = useState<string | null>(null);
+    const [existing, setExisting] = useState('');
+    const [sources, setSources] = useState<SourceBranch[]>([]);
     const [restoreSource, setRestoreSource] = useState(true);
     const [branching, setBranching] = useState(false);
     const impersonatedBy =
@@ -158,7 +161,12 @@ function CommitViewer() {
 
             // Create a branch head from this commit
             const branchHeadId = await $createBranchHead({
-                data: { projectId, sourceCommitId: commitId, restoreSource }
+                data: {
+                    projectId,
+                    sourceCommitId: commitId,
+                    restoreSource,
+                    sourceBranch: existing || undefined
+                }
             });
 
             // Get the first slide from the new branch
@@ -218,7 +226,34 @@ function CommitViewer() {
                                     </p>
                                 </div>
                             </div>
-                            {!commit.isMutableHead && (
+                            <label className="text-xs">
+                                Source for new presentation branch
+                                <select
+                                    aria-label="Source for new presentation branch"
+                                    className="block rounded border bg-background p-1"
+                                    value={existing}
+                                    onFocus={() =>
+                                        void workspace<SourceBranch[]>(projectId, 'branches')
+                                            .then(setSources)
+                                            .catch(() => toast.error('Cannot load source branches'))
+                                    }
+                                    onChange={(e) => setExisting(e.target.value)}
+                                >
+                                    <option value="">Fork independent code</option>
+                                    {sources.map((r) => (
+                                        <option key={r.name} value={r.key || 'main'}>
+                                            Link {r.name}
+                                            {r.dirty ? ' (draft)' : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                                {existing && (
+                                    <span>
+                                        Source edits are shared. Published releases stay pinned.
+                                    </span>
+                                )}
+                            </label>
+                            {!existing && !commit.isMutableHead && (
                                 <label className="flex items-center gap-2 text-xs">
                                     <input
                                         type="checkbox"

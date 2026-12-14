@@ -841,7 +841,8 @@ export async function createBranchHead(
     sourceCommitId: string,
     userEmail: string,
     auditContext?: ProjectAuditContext,
-    restoreSource = true
+    restoreSource = true,
+    sourceBranch?: string
 ): Promise<string> {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
@@ -850,15 +851,32 @@ export async function createBranchHead(
     if (!source) throw new Error('Source commit not found');
     if (source.projectId !== projectId) throw new Error('Commit does not belong to project');
 
-    const workspaceBranch = crypto.randomUUID().replaceAll('-', '');
-    const { branchWorkspace } = await import('./workspace/branch');
-    await branchWorkspace(
-        projectId,
-        sourceCommitId,
-        source.workspaceBranch,
-        workspaceBranch,
-        restoreSource
-    );
+    // A presentation fork always has a new Mongo parent edge. Linking an existing
+    // Git ref never copies, rewrites or promotes that ref.
+    let workspaceBranch: string | undefined;
+    if (sourceBranch) {
+        if (sourceBranch !== 'main') {
+            if (
+                !/^[a-f0-9]{32}$/.test(sourceBranch) ||
+                !(await collections.workspace.heads.findOne(
+                    { _id: projectId + ':' + sourceBranch },
+                    { projection: { _id: 1 } }
+                ))
+            )
+                throw Error('Unknown project source branch');
+            workspaceBranch = sourceBranch;
+        }
+    } else {
+        workspaceBranch = crypto.randomUUID().replaceAll('-', '');
+        const { branchWorkspace } = await import('./workspace/branch');
+        await branchWorkspace(
+            projectId,
+            sourceCommitId,
+            source.workspaceBranch,
+            workspaceBranch,
+            restoreSource
+        );
+    }
     const branchHead = await dbCol.commits.insert({
         workspaceBranch,
         projectId,
@@ -876,7 +894,11 @@ export async function createBranchHead(
         projectId,
         resourceType: 'commit',
         resourceId: branchHead.id,
-        changes: { sourceCommitId, stageId: source.stageId },
+        changes: {
+            sourceCommitId,
+            stageId: source.stageId,
+            workspaceBranch: workspaceBranch ?? 'main'
+        },
         ...withProjectAuditContext(auditContext)
     });
     return branchHead.id;
@@ -948,7 +970,13 @@ export async function getProjectCommits(projectId: string, stageId: string) {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
     getProjectStage(project, stageId);
-    const [commits, releases] = await Promise.all([
+    const [sources, commits, releases] = await Promise.all([
+        collections.workspace.heads
+            .find(
+                { _id: { $regex: '^' + projectId + ':[a-f0-9]{32}$' }, refName: { $exists: true } },
+                { projection: { refName: 1 } }
+            )
+            .toArray(),
         dbCol.commits.findByProjectStage(projectId, stageId, { sort: { createdAt: -1 } }),
         collections.workspace.releases
             .find({ project: projectId, stage: stageId }, { projection: { _id: 1, artifact: 1 } })

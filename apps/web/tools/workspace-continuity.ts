@@ -36,6 +36,7 @@ const one = scheduler(runs, 'one', storage, journal),
     two = scheduler(runs, 'two', storage);
 const repo = repository(
     {
+        client: client,
         heads: fixture.collection('heads'),
         objects: fixture.collection('objects'),
         access: fixture.collection('access')

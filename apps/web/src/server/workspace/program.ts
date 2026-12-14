@@ -38,7 +38,7 @@ export async function pin(
         (await dbCol.walls.count({ boundCommitId: commit }))
     )
         throw new WorkspaceError('Choose an unpublished, inactive stage revision', 409);
-    const config = await settings(repo.id);
+    const config = await settings(repo);
     const built = await buildRevision(repo, head, config);
     if (!artifact || built.hash !== artifact)
         throw new WorkspaceError('Build changed. Preview again before pinning.', 409);
@@ -49,7 +49,7 @@ export async function pin(
     }
     if (
         (await repo.head()).version !== head.version ||
-        (await settings(repo.id)).version !== config.version
+        (await settings(repo)).version !== config.version
     )
         throw new WorkspaceError('Source or settings changed. Preview again.', 409);
     await dbCol.commits.sealRelease(commit, built.hash);

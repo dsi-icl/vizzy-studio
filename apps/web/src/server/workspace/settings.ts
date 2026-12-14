@@ -6,8 +6,21 @@ import { z } from '~/lib/zod';
 import { commitFiles } from './git';
 import { WorkspaceError, type Repository, type Head } from './store';
 
-export async function settings(id: string) {
-    const row = await getWorkspaceSettings(id);
+const scope = (repo: Repository) => (repo.branch ? repo.id + ':' + repo.branch : repo.id);
+export async function settings(repo: Repository) {
+    const id = scope(repo);
+    let row = await getWorkspaceSettings(id);
+    // Pre-existing presentation forks shared main's settings. Snapshot them once.
+    if (!row && repo.branch && !(await repo.head()).refName) {
+        const previous = await getWorkspaceSettings(repo.id);
+        await saveWorkspaceSettings(
+            id,
+            previous?.value ?? { sdk: 1, schedules: {} },
+            0,
+            'workspace-migration'
+        );
+        row = await getWorkspaceSettings(id);
+    }
     return {
         version: row?.version ?? 0,
         value: workspaceSettings.parse(row?.value ?? { sdk: 1, schedules: {} })
@@ -28,7 +41,7 @@ export async function updateSettings(
     );
     if (Object.keys(value.schedules).some((name) => !tasks.has(name)))
         throw new WorkspaceError('Select an existing task');
-    if (!(await saveWorkspaceSettings(repo.id, value, version, email)))
+    if (!(await saveWorkspaceSettings(scope(repo), value, version, email)))
         throw new WorkspaceError(
             'Schedules changed elsewhere. Reopen schedules before saving.',
             409
@@ -56,8 +69,8 @@ export async function openWorkspace(repo: Repository) {
         // Leave unrecognised user content available for inspection and explicit deletion.
         return base;
     }
-    if (!(await getWorkspaceSettings(repo.id)))
-        await saveWorkspaceSettings(repo.id, value, 0, 'workspace-migration');
+    if (!(await getWorkspaceSettings(scope(repo))))
+        await saveWorkspaceSettings(scope(repo), value, 0, 'workspace-migration');
     const files = base.files.filter((f) => f !== legacy);
     if (base.dirty) return repo.save(base, { files, dirty: true });
     // Existing Git history stays intact. Never commit unrelated draft edits.

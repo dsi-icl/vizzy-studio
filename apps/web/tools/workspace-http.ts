@@ -136,6 +136,7 @@ try {
     assert.equal(tree.files.length, 4);
     assert.deepEqual((await request('settings')).value.schedules, {});
     const fixtures: WorkspaceDB = {
+        client: db.client,
         heads: legacyDatabase.collection('workspaceHeads'),
         objects: legacyDatabase.collection('workspaceObjects'),
         access: legacyDatabase.collection('workspaceAccess')
