@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { MongoClient, ObjectId } from 'mongodb';
 
 import { compile } from '../src/server/workspace/build';
+import { diagnostics } from '../src/server/workspace/diagnostics';
 import { feedBroker } from '../src/server/workspace/feed';
 import { executionAvailable } from '../src/server/workspace/isolate';
 import { openStorage, StoreConflict, type Partition } from '../src/server/workspace/persistence';
@@ -157,6 +158,38 @@ try {
         console.log(
             'PASS isolated Bitcoin example on two walls, owner takeover, release change and scheduled report'
         );
+        const slow = await repo.put(
+            Buffer.from(
+                JSON.stringify({
+                    ...bundle,
+                    programs: [
+                        {
+                            kind: 'task',
+                            name: 'Report',
+                            code: 'globalThis.invoke=()=>{while(true){}}'
+                        }
+                    ]
+                })
+            )
+        );
+        await one.step(repo, { ...release, _id: 'timeout', artifact: slow }, 'task', 'Report');
+        const timeout = (await diagnostics(runs, project)).recent.find(
+            (r) => r.id === 'timeout:task:Report'
+        )!;
+        assert.equal(timeout.lastFailure, 'execution deadline');
+        assert.equal(timeout.failures, 1);
+        assert.ok(
+            timeout.error &&
+                !timeout.active &&
+                timeout.due &&
+                timeout.updated &&
+                timeout.due - timeout.updated === 30000
+        );
+        console.log(
+            'PASS timed out task fenced, failure classified and retry scheduled',
+            timeout.durationMs,
+            'ms'
+        );
         if (process.argv.includes('--crash')) {
             one.prune(new Set());
             two.prune(new Set());
@@ -229,6 +262,14 @@ try {
                     await Bun.sleep(500);
                 }
                 assert.equal(connections, 2);
+                const report = await diagnostics(runs, project);
+                const recovered = report.recent.find((r) => r.id === 'release:backend:simulated')!;
+                assert.equal(recovered.recoveries, 1);
+                assert.ok(recovered.active && recovered.resumed);
+                assert.ok(
+                    report.recent.every((r) => !('state' in r || 'commands' in r || 'attempt' in r))
+                );
+                assert.deepEqual((await diagnostics(runs, 'other')).recent, []);
                 assert.equal((await publicSnapshot(runs, 'release', 'simulated'))?.updates, 4);
                 console.log(
                     'PASS process loss and automatic recovery after',

@@ -14,6 +14,9 @@ import { repository } from './store';
 
 export function startWorkspaceRuntime() {
     const db = collections.workspace;
+    void db.runs
+        .createIndex({ project: 1, claimed: -1 })
+        .catch(() => console.warn('[Workspace] Runtime activity index unavailable'));
     const runner = scheduler(db.runs, randomUUID(), db);
     const feeds = feedBroker(db.runs, async (id) => (await getConfigValue(feedKey(id))) === true);
     let checkedUntil = 0;
@@ -58,7 +61,6 @@ export function startWorkspaceRuntime() {
             });
             for (const release of candidates) {
                 if (!available()) return;
-                if (stopped) return;
                 const targets = walls.filter(
                     (w) => w.boundProjectId === release.project && w.boundCommitId === release._id
                 );

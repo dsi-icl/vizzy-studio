@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { ClientSession, Collection } from 'mongodb';
 
+import { failure } from './budget';
 import type { Bundle } from './build';
 import type { BitcoinSnapshot } from './feed';
 import { hasRuntimeCapacity, isolate } from './isolate';
@@ -27,6 +28,14 @@ export type Run = {
     attempt: string;
     until: Date;
     continued?: boolean;
+    project?: string;
+    claimed?: Date;
+    resumed?: Date;
+    recoveries?: number;
+    durationMs?: number;
+    failures?: number;
+    lastFailure?: string;
+    failedAt?: Date;
     due: Date;
     commands?: string[];
     navigationSequence?: number;
@@ -42,8 +51,24 @@ export async function publicSnapshot(runs: Collection<Run>, commit: string, wall
     );
     return JSON.parse(snapshot?.state ?? 'null')?.public ?? null;
 }
-export async function claim(runs: Collection<Run>, id: string, owner: string, previous?: string) {
+export async function claim(
+    runs: Collection<Run>,
+    id: string,
+    owner: string,
+    previous?: string,
+    project?: string
+) {
     const attempt = randomUUID();
+    const continued = {
+        $and: [
+            { $eq: ['$owner', owner] },
+            { $eq: ['$attempt', previous ?? ''] },
+            { $gt: ['$until', '$$NOW'] }
+        ]
+    };
+    const recovery = {
+        $and: [{ $ne: [{ $ifNull: ['$state', null] }, null] }, { $not: [continued] }]
+    };
     try {
         const claimed = await runs.findOneAndUpdate(
             { _id: id },
@@ -79,14 +104,22 @@ export async function claim(runs: Collection<Run>, id: string, owner: string, pr
                                         owner,
                                         attempt,
                                         until: { $add: ['$$NOW', 15000] },
-                                        // A paused worker can win a new lease. Its old heap is then stale.
-                                        continued: {
-                                            $and: [
-                                                { $eq: ['$owner', owner] },
-                                                { $eq: ['$attempt', previous ?? ''] },
-                                                { $gt: ['$until', '$$NOW'] }
-                                            ]
-                                        }
+                                        claimed: '$$NOW',
+                                        continued,
+                                        ...(project ? { project: { $literal: project } } : {}),
+                                        ...(id.includes(':backend:') || id.startsWith('bitcoin:')
+                                            ? {
+                                                  recoveries: {
+                                                      $add: [
+                                                          { $ifNull: ['$recoveries', 0] },
+                                                          { $cond: [recovery, 1, 0] }
+                                                      ]
+                                                  },
+                                                  resumed: {
+                                                      $cond: [recovery, '$$NOW', '$resumed']
+                                                  }
+                                              }
+                                            : {})
                                     }
                                 ]
                             },
@@ -109,7 +142,8 @@ export async function checkpoint(
     state: unknown,
     delay: number,
     error = false,
-    session?: ClientSession
+    session?: ClientSession,
+    reason?: string
 ) {
     const result = await runs.updateOne(
         {
@@ -125,7 +159,15 @@ export async function checkpoint(
                     due: { $add: ['$$NOW', delay] },
                     until: '$$NOW',
                     updated: '$$NOW',
-                    error
+                    error,
+                    durationMs: { $subtract: ['$$NOW', { $ifNull: ['$claimed', '$$NOW'] }] },
+                    ...(reason
+                        ? {
+                              lastFailure: { $literal: reason },
+                              failedAt: '$$NOW',
+                              failures: { $add: [{ $ifNull: ['$failures', 0] }, 1] }
+                          }
+                        : {})
                 }
             }
         ],
@@ -176,8 +218,12 @@ export function scheduler(runs: Collection<Run>, owner: string, storage?: Storag
         navigation: import('~/lib/slideNavigation').SlideEvent[] = []
     ) {
         const id = release._id + ':' + kind + ':' + key;
-        if (!live.has(id) && !hasRuntimeCapacity()) return;
-        const run = await claim(runs, id, owner, live.get(id)?.attempt);
+        if (
+            !live.has(id) &&
+            !hasRuntimeCapacity(repo.id, kind === 'backend' ? 'backend' : 'request')
+        )
+            return;
+        const run = await claim(runs, id, owner, live.get(id)?.attempt, repo.id);
         if (!run) {
             stop(id);
             return;
@@ -203,7 +249,7 @@ export function scheduler(runs: Collection<Run>, owner: string, storage?: Storag
                 };
             }
             if (kind === 'task') {
-                const vm = await isolate(program.code);
+                const vm = await isolate(program.code, repo.id);
                 try {
                     const { result: output, save } = await execute(
                         vm,
@@ -229,7 +275,10 @@ export function scheduler(runs: Collection<Run>, owner: string, storage?: Storag
                 let session = live.get(id);
                 if (!session) {
                     if (live.size >= 12) throw Error('Local runtime capacity reached');
-                    session = { vm: await isolate(program.code), attempt: run.attempt };
+                    session = {
+                        vm: await isolate(program.code, repo.id, 'backend'),
+                        attempt: run.attempt
+                    };
                     live.set(id, session);
                 }
                 const commands = run.commands ?? [];
@@ -278,6 +327,7 @@ export function scheduler(runs: Collection<Run>, owner: string, storage?: Storag
                                                 ]
                                             },
                                             error: false,
+                                            durationMs: { $subtract: ['$$NOW', '$claimed'] },
                                             updated: '$$NOW',
                                             until: { $add: ['$$NOW', 10000] },
                                             due: '$$NOW'
@@ -297,7 +347,7 @@ export function scheduler(runs: Collection<Run>, owner: string, storage?: Storag
                 await checkpoint(runs, run, state ?? null, 0);
                 return;
             }
-            await checkpoint(runs, run, state ?? null, 30000, true);
+            await checkpoint(runs, run, state ?? null, 30000, true, undefined, failure(error));
         }
     }
     return {

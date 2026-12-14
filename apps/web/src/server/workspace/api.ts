@@ -11,6 +11,7 @@ import { collections, dbCol } from '~/server/collections';
 import { actorFromAuthContext, canEditProject, canPublishProject } from '~/server/projectAuthz';
 
 import { buildRevision } from './build';
+import { diagnostics } from './diagnostics';
 import { document, editFile, merge } from './drafts';
 import { feedKey } from './feed';
 import { commitFiles, gitHttp, history, limitedBody } from './git';
@@ -83,6 +84,8 @@ export async function workspaceRequest(
             return json({ error: 'Project editor access required' }, 403);
         if (branch && !(await repo.head()).version)
             return json({ error: 'Unknown source branch' }, 404);
+        if (method === 'GET' && path === 'runtime')
+            return json(await diagnostics(collections.workspace.runs, id));
         if (path === 'feeds/bitcoin') {
             const admin = actor.role === 'admin' && !auth.user?.impersonatedBy;
             const key = feedKey(id);

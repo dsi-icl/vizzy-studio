@@ -65,7 +65,7 @@ export function feedBroker(
             const id = 'bitcoin:' + project;
             let s = sessions.get(project);
             const start = performance.now();
-            const run = await claim(runs, id, owner, s?.attempt);
+            const run = await claim(runs, id, owner, s?.attempt, project);
             if (!run) {
                 close(project);
                 const row = await runs.findOne(

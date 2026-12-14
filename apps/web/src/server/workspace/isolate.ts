@@ -10,6 +10,7 @@ import {
     type GuestRequest
 } from '../../../../../packages/runtime-protocol';
 import { guest } from '../../../../../packages/runtime-protocol/guest';
+import { limits, projectPool } from './budget';
 import { WorkspaceError } from './store';
 
 // Only fixed host code is passed on argv. No workspace bytes are sent until
@@ -104,9 +105,11 @@ function command() {
     ];
 }
 
+const pool = projectPool();
 let running = 0;
 let supervisor: { path: string; capacity: number } | undefined;
-export function hasRuntimeCapacity() {
+export function hasRuntimeCapacity(project?: string, kind: 'backend' | 'request' = 'request') {
+    if (project && !pool.available(project, kind)) return false;
     return (
         running <
         (supervisor && supervisor.path === process.env.VIZZY_SUPERVISOR_SOCKET
@@ -114,7 +117,13 @@ export function hasRuntimeCapacity() {
             : 16)
     );
 }
-async function start(maxOutput = 256000) {
+async function start(
+    maxOutput = 256000,
+    project?: string,
+    kind: 'backend' | 'request' = 'request'
+) {
+    if (project && !pool.available(project, kind))
+        throw new WorkspaceError('Project ' + kind + ' capacity reached', 503);
     if (!hasRuntimeCapacity()) throw new WorkspaceError('Local runtime capacity reached', 503);
     const socket = process.env.VIZZY_SUPERVISOR_SOCKET;
     const remote = socket ? createConnection(socket) : null;
@@ -125,6 +134,7 @@ async function start(maxOutput = 256000) {
               env: { PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: '/run/user/' + process.getuid!() },
               stdio: ['pipe', 'pipe', 'ignore']
           });
+    const release = project ? pool.reserve(project, kind) : undefined;
     running++;
     let timer: ReturnType<typeof setTimeout>;
     const channel = exchangeChannel(
@@ -132,6 +142,7 @@ async function start(maxOutput = 256000) {
         remote ?? child!.stdin,
         () => {
             running--;
+            release?.();
             clearTimeout(timer);
             remote?.destroy();
             child?.stdin.destroy();
@@ -184,8 +195,13 @@ export async function executionAvailable() {
     }
 }
 
-async function launch(code: string, compiler: boolean) {
-    const child = await start(compiler ? maxPacket : 256000);
+async function launch(
+    code: string,
+    compiler: boolean,
+    project?: string,
+    kind: 'backend' | 'request' = 'request'
+) {
+    const child = await start(compiler ? maxPacket : limits.input, project, kind);
     try {
         if ((await child.exchange(JSON.stringify({ code } satisfies GuestRequest))) !== 'loaded')
             throw new WorkspaceError('Guest failed to start', 422);
@@ -196,13 +212,16 @@ async function launch(code: string, compiler: boolean) {
     return {
         async invoke(...args: unknown[]): Promise<unknown> {
             const packet = JSON.stringify({ args } satisfies GuestRequest);
-            if (packet.length > (compiler ? maxPacket : 256000))
+            if (Buffer.byteLength(packet) > (compiler ? maxPacket : limits.input))
                 throw new WorkspaceError('Guest input too large', 413);
             const response = await child.exchange(packet);
+            if (!compiler && Buffer.byteLength(response) > limits.output) {
+                child.close();
+                throw new WorkspaceError('Guest output too large', 413);
+            }
             try {
                 const message = JSON.parse(response);
-                if (!Object.hasOwn(message, 'result') || (!compiler && response.length > 64012))
-                    throw Error();
+                if (!Object.hasOwn(message, 'result')) throw Error();
                 return message.result;
             } catch {
                 child.close();
@@ -212,8 +231,8 @@ async function launch(code: string, compiler: boolean) {
         close: child.close
     };
 }
-export function isolate(code: string) {
-    return launch(code, false);
+export function isolate(code: string, project?: string, kind: 'backend' | 'request' = 'request') {
+    return launch(code, false, project, kind);
 }
 export async function compileGuest(compiler: string, input: unknown) {
     const sandbox = await launch(compiler, true);
@@ -224,7 +243,14 @@ export async function compileGuest(compiler: string, input: unknown) {
     }
 }
 export async function invoke(code: string, ...args: unknown[]) {
-    const sandbox = await isolate(code);
+    return invokeForProject(undefined, code, ...args);
+}
+export async function invokeForProject(
+    project: string | undefined,
+    code: string,
+    ...args: unknown[]
+) {
+    const sandbox = await isolate(code, project);
     try {
         return await sandbox.invoke(...args);
     } finally {
