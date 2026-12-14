@@ -146,10 +146,32 @@ try {
         await step(two, 'beta', 'a');
         for (const wall of ['alpha', 'beta'])
             assert.equal((await publicSnapshot(runs, 'release', wall))?.updates, 1);
+        const commandWall = async (...actions: string[]) =>
+            runs.updateOne(
+                { _id: 'release:backend:alpha' },
+                {
+                    $set: {
+                        commands: actions.map((input) =>
+                            JSON.stringify({ entry: 'controller/Project', input })
+                        )
+                    }
+                }
+            );
+        await commandWall('pause', 'value');
+        await step(one, 'alpha', 'b');
+        const paused = await publicSnapshot(runs, 'release', 'alpha');
+        assert.equal(paused?.paused, true);
+        assert.equal(paused?.metric, 'value');
+        assert.equal(paused?.latest, 'a'.repeat(64));
+        assert.equal((await publicSnapshot(runs, 'release', 'beta'))?.paused, false);
+        await commandWall('resume');
         one.prune(new Set());
         await runs.updateOne({ _id: 'release:backend:alpha' }, { $set: { until: new Date(0) } });
         await step(two, 'alpha', 'b');
-        assert.equal((await publicSnapshot(runs, 'release', 'alpha'))?.updates, 2);
+        const recoveredDisplay = await publicSnapshot(runs, 'release', 'alpha');
+        assert.equal(recoveredDisplay?.updates, 2);
+        assert.equal(recoveredDisplay?.metric, 'value');
+        assert.equal(recoveredDisplay?.paused, false);
         await step(one, 'alpha', 'b', { ...release, _id: 'next' });
         assert.equal((await publicSnapshot(runs, 'next', 'alpha'))?.updates, 2);
         await Promise.all([
@@ -190,6 +212,10 @@ try {
             await compile(files, { sdk: 1, schedules: { Summary: 60 } }),
             pulse,
             'Rebuilding identical sources must produce the same release'
+        );
+        assert.deepEqual(
+            pulse.programs.find((p: { name: string }) => p.name === 'Fail')?.dependencies,
+            ['shared.ts']
         );
         const hash = await repo.put(Buffer.from(JSON.stringify(pulse)));
         const test = (path: string, sample: unknown) =>

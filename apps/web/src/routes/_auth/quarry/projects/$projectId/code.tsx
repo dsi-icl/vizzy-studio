@@ -392,6 +392,45 @@ function Code() {
                     Runtime
                 </Button>
             </div>
+            {tree && (
+                <details className="rounded border p-2 text-sm">
+                    <summary className="cursor-pointer font-medium">Bitcoin starter</summary>
+                    <p className="my-2">
+                        Adds elements/Bitcoin.tsx, project/controller.tsx and server/index.ts as
+                        drafts. Commit the files, insert Bitcoin in the editor and review the
+                        release. An administrator can opt in to the live feed under Tasks and feeds.
+                    </p>
+                    {tree.entries.some(
+                        (e) =>
+                            e.kind === 'backend' ||
+                            (e.kind === 'controller' && e.name === 'Project') ||
+                            (e.kind === 'element' && e.name === 'Bitcoin')
+                    ) ? (
+                        <p>
+                            Requires an unused backend, project controller and Bitcoin element name.
+                        </p>
+                    ) : (
+                        <Button
+                            disabled={blocked}
+                            onClick={() =>
+                                action(async () => {
+                                    const next = await workspace<Tree>(
+                                        id,
+                                        'starters/bitcoin',
+                                        'POST',
+                                        { version: tree.version }
+                                    );
+                                    setTree(next);
+                                    setArtifact('');
+                                    open('elements/Bitcoin.tsx');
+                                })
+                            }
+                        >
+                            Add Bitcoin starter
+                        </Button>
+                    )}
+                </details>
+            )}
             {runtime && <RuntimePanel key={id} id={id} />}
             {git && (
                 <div className="space-y-2 rounded border p-3">

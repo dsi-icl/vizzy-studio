@@ -4,7 +4,7 @@ From the repository root run `bun packages/sdk/playground.ts packages/sdk/exampl
 
 Pass a trusted local TSX entry to preview your own code. The default preview uses a local Bun build and mock responses. The optional simulation below runs project logic inside a separate sandboxed browser frame. Use trusted code locally. Neither mode claims leases, fetches live transactions or enforces the Studio compiler’s import rules.
 
-To run the example in Studio, copy the contents of `example/` into a project workspace, retaining both `project/screen.tsx` and `server/index.ts`. Studio injects `@vizzy/sdk`. An administrator can enable the Bitcoin feed in the Code tab. Commit the source, choose **Review and publish** in Stages and launch on a wall.
+To add a Bitcoin chart to an existing slide, use **Code → Bitcoin starter → Add Bitcoin starter**. This adds the element, controller and backend. For a standalone presentation, the separate `example/project/screen.tsx` displays a summary across the project. See [the authoring guide](../../docs/PHASE_15.md). Studio injects `@vizzy/sdk`. An administrator can enable the Bitcoin feed in the Code tab. Commit the source, choose **Review and publish** in Stages and launch on a wall.
 
 - Import `h` for JSX and export a render function with `defineElement`.
 - Use `call(name, input)` for server functions and `dispatch(input)` for backend commands. Acknowledgement means queued.
