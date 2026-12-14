@@ -45,7 +45,9 @@ test.describe('@cross-browser public application posture', () => {
             if (message.type() === 'error') runtimeErrors.push(`console: ${message.text()}`);
         });
 
-        await page.goto('/gallery');
+        const response = await page.goto('/gallery');
+        // Assert server HTML includes the public fixture before client hydration.
+        expect(await response!.text()).toContain('Harness Public Project');
         await expect(page.getByRole('heading', { name: 'Filters' })).toBeVisible();
         await expect(page.getByRole('main')).toBeVisible();
         await expect(
@@ -104,24 +106,7 @@ test.describe('@cross-browser public application posture', () => {
                     )
                 )
         );
-        const knownBootstrapHydrationErrors = actionableErrors.filter(
-            (message) =>
-                message.startsWith('console: Error: Minified React error #418;') ||
-                (browserName === 'firefox' && message === 'console: Error')
-        );
-        const unknownErrors = actionableErrors.filter(
-            (message) => !knownBootstrapHydrationErrors.includes(message)
-        );
-        // WebKit surfaces a canceled same-origin server-function fetch as an
-        // access-control pageerror, sometimes after the destination URL is installed.
-        // The exact cancellation signature above is non-actionable; all other runtime
-        // errors remain gated.
-        expect(unknownErrors).toEqual([]);
-        test.fail(
-            knownBootstrapHydrationErrors.length > 0,
-            'Known main-branch gap: the fresh-install login redirect can hydrate the onboarding route against login markup.'
-        );
-        expect(knownBootstrapHydrationErrors).toEqual([]);
+        expect(actionableErrors).toEqual([]);
     });
 });
 
