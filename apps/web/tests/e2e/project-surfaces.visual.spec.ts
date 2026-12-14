@@ -53,10 +53,13 @@ test.describe('Project management', () => {
         const base = '/api/projects/' + project + '/workspace/';
         const panel = page.getByRole('region', { name: 'Git repository' });
         await expect(panel).toContainText('git clone ');
+        const commands = panel.getByLabel('Local preview commands');
+        await expect(commands).toHaveText('cd vizzy-' + project + '\nbun install\nbun run dev');
         await panel.getByRole('button', { name: 'URL', exact: true }).click();
         await expect(panel.getByLabel('Clone instructions')).toHaveText(
             new URL('/api/projects/' + project + '/git', page.url()).href
         );
+        await expect(commands).toHaveText('bun install\nbun run dev');
         await expect(panel.getByRole('button', { name: 'Create starter in Studio' })).toBeVisible();
         await waitForFonts(page);
         await expect(panel).toHaveScreenshot('studio-clone.png', { stylePath });
@@ -86,5 +89,10 @@ test.describe('Project management', () => {
         await expect(page).toHaveScreenshot('studio-code.png', { stylePath });
         await page.getByRole('button', { name: 'vite.config.ts' }).click();
         await expect(editor).toContainText('@vizzy/sdk/vite');
+        await page.getByRole('button', { name: 'Git access' }).click();
+        await expect(commands).toContainText('bun run dev');
+        await expect(panel.getByRole('button', { name: 'Create starter in Studio' })).toHaveCount(
+            0
+        );
     });
 });
