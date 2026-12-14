@@ -1,11 +1,11 @@
 import { getConfigValue } from '@repo/db/config';
-import '@tanstack/react-start/server-only';
 import type {
     AuthContext,
     AuditResourceType,
     CommitDocument,
     ProjectStage
 } from '@repo/db/documents';
+import '@tanstack/react-start/server-only';
 import {
     DEFAULT_STAGE_LAYOUT,
     StageLayout,
@@ -17,6 +17,8 @@ import {
 
 import { requiresPrograms } from '~/lib/releaseChecks';
 import type { AuditExecutionContextInput } from '~/server/audit';
+
+import { recordSlides } from './yjs/slideHistory';
 
 const INITIAL_STAGE_NAME = 'DO';
 
@@ -959,12 +961,16 @@ export async function copySlideInCommit(
     newSlideId: string,
     newSlideName: string,
     actorEmail: string,
-    auditContext?: ProjectAuditContext
+    auditContext?: ProjectAuditContext,
+    historyId?: string
 ): Promise<void> {
+    const { flushPeers, flushLocal } = await import('./yjs/canvasSave');
+    if (!(await flushPeers(commitId)) || !(await flushLocal(commitId)))
+        throw Error('Cannot confirm current slide edits. Retry.');
     // Read-modify-write of the whole slides array, so it must serialize against
     // scope saves and other slide mutations on the same commit.
     return runCommitPersistenceTask(commitId, async () => {
-        const commit = await dbCol.commits.findById(commitId);
+        const commit = await dbCol.commits.readCanvasHead(commitId);
         if (!commit?.content?.slides) throw new Error('Commit not found');
 
         const slides = commit.content.slides as Array<{
@@ -1031,7 +1037,15 @@ export async function copySlideInCommit(
         await dbCol.commits.updateSlides(
             commitId,
             updatedSlides as CommitDocument['content']['slides'],
-            commit.contentRevision ?? 0
+            commit.contentRevision ?? 0,
+            undefined,
+            undefined,
+            undefined,
+            recordSlides(
+                commit,
+                updatedSlides as CommitDocument['content']['slides'],
+                actorEmail + '#' + (historyId ?? 'legacy')
+            )
         );
 
         await logAuditSuccess({
@@ -1058,8 +1072,12 @@ export async function deleteSlideFromCommit(
     commitId: string,
     slideId: string,
     actorEmail: string,
-    auditContext?: ProjectAuditContext
+    auditContext?: ProjectAuditContext,
+    historyId?: string
 ): Promise<boolean> {
+    const { flushPeers, flushLocal } = await import('./yjs/canvasSave');
+    if (!(await flushPeers(commitId)) || !(await flushLocal(commitId)))
+        throw Error('Cannot confirm current slide edits. Retry.');
     // Read-modify-write of the whole slides array, so it must serialize against
     // scope saves and other slide mutations on the same commit.
     return runCommitPersistenceTask(commitId, async () => {
@@ -1097,7 +1115,13 @@ export async function deleteSlideFromCommit(
             updatedSlides as CommitDocument['content']['slides'],
             commit.contentRevision ?? 0,
             undefined,
-            commit.checkpoints.filter((c) => c.slideId !== slideId)
+            commit.checkpoints.filter((c) => c.slideId !== slideId),
+            undefined,
+            recordSlides(
+                commit,
+                updatedSlides as CommitDocument['content']['slides'],
+                actorEmail + '#' + (historyId ?? 'legacy')
+            )
         );
 
         // Do not retry persistence for an intentionally removed slide.

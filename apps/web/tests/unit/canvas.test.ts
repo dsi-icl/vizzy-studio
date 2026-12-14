@@ -3,6 +3,7 @@ import { test, expect } from 'bun:test';
 import { rebaseDraft } from '../../src/lib/canvasFields';
 import type { Layer } from '../../src/lib/types';
 import { Canvas, releaseCanvasHistory } from '../../src/server/yjs/canvas';
+import { recordSlides, replaySlides } from '../../src/server/yjs/slideHistory';
 import { editIndex } from '../../src/server/yjs/slideIndex';
 
 function scene() {
@@ -182,4 +183,99 @@ test('explicit background operations survive stale editors and reject concurrent
     const c = editIndex(b.slides, [first], new Set(), b.update, apply(program, null));
     expect(c.slides[0]).not.toHaveProperty('program');
     expect(() => editIndex([], [first], new Set(), c.update, apply(null, program))).toThrow();
+});
+
+test('grouped edits recover from a checkpoint and stay isolated by author', () => {
+    const { layers } = scene();
+    const source = layers.get(7)!;
+    const other = new Canvas('slide', [source]);
+    layers.onDelta((bytes) => other.receive(bytes));
+    for (let id = 7; id < 12; id++) {
+        if (id !== 7) layers.upsert({ ...source, numericId: id });
+        layers.upsert(
+            { ...source, numericId: id, config: { ...source.config, cx: 42 } },
+            'a@test',
+            'drag-one'
+        );
+    }
+    other.upsert({ ...other.get(7)!, config: { ...other.get(7)!.config, cy: 18 } }, 'b@test');
+    const restored = new Canvas('slide', [], other.checkpoint());
+    expect(restored.replay('unknown', 'undo')).toBe('empty');
+    expect(restored.replay('a@test', 'undo')).toBe(7);
+    for (let id = 7; id < 12; id++) expect(restored.get(id)?.config.cx).toBe(0);
+    expect(restored.get(7)?.config.cy).toBe(18);
+    const restarted = new Canvas('slide', [], restored.checkpoint());
+    expect(restarted.replay('a@test', 'redo')).toBe(7);
+    for (let id = 7; id < 12; id++) expect(restarted.get(id)?.config.cx).toBe(42);
+    restarted.upsert({ ...source, config: { ...source.config, cx: 73 } }, 'b@test');
+    expect(restarted.replay('a@test', 'undo')).toBe('conflict');
+    expect(restarted.get(8)?.config.cx).toBe(42);
+    restarted.remove(7, 'a@test');
+    expect(new Canvas('slide', [], restarted.checkpoint()).reserved(7)).toBe(true);
+});
+
+test('undo deletion restores full content, background and private checkpoint without reverting a peer rename', () => {
+    const a = { id: 'a', name: 'Title', order: 0, layers: [] };
+    const b = {
+        id: 'b',
+        name: 'Body',
+        order: 1,
+        layers: [{ numericId: 42 }],
+        program: { kind: 'slide' as const, name: 'Atlas' }
+    };
+    const c = { id: 'c', name: 'End', order: 2, layers: [] };
+    const checkpoint = { slideId: 'b', fingerprint: 'b', update: 'saved' };
+    const original = { content: { slides: [a, b, c] }, checkpoints: [checkpoint] };
+    const remaining = [a, { ...c, order: 1 }];
+    const history = recordSlides(original, remaining, 'a');
+    const head = {
+        content: { slides: [{ ...a, name: 'Renamed' }, remaining[1]] },
+        history,
+        checkpoints: []
+    };
+    expect(replaySlides(head, 'b', 'undo')).toBe('empty');
+    const restored = replaySlides(head, 'a', 'undo');
+    if (typeof restored === 'string') throw Error(restored);
+    expect(restored.slides).toEqual([{ ...a, name: 'Renamed' }, b, c]);
+    expect(restored.checkpoints).toEqual([checkpoint]);
+    const next = {
+        ...restored,
+        content: { slides: restored.slides },
+        indexUpdate: restored.update
+    };
+    expect(replaySlides(next, 'a', 'redo')).toMatchObject({
+        slides: head.content.slides,
+        checkpoints: []
+    });
+    restored.slides[1].layers.push({ numericId: 43 });
+    expect(replaySlides(next, 'a', 'redo')).toBe('conflict');
+});
+
+test('a duplicate can be undone and redone unless someone edited it', () => {
+    const a = { id: 'a', name: 'A', order: 0, layers: [{ numericId: 1 }] };
+    const b = { ...a, id: 'b', order: 1, layers: [{ numericId: 2 }] };
+    const history = recordSlides({ content: { slides: [a] }, checkpoints: [] }, [a, b], 'a');
+    const head = { content: { slides: [a, b] }, history, checkpoints: [] };
+    const removed = replaySlides(head, 'a', 'undo');
+    if (typeof removed === 'string') throw Error(removed);
+    expect(removed.slides).toEqual([a]);
+    expect(replaySlides({ ...removed, content: { slides: [a] } }, 'a', 'redo')).toMatchObject({
+        slides: [a, b]
+    });
+    b.name = 'Edited';
+    expect(replaySlides(head, 'a', 'undo')).toBe('conflict');
+});
+
+test('one drag returning to the original position does not bury a previous gesture', () => {
+    const { layers } = scene();
+    for (const [cx, gesture] of [
+        [6, 'first'],
+        [7, 'second'],
+        [6, 'second']
+    ] as const) {
+        const layer = layers.get(7)!;
+        layers.upsert({ ...layer, config: { ...layer.config, cx } }, 'author', gesture);
+    }
+    expect(layers.replay('author', 'undo')).toBe(7);
+    expect(layers.get(7)?.config.cx).toBe(0);
 });

@@ -379,12 +379,15 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('switch_scope'),
+        historyId: z.string().uuid().optional(),
         projectId: z.string(),
         commitId: z.string(),
         slideId: z.string()
     }),
     z.object({
         type: z.literal('hydrate'),
+        identities: z.record(z.string(), z.string()).optional(),
+        retired: z.array(z.number()).optional(),
         programPreview: z.boolean().optional(),
         navigation: z
             .object({ launchId: z.string(), sequence: z.number(), effectiveAt: z.number() })
@@ -407,6 +410,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('rehydrate_please') }),
     z.object({
         type: z.literal('transform_history'),
+        target: z.enum(['canvas', 'slides']).optional(),
         direction: z.enum(['undo', 'redo']),
         projectId: z.string(),
         commitId: z.string(),
@@ -418,6 +422,8 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('upsert_layer'),
+        entityId: z.string().optional(),
+        gesture: z.string().uuid().optional(),
         origin: z.string().regex(/^(editor|controller|yjs):[a-z0-9_]+$/),
         layer: LayerSchema,
         /** Set when creating a layer, to correlate the persistence acknowledgement. */
@@ -431,6 +437,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
          * leaving a layer that looks saved but is not.
          */
         type: z.literal('layer_create_response'),
+        entityId: z.string().optional(),
         createRequestId: z.string(),
         numericId: z.number(),
         success: z.boolean(),
@@ -453,6 +460,8 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('delete_layer'),
+        entityId: z.string().optional(),
+        gesture: z.string().uuid().optional(),
         numericId: z.number(),
         origin: z
             .string()

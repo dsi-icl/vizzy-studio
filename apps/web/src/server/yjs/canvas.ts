@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
 import * as Y from 'yjs';
@@ -8,19 +8,24 @@ import type { Layer } from '~/lib/types';
 
 const remote = Symbol('remote');
 type RecordMap = Y.Map<unknown>;
-type Entry = { id: number; key: string; expected: unknown; identity?: string };
+type Actor = string | object;
+type Delta = {
+    id: number;
+    field: string;
+    before?: unknown;
+    after?: unknown;
+    from?: string;
+    to?: string;
+};
+type Frame = { sequence: number; redo: boolean; changes: Delta[]; gesture?: string };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const guard = Symbol('changed properties');
-
-// A connection may switch slides. Do not keep disconnected undo managers on live docs.
-const managers = new WeakMap<object, { doc: Y.Doc; manager: Y.UndoManager }>();
+const local = new WeakMap<object, string>();
 export function releaseCanvasHistory(editor?: object) {
-    if (!editor) return;
-    const history = managers.get(editor);
-    history?.manager.destroy();
-    managers.delete(editor);
+    if (editor) local.delete(editor);
 }
-
+export function historyKey(email: string) {
+    return createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+}
 export class Canvas {
     readonly doc = new Y.Doc();
     readonly layers = this.doc.getMap<RecordMap>('layers');
@@ -74,89 +79,157 @@ export class Canvas {
             (a, b) => a.config.zIndex - b.config.zIndex || a.numericId - b.numericId
         );
     }
-    private manager(editor: object) {
-        const existing = managers.get(editor);
-        if (existing?.doc === this.doc) return existing.manager;
-        releaseCanvasHistory(editor);
-        const manager = new Y.UndoManager([this.layers, this.meta], {
-            trackedOrigins: new Set([editor]),
-            captureTimeout: 0
-        });
-        managers.set(editor, { doc: this.doc, manager });
-        return manager;
+    // Each history item is a separate Yjs key so editing one field does not resend the stack.
+    private readonly journal = this.doc.getMap<Frame>('history');
+    private readonly retired = this.doc.getMap<boolean>('retired');
+    private readonly temporary = new Map<string, Frame>();
+    addresses() {
+        return {
+            identities: Object.fromEntries(this.meta),
+            retired: [...this.retired.keys()].map(Number)
+        };
     }
-    private transaction(id: number, editor: object | undefined, change: () => void) {
-        const manager = editor ? this.manager(editor) : undefined;
-        const previous = manager?.undoStack.at(-1);
-        const before = this.layers.get(String(id));
-        const fields = new Map(before?.entries());
-        this.doc.transact(change, editor ?? null);
-        const item = manager?.undoStack.at(-1);
-        if (!manager || !item || item === previous) return;
-        const after = this.layers.get(String(id));
-        const entries: Entry[] = [];
-        if (before !== after) entries.push({ id, key: '', expected: after?.toJSON() });
-        else
-            for (const key of new Set([...fields.keys(), ...after!.keys()])) {
-                if (!same(fields.get(key), after!.get(key)))
-                    entries.push({ id, key, expected: after!.get(key) });
+    reserved(id: number) {
+        return this.retired.has(String(id));
+    }
+    private history(actor: Actor) {
+        if (typeof actor !== 'string' && !local.has(actor)) local.set(actor, randomUUID());
+        const prefix = (typeof actor === 'string' ? historyKey(actor) : local.get(actor)!) + ':';
+        const log = typeof actor === 'string' ? this.journal : this.temporary;
+        const frames = [...log.entries()]
+            .filter(([key]) => key.startsWith(prefix))
+            .sort(([a, x], [b, y]) => x.sequence - y.sequence || a.localeCompare(b));
+        // Bound abandoned tabs as well as each editor's own stack.
+        const sequence =
+            1 + Array.from(log.values()).reduce((last, frame) => Math.max(last, frame.sequence), 0);
+        return { log, frames, prefix, sequence };
+    }
+    private transaction(
+        id: number,
+        editor: Actor | undefined,
+        change: () => void,
+        gesture?: string
+    ) {
+        const key = String(id);
+        const old = this.layers.get(key);
+        const fields = new Map(old?.entries());
+        const from = this.identity(id);
+        this.doc.transact(() => {
+            change();
+            if (!editor) return;
+            const after = this.layers.get(key),
+                to = this.identity(id);
+            const changes: Delta[] = [];
+            if (old !== after)
+                changes.push({
+                    id,
+                    field: '',
+                    before: old ? Object.fromEntries(fields) : undefined,
+                    after: after?.toJSON(),
+                    from,
+                    to
+                });
+            else if (after)
+                for (const field of new Set([...fields.keys(), ...after.keys()])) {
+                    const before = fields.get(field),
+                        value = after.get(field);
+                    if (!same(before, value))
+                        changes.push({ id, field, before, after: value, from, to });
+                }
+            if (!changes.length) return;
+            const { log, frames, prefix, sequence } = this.history(editor);
+            for (const [k, item] of frames) if (item.redo) log.delete(k);
+            const last = frames.at(-1);
+            if (
+                gesture &&
+                last &&
+                !last[1].redo &&
+                last[1].gesture === gesture &&
+                last[1].changes.length < 4096
+            ) {
+                const merged = last[1].changes.slice();
+                for (const delta of changes) {
+                    const i = merged.findIndex((d) => d.id === id && d.field === delta.field);
+                    if (i < 0) merged.push(delta);
+                    else if (merged[i].to === delta.from && same(merged[i].after, delta.before))
+                        merged[i] = { ...merged[i], after: delta.after, to: delta.to };
+                    else merged.push(delta);
+                }
+                const effective = merged.filter((d) => d.from !== d.to || !same(d.before, d.after));
+                if (effective.length) log.set(last[0], { ...last[1], changes: effective });
+                else log.delete(last[0]);
+            } else {
+                for (const [k] of frames.slice(0, Math.max(0, frames.length - 99))) log.delete(k);
+                if (log.size >= 512) {
+                    const oldest = [...log.entries()].sort(
+                        ([a, x], [b, y]) => x.sequence - y.sequence || a.localeCompare(b)
+                    );
+                    for (const [id] of oldest.slice(0, log.size - 511)) log.delete(id);
+                }
+                log.set(prefix + randomUUID(), {
+                    sequence,
+                    changes,
+                    gesture,
+                    redo: false
+                });
             }
-        item.meta.set(
-            guard,
-            entries.map((e) => ({ ...e, identity: this.identity(id) }))
-        );
-        if (manager.undoStack.length > 100) manager.undoStack.shift();
+        }, editor ?? null);
     }
-    upsert(layer: Layer, editor?: object) {
-        this.transaction(layer.numericId, editor, () => this.write(layer));
+    upsert(layer: Layer, editor?: Actor, gesture?: string, identity?: string) {
+        this.transaction(layer.numericId, editor, () => this.write(layer, identity), gesture);
     }
-    remove(id: number, editor?: object) {
-        this.transaction(id, editor, () => {
-            this.layers.delete(String(id));
-            this.meta.delete(String(id));
-        });
+    private erase(key: string) {
+        if (this.layers.has(key)) this.retired.set(key, true);
+        this.layers.delete(key);
+        this.meta.delete(key);
+    }
+    remove(id: number, editor?: Actor, gesture?: string) {
+        this.transaction(id, editor, () => this.erase(String(id)), gesture);
     }
     replace(layers: Layer[]) {
         this.doc.transact(() => {
             const ids = new Set(layers.map((layer) => String(layer.numericId)));
-            for (const id of [...this.layers.keys()])
-                if (!ids.has(id)) {
-                    this.layers.delete(id);
-                    this.meta.delete(id);
-                }
+            for (const id of [...this.layers.keys()]) if (!ids.has(id)) this.erase(id);
             for (const layer of layers) this.write(layer);
         });
     }
-    replay(editor: object, direction: 'undo' | 'redo') {
-        const manager = this.manager(editor);
-        const stack = direction === 'undo' ? manager.undoStack : manager.redoStack;
-        const item = stack.at(-1);
+    replay(editor: Actor, direction: 'undo' | 'redo') {
+        const { log, frames, sequence } = this.history(editor);
+        const redo = direction === 'redo';
+        const item = frames.filter(([, f]) => f.redo === redo).at(-1);
         if (!item) return 'empty';
-        const entries = item.meta.get(guard) as Entry[];
-        const read = ({ id, key }: Entry) => {
-            const layer = this.layers.get(String(id));
-            return key ? layer?.get(key) : layer?.toJSON();
-        };
-        if (
-            !entries?.length ||
-            entries.some(
-                (e) =>
-                    this.identity(e.id) !== e.identity ||
-                    !same(read(e), e.expected) ||
-                    (e.key !== 'config.locked' &&
-                        this.layers.get(String(e.id))?.get('config.locked'))
-            )
-        ) {
-            stack.pop();
-            return 'conflict';
+        const [k, frame] = item;
+        for (const d of frame.changes) {
+            const row = this.layers.get(String(d.id));
+            if (
+                this.identity(d.id) !== (redo ? d.from : d.to) ||
+                !same(d.field ? row?.get(d.field) : row?.toJSON(), redo ? d.before : d.after) ||
+                (d.field !== 'config.locked' && row?.get('config.locked'))
+            ) {
+                log.delete(k);
+                return 'conflict';
+            }
         }
-        if (!manager[direction]()) return 'conflict';
-        const inverse = (direction === 'undo' ? manager.redoStack : manager.undoStack).at(-1);
-        inverse?.meta.set(
-            guard,
-            entries.map((e) => ({ ...e, expected: read(e), identity: this.identity(e.id) }))
-        );
-        return entries[0].id;
+        this.doc.transact(() => {
+            for (const d of frame.changes) {
+                const key = String(d.id);
+                const value = redo ? d.after : d.before;
+                if (d.field) {
+                    const row = this.layers.get(key)!;
+                    if (value === undefined) row.delete(d.field);
+                    else row.set(d.field, structuredClone(value));
+                } else if (value === undefined) this.erase(key);
+                else {
+                    this.layers.set(
+                        key,
+                        new Y.Map(Object.entries(structuredClone(value as Record<string, unknown>)))
+                    );
+                    this.meta.set(key, (redo ? d.to : d.from)!);
+                }
+            }
+            log.set(k, { ...frame, redo: !redo, sequence });
+        }, editor);
+        return frame.changes[0].id;
     }
     checkpoint() {
         return deflateRawSync(Y.encodeStateAsUpdate(this.doc)).toString('base64');

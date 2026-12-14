@@ -1,4 +1,5 @@
 import { attachCanvas, canvasFor, projectCanvas } from '~/server/yjs/canvasBridge';
+import { discardSlideConflict, recordSlides, replaySlides } from '~/server/yjs/slideHistory';
 import { editIndex } from '~/server/yjs/slideIndex';
 
 import { broadcastToEditorsByCommit, notifyControllersByCommit } from './busState.broadcast';
@@ -509,7 +510,8 @@ export async function persistSlideMetadata(
     accepted?: (
         slides: Array<{ id: string; name: string; order: number }>,
         revision: number
-    ) => void
+    ) => void,
+    email?: string
 ): Promise<boolean> {
     return runCommitPersistenceTask(commitId, async () => {
         for (let attempt = 0; attempt < 4; attempt++) {
@@ -526,18 +528,20 @@ export async function persistSlideMetadata(
                 );
                 const byId = new Map(current.map((s) => [s.id, s]));
                 const revision = commit.contentRevision ?? 0;
+                const rows = merged.map((s) => {
+                    const old = byId.get(s.id);
+                    const row = { ...old, ...s, layers: old?.layers ?? [] };
+                    if (!s.program) delete row.program;
+                    return row;
+                });
                 await dbCol.commits.updateSlides(
                     commitId,
-                    merged.map((s) => {
-                        const old = byId.get(s.id);
-                        const row = { ...old, ...s, layers: old?.layers ?? [] };
-                        if (!s.program) delete row.program;
-                        return row;
-                    }),
+                    rows,
                     revision,
                     undefined,
                     commit.checkpoints.filter((c) => byId.has(c.slideId)),
-                    update
+                    update,
+                    recordSlides(commit, rows, email)
                 );
                 for (const [id, scope] of scopedState)
                     if (scope.commitId === commitId) {
@@ -598,4 +602,56 @@ export async function reconcileCanvases() {
         }
         revisions.set(scope, head.contentRevision ?? 0);
     }
+}
+
+export function applySlideList(
+    commitId: string,
+    slides: { id: string; program?: SlideProgram }[],
+    revision: number
+) {
+    for (const [id, scope] of scopedState) {
+        if (scope.commitId !== commitId || (revisions.get(scope) ?? -1) > revision) continue;
+        const row = slides.find((s) => s.id === scope.slideId);
+        scope.retired = !row;
+        if (!row) scope.dirty = false;
+        scope.program = row?.program;
+        invalidateHydrateCache(id);
+    }
+}
+
+export async function replaySlideHistory(
+    commitId: string,
+    email: string,
+    direction: 'undo' | 'redo'
+) {
+    return runCommitPersistenceTask(commitId, async () => {
+        const head = await dbCol.commits.readCanvasHead(commitId);
+        if (!head?.isMutableHead) return 'conflict' as const;
+        const result = replaySlides(head, email, direction);
+        const revision = head.contentRevision ?? 0;
+        if (result === 'conflict') {
+            await dbCol.commits.updateSlides(
+                commitId,
+                head.content.slides,
+                revision,
+                undefined,
+                undefined,
+                undefined,
+                discardSlideConflict(head, email, direction)
+            );
+            return result;
+        }
+        if (result === 'empty') return result;
+        await dbCol.commits.updateSlides(
+            commitId,
+            result.slides,
+            revision,
+            undefined,
+            result.checkpoints,
+            result.update,
+            result.history
+        );
+        applySlideList(commitId, result.metadata, revision + 1);
+        return { slides: result.metadata, revision: revision + 1 };
+    });
 }
