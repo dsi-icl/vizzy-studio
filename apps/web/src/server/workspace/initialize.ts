@@ -49,7 +49,7 @@ export default defineElement(() => (
 `,
         'README.md': `# Vizzy workspace
 
-Install Bun, then run \`bun install\`. The SDK comes from the Vizzy installation
+Install Bun 1.4.4 and Node.js 26, then run \`bun install\`. The SDK comes from the Vizzy installation
 where the workspace was created. If you move to another server, update the SDK
 URL in package.json before installing.
 
@@ -61,6 +61,18 @@ were copied when the workspace was initialized.
 Push to origin and review the source in Studio. Place Welcome on a slide
 and publish through Stages when ready. A push alone does not update the wall.
 Add project/screen.tsx only if you want a full application to take over playback.
+
+## Where code goes
+
+- elements/Name.tsx adds an element to place on a designed slide.
+- slides/Name/screen.tsx and slides/Name/controller.tsx define a slide and its controls.
+- project/controller.tsx supplies shared controls.
+- server/index.ts handles wall commands and shared inputs.
+- server/functions/Name.ts and tasks/Name.ts run on Vizzy. Configure schedules in Studio.
+- assets/ is for small text files. Upload media in Studio and bind it under Code assets.
+
+The local preview simulates the backend. Test publication, permissions, tasks and
+recovery in Vizzy. The installed SDK README covers the API and preview options.
 `
     };
 }

@@ -107,8 +107,7 @@ return document.createTextNode('Red '+pixel[0]);
             await page.selectOption('#layout', '16x4');
             await page.locator('#wall iframe:only-child[title="Screen 1"]').waitFor();
             await page.selectOption('#tile', '63');
-            await page.locator('#wall iframe[title="Screen 64"]').waitFor();
-            assert.equal(await page.locator('#wall iframe').count(), 1);
+            await page.locator('#wall iframe:only-child[title="Screen 64"]').waitFor();
 
             console.log('PASS', simulate ? 'simulation' : 'mocks');
         } catch (e) {
