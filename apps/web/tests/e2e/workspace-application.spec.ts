@@ -137,7 +137,10 @@ if (app)
                 { _id: original._id },
                 { $set: { 'layoutTemplate.columns': columns, 'layoutTemplate.rows': rows } }
             );
-            gallery = await browser.newPage({ baseURL: manifest.baseUrl });
+            gallery = await browser.newPage({
+                baseURL: manifest.baseUrl,
+                storageState: { cookies: [], origins: [] }
+            });
             await installDeviceIdentity(gallery.context(), {
                 kind: 'gallery',
                 device: manifest.devices.dev_gallery_active,
@@ -154,6 +157,22 @@ if (app)
                     (await walls.findOne({ wallId: wall }))?.boundCommitId?.toString()
                 )
                 .toBe(release);
+            const embedded = gallery
+                .frameLocator('iframe[title="Controller for Harness Workspace Release"]')
+                .frameLocator('iframe[title="controller/Project"]');
+            await expect(embedded.locator('button').first()).toBeVisible({ timeout: 20000 });
+            const portalAudit = (action: string) =>
+                client
+                    .db()
+                    .collection('audits')
+                    .countDocuments({
+                        action,
+                        projectId: new ObjectId(project),
+                        actorId: 'portal:' + wall,
+                        outcome: 'success',
+                        'executionContext.details.entry': 'controller/Project'
+                    });
+            await expect.poll(() => portalAudit('workspace.program')).toBeGreaterThan(0);
             const call = 'call?entry=controller/Project&wall=' + wall + '&commit=' + release;
             const state = async () => (await post(call, { name: '#public' })).result;
             await expect.poll(state, { timeout: 15000 }).toBeTruthy();
@@ -161,6 +180,7 @@ if (app)
                 const screen = kind === 'wall';
                 const p = await browser.newPage({
                     baseURL: manifest.baseUrl,
+                    storageState: { cookies: [], origins: [] },
                     viewport: screen ? { width: 1920, height: 1080 } : { width: 420, height: 850 }
                 });
                 await installDeviceIdentity(p.context(), {
@@ -271,6 +291,12 @@ if (app)
                     .toBe(true);
                 await control.p.waitForTimeout(2200);
                 await capture('-changed');
+                const prior = await portalAudit('workspace.dispatch');
+                await embedded
+                    .getByRole('button', { name: new RegExp('^' + button + '$', 'i') })
+                    .click();
+                await expect.poll(() => portalAudit('workspace.dispatch')).toBeGreaterThan(prior);
+                console.log('Gallery controller loaded and dispatched through the Portal grant');
             }
             for (const { p } of [...screens, control]) await p.close();
             console.log('Published', sha, 'and verified controller delivery');

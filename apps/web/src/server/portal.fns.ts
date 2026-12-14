@@ -3,7 +3,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { wallBindings } from '~/lib/busState';
 import { createPortalToken } from '~/lib/portalTokens';
 import { z } from '~/lib/zod';
-import { logAuditDenied } from '~/server/audit';
+import { logAuditDenied, logAuditSuccess } from '~/server/audit';
 import { actorAuthContextMiddleware } from '~/server/auth-context.middleware';
 import type { AuthContext } from '~/server/requestAuthContext';
 
@@ -56,5 +56,13 @@ export const $issueControllerPortalToken = createServerFn({ method: 'POST' })
         if (scopeId === undefined) {
             throw new Error('Wall is not currently bound');
         }
-        return createPortalToken(data.wallId, scopeId);
+        const grant = await createPortalToken(data.wallId, scopeId);
+        await logAuditSuccess({
+            action: 'PORTAL_TOKEN_ISSUED',
+            resourceType: 'portal_token',
+            resourceId: data.wallId,
+            authContext,
+            executionContext: { surface: 'serverfn', operation: '$issueControllerPortalToken' }
+        });
+        return grant;
     });

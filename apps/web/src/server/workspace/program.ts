@@ -82,7 +82,8 @@ export async function program(
     repo: Repository,
     request: Request,
     auth: AuthContext,
-    call: boolean
+    call: boolean,
+    audit: { readOnly: boolean; action: string; entry?: string }
 ) {
     const query = new URL(request.url).searchParams;
     const wall = query.get('wall') ?? '';
@@ -111,6 +112,13 @@ export async function program(
         if (!bound || bound.boundProjectId !== repo.id || bound.boundCommitId !== commit)
             throw forbidden();
         if (
+            auth.portal &&
+            (auth.portal.revision !== bound.bindingRevision ||
+                !entry?.startsWith('controller/') ||
+                (auth.portal.expiresAt ?? 0) <= Date.now())
+        )
+            throw forbidden();
+        if (
             bound.boundSource === 'live' &&
             bound.programPreview &&
             bound.allowLivePreview &&
@@ -135,6 +143,7 @@ export async function program(
         (entry?.startsWith('controller/')
             ? bundle.programs.find((p) => p.kind === 'controller' && p.name === 'Project')
             : undefined);
+    if (screen) audit.entry = screen.kind + '/' + screen.name;
     if (!call)
         return {
             code: screen?.code ?? null,
@@ -150,6 +159,9 @@ export async function program(
         };
     if (!screen) throw forbidden();
     const { name, input } = JSON.parse((await limitedBody(request, 65536)).toString());
+    audit.readOnly = ['#assetPart', '#asset', '#public'].includes(name);
+    if (!audit.readOnly)
+        audit.action = name === '#dispatch' || name === '#dispatchOnce' ? 'dispatch' : 'function';
     if (name === '#assetPart') {
         const path = input?.path,
             index = input?.index;
@@ -190,8 +202,9 @@ export async function program(
         const once = name === '#dispatchOnce';
         if (once && (typeof input?.key !== 'string' || !input.key.length || input.key.length > 128))
             throw new WorkspaceError('Invalid command key');
-        const event = JSON.stringify({ entry, input: once ? input.value : input });
-        const key = once ? digest(JSON.stringify([entry, input.key])) : '';
+        const resolved = screen.kind + '/' + screen.name;
+        const event = JSON.stringify({ entry: resolved, input: once ? input.value : input });
+        const key = once ? digest(JSON.stringify([resolved, input.key])) : '';
         const hash = digest(event);
         if (event.length > 4096) throw new WorkspaceError('Command too large', 413);
         const queued = await db.runs.updateOne(
