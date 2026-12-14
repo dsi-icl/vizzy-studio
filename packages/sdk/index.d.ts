@@ -67,3 +67,6 @@ export interface BackendEvent {
     commands: Array<{ entry: string; input: unknown }>;
     feeds: Readonly<Record<string, InputSnapshot | undefined>>;
 }
+
+/** Read a UTF-8 file from the assets/ directory pinned to the current release. */
+export function asset(path: string): Promise<string>;

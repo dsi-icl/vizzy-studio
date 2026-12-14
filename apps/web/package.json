@@ -109,6 +109,7 @@
         "@types/react-dom": "catalog:",
         "@vitejs/plugin-react": "catalog:",
         "babel-plugin-react-compiler": "catalog:",
+        "gl-matrix": "3.4.4",
         "tailwindcss": "catalog:",
         "typescript": "catalog:",
         "vite": "catalog:",

@@ -3,7 +3,7 @@ import { manifest, type Settings } from '~/lib/workspace';
 import sdk from '../../../../../packages/sdk/index.js?raw';
 import { compileGuest } from './isolate';
 import { parameters } from './parameters';
-import { WorkspaceError, type Head, type Repository } from './store';
+import { digest, WorkspaceError, type Head, type Repository } from './store';
 
 // This fixed compiler runs in the same private namespaces as backend calls.
 const compiler = String.raw`
@@ -134,12 +134,20 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
     }));
     return {
         sdk: config.sdk,
+        assets: Object.fromEntries(
+            [...files]
+                .filter(([path]) => path.startsWith('assets/'))
+                .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+                .map(([path, text]) => [path, digest(text)])
+        ),
         programs,
         schedules: config.schedules,
         ...(config.boundTasks?.length ? { boundTasks: config.boundTasks } : {})
     };
 }
-export type Bundle = Awaited<ReturnType<typeof compile>>;
+// Older immutable releases predate the optional asset index.
+type Compiled = Awaited<ReturnType<typeof compile>>;
+export type Bundle = Omit<Compiled, 'assets'> & Partial<Pick<Compiled, 'assets'>>;
 export async function buildRevision(
     repo: Repository,
     base: Head,
