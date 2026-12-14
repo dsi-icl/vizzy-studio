@@ -5,16 +5,19 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import { MongoClient, ObjectId } from 'mongodb';
-import { test, expect } from 'playwright/test';
+import { test, expect, type Page } from 'playwright/test';
 
-import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { actorStorageState, installDeviceIdentity, readHarnessManifest } from '../support/harness';
 
 test.use({ storageState: actorStorageState('user_admin') });
 // Optional external contract, using a local checkout and a loopback-only disposable project.
 const app = process.env.VIZZY_PORT_PATH;
 if (app)
-    test('independent application can ship and receive a retried command', async ({ page }) => {
-        test.setTimeout(100000);
+    test('independent application can ship and receive a retried command', async ({
+        page,
+        browser
+    }, info) => {
+        test.setTimeout(160000);
         page.setDefaultTimeout(15000);
         const uri = new URL(process.env.SERVER_DATABASE_URL!);
         const gateway = new URL(process.env.TEST_SECOND_GATEWAY!);
@@ -54,9 +57,35 @@ if (app)
 
         const client = await MongoClient.connect(uri.href);
         const walls = client.db().collection('walls');
-        const wallId = new ObjectId(),
-            wall = 'app-' + wallId;
+        const manifest = readHarnessManifest(),
+            wall = manifest.fixtures.galleryWallId;
+        const original = await walls.findOne({ wallId: wall });
+        if (!original) throw Error('Missing wall');
+        let gallery: Page | undefined;
+        const [columns, rows, ...tiles] = (process.env.VIZZY_PORT_GRID ?? '16,4,0,0')
+            .split(',')
+            .map(Number);
         try {
+            expect(original.boundProjectId).toBeNull();
+            expect([columns, rows, ...tiles].every(Number.isSafeInteger)).toBe(true);
+            expect(
+                tiles.length > 0 &&
+                    tiles.length % 2 === 0 &&
+                    tiles.every((n, i) => n >= 0 && n < (i % 2 ? rows : columns))
+            ).toBe(true);
+            await client
+                .db()
+                .collection('projects')
+                .updateOne(
+                    { _id: new ObjectId(project) },
+                    {
+                        $set: {
+                            visibility: 'public',
+                            'stages.0.layout.columns': columns,
+                            'stages.0.layout.rows': rows
+                        }
+                    }
+                );
             await page.goto('/quarry/projects/' + project + '/code');
             await git('init', '-b', 'main');
             await git('fetch', '--no-tags', resolve(app), 'HEAD');
@@ -65,8 +94,20 @@ if (app)
             await git('push', 'origin', 'FETCH_HEAD:refs/heads/main');
             const tree = await (await page.request.get(base + 'tree')).json();
             expect(tree.commit).toBe(sha);
-            const plan = await post('review', { version: tree.version, stageCommit: f.commit });
-            expect(plan.source).toBe(sha);
+            await expect(async () => {
+                const review = await page.request.post(base + 'review', {
+                    headers,
+                    data: { version: tree.version, stageCommit: f.commit }
+                });
+                if (
+                    review.status() === 409 &&
+                    (await review.json()).error ===
+                        'Unable to confirm edits on every gateway. Retry.'
+                )
+                    throw Error('Waiting for cluster discovery');
+                expect(review.ok(), await review.text()).toBe(true);
+                expect((await review.json()).source).toBe(sha);
+            }).toPass({ timeout: 30000, intervals: [2000] });
             await page.goto('/quarry/projects/' + project + '/commits');
             await page.getByRole('button', { name: 'Review code' }).first().click();
             await expect(
@@ -75,23 +116,96 @@ if (app)
             await expect(
                 page.frameLocator('iframe[title="controller/Project"]').getByRole('button').first()
             ).toBeVisible();
+            await page
+                .getByLabel('Review screen')
+                .selectOption(String(tiles[1] * columns + tiles[0]));
+            await expect(
+                page.frameLocator('iframe[title="application/Project"]').locator('canvas')
+            ).toBeVisible();
             await page.getByRole('button', { name: 'Pin and publish' }).click();
             await expect(page.getByRole('dialog')).toBeHidden({ timeout: 20000 });
             const release = (await post('review', { version: tree.version, stageCommit: f.commit }))
                 .published;
             expect(release).toBeTruthy();
-            await walls.insertOne({
-                _id: wallId,
-                _version: 2,
-                wallId: wall,
-                boundSource: 'gallery',
-                boundCommitId: release,
-                boundProjectId: project,
-                boundSlideId: f.slide
+            await walls.updateOne(
+                { _id: original._id },
+                { $set: { 'layoutTemplate.columns': columns, 'layoutTemplate.rows': rows } }
+            );
+            gallery = await browser.newPage({ baseURL: manifest.baseUrl });
+            await installDeviceIdentity(gallery.context(), {
+                kind: 'gallery',
+                device: manifest.devices.dev_gallery_active,
+                wallId: wall
             });
+            await gallery.goto('/gallery?w=' + wall + '&c=0&r=0&enroll');
+            await gallery
+                .locator('button[aria-haspopup="dialog"]')
+                .filter({ hasText: 'Harness Workspace Release' })
+                .click({ timeout: 12000 });
+            await gallery.getByRole('button', { name: 'Load project' }).click();
+            await expect
+                .poll(async () =>
+                    (await walls.findOne({ wallId: wall }))?.boundCommitId?.toString()
+                )
+                .toBe(release);
             const call = 'call?entry=controller/Project&wall=' + wall + '&commit=' + release;
             const state = async () => (await post(call, { name: '#public' })).result;
             await expect.poll(state, { timeout: 15000 }).toBeTruthy();
+            const devicePage = async (kind: 'wall' | 'controller', c = 0, r = 0) => {
+                const screen = kind === 'wall';
+                const p = await browser.newPage({
+                    baseURL: manifest.baseUrl,
+                    viewport: screen ? { width: 1920, height: 1080 } : { width: 420, height: 850 }
+                });
+                await installDeviceIdentity(p.context(), {
+                    kind,
+                    col: c,
+                    row: r,
+                    wallId: wall,
+                    device: screen
+                        ? manifest.devices.dev_wall_gallery
+                        : manifest.devices.dev_controller_active
+                });
+                await p.goto('/' + kind + '?w=' + wall + '&c=' + c + '&r=' + r);
+                const frame = p.frameLocator(
+                    'iframe[title="' + (screen ? 'application' : 'controller') + '/Project"]'
+                );
+                await expect(frame.locator(screen ? 'canvas' : 'button').first()).toBeVisible({
+                    timeout: 15000
+                });
+                return { p, frame };
+            };
+            const control = await devicePage('controller');
+            await control.p.getByRole('button', { name: 'Expand app controls' }).click();
+            await expect(
+                control.p.getByRole('button', { name: 'Show slides', exact: true })
+            ).toBeVisible();
+            const screens: Awaited<ReturnType<typeof devicePage>>[] = [];
+            for (let i = 0; i < tiles.length; i += 2)
+                screens.push(await devicePage('wall', tiles[i], tiles[i + 1]));
+            const capture = async (suffix: string) => {
+                await control.p.screenshot({
+                    path: info.outputPath('control' + suffix + '.jpg'),
+                    quality: 88
+                });
+                for (const [i, { p }] of screens.entries())
+                    await p.screenshot({
+                        path: info.outputPath('tile' + i + suffix + '.jpg'),
+                        quality: 88
+                    });
+            };
+            await expect
+                .poll(() =>
+                    screens[0].frame
+                        .locator('canvas')
+                        .evaluate((el) => (el as HTMLCanvasElement).toDataURL().length)
+                )
+                .toBeGreaterThan(20000);
+            await capture('');
+            const screenCanvas = screens[0].frame.locator('canvas');
+            const signature = () =>
+                screenCanvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+            const beforeInput = await signature();
             const input = JSON.parse(process.env.VIZZY_PORT_COMMAND!);
             const expected = JSON.parse(process.env.VIZZY_PORT_EXPECT!);
             expect(await state()).not.toMatchObject(expected);
@@ -99,6 +213,27 @@ if (app)
             await post(call, command);
             await post(call, command);
             await expect.poll(state, { timeout: 15000 }).toMatchObject(expected);
+            if (process.env.TEST_WORKSPACE_ELECTION === '1') {
+                const admin = client.db('admin');
+                const status = await admin.command({ replSetGetStatus: 1 });
+                expect(status.set).toBe('vizzyCompare');
+                expect(status.members.map((m: { name: string }) => m.name).sort()).toEqual([
+                    '127.0.0.1:29479',
+                    '127.0.0.1:29480',
+                    '127.0.0.1:29481'
+                ]);
+                const primary = async () => (await admin.command({ hello: 1 })).primary;
+                const before = await primary(),
+                    start = Date.now();
+                await admin
+                    .command({ replSetStepDown: 20, secondaryCatchUpPeriodSecs: 5 })
+                    .catch(() => {});
+                await expect.poll(primary, { timeout: 30000 }).not.toBe(before);
+                await expect
+                    .poll(async () => state().catch(() => null), { timeout: 25000 })
+                    .toMatchObject(expected);
+                console.log('State readable after election in', Date.now() - start, 'ms');
+            }
             const conflict = await page.request.post(base + call, {
                 headers,
                 data: { ...command, input: { key: 'retry', value: null } }
@@ -113,10 +248,56 @@ if (app)
                         .findOne({ _id: release + ':backend:' + wall })
                 )?.receipts
             ).toHaveLength(1);
+            const button = process.env.VIZZY_PORT_BUTTON;
+            if (button) {
+                await expect
+                    .poll(async () => (await signature()) !== beforeInput, { timeout: 15000 })
+                    .toBe(true);
+                const initial = await signature();
+                await screens[0].p.context().setOffline(true);
+                await control.frame
+                    .getByRole('button', { name: new RegExp('^' + button + '$', 'i') })
+                    .click();
+                await expect.poll(state, { timeout: 15000 }).not.toMatchObject(expected);
+                await screens[0].p.context().setOffline(false);
+                await expect
+                    .poll(async () => (await signature()) !== initial, { timeout: 15000 })
+                    .toBe(true);
+                await control.p.waitForTimeout(2200);
+                await capture('-changed');
+            }
+            for (const { p } of [...screens, control]) await p.close();
             console.log('Published', sha, 'and verified controller delivery');
         } finally {
-            await walls.deleteOne({ _id: wallId });
-            await client.close();
-            await rm(root, { recursive: true, force: true });
+            try {
+                if (
+                    gallery &&
+                    (await walls.findOne({ _id: original._id }))?.boundProjectId?.toString() ===
+                        project
+                ) {
+                    await gallery.evaluate(
+                        (id) =>
+                            (
+                                window as Window & {
+                                    __GALLERY_ENGINE__?: { unbindWall: (id: string) => void };
+                                }
+                            ).__GALLERY_ENGINE__?.unbindWall(id),
+                        wall
+                    );
+                    await expect
+                        .poll(
+                            async () =>
+                                (await walls.findOne({ _id: original._id }))?.boundProjectId ?? null
+                        )
+                        .toBeNull();
+                }
+            } finally {
+                await walls.updateOne(
+                    { _id: original._id },
+                    { $set: { layoutTemplate: original.layoutTemplate } }
+                );
+                await client.close();
+                await rm(root, { recursive: true, force: true });
+            }
         }
     });
