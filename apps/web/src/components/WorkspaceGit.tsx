@@ -24,12 +24,9 @@ export function WorkspaceGit({
     const [command, setCommand] = useState(true);
     const branch = tree.refName ?? 'main';
     const url = window.location.origin + '/api/projects/' + projectId + '/git';
+    const folder = 'vizzy-' + projectId;
     const clone =
-        'git clone ' +
-        (branch === 'main' ? '' : '--branch ' + branch + ' ') +
-        url +
-        ' vizzy-' +
-        projectId;
+        'git clone ' + (branch === 'main' ? '' : '--branch ' + branch + ' ') + url + ' ' + folder;
     const value = command ? clone : url;
     const empty =
         refs.length === 1 &&
@@ -39,10 +36,16 @@ export function WorkspaceGit({
         !tree.commit &&
         !tree.dirty &&
         branch === 'main';
-    async function copy() {
+    const starter =
+        empty ||
+        ['package.json', 'vite.config.ts', 'elements/Welcome.tsx'].every((path) =>
+            tree.files.some((file) => file.path === path)
+        );
+    const commands = (command ? 'cd ' + folder + '\n' : '') + 'bun install\nbun run dev';
+    async function copy(text: string, message: string) {
         try {
-            await navigator.clipboard.writeText(value);
-            toast.success(command ? 'Clone command copied' : 'Repository URL copied');
+            await navigator.clipboard.writeText(text);
+            toast.success(message);
         } catch {
             toast.error('Select the text and copy it manually.');
         }
@@ -101,7 +104,12 @@ export function WorkspaceGit({
                             type="button"
                             className="rounded p-2 hover:bg-white/15"
                             aria-label={command ? 'Copy clone command' : 'Copy repository URL'}
-                            onClick={copy}
+                            onClick={() =>
+                                copy(
+                                    value,
+                                    command ? 'Clone command copied' : 'Repository URL copied'
+                                )
+                            }
                         >
                             <CopyIcon size={18} />
                         </button>
@@ -113,7 +121,7 @@ export function WorkspaceGit({
                               ? 'Select a committed source branch above to clone it. Main has no commits.'
                               : tree.commit
                                 ? 'Clones include committed files only. Commit Studio drafts before pushing from your editor.'
-                                : 'Push an existing repository before cloning to keep its original history.'}{' '}
+                                : 'The first clone, fetch or remote listing adds the SDK and a Welcome element. To import existing code, push it first.'}{' '}
                         Publishing stays in Stages.
                     </p>
                 </div>
@@ -173,19 +181,44 @@ export function WorkspaceGit({
                     )}
                 </div>
             </div>
-            {empty && (
-                <div className="flex flex-wrap items-center gap-4 border-t bg-muted/20 px-5 py-4">
-                    <div className="min-w-48 flex-1">
-                        <h4 className="font-semibold">Create starter code</h4>
-                        <p className="mt-1 text-muted-foreground">
-                            Your first clone, fetch or remote listing creates a Welcome element with
-                            your project title and organisation, plus the SDK and local preview. You
-                            can also create it here.
+            {starter && (
+                <div className="grid gap-4 border-t bg-muted/20 p-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
+                    <div className="min-w-0 space-y-2">
+                        <h4 className="font-semibold">Run locally</h4>
+                        <p className="text-muted-foreground">
+                            {command
+                                ? 'After cloning, run these commands in the same terminal.'
+                                : 'Open a terminal in the cloned folder and run these commands.'}{' '}
+                            The preview requires Bun.
+                        </p>
+                        <div className="flex items-start gap-3 rounded-lg bg-slate-950 p-3 text-slate-100">
+                            <pre className="min-w-0 flex-1 text-xs leading-5 break-all whitespace-pre-wrap">
+                                <code aria-label="Local preview commands">{commands}</code>
+                            </pre>
+                            <button
+                                type="button"
+                                className="rounded p-2 hover:bg-white/15"
+                                aria-label="Copy preview commands"
+                                onClick={() => copy(commands, 'Preview commands copied')}
+                            >
+                                <CopyIcon size={18} />
+                            </button>
+                        </div>
+                        <p className="text-muted-foreground">
+                            Open the local URL printed in the terminal to preview your presentation.
                         </p>
                     </div>
-                    <Button disabled={blocked} onClick={initialize}>
-                        Create starter in Studio
-                    </Button>
+                    {empty && (
+                        <div className="space-y-3 border-t pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
+                            <h4 className="font-semibold">Work in the browser</h4>
+                            <p className="text-muted-foreground">
+                                Start with the same example in Studio without installing anything.
+                            </p>
+                            <Button disabled={blocked} onClick={initialize}>
+                                Create starter in Studio
+                            </Button>
+                        </div>
+                    )}
                 </div>
             )}
         </section>
