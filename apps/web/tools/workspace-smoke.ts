@@ -101,8 +101,28 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
         await git('push', 'origin', 'main');
         const pushed = await a.head();
         assert.equal((await a.source(pushed.files)).get('demo.ts'), 'git change');
+        // Capture an immutable source revision before another client advances the branch.
+        const archive = new Map<string, Buffer>();
+        for (const digest of [pushed.pack, ...pushed.files.map((file) => file.hash)])
+            archive.set(digest, await a.read(digest));
         const changed = await editFile(a, pushed, 'demo.ts', 'studio change');
         await commitFiles(a, changed, 'Studio edit');
+        // Use separate collections and no connection to the source object store.
+        const restoreDB: WorkspaceDB = {
+            client,
+            heads: test.collection('restoredHeads'),
+            objects: test.collection('restoredObjects'),
+            access: test.collection('restoredAccess')
+        };
+        const restored = repository(restoreDB, null, project);
+        for (const [digest, data] of archive) assert.equal(await restored.put(data), digest);
+        await restoreDB.heads.insertOne({ ...pushed });
+        const recovered = await restored.head();
+        assert.equal(recovered.commit, pushed.commit);
+        assert.notEqual(recovered.commit, (await a.head()).commit);
+        assert.equal((await restored.source(recovered.files)).get('demo.ts'), 'git change');
+        assert.equal((await history(restored, recovered)).length, 2);
+        console.log('PASS isolated revision restore from', store ? 'S3' : 'Mongo');
         await git('pull', '--ff-only');
         assert.equal(await readFile(join(dir, 'demo.ts'), 'utf8'), 'studio change');
         assert.equal((await history(b, await b.head())).length, 3);
