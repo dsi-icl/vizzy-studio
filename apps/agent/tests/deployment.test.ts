@@ -64,7 +64,7 @@ test('activation restores the previous pair, supports legacy releases and keeps 
 });
 
 test('setup validates the tile backend before saving either environment', () => {
-    const dir = mkdtempSync(tmpdir() + 'vizzy-storage-');
+    const dir = mkdtempSync(tmpdir() + '/vizzy-storage-');
     const base =
         'SERVER_DATABASE_URL=test\nSERVER_AUTH_SECRET=auth\nSERVER_CONFIG_ENCRYPTION_KEY=config\nVIZZY_CLUSTER_SECRET=secret\nVITE_BASE_URL=https://example.org\n';
     try {
