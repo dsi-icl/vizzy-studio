@@ -50,8 +50,20 @@ function ComposedPreview({
     const ref = useRef<HTMLDivElement>(null);
     const [scale, setScale] = useState(0);
     const layout = stage.layout;
-    const width = layout.columns * layout.screenWidth,
-        height = layout.rows * layout.screenHeight;
+    const [panel, setPanel] = useState(-1);
+    const overview = panel < 0;
+    const col = overview ? 0 : panel % layout.columns,
+        row = overview ? 0 : Math.floor(panel / layout.columns);
+    const width = (overview ? layout.columns : 1) * layout.screenWidth,
+        height = (overview ? layout.rows : 1) * layout.screenHeight;
+    const ratio = overview ? Math.min(1, 1920 / width, 1080 / height) : 1;
+    const surface = {
+        width: width * ratio,
+        height: height * ratio,
+        transform: 'scale(' + 1 / ratio + ')',
+        transformOrigin: 'top left'
+    };
+
     useEffect(() => {
         const el = ref.current;
         if (!el) return;
@@ -82,13 +94,38 @@ function ComposedPreview({
         if (slides.length) jump(slides[0].id);
     }, [plan.commit]);
     const slide = slides.find((s) => s.id === placement?.event.current.id);
-    const context = { layout, row: 0, col: 0 };
+    const context = {
+        layout: overview
+            ? {
+                  columns: 1,
+                  rows: 1,
+                  screenWidth: Math.round(width * ratio),
+                  screenHeight: Math.round(height * ratio)
+              }
+            : layout,
+        row,
+        col
+    };
     const props = { project, preview: plan.artifact, context, slide: placement?.event };
     const has = (kind: string) =>
         plan.programs.some((p) => p.kind === kind && p.name === 'Project');
     return (
         <>
             <div className="flex flex-wrap gap-1">
+                <select
+                    aria-label="Review screen"
+                    className="rounded border bg-background px-2 text-xs"
+                    value={panel}
+                    onChange={(e) => setPanel(Number(e.target.value))}
+                >
+                    <option value={-1}>Wall overview · scaled</option>
+                    {Array.from({ length: layout.columns * layout.rows }, (_, i) => (
+                        <option value={i} key={i}>
+                            Column {(i % layout.columns) + 1} · Row{' '}
+                            {Math.floor(i / layout.columns) + 1}
+                        </option>
+                    ))}
+                </select>
                 {slides.map((s, index) => (
                     <Button
                         key={s.id}
@@ -102,6 +139,7 @@ function ComposedPreview({
             </div>
             <div className="relative h-[32vh] overflow-hidden rounded-md bg-neutral-950" ref={ref}>
                 <div
+                    key={panel}
                     className="absolute origin-top-left overflow-hidden bg-black"
                     style={{
                         width,
@@ -112,11 +150,13 @@ function ComposedPreview({
                     }}
                 >
                     {placement?.name && (
-                        <WorkspaceFrame
-                            key={placement.key}
-                            {...props}
-                            entry={'slide/' + placement.name}
-                        />
+                        <div className="absolute" style={surface}>
+                            <WorkspaceFrame
+                                key={placement.key}
+                                {...props}
+                                entry={'slide/' + placement.name}
+                            />
+                        </div>
                     )}
                     {slide?.layers.map((raw) => {
                         const parsed = LayerSchema.safeParse(raw);
@@ -129,9 +169,9 @@ function ComposedPreview({
                                 <WallBackgroundCanvas
                                     key={layer.numericId}
                                     layer={layer}
-                                    col={0}
-                                    row={0}
-                                    layout={layout}
+                                    col={col}
+                                    row={row}
+                                    layout={context.layout}
                                     getNow={Date.now}
                                 />
                             ) : null;
@@ -143,8 +183,8 @@ function ComposedPreview({
                                 style={{
                                     width: c.width,
                                     height: c.height,
-                                    left: c.cx - c.width / 2,
-                                    top: c.cy - c.height / 2,
+                                    left: c.cx - c.width / 2 - col * layout.screenWidth,
+                                    top: c.cy - c.height / 2 - row * layout.screenHeight,
                                     zIndex: c.zIndex,
                                     filter: toCssFilterString(c.filters),
                                     transform:
@@ -210,14 +250,17 @@ function ComposedPreview({
                         );
                     })}
                     {has('application') && (
-                        <div className="pointer-events-none absolute inset-0 z-[1000001]">
+                        <div
+                            style={surface}
+                            className="pointer-events-none absolute top-0 left-0 z-[1000001]"
+                        >
                             <WorkspaceFrame {...props} entry="application/Project" />
                         </div>
                     )}
                 </div>
             </div>
             {has('controller') && (
-                <div className="h-32">
+                <div className="h-64">
                     <WorkspaceFrame {...props} controller entry="controller/Project" />
                 </div>
             )}
