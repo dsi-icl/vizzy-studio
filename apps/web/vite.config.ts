@@ -7,6 +7,7 @@ import { nitro } from 'nitro/vite';
 import { defineConfig, loadEnv } from 'vite';
 import mkcert from 'vite-plugin-mkcert';
 
+import { development } from './plugins/development';
 import { nitroAssetRoutesPlugin } from './plugins/nitroAssetRoutes.ts';
 import { sdkArchive } from './plugins/sdkArchive';
 import { thirdPartyNoticesPlugin } from './plugins/thirdPartyNotices.ts';
@@ -52,6 +53,7 @@ export default defineConfig(({ mode }) => {
             }
         },
         plugins: [
+            development(env),
             nitroAssetRoutesPlugin(),
             isHttps
                 ? mkcert({
