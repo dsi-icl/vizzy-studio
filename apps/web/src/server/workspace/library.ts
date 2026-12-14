@@ -5,8 +5,10 @@ import sharp from 'sharp';
 
 import { ASSET_MIME_TYPES } from '~/lib/assetMime';
 import { assetReader } from '~/lib/assetStorage';
+import { isImageTileInBounds } from '~/lib/mediaUtils';
 import { ASSET_DIR } from '~/lib/serverVariables';
 import { dbCol } from '~/server/collections';
+import { imageTileBytes } from '~/server/imageTileBytes';
 
 import { digest, WorkspaceError, type Repository } from './store';
 
@@ -164,7 +166,16 @@ export function describeUpload(s: Snapshot) {
         poster: s.poster ? { ...s.poster.info, variants: s.variants.map((v) => v.info) } : undefined
     };
 }
-type Part = { path: string; version?: string; index?: number; variant?: number | 'poster' };
+type Part = {
+    x?: number;
+    y?: number;
+    z?: number;
+    prefetch?: boolean;
+    path: string;
+    version?: string;
+    index?: number;
+    variant?: number | 'poster';
+};
 export async function readUploadPart(reader: Reader, s: Snapshot, upload: Upload, input: Part) {
     const { index, variant, version } = input;
     if (index === undefined || !Number.isSafeInteger(index) || index < 0 || version !== s.version)
@@ -212,9 +223,33 @@ export async function libraryCall(
     const record = library[path];
     const s = JSON.parse((await repo.read(record.index)).toString()) as Snapshot;
     if (s.id !== record.id || s.version !== record.version) throw changed();
-    if (name === '#assetInfo') return describeUpload(s);
-    if (name !== '#assetPart') throw missing();
+    if (name === '#assetInfo') return { ...describeUpload(s), name: record.name };
+    if (name !== '#assetTile' && name !== '#assetPart') throw missing();
     const row = await dbCol.assets.findById(s.id);
     if (!row || row.projectId !== repo.id || row.public || row.hidden) throw missing();
+    if (name === '#assetTile') {
+        const { x, y, z } = input;
+        if (input.version !== s.version) throw changed();
+        if (
+            !s.zoom ||
+            row.deepZoom?.status !== 'ready' ||
+            x === undefined ||
+            y === undefined ||
+            z === undefined
+        )
+            throw missing();
+        const tile = { sourceId: s.zoom.tiles.sourceId, x, y, z };
+        if (!isImageTileInBounds(s.zoom, tile) || !isImageTileInBounds(row.deepZoom, tile))
+            throw missing();
+        try {
+            const bytes = await imageTileBytes(
+                tile,
+                input.prefetch === true ? 'prefetch' : 'visible'
+            );
+            return { data: Buffer.from(bytes).toString('base64') };
+        } catch {
+            throw new WorkspaceError('Tile temporarily unavailable', 503);
+        }
+    }
     return readUploadPart(assetReader(ASSET_DIR), s, row, input);
 }

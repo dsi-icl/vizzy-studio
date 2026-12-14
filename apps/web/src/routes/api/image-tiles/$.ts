@@ -1,15 +1,10 @@
-import { env } from '@repo/env';
 import { createFileRoute } from '@tanstack/react-router';
 
-import { objectStore, tileKey } from '~/lib/assetStorage';
 import { isImageTileInBounds, parseImageTilePath } from '~/lib/mediaUtils';
-import { fetchImageTile, readImageTile } from '~/lib/serverAssetUtils';
-import { createTileCache } from '~/lib/tileCache';
-import { getCluster } from '~/server/cluster/access';
 import { dbCol } from '~/server/collections';
+import { imageTileBytes } from '~/server/imageTileBytes';
 import { authorizeAssetRead, resolveAssetAuthContext } from '~/server/projectAuthz';
 
-const cachedTile = createTileCache();
 // Only share the in-flight metadata lookup. Each request still checks its own
 // credentials and the current wall/project permissions, even on a byte hit.
 const pendingAssets = new Map<string, ReturnType<typeof dbCol.assets.findById>>();
@@ -54,33 +49,9 @@ export const Route = createFileRoute('/api/image-tiles/$')({
                 if (request.headers.get('if-none-match') === headers.ETag)
                     return new Response(null, { status: 304, headers });
                 try {
-                    const key = tileKey(tile);
-                    const deadline = performance.now() + 10000;
-                    const priority =
-                        request.headers.get('x-vizzy-tile') === 'prefetch' ? 'prefetch' : 'visible';
-                    const read = getCluster()?.tiles?.read ?? cachedTile;
-                    const bytes = await read(
-                        key,
-                        async () => {
-                            const remaining = Math.ceil(deadline - performance.now());
-                            if (remaining <= 0) throw Error('Tile queue timeout');
-                            const signal = AbortSignal.timeout(remaining);
-                            const store = objectStore();
-                            if (store)
-                                return readImageTile(
-                                    await store.read(key, undefined, signal),
-                                    signal
-                                );
-                            if (!env.IMAGE_MARTIN_URL) throw Error('Missing tile backend');
-                            const base = new URL(env.IMAGE_MARTIN_URL);
-                            if (!['http:', 'https:'].includes(base.protocol))
-                                throw Error('Invalid Martin URL');
-                            base.pathname = `${base.pathname.replace(/\/$/, '')}/${tile.sourceId}/${tile.z}/${tile.x}/${tile.y}`;
-                            base.search = '';
-                            base.hash = '';
-                            return fetchImageTile(base, signal);
-                        },
-                        priority
+                    const bytes = await imageTileBytes(
+                        tile,
+                        request.headers.get('x-vizzy-tile') === 'prefetch' ? 'prefetch' : 'visible'
                     );
                     return new Response(bytes, { headers });
                 } catch {

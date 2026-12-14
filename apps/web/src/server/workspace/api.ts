@@ -234,9 +234,13 @@ async function handleRequest(
         if (method === 'POST' && path === 'library-preview') {
             const { name, input, hash } = z
                 .object({
-                    name: z.enum(['#assetInfo', '#assetPart']),
+                    name: z.enum(['#assetInfo', '#assetPart', '#assetTile']),
                     input: z.object({
                         path: z.string().startsWith('library/'),
+                        x: z.number().int().optional(),
+                        y: z.number().int().optional(),
+                        z: z.number().int().optional(),
+                        prefetch: z.boolean().optional(),
                         index: z.number().int().nonnegative().optional(),
                         version: z.string().optional(),
                         variant: z
