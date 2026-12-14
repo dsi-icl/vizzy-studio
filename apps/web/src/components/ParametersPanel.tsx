@@ -19,7 +19,7 @@ import { useCallback, useRef } from 'react';
 
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
-import { MIN_LAYER_DIMENSION } from '~/lib/fitSizeToViewport';
+import { fitSizeToWallWidth } from '~/lib/fitSizeToViewport';
 import {
     DEFAULT_MAP_STYLE_ID,
     MAP_STYLE_OPTIONS,
@@ -139,16 +139,8 @@ export function ParametersPanel({
         const wallHeight = stageLayout.rows * stageLayout.screenHeight;
         const { width: sourceWidth, height: sourceHeight } = selectedLayer.config;
         if (sourceWidth <= 0 || sourceHeight <= 0) return;
-        const height = Math.max(
-            MIN_LAYER_DIMENSION,
-            Math.round(wallWidth * (sourceHeight / sourceWidth))
-        );
-        const top = Math.max(0, (wallHeight - height) / 2);
         updateConfig({
-            width: wallWidth,
-            height,
-            cx: wallWidth / 2,
-            cy: top + height / 2,
+            ...fitSizeToWallWidth(sourceWidth, sourceHeight, wallWidth, wallHeight),
             rotation: 0,
             scaleX: 1,
             scaleY: 1
