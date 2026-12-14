@@ -134,6 +134,7 @@
         "@types/react-dom": "catalog:",
         "@vitejs/plugin-react": "catalog:",
         "babel-plugin-react-compiler": "catalog:",
+        "gl-matrix": "3.4.4",
         "tailwindcss": "catalog:",
         "typescript": "catalog:",
         "vite": "catalog:",
@@ -211,9 +212,10 @@
     },
     "packages/sdk": {
       "name": "@vizzy/sdk",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "bin": {
         "vizzy-playground": "./playground.ts",
+        "vizzy-vendor": "./vendor.ts",
       },
       "devDependencies": {
         "@types/bun": "catalog:",

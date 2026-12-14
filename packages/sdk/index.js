@@ -108,3 +108,7 @@ export function bindStorage(run, wall) {
         return { result, changes };
     };
 }
+
+export function asset(path) {
+    return call('#asset', path);
+}

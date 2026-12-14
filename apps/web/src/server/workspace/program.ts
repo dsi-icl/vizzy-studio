@@ -150,6 +150,16 @@ export async function program(
         };
     if (!screen) throw forbidden();
     const { name, input } = JSON.parse((await limitedBody(request, 65536)).toString());
+    if (name === '#asset') {
+        if (
+            typeof input !== 'string' ||
+            !input.startsWith('assets/') ||
+            !bundle.assets ||
+            !Object.hasOwn(bundle.assets, input)
+        )
+            throw new WorkspaceError('Unknown release asset', 404);
+        return { result: (await repo.read(bundle.assets[input])).toString('utf8') };
+    }
     if (name === '#public') {
         if (preview || !bundle.programs.some((p) => p.kind === 'backend')) return { result: null };
         return { result: await publicSnapshot(db.runs, commit, wall) };

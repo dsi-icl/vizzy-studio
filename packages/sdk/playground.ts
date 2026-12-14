@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-import { join, resolve } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
 const entry = resolve(process.argv[2] ?? 'project/screen.tsx');
 if (!(await Bun.file(entry).exists())) throw Error('Pass a screen or element entry file');
 const dir = import.meta.dir;
@@ -9,7 +10,7 @@ const controller = join(root, 'project/controller.tsx');
 async function mode() {
     const files: string[] = [];
     for await (const file of new Bun.Glob(
-        '{shared,project,elements,slides,server,tasks}/**/*.{ts,tsx,js,jsx,json}'
+        '{assets,vendor,shared,project,elements,slides,server,tasks}/**/*.{ts,tsx,js,jsx,json,glsl,txt,geojson,svg,csv,b64}'
     ).scan(root)) {
         const source = Bun.file(join(root, file));
         files.push(file + ':' + source.lastModified + ':' + source.size);
@@ -77,6 +78,21 @@ const server = Bun.serve({
             return new Response(
                 Bun.file(join(dir, path === '/' ? 'playground.html' : 'frame.html'))
             );
+        if (path === '/asset') {
+            const name = new URL(request.url).searchParams.get('path') ?? '';
+            if (
+                !/^assets\/(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(
+                    name
+                )
+            )
+                return new Response(null, { status: 404 });
+            const full = await realpath(join(root, name)).catch(() => null);
+            if (!full || !full.startsWith((await realpath(root)) + sep + 'assets' + sep))
+                return new Response(null, { status: 404 });
+            const f = Bun.file(full);
+            if (f.size > 256000) return new Response(null, { status: 413 });
+            return Response.json(await f.text(), { headers: { 'cache-control': 'no-store' } });
+        }
         if (path === '/mode') return mode();
         const service = simulate && path === '/service' ? await simulator() : undefined;
         if (!service && path !== '/bundle' && path !== '/controller')

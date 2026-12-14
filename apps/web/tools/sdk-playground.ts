@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
@@ -8,7 +8,7 @@ import { chromium } from 'playwright';
 const source = resolve(import.meta.dir, '../../../packages/sdk');
 const temp = await mkdtemp(resolve(tmpdir(), 'vizzy-sdk-test-'));
 const sdk = resolve(temp, 'node_modules/@vizzy/sdk');
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
     execFileSync(process.execPath, ['pm', 'pack', '--filename', resolve(temp, 'sdk.tgz')], {
         cwd: source
@@ -17,7 +17,27 @@ try {
         resolve(temp, 'package.json'),
         JSON.stringify({ private: true, dependencies: { '@vizzy/sdk': 'file:./sdk.tgz' } })
     );
-    execFileSync(process.execPath, ['install', '--ignore-scripts'], { cwd: temp });
+    execFileSync(process.execPath, ['install', '--ignore-scripts'], {
+        cwd: temp,
+        env: { ...process.env, BUN_INSTALL_CACHE_DIR: resolve(temp, 'cache') }
+    });
+    const example = resolve(temp, 'example');
+    await cp(resolve(sdk, 'example'), example, { recursive: true });
+    assert.equal(
+        await Bun.file(resolve(example, 'project/screen.tsx')).text(),
+        await Bun.file(resolve(source, 'example/project/screen.tsx')).text()
+    );
+    const bridge = resolve(temp, 'bridge.ts');
+    await writeFile(
+        bridge,
+        'export {vec2} from ' + JSON.stringify(Bun.resolveSync('gl-matrix', import.meta.dir))
+    );
+    execFileSync(process.execPath, [resolve(sdk, 'vendor.ts'), bridge, example, 'geometry']);
+    await mkdir(resolve(example, 'assets'), { recursive: true });
+    await writeFile(
+        resolve(example, 'assets/fragment.glsl'),
+        'precision mediump float; void main(){gl_FragColor=vec4(1.,0.,0.,1.);}'
+    );
     for (const simulate of [false, true]) {
         const child = Bun.spawn(
             [
@@ -25,13 +45,13 @@ try {
                 'playground.ts',
                 simulate
                     ? resolve(import.meta.dir, '../tests/fixtures/pulse/project/screen.tsx')
-                    : 'example/project/screen.tsx',
+                    : resolve(example, 'project/screen.tsx'),
                 ...(simulate ? ['--simulate'] : [])
             ],
             { cwd: sdk, stdout: 'pipe', stderr: 'inherit' }
         );
         const page = await browser.newPage();
-        page.setDefaultTimeout(8000);
+        page.setDefaultTimeout(15000);
         try {
             const text = new TextDecoder().decode((await child.stdout.getReader().read()).value);
             const url = text.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
@@ -45,6 +65,9 @@ try {
                     .getByRole('button', { name: 'Vote' })
                     .click();
                 await screen.getByText('1', { exact: true }).waitFor();
+                await page.locator('#feeds').fill('{"sample":[1,2]}');
+                await page.locator('#replay').click();
+                await page.locator('#log').filter({ hasText: 'Replayed sample' }).waitFor();
                 await page.locator('#next').click();
                 await screen.getByText('Slide 2', { exact: true }).waitFor();
                 await page.getByText('Run Summary').click();
@@ -54,23 +77,47 @@ try {
             }
             if (!simulate) {
                 await writeFile(
-                    resolve(sdk, 'example/project/screen.tsx'),
-                    "export default ()=>document.createTextNode('Updated')"
+                    resolve(example, 'project/screen.tsx'),
+                    `import {asset} from '@vizzy/sdk';
+import {vec2} from '../vendor/geometry.js';
+export default async ()=>{
+const canvas=document.createElement('canvas');
+const gl=canvas.getContext('webgl');
+const fragment=gl.createShader(gl.FRAGMENT_SHADER);
+gl.shaderSource(fragment,await asset('assets/fragment.glsl'));
+gl.compileShader(fragment);
+if(!gl.getShaderParameter(fragment,gl.COMPILE_STATUS))throw Error('shader');
+const v=vec2.fromValues(3,4);
+gl.clearColor(vec2.length(v)/5,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
+const pixel=new Uint8Array(4);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+return document.createTextNode('Red '+pixel[0]);
+}`
                 );
-                await screen.getByText('Updated').waitFor();
+                await screen.getByText('Red 255').waitFor();
             }
             await page.selectOption('#layout', '3x2');
             await page.locator('#wall iframe').nth(5).waitFor();
             await page.selectOption('#layout', '2');
             await page.locator('#wall iframe').nth(3).waitFor();
             await page.selectOption('#layout', '16x4');
+            await page.locator('#wall iframe:only-child[title="Screen 1"]').waitFor();
             await page.selectOption('#tile', '63');
             await page.locator('#wall iframe[title="Screen 64"]').waitFor();
             assert.equal(await page.locator('#wall iframe').count(), 1);
 
             console.log('PASS', simulate ? 'simulation' : 'mocks');
         } catch (e) {
-            console.error(await page.locator('#log').textContent());
+            console.error(
+                await page.locator('#log').textContent(),
+                await Promise.all(
+                    page.frames().map((f) =>
+                        f
+                            .locator('body')
+                            .innerText({ timeout: 500 })
+                            .catch(() => '')
+                    )
+                )
+            );
             throw e;
         } finally {
             await page.close();
