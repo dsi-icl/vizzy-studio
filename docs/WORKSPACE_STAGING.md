@@ -1,6 +1,6 @@
 # Programmable presentations in staging
 
-See the [mixed-slide design proposal](MIXED_SLIDES.md) and [open presentation limitations](PRESENTATION_LIMITATIONS.md) for the next phase.
+Phase 10A–10D is available on the integration branch for staging. See the [mixed-slide design](MIXED_SLIDES.md), [staging guide](WORKSPACE_STAGING.md) and [remaining checks](PRESENTATION_LIMITATIONS.md).
 
 This implementation gives each project an implicit workspace. The project repository upgrades version 2 to 3 on read. The project ID identifies its workspace. No source, runtime or Git repository is created by migration. The first edit creates a draft. Legacy slides and existing custom render and controller settings remain usable.
 
@@ -8,16 +8,38 @@ This implementation gives each project an implicit workspace. The project reposi
 
 1. Install the updated Bun lockfile and Git on each gateway. The runtime Docker image includes Git. Use the Bun production server for builds. Give gateways the same replica set, S3 endpoint and bucket. Keep S3 private. Serve Studio and Git through HTTPS.
 2. As a project editor open **Project → Code**. Choose **Element**, enter `Clock` and create the file. A single source file is sufficient. Studio discovers the entry from its path. Enter a commit message, choose **Commit all**, then **Build**. The selected element appears in the preview. To preview another client entry open it and build again.
-3. Open a slide in the designer. Choose **Insert code** and select the element. Move, rotate or resize it like a web layer. The designer shows an entry label. Preview the live code in the Code tab. Selecting a programmable slide adds a full-stage layer to the open slide. Regular layers can coexist. Layers reference names such as `vizzy:element/Clock`, so update references when renaming entries.
-4. Save a named, immutable stage revision. Return to Code, build, select the stage and the saved revision and choose **Pin release**. This requires project edit and publish rights. Only inactive, unpublished, non-autosave revisions are eligible. The server rebuilds and checks the preview digest. The binding of stage revision to source commit and artifact is permanent. To change code, save a fresh stage revision.
-5. Publish from **Stages**. Launch from the gallery. Publishing enables declared recurring work for that stage even when the wall is idle. Unpublish or publish a different revision to stop scheduling. Roll back by selecting a previous pinned presentation revision. Changing a Git branch or draft does not update a release.
+3. In the designer, choose **Insert element** and select Clock. Move, rotate or resize it like a web layer. For a full-stage experience, create a slide entry in Code and choose **Background** on an existing slide or **Add from Code** for a new slide. Place ordinary layers above it. Commit source edits before review.
+4. In **Stages**, choose **Review and publish**. Review the combined slide and controller, check global programs and schedules, then publish. Use **Review code** to include code on an otherwise ordinary stage. The gateway builds committed source or loads the existing pin. For a mutable stage it flushes collaboration and freezes a snapshot before pinning. A stale review requires a refresh. A failed attempt can leave a saved revision or pin, while the current publication remains in place.
+5. Launch from the gallery. A running wall keeps its revision until relaunched. Only the published release schedules recurring tasks. Republish a previous pin to roll back. To edit independently, open a revision and choose **Edit from this version** with **Use pinned code when available**. Open Code from the fork for its own working tree. The project Code tab defaults to main.
+
+## Backgrounds and navigation
+
+Declare controls as a static literal in the screen entry. The editor reads the declaration without running the entry. Values and cues belong to the placement. For example, use two slides with different destinations and zoom levels.
+
+```tsx
+import { defineElement, h, onSlideChange } from '@vizzy/sdk';
+export const parameters = { zoom: { default: 2, min: 0, max: 9, label: 'Zoom' } } as const;
+export default defineElement(() => {
+    const label = <div />;
+    onSlideChange(({ current }) => {
+        label.textContent = current.cue + ' at zoom ' + current.parameters.zoom;
+    });
+    return label;
+});
+```
+
+Within a launch each screen retains the same background when the next slide uses the same entry, unless restart is selected. A different entry, a plain slide or a new launch ends that lifetime. Screen state is disposable. The backend reducer receives retained gallery transitions through `event.transitions` on ticks. The wall journal holds the latest 128 transitions. Checkpointing the navigation sequence with state supports recovery within that window. Signage samples current state. External effects must tolerate retries.
+
+## Wall preview
+
+Studio review approximates a single screen. External embeds may appear as placeholders. For a closer check, choose a layout-compatible test wall with live preview enabled and confirm **Preview selected slide on wall**. This takes over the display for one slide. Live sessions and signage are excluded. Preview does not start production tasks or provide production backend calls. Choose **End wall preview** or let it expire after five minutes. A previous gallery binding can be restored if still published and no newer binding has taken over. Check restoration on staging before using this on an occupied display.
 
 ## Source layout and SDK v1
 
 | Role                                               | Default export                                                | Lifetime                                            |
 | -------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------- |
 | `elements/Clock.tsx` or `elements/Clock/index.tsx` | Render one element                                            | Mounted layer                                       |
-| `slides/Globe/screen.tsx`                          | Render a full-stage experience                                | Mounted slide layer                                 |
+| `slides/Globe/screen.tsx`                          | Render a full-stage experience                                | Background or legacy slide layer                    |
 | `slides/Globe/controller.tsx`                      | Controller for that slide                                     | Active slide on the controller                      |
 | `project/screen.tsx`                               | Per-screen overlay with layout, column and row                | Wall presentation                                   |
 | `project/controller.tsx`                           | Project controller, also the fallback for slide controllers   | Controller binding                                  |
@@ -83,24 +105,27 @@ git pull --ff-only
 git push origin main
 ```
 
-Git Smart HTTP accepts fast-forward updates to main. Clean working copies follow pushes. If the shared draft has edits, commit them in Studio and pull before pushing. A changed file generation during an edit stops synchronisation. Copy outstanding local edits before reloading a conflicted file. CodeMirror uses Yjs updates over versioned HTTP polling. Saving code and undoing an edit are independent of the slide undo stack.
+Git Smart HTTP accepts fast-forward updates to main at the existing workspace Git URL. For a fork, replace the final `/workspace/git` with `/workspace/branches/<branchId>/git`. The advertised ref is `stage-<branchId>`. Use the full 32-character branch ID. Clean working copies follow pushes. If the shared draft has edits, commit them in Studio and pull before pushing. A changed file generation during an edit stops synchronisation. Copy outstanding local edits before reloading a conflicted file. CodeMirror uses Yjs updates over versioned HTTP polling. Saving code and undoing an edit are independent of the slide undo stack.
 
 The API base is `/api/projects/<projectId>/workspace/`. Studio uses its normal authenticated session. Send `X-Vizzy-Workspace: 1` on writes and JSON bodies with the version returned by tree. A stale version returns 409.
 
-| Method        | Path           | Purpose                                                                       |
-| ------------- | -------------- | ----------------------------------------------------------------------------- |
-| GET           | tree           | Current version, files, entries, commit and dirty state                       |
-| GET           | files/<path>   | Source and Yjs snapshot                                                       |
-| PUT           | files/<path>   | Replace or create using text and version                                      |
-| POST          | files/<path>   | Merge base64 Yjs update and version                                           |
-| DELETE        | files/<path>   | Delete using version                                                          |
-| POST          | commits        | Commit the shared draft with message and version                              |
-| GET / PUT     | settings       | Read or replace project SDK and schedules with their own version check        |
-| GET           | history        | Latest 50 commits                                                             |
-| POST          | builds         | Compile a clean source revision                                               |
-| POST          | releases       | Pin stageCommit, artifact and version                                         |
-| POST / DELETE | token          | Issue or revoke Git access                                                    |
-| GET / POST    | program / call | Load client code or invoke a function for an authorized preview or bound wall |
+| Method        | Path            | Purpose                                                                       |
+| ------------- | --------------- | ----------------------------------------------------------------------------- |
+| GET           | tree            | Current version, files, entries, commit and dirty state                       |
+| GET           | files/<path>    | Source and Yjs snapshot                                                       |
+| PUT           | files/<path>    | Replace or create using text and version                                      |
+| POST          | files/<path>    | Merge base64 Yjs update and version                                           |
+| DELETE        | files/<path>    | Delete using version                                                          |
+| POST          | commits         | Commit the shared draft with message and version                              |
+| GET / PUT     | settings        | Read or replace project SDK and schedules with their own version check        |
+| GET           | history         | Latest 50 commits                                                             |
+| POST          | builds          | Compile a clean source revision                                               |
+| POST          | review / freeze | Validate a stage and save a reviewed snapshot                                 |
+| GET           | preview-walls   | List preview targets                                                          |
+| POST          | wall-preview    | Start or end a temporary wall preview                                         |
+| POST          | releases        | Pin stageCommit, artifact and version                                         |
+| POST / DELETE | token           | Issue or revoke Git access                                                    |
+| GET / POST    | program / call  | Load client code or invoke a function for an authorized preview or bound wall |
 
 ## Operational limits
 
