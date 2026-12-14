@@ -977,6 +977,7 @@ export async function copySlideInCommit(
         }));
 
         const newSlide = {
+            ...source,
             id: newSlideId,
             order: source.order + 0.5,
             name: newSlideName,

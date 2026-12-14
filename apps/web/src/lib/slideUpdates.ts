@@ -28,7 +28,15 @@ export class SlideUpdates {
                 ? {
                       intent: {
                           names: [...new Set([...pending.names, ...update.intent.names])],
-                          order: pending.order || update.intent.order
+                          order: pending.order || update.intent.order,
+                          ...(pending.bindings || update.intent.bindings
+                              ? {
+                                    bindings: [
+                                        ...(pending.bindings ?? []),
+                                        ...(update.intent.bindings ?? [])
+                                    ].filter((b) => update.slides.some((s) => s.id === b.id))
+                                }
+                              : {})
                       }
                   }
                 : {}),

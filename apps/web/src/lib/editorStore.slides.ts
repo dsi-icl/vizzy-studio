@@ -17,13 +17,31 @@ export function createSlideSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
         setActiveSlideId: (id: string | null) => set({ activeSlideId: id }),
         setSelectedSlides: (ids: string[]) => set({ selectedSlides: ids }),
 
-        addSlide: () => {
-            const newSlides = [
-                ...get().slides,
-                { id: generateSlideId(), name: 'New Slide', order: get().slides.length }
-            ];
+        setBackground: (id: string, program?: Slide['program']) => {
+            const current = get().slides.find((s) => s.id === id);
+            if (!current) return;
+            const slides = get().slides.map((s) => (s.id === id ? { ...s, program } : s));
+            set({ slides });
+            helpers.broadcastSlides(slides, undefined, undefined, {
+                id,
+                before: current.program ?? null,
+                after: program ?? null
+            });
+            get().markDirty();
+        },
+        addSlide: (program?: Slide['program']) => {
+            const id = generateSlideId(),
+                slides = [...get().slides];
+            const active = slides.findIndex((s) => s.id === get().activeSlideId);
+            slides.splice(program && active >= 0 ? active + 1 : slides.length, 0, {
+                id,
+                name: program?.name ?? 'New Slide',
+                order: 0,
+                program
+            });
+            const newSlides = slides.map((s, order) => ({ ...s, order }));
             set({ slides: newSlides });
-            helpers.broadcastSlides(newSlides, newSlides[newSlides.length - 1].id);
+            helpers.broadcastSlides(newSlides, id);
             get().markDirty();
         },
 
@@ -42,6 +60,7 @@ export function createSlideSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
                 const newSlide: Slide = {
                     id: newSlideId,
                     order: slide.order + 0.5,
+                    program: slide.program,
                     name: newSlideName
                 };
                 const newSlides = [...get().slides, newSlide]

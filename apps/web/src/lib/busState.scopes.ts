@@ -96,6 +96,7 @@ export function getEditorHydratePayload(scopeId: ScopeId): string {
     if (!scope.hydrateCache) {
         scope.hydrateCache = JSON.stringify({
             type: 'hydrate',
+            program: scope.program,
             layers: Array.from(scope.layers.values()),
             layout: scope.layout,
             ...(scope.customRenderUrl
@@ -121,6 +122,7 @@ export function getWallHydratePayload(scopeId: ScopeId, wallId: string): string 
     if (!controllerTransient || controllerTransient.size === 0) {
         return JSON.stringify({
             type: 'hydrate',
+            program: scope.program,
             layers: Array.from(scope.layers.values()),
             projectId: scope.projectId,
             commitId: scope.commitId,
@@ -149,6 +151,7 @@ export function getWallHydratePayload(scopeId: ScopeId, wallId: string): string 
 
     return JSON.stringify({
         type: 'hydrate',
+        program: scope.program,
         layers: Array.from(mergedByNumericId.values()),
         projectId: scope.projectId,
         commitId: scope.commitId,

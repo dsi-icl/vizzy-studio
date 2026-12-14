@@ -281,6 +281,45 @@ export const HelloSchema = z.discriminatedUnion('specimen', [
 
 // ── Full message schema (kept for diagnostics fallback & client-side use) ────
 
+export const SlideProgramSchema = z
+    .object({
+        kind: z.literal('slide'),
+        name: z
+            .string()
+            .regex(/^[A-Za-z][A-Za-z0-9_-]*$/)
+            .max(128),
+        cue: z.string().max(256).optional(),
+        restart: z.boolean().optional(),
+        parameters: z
+            .record(
+                z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/),
+                z.union([z.string().max(4096), z.number().finite(), z.boolean()])
+            )
+            .refine((v) => Object.keys(v).length <= 64)
+            .optional()
+    })
+    .strict();
+export type SlideProgram = z.infer<typeof SlideProgramSchema>;
+const slideMeta = z.object({
+    id: z.string(),
+    order: z.number(),
+    name: z.string(),
+    program: SlideProgramSchema.optional()
+});
+export const slideIntent = z.object({
+    names: z.array(z.string()),
+    order: z.boolean(),
+    bindings: z
+        .array(
+            z.object({
+                id: z.string(),
+                before: SlideProgramSchema.nullable(),
+                after: SlideProgramSchema.nullable()
+            })
+        )
+        .optional()
+});
+export type SlideIntent = z.infer<typeof slideIntent>;
 export const GSMessageSchema = z.discriminatedUnion('type', [
     z.object({
         type: z.literal('server_hello'),
@@ -346,6 +385,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('hydrate'),
+        program: SlideProgramSchema.optional(),
         layers: LayerSchema.array(),
         projectId: z.string().optional(),
         commitId: z.string().optional(),
@@ -501,18 +541,18 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('update_slides'),
-        intent: z.object({ names: z.array(z.string()), order: z.boolean() }).optional(),
+        intent: slideIntent.optional(),
         requestId: z.string().optional(),
         createSlideId: z.string().optional(),
         createSlideIds: z.array(z.string()).optional(),
         commitId: z.string(),
-        slides: z.array(z.object({ id: z.string(), order: z.number(), name: z.string() }))
+        slides: z.array(slideMeta)
     }),
     z.object({
         type: z.literal('slides_updated'),
         revision: z.number().optional(),
         commitId: z.string(),
-        slides: z.array(z.object({ id: z.string(), order: z.number(), name: z.string() }))
+        slides: z.array(slideMeta)
     }),
     z.object({
         type: z.literal('asset_added'),
@@ -632,6 +672,7 @@ export function makeScopeLabel(projectId: string, commitId: string, slideId: str
 }
 
 export interface ScopeState {
+    program?: SlideProgram;
     retired?: boolean;
     layers: Map<number, Layer>;
     projectId: string;
@@ -656,6 +697,7 @@ export interface ScopeState {
 }
 
 export interface Slide {
+    program?: SlideProgram;
     id: string;
     order: number;
     name: string;

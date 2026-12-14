@@ -51,13 +51,7 @@ export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => voi
                     if (data.revision < indexRevision) return;
                     indexRevision = data.revision;
                 }
-                s.setSlides(
-                    data.slides.map((sl: { id: string; order: number; name: string }) => ({
-                        id: sl.id,
-                        order: sl.order,
-                        name: sl.name
-                    }))
-                );
+                s.setSlides(data.slides);
             }
         } else if (data.type === 'asset_added') {
             const projectId = s.projectId;

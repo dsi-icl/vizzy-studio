@@ -479,8 +479,10 @@ handlers.set('seed_scope', ({ entry, data, scopeId }) => {
 });
 
 handlers.set('update_slides', ({ entry, data }) => {
-    const { commitId, slides } = data;
-    if (!commitId || !Array.isArray(slides)) return;
+    if (entry.meta.specimen !== 'editor' || entry.meta.scope?.commitId !== data.commitId) return;
+    const checked = GSMessageSchema.safeParse(data);
+    if (!checked.success || checked.data.type !== 'update_slides') return;
+    const { commitId, slides } = checked.data;
 
     // Persist metadata to DB (no layer changes)
     let canonical = slides,
@@ -488,8 +490,8 @@ handlers.set('update_slides', ({ entry, data }) => {
     persistSlideMetadata(
         commitId,
         slides,
-        data.createSlideIds ?? data.createSlideId,
-        data.intent,
+        checked.data.createSlideIds ?? checked.data.createSlideId,
+        checked.data.intent,
         (list, r) => {
             canonical = list;
             revision = r;

@@ -89,6 +89,13 @@ export interface CommitDocument {
     message: string;
     content: {
         slides: Array<{
+            program?: {
+                kind: 'slide';
+                name: string;
+                cue?: string;
+                restart?: boolean;
+                parameters?: Record<string, string | boolean | number>;
+            };
             id: string;
             order: number;
             name: string;

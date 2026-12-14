@@ -115,7 +115,8 @@ export interface EditorState {
     saveProject: (message: string) => void;
     allocateId: () => number;
     allocateZIndex: () => number;
-    addSlide: () => void;
+    addSlide: (program?: Slide['program']) => void;
+    setBackground: (id: string, program?: Slide['program']) => void;
     copySlide: (slide: Slide) => Promise<void>;
     deleteSlide: (slideId: string) => Promise<void>;
     renameSlide: (slideId: string, name: string) => void;
@@ -138,7 +139,16 @@ export interface SliceHelpers {
     queueMapLayerUpdate: (numericId: number) => void;
     flushMapViewUpdate: () => void;
     /** Broadcast slide metadata to bus — needs get() for commitId. */
-    broadcastSlides: (slides: Slide[], createSlideId?: string, renameId?: string) => void;
+    broadcastSlides: (
+        slides: Slide[],
+        createSlideId?: string,
+        renameId?: string,
+        binding?: {
+            id: string;
+            before: NonNullable<Slide['program']> | null;
+            after: NonNullable<Slide['program']> | null;
+        }
+    ) => void;
     /** ID counter access — module-level state owned by editorStore.ts. */
     allocateId: () => number;
     allocateZIndex: () => number;
