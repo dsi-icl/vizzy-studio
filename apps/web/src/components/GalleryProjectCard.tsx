@@ -54,6 +54,10 @@ export function GalleryProjectCard({
 
             try {
                 const engine = GalleryEngine.getInstance();
+                if (!(await engine.waitUntilReady(BIND_ACK_TIMEOUT_MS))) {
+                    toast.error('Gallery is disconnected. Reconnect and try again.');
+                    return false;
+                }
                 const bound = new Promise<boolean>((resolve) => {
                     let timer: ReturnType<typeof setTimeout> | undefined;
                     const unsubscribe = engine.onWallBindingChanged((event) => {
