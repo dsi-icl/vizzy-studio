@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Collection } from 'mongodb';
+import type { ClientSession, Collection } from 'mongodb';
 
 import type { Bundle } from './build';
 import type { BitcoinSnapshot } from './feed';
 import { hasRuntimeCapacity, isolate } from './isolate';
+import { openStorage, StoreConflict, type StorageDB } from './persistence';
 import type { Repository } from './store';
 
 export type Release = {
@@ -25,6 +26,7 @@ export type Run = {
     owner: string;
     attempt: string;
     until: Date;
+    continued?: boolean;
     due: Date;
     commands?: string[];
     navigationSequence?: number;
@@ -73,7 +75,19 @@ export async function claim(runs: Collection<Run>, id: string, owner: string, pr
                             {
                                 $mergeObjects: [
                                     '$$ROOT',
-                                    { owner, attempt, until: { $add: ['$$NOW', 15000] } }
+                                    {
+                                        owner,
+                                        attempt,
+                                        until: { $add: ['$$NOW', 15000] },
+                                        // A paused worker can win a new lease. Its old heap is then stale.
+                                        continued: {
+                                            $and: [
+                                                { $eq: ['$owner', owner] },
+                                                { $eq: ['$attempt', previous ?? ''] },
+                                                { $gt: ['$until', '$$NOW'] }
+                                            ]
+                                        }
+                                    }
                                 ]
                             },
                             '$$ROOT'
@@ -94,7 +108,8 @@ export async function checkpoint(
     run: Run,
     state: unknown,
     delay: number,
-    error = false
+    error = false,
+    session?: ClientSession
 ) {
     const result = await runs.updateOne(
         {
@@ -106,7 +121,7 @@ export async function checkpoint(
         [
             {
                 $set: {
-                    state: { $literal: JSON.stringify(state) },
+                    state: { $literal: JSON.stringify(state ?? null) },
                     due: { $add: ['$$NOW', delay] },
                     until: '$$NOW',
                     updated: '$$NOW',
@@ -114,7 +129,7 @@ export async function checkpoint(
                 }
             }
         ],
-        majority
+        session ? { session } : majority
     );
     return !!result.matchedCount;
 }
@@ -145,7 +160,7 @@ export async function readBundle(repo: Repository, hash: string): Promise<Bundle
     pending.set(key, job);
     return job;
 }
-export function scheduler(runs: Collection<Run>, owner: string) {
+export function scheduler(runs: Collection<Run>, owner: string, storage?: StorageDB) {
     const live = new Map<string, { vm: Awaited<ReturnType<typeof isolate>>; attempt: string }>();
     function stop(id: string) {
         live.get(id)?.vm.close();
@@ -167,6 +182,7 @@ export function scheduler(runs: Collection<Run>, owner: string) {
             stop(id);
             return;
         }
+        if (!run.continued) stop(id);
         const state = run.state ? JSON.parse(run.state) : undefined;
         try {
             const bundle = await readBundle(repo, release.artifact);
@@ -174,17 +190,37 @@ export function scheduler(runs: Collection<Run>, owner: string) {
                 (p) => p.kind === kind && (kind === 'backend' || p.name === key)
             );
             if (!program) throw Error('Missing entry');
+            if (program.storage && !storage) throw Error('Missing storage');
+            const store =
+                program.storage && storage
+                    ? await openStorage(storage, repo.id, kind === 'backend' ? key : undefined)
+                    : undefined;
+            async function execute(vm: Awaited<ReturnType<typeof isolate>>, ...args: unknown[]) {
+                if (store) return store.prepare(await vm.invoke(...args, store.records));
+                return {
+                    result: await vm.invoke(...args),
+                    save: (fn: (session?: ClientSession) => Promise<boolean>) => fn()
+                };
+            }
             if (kind === 'task') {
                 const vm = await isolate(program.code);
                 try {
-                    const output = await vm.invoke({ task: key, run: id }, state);
+                    const { result: output, save } = await execute(
+                        vm,
+                        { task: key, run: id },
+                        state
+                    );
                     const pending =
                         output && typeof output === 'object' && 'continueWith' in output;
-                    await checkpoint(
-                        runs,
-                        run,
-                        pending ? output.continueWith : output,
-                        pending ? 1000 : bundle.schedules[key] * 1000
+                    await save((session) =>
+                        checkpoint(
+                            runs,
+                            run,
+                            pending ? output.continueWith : output,
+                            pending ? 1000 : bundle.schedules[key] * 1000,
+                            false,
+                            session
+                        )
                     );
                 } finally {
                     vm.close();
@@ -206,7 +242,7 @@ export function scheduler(runs: Collection<Run>, owner: string) {
                     run.navigationSequence
                 )
                     transitions[0] = { ...transitions[0], reason: 'resync' };
-                const next = await session.vm.invoke(state ?? {}, {
+                const { result: next, save } = await execute(session.vm, state ?? {}, {
                     transitions,
                     type: session.attempt === run.attempt ? 'start' : 'tick',
                     commands: commands.map((value) => JSON.parse(value)),
@@ -215,32 +251,52 @@ export function scheduler(runs: Collection<Run>, owner: string) {
                     slide
                 });
                 // Retain ownership across ticks. Other gateways can take over after expiry.
-                const saved = await runs.updateOne(
-                    { _id: id, attempt: run.attempt, owner, $expr: { $gt: ['$until', '$$NOW'] } },
-                    [
-                        {
-                            $set: {
-                                state: { $literal: JSON.stringify(next) },
-                                navigationSequence:
-                                    transitions.at(-1)?.sequence ?? run.navigationSequence ?? 0,
-                                // Remove only the prefix read under this claim. Concurrent appends survive.
-                                commands: {
-                                    $slice: [{ $ifNull: ['$commands', []] }, commands.length, 32]
+                const saved = await save(
+                    async (tx) =>
+                        (
+                            await runs.updateOne(
+                                {
+                                    _id: id,
+                                    attempt: run.attempt,
+                                    owner,
+                                    $expr: { $gt: ['$until', '$$NOW'] }
                                 },
-                                error: false,
-                                updated: '$$NOW',
-                                until: { $add: ['$$NOW', 10000] },
-                                due: '$$NOW'
-                            }
-                        }
-                    ],
-                    majority
+                                [
+                                    {
+                                        $set: {
+                                            state: { $literal: JSON.stringify(next ?? null) },
+                                            navigationSequence:
+                                                transitions.at(-1)?.sequence ??
+                                                run.navigationSequence ??
+                                                0,
+                                            // Remove only the prefix read under this claim. Concurrent appends survive.
+                                            commands: {
+                                                $slice: [
+                                                    { $ifNull: ['$commands', []] },
+                                                    commands.length,
+                                                    32
+                                                ]
+                                            },
+                                            error: false,
+                                            updated: '$$NOW',
+                                            until: { $add: ['$$NOW', 10000] },
+                                            due: '$$NOW'
+                                        }
+                                    }
+                                ],
+                                tx ? { session: tx } : majority
+                            )
+                        ).matchedCount === 1
                 );
-                if (!saved.matchedCount) stop(id);
+                if (!saved) stop(id);
                 else session.attempt = run.attempt;
             }
-        } catch {
+        } catch (error) {
             stop(id);
+            if (error instanceof StoreConflict) {
+                await checkpoint(runs, run, state ?? null, 0);
+                return;
+            }
             await checkpoint(runs, run, state ?? null, 30000, true);
         }
     }

@@ -78,6 +78,10 @@ export function feedBroker(
                 close(project);
                 return;
             }
+            if (s && !run.continued) {
+                close(project);
+                s = undefined;
+            }
             if (s && sessions.get(project) !== s) s = undefined;
             if (s && s.socket.readyState >= 2 && performance.now() - s.opened >= 10000) {
                 close(project);

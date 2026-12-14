@@ -69,3 +69,41 @@ export function onSlideChange(callback) {
         slideListeners.delete(callback);
     };
 }
+
+// Used by the trusted build wrapper. Calls are still checked by the host before commit.
+export function bindStorage(run, wall) {
+    return async (first, second, records) => {
+        const changes = [];
+        const store = {
+            collection(name, scope = 'project') {
+                if (scope !== 'project' && !(wall && scope === 'wall'))
+                    throw Error('Unavailable storage scope');
+                function get(key) {
+                    const record = records.find(
+                        (r) => r.scope === scope && r.name === name && r.key === key
+                    );
+                    return record
+                        ? { version: record.version, value: structuredClone(record.value) }
+                        : null;
+                }
+                function change(key, expected, operation) {
+                    if ((get(key)?.version ?? null) !== expected) return false;
+                    if (changes.some((r) => r.name === name && r.key === key && r.scope === scope))
+                        throw Error('Only one change per record per tick');
+                    changes.push({ scope, name, key, expected, ...operation });
+                    return true;
+                }
+                return {
+                    get,
+                    set: (key, value, expected) =>
+                        change(key, expected, { value: structuredClone(value) }),
+                    delete: (key, expected) => change(key, expected, { remove: true })
+                };
+            }
+        };
+        const result = wall
+            ? await run(first, { ...second, store })
+            : await run({ ...first, store }, second);
+        return { result, changes };
+    };
+}
