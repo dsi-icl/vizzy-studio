@@ -21,7 +21,9 @@ import { wallsQueryOptions } from '~/server/walls.queries';
 export const Route = createFileRoute('/gallery/')({
     loader: async ({ context, location }) => {
         const viewer = await context.queryClient.ensureQueryData(authQueryOptions());
-        void context.queryClient.ensureQueryData(
+        // The initial filter count and cards must come from the same snapshot
+        // as the dehydrated query cache, including on a direct page load.
+        await context.queryClient.ensureQueryData(
             publishedProjectsQueryOptions(viewer?.email ?? null)
         );
         if (typeof window !== 'undefined') {
