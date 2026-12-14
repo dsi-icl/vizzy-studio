@@ -6,6 +6,7 @@ import { workspace, type Tree } from '~/lib/workspaceClient';
 
 export function WorkspaceInsert({ project }: { project: string }) {
     const [items, setItems] = useState<Tree['entries']>([]);
+    const branch = useEditorStore((s) => s.workspaceBranch);
     const add = useEditorStore((s) => s.addWebLayer);
     return (
         <select
@@ -13,14 +14,21 @@ export function WorkspaceInsert({ project }: { project: string }) {
             aria-label="Insert programmable element"
             value=""
             onFocus={() => {
-                void workspace<Tree>(project, 'tree')
+                void workspace<Tree>(branch ? project + ':' + branch : project, 'tree')
                     .then((tree) => setItems(tree.entries.filter((e) => e.kind === 'element')))
                     .catch(() => toast.error('Cannot load project code'));
             }}
             onChange={(e) => {
                 const value = e.target.value;
                 if (value === 'code') {
-                    window.open('/quarry/projects/' + project + '/code', '_blank', 'noopener');
+                    window.open(
+                        '/quarry/projects/' +
+                            project +
+                            '/code' +
+                            (branch ? '?branch=' + branch : ''),
+                        '_blank',
+                        'noopener'
+                    );
                     return;
                 }
                 if (value) add(value);

@@ -84,14 +84,35 @@ export function scaffold(kind: Kind, name: string) {
         task: 'tasks/' + name + '.ts'
     }[kind];
     const text =
-        kind === 'backend'
-            ? 'export default (state = {}, event) => ({ ...state, lastEvent: event })\n'
-            : kind === 'task'
-              ? 'export default (job, previous) => ({ runs: (previous?.runs ?? 0) + 1, time: Date.now() })\n'
-              : kind === 'function'
-                ? 'export default (input, state) => ({ input, state, time: Date.now() })\n'
-                : 'import { defineElement, h } from \'@vizzy/sdk\'\n\nexport default defineElement(() => (\n  <main style="display:grid;place-items:center;height:100vh;background:#153349;color:white;font:6vw system-ui">' +
-                  name +
-                  '</main>\n))\n';
+        kind === 'slide'
+            ? [
+                  "import { defineElement, h, onSlideChange } from '@vizzy/sdk'",
+                  '',
+                  'export const parameters = {',
+                  "  title: { label: 'Title', default: '" + name + "' },",
+                  "  size: { label: 'Font size (vw)', default: 6, min: 1, max: 30 }",
+                  '} as const;',
+                  '',
+                  'export default defineElement(() => {',
+                  '  const root = <main style="display:grid;place-items:center;height:100vh;background:#153349;color:white;font:6vw system-ui">' +
+                      name +
+                      '</main>',
+                  '  onSlideChange(({ current }) => {',
+                  "    root.textContent = String(current.parameters.title ?? '" + name + "')",
+                  "    root.style.fontSize = String(current.parameters.size ?? 6) + 'vw'",
+                  '  })',
+                  '  return root',
+                  '})',
+                  ''
+              ].join('\n')
+            : kind === 'backend'
+              ? 'export default (state = {}, event) => ({ ...state, lastEvent: event })\n'
+              : kind === 'task'
+                ? 'export default (job, previous) => ({ runs: (previous?.runs ?? 0) + 1, time: Date.now() })\n'
+                : kind === 'function'
+                  ? 'export default (input, state) => ({ input, state, time: Date.now() })\n'
+                  : 'import { defineElement, h } from \'@vizzy/sdk\'\n\nexport default defineElement(() => (\n  <main style="display:grid;place-items:center;height:100vh;background:#153349;color:white;font:6vw system-ui">' +
+                    name +
+                    '</main>\n))\n';
     return { path, text };
 }

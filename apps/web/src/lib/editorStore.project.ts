@@ -40,6 +40,7 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
             if (stage.archivedAt) throw new Error('Archived stages cannot be edited');
             set({
                 projectName: project.name,
+                workspaceBranch: commit.workspaceBranch,
                 stageId: stage.id,
                 stageName: stage.name,
                 stageLayout: stage.layout,

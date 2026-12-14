@@ -7,7 +7,8 @@ export type Tree = {
     entries: ReturnType<typeof discover>;
 };
 export function workspaceUrl(id: string) {
-    return '/api/projects/' + id + '/workspace/';
+    const [project, branch] = id.split(':');
+    return '/api/projects/' + project + '/workspace/' + (branch ? 'branches/' + branch + '/' : '');
 }
 export async function workspace<T>(
     id: string,

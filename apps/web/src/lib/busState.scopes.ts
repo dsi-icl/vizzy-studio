@@ -13,6 +13,7 @@ import {
     invalidateHydrateCache,
     removeFromIndex,
     scopedState,
+    previewWalls,
     wallNavigation,
     wallBindingSources,
     wallBindings,
@@ -128,6 +129,7 @@ export function getWallHydratePayload(scopeId: ScopeId, wallId: string): string 
             projectId: scope.projectId,
             commitId: scope.commitId,
             slideId: scope.slideId,
+            programPreview: previewWalls.has(wallId) || undefined,
             navigation: wallNavigation.get(wallId),
             layout: scope.layout,
             ...(scope.customRenderUrl
@@ -158,6 +160,7 @@ export function getWallHydratePayload(scopeId: ScopeId, wallId: string): string 
         projectId: scope.projectId,
         commitId: scope.commitId,
         slideId: scope.slideId,
+        programPreview: previewWalls.has(wallId) || undefined,
         navigation: wallNavigation.get(wallId),
         layout: scope.layout,
         ...(scope.customRenderUrl

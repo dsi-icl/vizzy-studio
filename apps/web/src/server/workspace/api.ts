@@ -8,7 +8,7 @@ import { objectStore } from '~/lib/assetStorage';
 import { discover, workspaceSettings } from '~/lib/workspace';
 import { z } from '~/lib/zod';
 import { collections, dbCol } from '~/server/collections';
-import { actorFromAuthContext, canEditProject } from '~/server/projectAuthz';
+import { actorFromAuthContext, canEditProject, canPublishProject } from '~/server/projectAuthz';
 
 import { buildRevision } from './build';
 import { document, editFile, merge } from './drafts';
@@ -16,6 +16,7 @@ import { feedKey } from './feed';
 import { commitFiles, gitHttp, history, limitedBody } from './git';
 import { parameters } from './parameters';
 import { program, pin } from './program';
+import { freeze, review } from './review';
 import { openWorkspace, settings, updateSettings } from './settings';
 import { repository, WorkspaceError, conflict, digest, type Head } from './store';
 
@@ -40,7 +41,10 @@ export async function workspaceRequest(
     path: string
 ) {
     try {
-        const repo = repository(collections.workspace, objectStore(), id);
+        const branch = /^branches\/([a-f0-9]{32})\//.exec(path);
+        if (branch) path = path.slice(branch[0].length);
+        const repo = repository(collections.workspace, objectStore(), id, branch?.[1]);
+
         const project = await dbCol.projects.findById(id);
         if (!project || project.deletedAt) return json({ error: 'Project unavailable' }, 404);
         const auth = (context as { authContext?: AuthContext })?.authContext ?? {};
@@ -66,6 +70,8 @@ export async function workspaceRequest(
                     status: 401,
                     headers: { 'WWW-Authenticate': 'Basic realm="Vizzy workspace"' }
                 });
+            if (branch && !(await repo.head()).version)
+                return json({ error: 'Unknown source branch' }, 404);
             return await gitHttp(repo, await openWorkspace(repo), request, path.slice(4));
         }
         const actor = actorFromAuthContext(auth);
@@ -75,6 +81,8 @@ export async function workspaceRequest(
             return json(await program(repo, request, auth, path === 'call'));
         if (!actor || !(await canEditProject(actor, id)))
             return json({ error: 'Project editor access required' }, 403);
+        if (branch && !(await repo.head()).version)
+            return json({ error: 'Unknown source branch' }, 404);
         if (path === 'feeds/bitcoin') {
             const admin = actor.role === 'admin' && !auth.user?.impersonatedBy;
             const key = feedKey(id);
@@ -91,6 +99,20 @@ export async function workspaceRequest(
         const base = await openWorkspace(repo);
         const file = path.startsWith('files/') ? path.slice(6) : '';
         if (method === 'GET') {
+            if (path === 'preview-walls' && canPublishProject(actor) && !auth.user?.impersonatedBy)
+                return json(
+                    (
+                        await dbCol.walls.find({
+                            allowLivePreview: true,
+                            boundSource: { $nin: ['signage', 'live'] }
+                        })
+                    ).map((w) => ({
+                        wall: w.wallId,
+                        name: w.name,
+                        revision: w.bindingRevision ?? 0,
+                        occupied: !!w.boundProjectId
+                    }))
+                );
             if (path === 'settings') return json(await settings(id));
             if (path === 'backgrounds') {
                 const entries = summary(base).entries.filter((e) => e.kind === 'slide');
@@ -166,6 +188,24 @@ export async function workspaceRequest(
                 return json({ revoked: true });
             }
             const raw = (await limitedBody(request)).toString();
+            if (
+                path === 'wall-preview' &&
+                method === 'POST' &&
+                canPublishProject(actor) &&
+                !auth.user?.impersonatedBy
+            ) {
+                const input = z
+                    .object({
+                        wall: z.string(),
+                        revision: z.number().int().nonnegative(),
+                        commit: z.string().regex(/^[a-f0-9]{24}$/),
+                        slide: z.string(),
+                        artifact: z.string().regex(/^[a-f0-9]{64}$/),
+                        token: z.string().optional()
+                    })
+                    .parse(JSON.parse(raw));
+                return json(await (await import('./wallPreview')).previewWall(repo, base, input));
+            }
             if (path === 'settings' && method === 'PUT') {
                 const input = z
                     .object({ version: z.number().int().nonnegative(), value: workspaceSettings })
@@ -178,7 +218,11 @@ export async function workspaceRequest(
             const body = z
                 .object({
                     version: z.number().int(),
-                    stageCommit: z.string().optional(),
+                    stageCommit: z
+                        .string()
+                        .regex(/^[a-f0-9]{24}$/)
+                        .optional(),
+                    contentRevision: z.number().int().nonnegative().optional(),
                     artifact: z.string().optional(),
                     text: z.string().optional(),
                     message: z.string().optional(),
@@ -186,6 +230,18 @@ export async function workspaceRequest(
                 })
                 .parse(JSON.parse(raw));
             if (body.version !== base.version) throw conflict();
+            if (path === 'review' && method === 'POST' && body.stageCommit)
+                return json(await review(repo, base, body.stageCommit));
+            if (
+                path === 'freeze' &&
+                method === 'POST' &&
+                body.stageCommit &&
+                body.contentRevision !== undefined &&
+                canPublishProject(actor)
+            )
+                return json(
+                    await freeze(repo, body.stageCommit, body.contentRevision, actor.email)
+                );
             if (path === 'builds' && method === 'POST')
                 return json(await buildRevision(repo, base, await settings(id)));
             if (path === 'releases' && method === 'POST' && body.stageCommit)

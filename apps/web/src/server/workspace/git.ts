@@ -13,7 +13,8 @@ import {
     type Repository
 } from './store';
 
-const main = 'refs/heads/main';
+const branchName = (repo: Repository) => (repo.branch ? 'stage-' + repo.branch : 'main');
+const ref = (repo: Repository) => 'refs/heads/' + branchName(repo);
 type Git = (args: string[], input?: string | Uint8Array) => Promise<Buffer>;
 let active = 0;
 async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Promise<T>) {
@@ -78,10 +79,16 @@ async function withRepo<T>(repo: Repository, base: Head, work: (git: Git) => Pro
                 );
                 child.stdin.end(input);
             });
-        await git(['init', '--quiet', '--bare', '--initial-branch=main', '--object-format=sha1']);
+        await git([
+            'init',
+            '--quiet',
+            '--bare',
+            '--initial-branch=' + branchName(repo),
+            '--object-format=sha1'
+        ]);
         if (base.commit) {
             await git(['index-pack', '--stdin'], await repo.read(base.pack));
-            await git(['update-ref', main, base.commit]);
+            await git(['update-ref', ref(repo), base.commit]);
         }
         return await work(git);
     } finally {
@@ -132,7 +139,7 @@ export function commitFiles(repo: Repository, base: Head, message: string) {
 export function history(repo: Repository, base: Head) {
     if (!base.commit) return Promise.resolve([]);
     return withRepo(repo, base, async (git) =>
-        (await git(['log', '-50', '--format=%H %s', main])).toString().trim().split('\n')
+        (await git(['log', '-50', '--format=%H %s', ref(repo)])).toString().trim().split('\n')
     );
 }
 async function importTree(repo: Repository, git: Git, commit: string) {
@@ -191,9 +198,13 @@ export function gitHttp(repo: Repository, base: Head, request: Request, path: st
             if (base.dirty) throw conflict();
             const length = parseInt(input.subarray(0, 4).toString(), 16);
             const command = input.subarray(4, length).toString().split('\0')[0].trim();
-            const match = /^([a-f0-9]{40}) ([a-f0-9]{40}) refs\/heads\/main$/.exec(command);
+            const match =
+                /^([a-f0-9]{40}) ([a-f0-9]{40}) refs\/heads\/(main|stage-[a-f0-9]{32})$/.exec(
+                    command
+                );
             if (
                 !match ||
+                match[3] !== branchName(repo) ||
                 match[1] !== (base.commit || '0'.repeat(40)) ||
                 /^0+$/.test(match[2]) ||
                 input.subarray(length, length + 4).toString() !== '0000'
@@ -205,7 +216,7 @@ export function gitHttp(repo: Repository, base: Head, request: Request, path: st
             input
         );
         if (receive && !advertise) {
-            const commit = (await git(['rev-parse', '--verify', main])).toString().trim();
+            const commit = (await git(['rev-parse', '--verify', ref(repo)])).toString().trim();
             if (commit !== base.commit) {
                 if (base.commit) await git(['merge-base', '--is-ancestor', base.commit, commit]);
                 await advance(repo, base, git, commit, await importTree(repo, git, commit));
@@ -223,4 +234,20 @@ export function gitHttp(repo: Repository, base: Head, request: Request, path: st
             }
         });
     });
+}
+
+export async function forkSource(
+    source: Repository,
+    target: Repository,
+    pinned?: { source: string; pack?: string }
+) {
+    const base = await source.head();
+    const commit = pinned?.source ?? base.commit;
+    const blank = await target.head();
+    if (blank.version) throw conflict();
+    if (!commit) return target.save(blank, { files: [], dirty: false });
+    if (!/^[a-f0-9]{40}$/.test(commit)) throw new WorkspaceError('Invalid source revision');
+    return withRepo(source, { ...base, pack: pinned?.pack ?? base.pack, commit }, async (git) =>
+        advance(target, blank, git, commit, await importTree(source, git, commit))
+    );
 }

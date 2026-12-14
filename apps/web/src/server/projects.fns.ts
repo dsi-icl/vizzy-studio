@@ -616,7 +616,8 @@ export const $publishCommit = createServerFn({ method: 'POST' })
         z.object({
             projectId: z.string(),
             stageId: z.string(),
-            commitId: z.string().nullable()
+            commitId: z.string().nullable(),
+            expectedPublished: z.string().nullable().optional()
         })
     )
     .middleware([freshAuthMiddleware])
@@ -661,7 +662,8 @@ export const $publishCommit = createServerFn({ method: 'POST' })
             data.stageId,
             data.commitId,
             context.user.email,
-            buildProjectFnAuditContext(context, '$publishCommit')
+            buildProjectFnAuditContext(context, '$publishCommit'),
+            data.expectedPublished
         );
     });
 
@@ -896,7 +898,13 @@ export const $getProjectCommits = createServerFn({ method: 'GET' })
     });
 
 export const $createBranchHead = createServerFn({ method: 'POST' })
-    .validator(z.object({ projectId: z.string(), sourceCommitId: z.string() }))
+    .validator(
+        z.object({
+            projectId: z.string(),
+            sourceCommitId: z.string(),
+            restoreSource: z.boolean().optional()
+        })
+    )
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const actor = actorFromAuthContext(context);
@@ -927,7 +935,8 @@ export const $createBranchHead = createServerFn({ method: 'POST' })
             data.projectId,
             data.sourceCommitId,
             context.user.email,
-            buildProjectFnAuditContext(context, '$createBranchHead')
+            buildProjectFnAuditContext(context, '$createBranchHead'),
+            data.restoreSource
         );
     });
 

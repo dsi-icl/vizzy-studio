@@ -62,6 +62,7 @@ function CommitViewer() {
     const stageSlot = useRef<HTMLDivElement>(null);
     const [stageScaleFactor, setStageScaleFactor] = useState(DEFAULT_STAGE_SCALE_FACTOR);
     const [selection, setActiveSlideId] = useState<string | null>(null);
+    const [restoreSource, setRestoreSource] = useState(true);
     const [branching, setBranching] = useState(false);
     const impersonatedBy =
         sessionData?.session && typeof sessionData.session === 'object'
@@ -157,7 +158,7 @@ function CommitViewer() {
 
             // Create a branch head from this commit
             const branchHeadId = await $createBranchHead({
-                data: { projectId, sourceCommitId: commitId }
+                data: { projectId, sourceCommitId: commitId, restoreSource }
             });
 
             // Get the first slide from the new branch
@@ -217,6 +218,16 @@ function CommitViewer() {
                                     </p>
                                 </div>
                             </div>
+                            {!commit.isMutableHead && (
+                                <label className="flex items-center gap-2 text-xs">
+                                    <input
+                                        type="checkbox"
+                                        checked={restoreSource}
+                                        onChange={(e) => setRestoreSource(e.target.checked)}
+                                    />
+                                    Use pinned code when available
+                                </label>
+                            )}
                             <Button
                                 variant="default"
                                 size="sm"

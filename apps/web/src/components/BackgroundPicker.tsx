@@ -15,6 +15,8 @@ type Catalog = {
 };
 const input = 'block w-full rounded-md border bg-background px-3 py-2 text-sm';
 export function BackgroundPicker({ project, id }: { project: string; id: string }) {
+    const branch = useEditorStore((s) => s.workspaceBranch);
+    const source = branch ? project + ':' + branch : project;
     const slides = useEditorStore((s) => s.slides);
     const slide = slides.find((s) => s.id === id);
     const [mode, setMode] = useState<'add' | 'edit'>();
@@ -41,7 +43,7 @@ export function BackgroundPicker({ project, id }: { project: string; id: string 
         setOriginal(slide?.program);
         setDraft(action === 'edit' ? slide?.program : undefined);
         try {
-            setCatalog(await workspace<Catalog>(project, 'backgrounds'));
+            setCatalog(await workspace<Catalog>(source, 'backgrounds'));
         } catch (e) {
             setError((e as Error).message);
         } finally {
@@ -55,11 +57,11 @@ export function BackgroundPicker({ project, id }: { project: string; id: string 
         try {
             const file = scaffold('slide', name);
             if (catalog.entries.some((e) => e.name === name)) throw Error('Choose a new name');
-            await workspace(project, 'files/' + file.path, 'PUT', {
+            await workspace(source, 'files/' + file.path, 'PUT', {
                 version: catalog.version,
                 text: file.text
             });
-            setCatalog(await workspace<Catalog>(project, 'backgrounds'));
+            setCatalog(await workspace<Catalog>(source, 'backgrounds'));
             setDraft({ kind: 'slide', name });
             setName('');
         } catch (e) {
@@ -151,7 +153,9 @@ export function BackgroundPicker({ project, id }: { project: string; id: string 
                                     href={
                                         '/quarry/projects/' +
                                         project +
-                                        '/code?file=' +
+                                        '/code?' +
+                                        (branch ? 'branch=' + branch + '&' : '') +
+                                        'file=' +
                                         encodeURIComponent(entry.path)
                                     }
                                 >

@@ -1,5 +1,6 @@
 import type { AuthContext } from '@repo/db/documents';
 
+import { checkPrograms } from '~/lib/releaseChecks';
 import { collections, dbCol } from '~/server/collections';
 import { actorFromAuthContext, canEditProject, canPublishProject } from '~/server/projectAuthz';
 
@@ -21,7 +22,13 @@ export async function pin(
     const actor = actorFromAuthContext(auth);
     if (!actor || !canPublishProject(actor) || !/^[a-f0-9]{24}$/.test(commit)) throw forbidden();
     const content = await dbCol.commits.findById(commit);
-    if (!content || content.projectId !== repo.id || content.isMutableHead || content.isAutoSave)
+    if (
+        !content ||
+        content.projectId !== repo.id ||
+        content.workspaceBranch !== repo.branch ||
+        content.isMutableHead ||
+        content.isAutoSave
+    )
         throw new WorkspaceError('Select a saved, immutable stage revision');
     const project = await dbCol.projects.findById(repo.id);
     if (
@@ -34,11 +41,23 @@ export async function pin(
     const built = await buildRevision(repo, head, config);
     if (!artifact || built.hash !== artifact)
         throw new WorkspaceError('Build changed. Preview again before pinning.', 409);
+    try {
+        checkPrograms(content.content, built.programs);
+    } catch (error) {
+        throw new WorkspaceError((error as Error).message, 422);
+    }
+    if (
+        (await repo.head()).version !== head.version ||
+        (await settings(repo.id)).version !== config.version
+    )
+        throw new WorkspaceError('Source or settings changed. Preview again.', 409);
+    await dbCol.commits.sealRelease(commit, built.hash);
     const release: Release = {
         _id: commit,
         project: repo.id,
         stage: content.stageId,
         source: built.commit,
+        pack: head.pack,
         configVersion: config.version,
         artifact: built.hash,
         approvedBy: actor.email,
@@ -51,11 +70,18 @@ export async function pin(
             writeConcern: { w: 'majority' }
         });
     } catch (e) {
-        if ((e as { code: number }).code === 11000)
+        if ((e as { code: number }).code === 11000) {
+            const previous = await collections.workspace.releases.findOne({
+                _id: commit,
+                project: repo.id,
+                artifact: built.hash
+            });
+            if (previous) return previous;
             throw new WorkspaceError(
                 'Stage revision already pinned. Save a new stage revision to change code.',
                 409
             );
+        }
         throw e;
     }
     return release;
@@ -71,7 +97,7 @@ export async function program(
     const wall = query.get('wall') ?? '';
     const commit = query.get('commit') ?? '';
     const entry = query.get('entry');
-    const preview = query.get('preview');
+    let preview = query.get('preview');
     const actor = actorFromAuthContext(auth);
     let hash = '';
     const db = collections.workspace;
@@ -91,16 +117,21 @@ export async function program(
         )
             throw forbidden();
         const bound = await dbCol.walls.findByWallId(wall);
-        if (
-            !bound ||
-            bound.boundProjectId !== repo.id ||
-            bound.boundCommitId !== commit ||
-            !['gallery', 'signage'].includes(bound.boundSource ?? '')
-        )
+        if (!bound || bound.boundProjectId !== repo.id || bound.boundCommitId !== commit)
             throw forbidden();
-        const release = await db.releases.findOne({ _id: commit, project: repo.id });
-        if (!release) return { code: null };
-        hash = release.artifact;
+        if (
+            bound.boundSource === 'live' &&
+            bound.programPreview &&
+            bound.allowLivePreview &&
+            bound.programPreview.until > Date.now()
+        ) {
+            preview = hash = bound.programPreview.artifact;
+        } else {
+            if (!['gallery', 'signage'].includes(bound.boundSource ?? '')) throw forbidden();
+            const release = await db.releases.findOne({ _id: commit, project: repo.id });
+            if (!release) return { code: null };
+            hash = release.artifact;
+        }
     }
     const bundle = await readBundle(repo, hash);
     if (!Array.isArray(bundle.programs)) throw forbidden();

@@ -79,6 +79,7 @@ export interface ProjectDocument {
 }
 
 export interface CommitDocument {
+    workspaceBranch?: string;
     contentRevision?: number;
     _id: ObjectId;
     id: string;
@@ -133,7 +134,14 @@ export interface AssetDocument {
     updatedAt?: number;
 }
 
+export interface WallPreview {
+    id: string;
+    artifact: string;
+    until: number;
+    previous: { projectId: string; commitId: string; slideId: string; source: 'gallery' } | null;
+}
 export interface WallDocument {
+    programPreview?: WallPreview | null;
     _id: ObjectId;
     id: string;
     wallId: string;
