@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { buildInfo } from '~/lib/buildInfo';
 import { createTileCache } from '~/lib/tileCache';
 
 import { openMesh } from './mesh';
@@ -44,6 +45,8 @@ export async function startCluster(options: {
         _id: boot,
         node: options.node,
         protocol: 5,
+        build: buildInfo.commitSha,
+        draining: false,
         endpoint: 'ws://' + options.advertise + ':' + mesh.port + '/'
     };
     let members: Member[] = [];
@@ -51,6 +54,13 @@ export async function startCluster(options: {
     let lastSuccess = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
+    let admitted = false;
+    function readiness() {
+        if (identity.draining || stopped) return 'draining';
+        if (!lastSuccess || Date.now() - lastSuccess > ttl) return 'discovery';
+        if (members.some((m) => m.protocol !== identity.protocol)) return 'incompatible';
+        return admitted ? 'ready' : 'joining';
+    }
     let ticking: Promise<void>;
 
     let reconciling: Promise<void> | undefined;
@@ -68,7 +78,10 @@ export async function startCluster(options: {
         });
         if (stopped) return;
         const walls = options.walls();
-        mesh.sync(members, walls);
+        mesh.sync(
+            members.filter((m) => m.protocol === identity.protocol),
+            walls
+        );
         const counts = new Map(walls);
         for (const link of mesh.peers.values()) {
             for (const [wall, count] of link.walls)
@@ -81,7 +94,7 @@ export async function startCluster(options: {
         const complete = members.every(
             (m) => m._id === boot || mesh.peers.get(m._id)?.rtt !== undefined
         );
-        if (complete && !stopped) {
+        if (complete && !stopped && !identity.draining) {
             await Promise.all(
                 [...counts].map(async ([wall, count]) => {
                     const owner = owners.get(wall) ?? (await registry.claim(wall, boot));
@@ -92,6 +105,8 @@ export async function startCluster(options: {
         }
         monitors = await registry.active();
         lastSuccess = Date.now();
+        // Gate admission once. A crashed peer must not eject every surviving gateway.
+        if (complete && members.some((m) => m._id === boot)) admitted = true;
         // A slow slide load must not delay the next membership heartbeat.
         if (!stopped && options.bus && !reconciling) {
             reconciling = options.bus
@@ -117,6 +132,10 @@ export async function startCluster(options: {
     ticking = tick();
     return {
         boot,
+        readiness,
+        drain() {
+            identity.draining = true;
+        },
         relay: mesh.relay.bind(mesh),
         tiles,
         remotePresence() {
@@ -129,11 +148,16 @@ export async function startCluster(options: {
         status() {
             return {
                 boot,
+                readiness: readiness(),
                 lastSuccess,
                 stale: Date.now() - lastSuccess > ttl,
                 members: members.map((m) => ({
                     boot: m._id,
                     node: m.node,
+                    build: m.build ?? 'legacy',
+                    protocol: m.protocol,
+                    compatible: m.protocol === identity.protocol,
+                    draining: !!m.draining,
                     seen: m.seen.getTime(),
                     metrics: m.metrics ?? null,
                     connected: m._id === boot || mesh.peers.has(m._id),

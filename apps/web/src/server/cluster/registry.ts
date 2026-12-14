@@ -11,6 +11,8 @@ export interface Member {
     node: string;
     endpoint: string;
     protocol: number;
+    build?: string;
+    draining?: boolean;
     metrics?: GatewayMetrics;
     seen: Date;
     expires: Date;
@@ -47,6 +49,8 @@ export function clusterRegistry({ members, monitors }: ClusterCollections, ttlMs
                             node: { $literal: member.node },
                             endpoint: { $literal: member.endpoint },
                             protocol: member.protocol,
+                            build: { $literal: member.build ?? 'unknown' },
+                            draining: member.draining ?? false,
                             metrics: { $literal: member.metrics ?? null },
                             seen: '$$NOW',
                             expires
@@ -57,7 +61,7 @@ export function clusterRegistry({ members, monitors }: ClusterCollections, ttlMs
             );
             return members
                 .find(
-                    { protocol: member.protocol, $expr: { $gt: ['$expires', '$$NOW'] } },
+                    { $expr: { $gt: ['$expires', '$$NOW'] } },
                     { readConcern: { level: 'majority' } }
                 )
                 .toArray();

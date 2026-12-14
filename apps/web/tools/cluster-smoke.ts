@@ -46,6 +46,7 @@ async function child(node: string) {
                 .stop()
                 .then(() => mongo.close())
                 .then(() => process.exit(0));
+        else if (message === 'drain') cluster.drain();
         else cluster.changed(message);
     });
     process.on('disconnect', () => process.exit(0));
@@ -77,6 +78,7 @@ async function parent() {
             reports.size === children.size &&
             [...reports.values()].every(
                 ({ status }) =>
+                    status.readiness === 'ready' &&
                     !status.stale &&
                     status.members.length === children.size &&
                     status.members.every((m) => m.connected) &&
@@ -127,6 +129,44 @@ async function parent() {
         await waitFor(ready);
         assert.notEqual(reports.get(lost)?.status.boot, monitor.owner);
         console.log('Restarted gateway rejoined with a new boot ID');
+        await clusterRegistry(db, 30000)
+            .heartbeat({
+                _id: randomUUID(),
+                node: 'future',
+                protocol: 6,
+                endpoint: 'ws://127.0.0.1:1/'
+            })
+            .then(async (members) => {
+                const future = members.find((m) => m.node === 'future')!;
+                await waitFor(() =>
+                    [...reports.values()].every(
+                        ({ status }) =>
+                            status.readiness === 'incompatible' &&
+                            status.members.some(
+                                (m) => m.boot === future._id && !m.compatible && !m.connected
+                            )
+                    )
+                );
+                await db.members.deleteOne({ _id: future._id });
+            });
+        await waitFor(ready);
+        children.get('a')!.send('drain');
+        await waitFor(
+            () =>
+                reports.get('a')?.status.readiness === 'draining' &&
+                ['b', 'c'].every(
+                    (n) =>
+                        reports.get(n)?.status.readiness === 'ready' &&
+                        reports
+                            .get(n)
+                            ?.status.members.some(
+                                (m) => m.node === 'a' && m.draining && m.connected
+                            )
+                )
+        );
+        console.log(
+            'Incompatible peer blocked admission, rollback restored readiness, drain kept links alive'
+        );
     } finally {
         for (const worker of children.values()) if (worker.exitCode === null) worker.send('stop');
         await Promise.all(
