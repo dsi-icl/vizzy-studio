@@ -6,7 +6,7 @@ import { actorFromAuthContext, canEditProject, canPublishProject } from '~/serve
 
 import { buildRevision } from './build';
 import { limitedBody } from './git';
-import { invoke } from './isolate';
+import { invokeForProject } from './isolate';
 import { publicSnapshot, readBundle, type Release } from './runs';
 import { settings } from './settings';
 import { WorkspaceError, type Head, type Repository } from './store';
@@ -182,5 +182,13 @@ export async function program(
                 tasks[task._id.slice(prefix.length)] = JSON.parse(task.state ?? 'null');
             }
     }
-    return { result: await invoke(fn.code, input, JSON.parse(state?.state ?? 'null'), tasks) };
+    return {
+        result: await invokeForProject(
+            repo.id,
+            fn.code,
+            input,
+            JSON.parse(state?.state ?? 'null'),
+            tasks
+        )
+    };
 }

@@ -1,0 +1,47 @@
+import type { Collection } from 'mongodb';
+
+import { budgetMs } from '../../../../../packages/runtime-protocol';
+import { limits } from './budget';
+import type { Run } from './runs';
+
+export async function diagnostics(runs: Collection<Run>, project: string) {
+    const recent = await runs
+        .aggregate<{
+            id: string;
+            active: boolean;
+            error: boolean;
+            due: number | null;
+            updated: number | null;
+            durationMs: number | null;
+            failures: number;
+            lastFailure: string | null;
+            failedAt: number | null;
+            recoveries: number;
+            resumed: number | null;
+        }>(
+            [
+                { $match: { project } },
+                { $sort: { claimed: -1 } },
+                { $limit: 50 },
+                {
+                    $project: {
+                        _id: 0,
+                        id: '$_id',
+                        active: { $gt: ['$until', '$$NOW'] },
+                        error: { $ifNull: ['$error', false] },
+                        due: { $toLong: '$due' },
+                        updated: { $toLong: '$updated' },
+                        durationMs: { $ifNull: ['$durationMs', null] },
+                        failures: { $ifNull: ['$failures', 0] },
+                        lastFailure: { $ifNull: ['$lastFailure', null] },
+                        failedAt: { $toLong: '$failedAt' },
+                        recoveries: { $ifNull: ['$recoveries', 0] },
+                        resumed: { $toLong: '$resumed' }
+                    }
+                }
+            ],
+            { readConcern: { level: 'majority' } }
+        )
+        .toArray();
+    return { recent, limits: { ...limits, budgetMs } };
+}

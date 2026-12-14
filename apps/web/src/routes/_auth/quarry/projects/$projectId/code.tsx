@@ -1,5 +1,5 @@
 import { Button } from '@repo/ui/components/button';
-import { useSuspenseQuery } from '@tanstack/react-query';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -10,6 +10,7 @@ import { WorkspaceSchedules } from '~/components/WorkspaceSchedules';
 import { kinds, scaffold, type Kind } from '~/lib/workspace';
 import { workspace, workspaceUrl, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions, commitsQueryOptions } from '~/server/projects.queries';
+import type { diagnostics } from '~/server/workspace/diagnostics';
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/code')({ component: Code });
 const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -18,6 +19,88 @@ function encode(bytes: Uint8Array) {
     for (let i = 0; i < bytes.length; i += 8192)
         str += String.fromCharCode(...bytes.subarray(i, i + 8192));
     return btoa(str);
+}
+
+type RuntimeReport = Awaited<ReturnType<typeof diagnostics>>;
+function RuntimePanel({ id }: { id: string }) {
+    const { data, error } = useQuery({
+        queryKey: ['workspace-runtime', id],
+        queryFn: () => workspace<RuntimeReport>(id, 'runtime'),
+        refetchInterval: 5000
+    });
+    if (error) return <p role="alert">Could not load runtime activity.</p>;
+    if (!data) return <p>Loading runtime activity…</p>;
+    const { limits, recent } = data;
+    const time = (value: number | null) =>
+        value === null ? '—' : new Date(value).toLocaleString();
+    return (
+        <section
+            aria-label="Runtime activity"
+            className="space-y-2 overflow-x-auto rounded border p-3 text-sm"
+        >
+            <h3 className="font-medium">Runtime activity · latest 50 leases</h3>
+            <p>
+                Per project on each gateway · {limits.backend} wall backends and {limits.request}{' '}
+                concurrent tasks or function calls. Each guest gets up to one CPU and 256 MiB, with{' '}
+                {limits.budgetMs / 1000} seconds per exchange. Requests allow {limits.input} bytes
+                in and {limits.output} bytes out. Guests have no direct network access.
+            </p>
+            {!recent.length ? (
+                <p>No leases recorded yet.</p>
+            ) : (
+                <table className="w-full text-left text-xs">
+                    <thead>
+                        <tr>
+                            {[
+                                'Release / service',
+                                'Lease',
+                                'Last checkpoint',
+                                'Resumes',
+                                'Last failure'
+                            ].map((h) => (
+                                <th key={h} className="p-2">
+                                    {h}
+                                </th>
+                            ))}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {recent.map((r) => (
+                            <tr key={r.id} className="border-t">
+                                <td className="p-2 font-mono">{r.id}</td>
+                                <td>
+                                    {r.active
+                                        ? 'Held'
+                                        : r.error
+                                          ? 'Retry due ' + time(r.due)
+                                          : r.id.includes(':task:')
+                                            ? 'Next due ' + time(r.due)
+                                            : 'Inactive'}
+                                </td>
+                                <td>
+                                    {time(r.updated)}{' '}
+                                    {r.durationMs !== null && '· ' + r.durationMs + ' ms'}
+                                </td>
+                                <td>
+                                    {r.recoveries} {r.resumed && time(r.resumed)}
+                                </td>
+                                <td>
+                                    {r.lastFailure
+                                        ? r.lastFailure +
+                                          ' · ' +
+                                          time(r.failedAt) +
+                                          ' (' +
+                                          r.failures +
+                                          ' total)'
+                                        : '—'}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
+        </section>
+    );
 }
 const names = {
     element: 'Element',
@@ -167,6 +250,7 @@ function Code() {
     const [message, setMessage] = useState('');
     const [sync, setSync] = useState<Sync>('Opening');
     const [generation, setGeneration] = useState(0);
+    const [runtime, setRuntime] = useState(false);
     const [history, setHistory] = useState<string[]>([]);
     const [busy, setBusy] = useState(false);
     const [artifact, setArtifact] = useState('');
@@ -276,7 +360,15 @@ function Code() {
                 >
                     History
                 </Button>
+                <Button
+                    variant="outline"
+                    aria-expanded={runtime}
+                    onClick={() => setRuntime(!runtime)}
+                >
+                    Runtime
+                </Button>
             </div>
+            {runtime && <RuntimePanel key={id} id={id} />}
             {git && (
                 <div className="space-y-2 rounded border p-3">
                     <p>Clone over HTTPS using your email and a one-hour project password.</p>

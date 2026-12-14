@@ -2,8 +2,10 @@ import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { manifest, scaffold, kinds } from '../../src/lib/workspace';
+import { projectPool, limits, failure } from '../../src/server/workspace/budget';
 import { compile } from '../../src/server/workspace/build';
 import { executionAvailable, invoke, isolate } from '../../src/server/workspace/isolate';
+import { WorkspaceError } from '../../src/server/workspace/store';
 import { checkPath, validateTree } from '../../src/server/workspace/store';
 
 test('workspace entries, schedules and file boundaries', () => {
@@ -88,3 +90,19 @@ test('isolated Bun has private scratch space, no host environment or host networ
     }
     await assert.rejects(invoke('globalThis.invoke=()=>{while(true){}}'), /budget/);
 }, 15000);
+
+test('project guest reservations keep short calls independent and release exactly once', () => {
+    const pool = projectPool();
+    const reservations = Array.from({ length: limits.backend }, () => pool.reserve('a', 'backend'));
+    expect(pool.available('a', 'backend')).toBe(false);
+    expect(pool.available('b', 'backend')).toBe(true);
+    expect(pool.available('a', 'request')).toBe(true);
+    expect(() => pool.reserve('a', 'backend')).toThrow(/capacity/);
+    reservations[0]();
+    reservations[0]();
+    pool.reserve('a', 'backend');
+    expect(pool.available('a', 'backend')).toBe(false);
+    expect(failure(new WorkspaceError('private', 504))).toBe('execution deadline');
+    expect(failure(new WorkspaceError('private', 413))).toBe('message size');
+    expect(failure(new Error('private'))).toBe('execution failed');
+});
