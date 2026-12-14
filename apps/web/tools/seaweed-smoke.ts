@@ -12,6 +12,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
 import { encryptValue, decryptValue } from '../../../packages/db/src/configEnvelope';
+import { verifyDestination } from '../../../packages/db/src/storageDestination';
 import { createObjectStore, assetReader, assetKey, tileKey } from '../src/lib/assetStorage';
 import { readImageTile } from '../src/lib/serverAssetUtils';
 import { createTileCache } from '../src/lib/tileCache';
@@ -160,6 +161,15 @@ try {
             assert.ok(
                 (await signer.fetch(endpoint + '/' + dest.VIZZY_S3_BUCKET, { method: 'PUT' })).ok
             );
+            await Promise.all([
+                verifyDestination(sourceDb, store.namespace),
+                verifyDestination(sourceDb, store.namespace)
+            ]);
+            await assert.rejects(verifyDestination(sourceDb, undefined), /destination/);
+            await assert.rejects(
+                verifyDestination(sourceDb, store.namespace + '-other'),
+                /destination/
+            );
             const release = new ObjectId();
             await sourceDb.collection('config').insertOne({
                 key: 'storage.s3',
@@ -183,6 +193,11 @@ try {
                 restore(targetDb, { ...dest, SERVER_CONFIG_ENCRYPTION_KEY: 'wrong' }, path, hash)
             );
             await restore(targetDb, dest, path, hash);
+            await verifyDestination(targetDb, createObjectStore(dest)!.namespace, false);
+            await assert.rejects(
+                verifyDestination(targetDb, store.namespace, false),
+                /destination/
+            );
             assert.equal(
                 (await targetDb.collection('releases').findOne({ _id: release }))?.revision,
                 1

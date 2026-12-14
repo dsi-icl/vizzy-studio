@@ -14,6 +14,8 @@ import { getCluster, startGatewayCluster } from '~/server/cluster';
 import { startSignageRunner } from '~/server/signageRunner';
 import { startWorkspaceRuntime } from '~/server/workspace/runtime';
 
+import { verifyDestination } from '../../../packages/db/src/storageDestination';
+
 const bootIssues: string[] = [...bootHealth.issues];
 try {
     objectStore();
@@ -104,6 +106,20 @@ async function verifyMongoReplicaSet(): Promise<void> {
         // Accept either:
         // 1) direct replica-set mongod topology (`setName` present), or
         // 2) mongos router topology (`msg: isdbgrid`) in front of a sharded cluster.
+        if (hasReplicaSet || isMongos) {
+            try {
+                await verifyDestination(
+                    client.db(),
+                    objectStore()?.namespace,
+                    true,
+                    env.SERVER_CONFIG_ENCRYPTION_KEY
+                );
+            } catch {
+                bootIssues.push(
+                    'Unable to confirm storage destination. Check the database, S3 endpoint and bucket.'
+                );
+            }
+        }
         if (!hasReplicaSet && !isMongos) {
             bootIssues.push(
                 'MongoDB is reachable but did not report replica-set or mongos topology. Change streams require replica-set-backed deployments (direct RS or mongos).'

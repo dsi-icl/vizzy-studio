@@ -5,6 +5,7 @@ import {
     decryptValue,
     type SecretEnvelope
 } from '../../../packages/db/src/configEnvelope';
+import { verifyDestination, storageNamespace } from '../../../packages/db/src/storageDestination';
 import { checkStorage, parse, storageKeys, save, read } from './deployment';
 
 const keys = [...storageKeys, 'VIZZY_S3_REGION'];
@@ -49,6 +50,12 @@ export async function resolveStorage(text: string, create = false) {
         const records = client.db().collection<RecordDoc>('config');
         if (create) {
             const value = storage(env);
+            await verifyDestination(
+                client.db(),
+                storageNamespace(value),
+                true,
+                env.SERVER_CONFIG_ENCRYPTION_KEY
+            );
 
             const added = await records.updateOne(
                 { key },
@@ -83,6 +90,12 @@ export async function resolveStorage(text: string, create = false) {
                 throw Error('Storage destination mismatch. Migrate storage before activating.');
         if (env.IMAGE_MARTIN_URL && !env.VIZZY_S3_ENDPOINT)
             throw Error('Migrate local media before switching to shared storage');
+        await verifyDestination(
+            client.db(),
+            storageNamespace(resolved),
+            true,
+            env.SERVER_CONFIG_ENCRYPTION_KEY
+        );
         return render(env, resolved, true);
     } finally {
         await client.close();
