@@ -4,7 +4,9 @@ export interface VizzyOptions {
     root?: string;
     /** Workspace-relative POSIX entry path. Defaults to project/screen.tsx. */
     entry?: string;
-    /** Run the local server/index.ts simulation instead of mocks. */
+    /** Set false to keep an existing homepage and use __vizzy/ for the shell. */
+    shell?: boolean;
+    /** Inferred from backend, functions and tasks. Set false for mocks. */
     simulate?: boolean;
     /** Bun executable for the shared workspace compiler. */
     bun?: string;

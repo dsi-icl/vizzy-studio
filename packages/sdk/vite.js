@@ -11,10 +11,12 @@ export function vizzy(options = {}) {
             const entry = options.entry ?? 'project/screen.tsx';
             const base = server.config.base;
             const prefix = base + '__vizzy/';
-            const { handle, invalidate } = preview({
+            const { handle, invalidate, route } = preview({
                 root,
                 entry,
-                simulate: options.simulate ?? false,
+                simulate: options.simulate,
+                base,
+                shell: options.shell,
                 bun: options.bun,
                 client: server.config.server.hmr === false ? undefined : base + '@vite/client'
             });
@@ -32,14 +34,19 @@ export function vizzy(options = {}) {
             server.httpServer?.once('close', () => server.watcher.off('all', change));
             server.middlewares.use(async (req, res, next) => {
                 const path = req.url?.split('?')[0];
-                if (path !== prefix.slice(0, -1) && !path?.startsWith(prefix)) return next();
+                const target = route(path ?? '');
+                if (path !== prefix.slice(0, -1) && target === null) return next();
+                const post =
+                    req.method === 'POST' &&
+                    target === 'session' &&
+                    req.headers['x-vizzy-preview'] === '1';
                 const local = ['::1', '127.0.0.1', '::ffff:127.0.0.1'].includes(
                     req.socket.remoteAddress
                 );
                 if (
                     !local ||
                     !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host ?? '') ||
-                    req.method !== 'GET'
+                    (req.method !== 'GET' && !post)
                 ) {
                     res.writeHead(403).end();
                     return;
@@ -49,9 +56,23 @@ export function vizzy(options = {}) {
                     return;
                 }
                 try {
+                    let body;
+                    if (post) {
+                        const chunks = [];
+                        let length = 0;
+                        for await (const chunk of req) {
+                            if ((length += chunk.length) > 2000000) {
+                                res.writeHead(413).end();
+                                return;
+                            }
+                            chunks.push(chunk);
+                        }
+                        body = Buffer.concat(chunks).toString();
+                    }
                     const response = await handle(
-                        path.slice(prefix.length),
-                        new URL(req.url, 'http://localhost').searchParams
+                        target,
+                        new URL(req.url, 'http://localhost').searchParams,
+                        body
                     );
                     res.writeHead(response.status, {
                         'Content-Type': response.headers.get('content-type') ?? 'text/plain',

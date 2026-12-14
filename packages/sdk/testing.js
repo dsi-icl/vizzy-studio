@@ -1,7 +1,13 @@
 import { bindStorage } from './index.js';
 
 // Local, serial simulation for trusted developer code only.
-export function createSimulation({ backend, functions = {}, tasks = {}, wall = 'preview' }) {
+export function createSimulation({
+    backend,
+    functions = {},
+    tasks = {},
+    wall = 'preview',
+    checkpoint
+}) {
     let state = {},
         records = [],
         started = false,
@@ -10,6 +16,11 @@ export function createSimulation({ backend, functions = {}, tasks = {}, wall = '
     let serial = 0;
     const results = Object.create(null);
     const copy = (value) => JSON.parse(JSON.stringify(value ?? null));
+    if (checkpoint) {
+        ({ state, records, started, revision, serial } = copy(checkpoint));
+        Object.assign(results, checkpoint.tasks);
+        for (const [task, operation] of checkpoint.operations) operations.set(task, operation);
+    }
     let pending = Promise.resolve();
     function enqueue(run) {
         const next = pending.then(run);
@@ -72,6 +83,16 @@ export function createSimulation({ backend, functions = {}, tasks = {}, wall = '
                 return copy(await functions[name](copy(input), copy(state), copy(results)));
             }),
         publicState: () => copy(state?.public),
+        checkpoint: () =>
+            copy({
+                state,
+                records,
+                started,
+                revision,
+                serial,
+                tasks: results,
+                operations: [...operations]
+            }),
         snapshot: () => copy({ state, records, tasks: results })
     };
 }

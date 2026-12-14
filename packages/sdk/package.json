@@ -20,7 +20,9 @@
         "vite.d.ts",
         "preview.js",
         "build-preview.js",
-        "compiler.js"
+        "compiler.js",
+        "discovery.ts",
+        "shell.js"
     ],
     "type": "module",
     "exports": {
