@@ -27,7 +27,11 @@ export function WorkspaceFrame({
     ready
 }: Props) {
     const frame = useRef<HTMLIFrameElement>(null);
-    const [loaded, setLoaded] = useState<{ key: string; code: string }>();
+    const [loaded, setLoaded] = useState<{
+        key: string;
+        code: string;
+        defaults?: Record<string, unknown>;
+    }>();
     const refs = useRef({ ready, context, slide });
     const port = useRef<MessagePort | null>(null);
     useEffect(() => {
@@ -56,7 +60,11 @@ export function WorkspaceFrame({
                 if (!res.ok) throw Error('Program unavailable');
                 const data = await res.json();
                 if (live) {
-                    setLoaded({ key: base + params, code: data.code ?? '' });
+                    setLoaded({
+                        key: base + params,
+                        code: data.code ?? '',
+                        defaults: data.defaults
+                    });
                     if (!data.code) refs.current.ready?.();
                 }
             })
@@ -106,7 +114,24 @@ export function WorkspaceFrame({
                     }
                 };
                 frame.current?.contentWindow?.postMessage(
-                    { code, context: { ...refs.current.context, slide: refs.current.slide } },
+                    {
+                        code,
+                        context: {
+                            ...refs.current.context,
+                            ...(entry.startsWith('element/')
+                                ? {
+                                      parameters: {
+                                          ...loaded?.defaults,
+                                          ...(refs.current.context?.parameters as Record<
+                                              string,
+                                              unknown
+                                          >)
+                                      }
+                                  }
+                                : {}),
+                            slide: refs.current.slide
+                        }
+                    },
                     '*',
                     [channel.port2]
                 );

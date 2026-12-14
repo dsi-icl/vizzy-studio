@@ -119,12 +119,14 @@ export async function workspaceRequest(
                     }))
                 );
             if (path === 'settings') return json(await settings(id));
-            if (path === 'backgrounds') {
-                const entries = summary(base).entries.filter((e) => e.kind === 'slide');
+            if (path === 'backgrounds' || path === 'elements') {
+                const entries = summary(base).entries.filter(
+                    (e) => e.kind === (path === 'elements' ? 'element' : 'slide')
+                );
                 const sources = await repo.source(
                     base.files.filter((f) => entries.some((e) => e.path === f.path))
                 );
-                const project = await dbCol.projects.findById(id);
+                const project = path === 'elements' ? null : await dbCol.projects.findById(id);
                 const usage = await Promise.all(
                     (project?.stages ?? [])
                         .filter((s) => !s.archivedAt && s.headCommitId)

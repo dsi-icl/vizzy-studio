@@ -685,14 +685,27 @@ function WallApp() {
             if (layer.type === 'web') {
                 if (layer.url.startsWith('vizzy:') && projectId && wallId) {
                     return (
-                        <div key={layer.numericId + ':' + iframeGateCycle} {...commonProps}>
+                        <div
+                            key={
+                                layer.numericId +
+                                ':' +
+                                iframeGateCycle +
+                                JSON.stringify(layer.programValues)
+                            }
+                            {...commonProps}
+                        >
                             <WorkspaceFrame
                                 project={projectId}
                                 commit={workspaceCommit}
                                 wall={wallId}
                                 entry={layer.url.slice(6)}
                                 slide={placement?.event}
-                                context={{ col, row, layout: stageLayout }}
+                                context={{
+                                    col,
+                                    row,
+                                    layout: stageLayout,
+                                    parameters: layer.programValues
+                                }}
                                 ready={() =>
                                     markIframeReady('web:' + layer.numericId, iframeGateCycle)
                                 }

@@ -14,6 +14,8 @@ import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import type { LayerWithEditorState } from '~/lib/types';
 
+import { ElementSettings } from './ElementSettings';
+
 interface WebLayerPanelProps {
     activeLayer: Extract<LayerWithEditorState, { type: 'web' }>;
     projectId: string;
@@ -110,6 +112,14 @@ export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
         }
     }, [activeLayer, projectId]);
 
+    if (activeLayer.url.startsWith('vizzy:element/'))
+        return (
+            <ElementSettings
+                key={activeLayer.numericId + activeLayer.url}
+                layer={activeLayer}
+                project={projectId}
+            />
+        );
     if (activeLayer.url.startsWith('vizzy:'))
         return (
             <a

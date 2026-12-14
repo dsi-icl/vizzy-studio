@@ -44,6 +44,16 @@ export function checkPrograms(content: StageContent, entries: ProgramInfo[]) {
             const entry = available.get(target);
             if (!entry || !['slide', 'element'].includes(entry.kind))
                 errors.push(slide.name + ' needs ' + target);
+            else if (entry.kind === 'element') {
+                try {
+                    valuesFor(
+                        entry.parameters ?? {},
+                        layer.programValues as SlideProgram['parameters']
+                    );
+                } catch (error) {
+                    errors.push(slide.name + ' · ' + target + ' — ' + (error as Error).message);
+                }
+            }
         }
     }
     if (errors.length) throw Error(errors.join(' · '));

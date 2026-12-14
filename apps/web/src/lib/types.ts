@@ -146,6 +146,13 @@ export const migrateLegacyLayer = (layer: unknown): unknown => {
 export const migrateLegacyLayers = <T>(layers: T[]): T[] =>
     layers.map((layer) => migrateLegacyLayer(layer) as T);
 
+const ProgramValuesSchema = z
+    .record(
+        z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/),
+        z.union([z.string().max(4096), z.number().finite(), z.boolean()])
+    )
+    .refine((v) => Object.keys(v).length <= 64)
+    .optional();
 const LayerVariantSchema = z.discriminatedUnion('type', [
     z
         .object({
@@ -197,6 +204,7 @@ const LayerVariantSchema = z.discriminatedUnion('type', [
     z
         .object({
             type: z.literal('web'),
+            programValues: ProgramValuesSchema,
             url: z.string(),
             proxy: z.boolean().optional(),
             scale: z.number().default(1),
@@ -290,13 +298,7 @@ export const SlideProgramSchema = z
             .max(128),
         cue: z.string().max(256).optional(),
         restart: z.boolean().optional(),
-        parameters: z
-            .record(
-                z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/),
-                z.union([z.string().max(4096), z.number().finite(), z.boolean()])
-            )
-            .refine((v) => Object.keys(v).length <= 64)
-            .optional()
+        parameters: ProgramValuesSchema
     })
     .strict();
 export type SlideProgram = z.infer<typeof SlideProgramSchema>;
