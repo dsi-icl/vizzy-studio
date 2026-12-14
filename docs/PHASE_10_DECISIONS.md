@@ -26,6 +26,6 @@ These are product directions and engineering proposals, not a record of deployed
 - **D19 approved.** Use one undo per gesture. Dragging five selected layers together requires one undo. Five independent drags require five.
 - **D20 deferred.** Retain temporary reconnect support. Durable offline browser editing is out of scope for now.
 - **D21 approved.** Separate durable entity identity from compact transport addresses. Uniqueness comes from allocation and conflict handling. A larger integer alone does not solve competing writers. Keep an explicit mapping and reject stale packets after address reuse.
-- **E22 approved.** Design rolling upgrades with compatible peer messages, schema transitions and rollback. Protocol 5 still requires coordinated deployment today.
+- **E22 approved.** Design rolling upgrades with compatible peer messages, schema transitions and rollback. See [Phase 13](PHASE_13.md) for protocol 5 rolling admission and rollback.
 - **E23 deferred.** Keep Yjs checkpoints in MongoDB alongside the working copy. Revisit storage only if actual projects show size pressure. See [C04 measurements](PRESENTATION_LIMITATIONS.md#checkpoint-size-experiment).
 - **E24 preferred.** Define per-presentation budgets for CPU, memory, elapsed execution and outbound traffic. Measure representative workloads before choosing limits and show authors which budget was reached.
