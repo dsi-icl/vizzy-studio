@@ -1,6 +1,6 @@
 # Vizzy integration status
 
-Phase 10A–10D and [Phase 11 backend storage and recovery](WORKSPACE_STAGING.md#backend-storage-and-recovery) are available on the integration branch for staging. See the [mixed-slide design](MIXED_SLIDES.md), [staging guide](WORKSPACE_STAGING.md) and [remaining checks](PRESENTATION_LIMITATIONS.md).
+Phase 10A–10D, [Phase 11 backend storage and recovery](WORKSPACE_STAGING.md#backend-storage-and-recovery) and [Phase 12 collaborative history](CLUSTER_STAGING.md#canvas-undo-and-redo) are available on the integration branch for staging. See the [mixed-slide design](MIXED_SLIDES.md), [staging guide](WORKSPACE_STAGING.md) and [remaining checks](PRESENTATION_LIMITATIONS.md).
 
 The integration branch is `codex/studio-integration`. The local merge of `codex/review-integration` into `main` preserves history with no changes to the main tree. The implementation is on the integration branch only.
 
