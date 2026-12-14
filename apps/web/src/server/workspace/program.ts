@@ -167,11 +167,11 @@ export async function program(
         };
     if (!screen) throw forbidden();
     const { name, input } = JSON.parse((await limitedBody(request, 65536)).toString());
-    audit.readOnly = ['#assetInfo', '#assetPart', '#asset', '#public'].includes(name);
+    audit.readOnly = ['#assetInfo', '#assetPart', '#assetTile', '#asset', '#public'].includes(name);
     if (!audit.readOnly)
         audit.action = name === '#dispatch' || name === '#dispatchOnce' ? 'dispatch' : 'function';
     if (
-        (name === '#assetInfo' || name === '#assetPart') &&
+        (name === '#assetInfo' || name === '#assetPart' || name === '#assetTile') &&
         typeof input?.path === 'string' &&
         input.path.startsWith('library/')
     )

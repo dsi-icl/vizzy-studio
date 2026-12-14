@@ -166,6 +166,16 @@ export async function checkWorkspaceAccess(
             contextRequest(ctx, 'call' + query + 'controller/Map', { name, input });
         for (const ctx of [portal, device('controller'), device('wall')]) {
             const info = (await (await mediaCall(ctx, '#assetInfo', { path })).json()).result;
+            const map = (await (await mediaCall(ctx, '#assetInfo', { path: mural })).json()).result;
+            assert.deepEqual(map.tiles, { tileSize: 512, maxZoom: 1, format: 'webp' });
+            const tile = { path: mural, version: map.version, z: 1, x: 1, y: 0 };
+            const response = await mediaCall(ctx, '#assetTile', tile);
+            assert.deepEqual(await response.json(), { result: { data: btoa('RIFF0000WEBP') } });
+            assert.equal((await mediaCall(ctx, '#assetTile', { ...tile, y: 1 })).status, 404);
+            assert.equal(
+                (await mediaCall(ctx, '#assetTile', { ...tile, version: 'old' })).status,
+                409
+            );
             assert.equal(info.duration, 12);
             assert.equal(info.size, bytes.length);
             assert.equal(info.file, undefined);
@@ -217,6 +227,18 @@ export async function checkWorkspaceAccess(
             { portal: { ...portal.portal, expiresAt: Date.now() - 1 } },
             { user: { role: 'user' as const, email: 'other@example.test' } }
         ]) {
+            assert.equal(
+                (
+                    await mediaCall(ctx, '#assetTile', {
+                        path: mural,
+                        z: 0,
+                        x: 0,
+                        y: 0,
+                        version: media[mural].version
+                    })
+                ).status,
+                403
+            );
             assert.equal((await mediaCall(ctx, '#assetInfo', { path })).status, 403);
             assert.equal((await contextRequest(ctx, live)).status, 403);
             assert.equal(

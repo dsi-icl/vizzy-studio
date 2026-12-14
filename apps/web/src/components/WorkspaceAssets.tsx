@@ -72,7 +72,7 @@ function LocalPreview({ id }: { id: string }) {
             reply.onmessage = async ({ data }) => {
                 if (
                     typeof data?.id !== 'string' ||
-                    !['#assetPart', '#assetInfo'].includes(data.name)
+                    !['#assetTile', '#assetPart', '#assetInfo'].includes(data.name)
                 )
                     return;
                 try {

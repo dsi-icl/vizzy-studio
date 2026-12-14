@@ -37,6 +37,7 @@ test('asset metadata is lazy and immutable, exact and preferred widths share URL
                     size: 2,
                     source: git ? 'git' : 'library',
                     mimeType: video ? 'video/mp4' : 'image/png',
+                    tiles: git || video ? undefined : { tileSize: 256, maxZoom: 3, format: 'webp' },
                     width: 2048,
                     height: 1024,
                     variants: git || video ? [] : variants,
@@ -44,7 +45,8 @@ test('asset metadata is lazy and immutable, exact and preferred widths share URL
                 }
             });
         } else {
-            requests.push([input.path, input.version, input.variant]);
+            if (name === '#assetTile') requests.push(input);
+            else requests.push([input.path, input.version, input.variant]);
             port2.postMessage({ id, result: { data: btoa('{}'), more: false } });
         }
     };
@@ -64,6 +66,19 @@ test('asset metadata is lazy and immutable, exact and preferred widths share URL
         expect(await image.url({ original: true })).not.toBe(exact);
         await rejects(image.url({ width: 0 }), /positive/);
         image.revoke();
+        const tiles = image.tiles!;
+        expect(tiles.grid(2)).toEqual({ columns: 4, rows: 2 });
+        expect(() => tiles.grid(4)).toThrow();
+        expect(await tiles.get(2, 0, 2).catch((error) => error)).toBeInstanceOf(RangeError);
+        expect((await tiles.get(2, 3, 1, { prefetch: true })).type).toBe('image/webp');
+        expect(requests.pop()).toEqual({
+            path: 'library/logo',
+            version: 'v1',
+            z: 2,
+            x: 3,
+            y: 1,
+            prefetch: true
+        });
         const file = await asset('assets/data.json');
         expect(file.mimeType).toBe('application/json');
         expect(file.variants).toEqual([]);

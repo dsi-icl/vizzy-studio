@@ -17,7 +17,17 @@ if (!process.env.VIZZY_TEST_MONGO) throw Error('Set a disposable replica set URI
 const uri = new URL(process.env.VIZZY_TEST_MONGO);
 uri.pathname = '/vizzy_test_' + randomUUID().replaceAll('-', '');
 const root = await mkdtemp(join(tmpdir(), 'workspace-http-'));
+const tileServer = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+        return new URL(request.url).pathname === '/fixture/1/1/0'
+            ? new Response('RIFF0000WEBP', { headers: { 'Content-Type': 'image/webp' } })
+            : new Response(null, { status: 404 });
+    }
+});
 Object.assign(process.env, {
+    IMAGE_MARTIN_URL: tileServer.url.href,
     NODE_ENV: 'test',
     SERVER_DATABASE_URL: uri.href,
     SERVER_CONFIG_ENCRYPTION_KEY: randomUUID(),
@@ -553,6 +563,7 @@ try {
         }
     }
 } finally {
+    await tileServer.stop(true);
     web.kill();
     const deadline = setTimeout(() => web.kill('SIGKILL'), 10000);
     await web.exited;

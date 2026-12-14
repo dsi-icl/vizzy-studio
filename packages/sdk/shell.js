@@ -435,7 +435,11 @@ async function rebuild() {
                             await tick([{ entry: originEntry, input: data.input }], false, receipt);
                         }
                         result = { queued: true };
-                    } else if (data.name === '#assetPart' || data.name === '#assetInfo') {
+                    } else if (
+                        data.name === '#assetTile' ||
+                        data.name === '#assetPart' ||
+                        data.name === '#assetInfo'
+                    ) {
                         const { path, version, index } = data.input;
                         if (path.startsWith('library/')) {
                             result = await libraryRequest(data.name, data.input);

@@ -28,7 +28,7 @@ The local shell uses an explicit browser message channel to Studio. Studio opens
 ## Limits and follow-up
 
 - URL resolution assembles the chosen file as a Blob inside a frame. This supports images, fonts and modest video files. Large videos need a separately scoped streaming transport with seek support and shared caching before wall-scale use.
-- The SDK exposes deep-zoom metadata and the preview when present. A dedicated tile renderer would need to reuse the existing visible-tile scheduling, zoom selection and rotation-aware clipping. Avoid requesting the original as a substitute for a tile pyramid.
+- For tiled uploads, `(await asset(path)).tiles` exposes `grid(z)` and `get(z, x, y, { prefetch })`. The host validates the pinned source and bounds, then uses the same WebP cache and priority queue as the native renderer. Tiles rely on immutable source IDs, without individual manifest hashes. Applications handle viewport selection, rotation, drawing and decoded image lifetime.
 - The JSX helper upgrades images when their measured display width grows. Animated transforms alone do not necessarily trigger resize events. Custom renderers should calculate physical width using the transformed image axis before clipping, and retain the current image until an upgrade is ready.
 - Original dimensions depend on available image headers. No font analysis or video probing runs during build. Video duration is optional upload metadata. The SDK does not invent missing fields.
 - Current checks cover an upload, folder moves, local connection, Git text and JSON, resolution selection, release review, restoration and soft deletion. Physical-wall throughput and media retention under storage maintenance need staging validation.

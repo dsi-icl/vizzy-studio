@@ -202,6 +202,38 @@ export async function asset(path) {
             }
         });
     }
+    function tileAccess(tiles) {
+        function grid(z) {
+            if (!Number.isSafeInteger(z) || z < 0 || z > tiles.maxZoom)
+                throw RangeError('Invalid zoom');
+            const span = tiles.tileSize * 2 ** (tiles.maxZoom - z);
+            return { columns: Math.ceil(meta.width / span), rows: Math.ceil(meta.height / span) };
+        }
+        async function get(z, x, y, { prefetch = false } = {}) {
+            const { columns, rows } = grid(z);
+            if (
+                !Number.isSafeInteger(x) ||
+                !Number.isSafeInteger(y) ||
+                x < 0 ||
+                y < 0 ||
+                x >= columns ||
+                y >= rows
+            )
+                throw RangeError('Invalid tile coordinates');
+            const { data } = await call('#assetTile', {
+                path,
+                version: meta.version,
+                z,
+                x,
+                y,
+                prefetch
+            });
+            return new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], {
+                type: 'image/webp'
+            });
+        }
+        return Object.freeze({ ...tiles, grid, get });
+    }
     const original = displayResource(meta, available);
     const preview = poster && displayResource(poster, poster.variants ?? [], 'poster');
     async function text() {
@@ -215,7 +247,7 @@ export async function asset(path) {
         ...original,
         path,
         poster: preview,
-        ...(meta.tiles ? { tiles: Object.freeze(meta.tiles) } : {}),
+        ...(meta.tiles ? { tiles: tileAccess(meta.tiles) } : {}),
         ...(meta.width && meta.height ? { aspectRatio: meta.width / meta.height } : {}),
         text,
         json: async () => JSON.parse(await text()),

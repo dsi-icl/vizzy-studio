@@ -95,7 +95,13 @@ export interface ResolvedAsset extends DisplayResource {
     readonly blurhash?: string;
     readonly duration?: number;
     readonly poster?: DisplayResource;
-    readonly tiles?: Readonly<{ tileSize: number; maxZoom: number; format: string }>;
+    readonly tiles?: Readonly<{
+        tileSize: number;
+        maxZoom: number;
+        format: string;
+        grid(z: number): { columns: number; rows: number };
+        get(z: number, x: number, y: number, options?: { prefetch?: boolean }): Promise<Blob>;
+    }>;
     text(): Promise<string>;
     json<T = unknown>(): Promise<T>;
 }

@@ -201,7 +201,20 @@ if (exact) image.src = await exact.url();
 
 Width is in physical pixels. The selector takes the first size meeting the request or the largest available. With no variants it returns the original. The default target uses the frame viewport and device pixel ratio. The JSX image helper measures its own rendered size. For a custom canvas or transformed wall, pass the effective width explicitly.
 
-URL methods are asynchronous. They return frame-local Blob URLs cached by path, version and rendition. Call `logo.revoke()` after all uses of its URLs have finished. Use `text()`, `json<T>()`, `arrayBuffer()` or `chunks()` on the descriptor for the original bytes. `assetChunks(path)` is also available. Blob URLs need the complete selected file in the browser. Use incremental reads for large data. Native video seeking over the network and interactive tile playback are outside this helper.
+URL methods are asynchronous. They return frame-local Blob URLs cached by path, version and rendition. Call `logo.revoke()` after all uses of its URLs have finished. Use `text()`, `json<T>()`, `arrayBuffer()` or `chunks()` on the descriptor for the original bytes. `assetChunks(path)` is also available. Blob URLs need the complete selected file in the browser. Use incremental reads for large data. Native video seeking over the network is outside this helper.
+
+For deep-zoom uploads, request only the tiles your view needs. Zoom runs from 0 to `maxZoom` (full resolution). Coordinates start at the top left, with x increasing right and y down. Use `{ prefetch: true }` as the fourth argument for lower priority. The application controls viewport selection and releases decoded images.
+
+```ts
+const { tiles } = await asset('library/mural');
+if (tiles) {
+    const { columns, rows } = tiles.grid(0);
+    const tile = await tiles.get(0, columns - 1, rows - 1); // WebP Blob
+    const bitmap = await createImageBitmap(tile);
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+}
+```
 
 **Local preview.** Git files work immediately. For uploads, start the local preview, open **Code → Code assets → Prepare preview** in Studio, enter the loopback URL printed by Bun and choose **Open local preview**. Keep Studio open. Only connect a trusted local project. Reconnect after changing bindings. A fresh clone in a different project needs its own library links.
 
