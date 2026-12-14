@@ -24,7 +24,10 @@ export async function checkWorkspaceAccess(
     const bytes = Buffer.alloc(1024 * 1024 + 7, 42);
     const file = ASSET_DIR + '/' + filename;
     await Bun.write(file, bytes);
+    const { db } = await import('@repo/db');
+    const { reconcileMedia } = await import('../src/lib/jobs/mediaResults');
     const upload = await dbCol.assets.insert({
+        mediaProcessing: true,
         projectId: project,
         name: 'Clip',
         url: filename,
@@ -32,7 +35,56 @@ export async function checkWorkspaceAccess(
         createdBy: 'workspace@example.test',
         duration: 12
     });
-    const bindings = { [path]: upload.id };
+    const { indexNextUpload } = await import('../src/server/workspace/mediaIndexer');
+    const mural = 'library/mural';
+    const tiled = await dbCol.assets.insert({
+        projectId: project,
+        name: 'Mural',
+        url: filename,
+        size: bytes.length,
+        createdBy: 'workspace@example.test',
+        deepZoom: {
+            schemaVersion: 1,
+            status: 'ready',
+            width: 900,
+            height: 450,
+            tiles: { sourceId: 'fixture', tileSize: 512, maxZoom: 1, format: 'webp' }
+        }
+    });
+    const bindings = { [path]: upload.id, [mural]: tiled.id };
+    await assert.rejects(indexLibrary(repo, bindings), /indexing is incomplete/);
+    assert.equal(await indexNextUpload(upload.id), false);
+    // Finish a non-blocking upload, even when processing yielded no poster or widths.
+    const { operationsCollections, projectLibraryCollections } =
+        await import('@repo/db/project-library');
+    await operationsCollections(db).jobs.insertOne({
+        nodeId: commit,
+        type: 'process_video_asset',
+        payload: { uploadId: commit },
+        status: 'completed',
+        completedAt: new Date()
+    });
+    await reconcileMedia(db, [commit], ASSET_DIR);
+    assert.equal((await dbCol.assets.findById(upload.id))?.mediaProcessing, undefined);
+    const raw = projectLibraryCollections(db).assets;
+    const filter = { _id: new ObjectId(upload.id) };
+    // Simulate a crashed worker and fence any late write from it.
+    await raw.updateOne(filter, {
+        $set: { mediaIndexOwner: 'crashed', mediaRetryAt: Date.now() + 120000 },
+        $unset: { mediaIndex: '' }
+    });
+    assert.equal(await indexNextUpload(upload.id), false);
+    await raw.updateOne(filter, { $set: { mediaRetryAt: 0 } });
+    const claims = await Promise.all([indexNextUpload(upload.id), indexNextUpload(upload.id)]);
+    assert.ok(claims.filter(Boolean).length <= 1);
+    await indexNextUpload(tiled.id);
+    // The compiled gateway may also win either lease during its background sweep.
+    for (const id of [upload.id, tiled.id]) {
+        for (let n = 0; n < 50 && !(await dbCol.assets.findById(id))?.mediaIndex; n++)
+            await Bun.sleep(50);
+    }
+    assert.equal(await dbCol.assets.finishMediaIndex(upload.id, 'crashed'), false);
+
     const media = await indexLibrary(repo, bindings);
     await assert.rejects(
         indexLibrary(repo, { 'library/missing': new ObjectId().toString() }),
@@ -145,6 +197,8 @@ export async function checkWorkspaceAccess(
         }
         // Same filename and size, different contents. Old releases must fail closed.
         await Bun.write(file, Buffer.alloc(bytes.length, 7));
+        await dbCol.assets.moveToFolder(upload.id, project, 'other');
+        assert.deepEqual(await indexLibrary(repo, bindings), media);
         assert.equal(
             (
                 await mediaCall(portal, '#assetPart', {

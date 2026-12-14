@@ -88,6 +88,12 @@ test('link an external Git branch, compare builds and restore a pin without movi
         await expect
             .poll(async () => (await uploads.findOne(lookup))?.sizes, { timeout: 20000 })
             .toContain(50);
+        await expect
+            .poll(async () => (await uploads.findOne(lookup))?.mediaIndex, { timeout: 20000 })
+            .toEqual({
+                version: expect.stringMatching(/^[a-f0-9]{64}$/),
+                index: expect.stringMatching(/^[a-f0-9]{64}$/)
+            });
         const upload = await uploads.findOne(lookup);
         if (!upload) throw Error('Missing release media');
         await page.goto('/quarry/projects/' + project + '/code');

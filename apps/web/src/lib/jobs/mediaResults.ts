@@ -82,14 +82,29 @@ export async function reconcileMedia(db: Db, pools: string[], directory: string)
                 : {}),
             ...(size != null ? { size } : {})
         };
+        // A late result may also complete an upload from before the indexer existed.
+        const assets = projectLibraryCollections(db).assets;
+        const filter = { url, deletedAt: null };
+        const updated = await assets.updateOne(
+            {
+                ...filter,
+                $or: [
+                    { mediaProcessing: true },
+                    ...Object.entries(fields).map(([key, value]) => ({ [key]: { $ne: value } }))
+                ]
+            },
+            {
+                ...(Object.keys(fields).length ? { $set: fields } : {}),
+                $unset: {
+                    mediaProcessing: '',
+                    mediaIndex: '',
+                    mediaIndexOwner: '',
+                    mediaRetryAt: ''
+                }
+            }
+        );
         const matched =
-            !Object.keys(fields).length ||
-            (
-                await projectLibraryCollections(db).assets.updateOne(
-                    { url, deletedAt: null },
-                    { $set: fields }
-                )
-            ).matchedCount;
+            updated.matchedCount || (await assets.findOne(filter, { projection: { _id: 1 } }));
         if (matched || Number(job.completedAt) < Date.now() - 86400000)
             await jobs.updateOne(
                 { _id: job._id, status: 'completed' },
