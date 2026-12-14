@@ -526,6 +526,59 @@ export const $archiveProject = createServerFn({ method: 'POST' })
         );
     });
 
+export const $moveAsset = createServerFn({ method: 'POST' })
+    .validator(
+        z.object({
+            projectId: z.string().regex(/^[a-f0-9]{24}$/),
+            id: z.string().regex(/^[a-f0-9]{24}$/),
+            folder: z
+                .string()
+                .trim()
+                .max(240)
+                .refine(
+                    (path) =>
+                        !path ||
+                        path
+                            .split('/')
+                            .every(
+                                (part) =>
+                                    part.length > 0 &&
+                                    part === part.trim() &&
+                                    part !== '.' &&
+                                    part !== '..' &&
+                                    !/[\\\p{Cc}]/u.test(part)
+                            ),
+                    'Use folder names separated by a single slash.'
+                )
+        })
+    )
+    .middleware([authMiddleware])
+    .handler(async ({ context, data }) => {
+        const actor = actorFromAuthContext(context);
+        const { projectId, id, folder } = data;
+        if (!actor || !(await canEditProject(actor, projectId))) {
+            await denyProjectFn({
+                context,
+                operation: '$moveAsset',
+                reasonCode: 'PROJECT_EDIT_FORBIDDEN',
+                projectId,
+                resourceType: 'asset',
+                resourceId: id
+            });
+            throw new Error('Access denied');
+        }
+        if (!(await dbCol.assets.moveToFolder(id, projectId, folder)))
+            throw new Error('Project asset unavailable');
+        await logAuditSuccess({
+            action: 'ASSET_MOVED',
+            actorId: context.user.email,
+            projectId,
+            resourceType: 'asset',
+            resourceId: id,
+            ...buildProjectFnAuditContext(context, '$moveAsset')
+        });
+    });
+
 export const $deleteAsset = createServerFn({ method: 'POST' })
     .validator(z.object({ id: z.string() }))
     .middleware([authMiddleware])
