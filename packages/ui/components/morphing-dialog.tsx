@@ -288,8 +288,28 @@ function MorphingDialogTrigger({
     style,
     triggerRef
 }: MorphingDialogTriggerProps) {
-    const { state, setState, uniqueId, consumeTriggerCloseGuard } = useMorphingDialog();
+    const {
+        state,
+        setState,
+        uniqueId,
+        consumeTriggerCloseGuard,
+        triggerRef: contextRef
+    } = useMorphingDialog();
     const isOpen = state !== 'closed';
+    const ref = triggerRef ?? contextRef;
+    const wasOpen = useRef(false);
+    useEffect(() => {
+        if (
+            wasOpen.current &&
+            !isOpen &&
+            (document.activeElement === document.body ||
+                document
+                    .getElementById('motion-ui-morphing-dialog-content-' + uniqueId)
+                    ?.contains(document.activeElement))
+        )
+            ref.current?.focus({ preventScroll: true });
+        wasOpen.current = isOpen;
+    }, [isOpen, ref, uniqueId]);
 
     const handleClick = useCallback(() => {
         if (consumeTriggerCloseGuard()) {
@@ -318,7 +338,7 @@ function MorphingDialogTrigger({
 
     return (
         <motion.button
-            ref={triggerRef}
+            ref={ref}
             layoutId={`dialog-${uniqueId}`}
             className={cn('relative cursor-pointer', className)}
             onClick={handleClick}
@@ -327,7 +347,6 @@ function MorphingDialogTrigger({
             aria-haspopup="dialog"
             aria-expanded={isOpen}
             aria-controls={`motion-ui-morphing-dialog-content-${uniqueId}`}
-            aria-label={`Open dialog ${uniqueId}`}
         >
             {children}
         </motion.button>
@@ -349,7 +368,7 @@ function MorphingDialogContent({
     minimizedPreviewBlurhash,
     minimizedLabel
 }: MorphingDialogContentProps) {
-    const { state, close, fullscreen, isOpen, uniqueId, triggerRef } = useMorphingDialog();
+    const { state, close, fullscreen, isOpen, uniqueId } = useMorphingDialog();
     const containerRef = useRef<HTMLDivElement>(null!);
     const [firstFocusableElement, setFirstFocusableElement] = useState<HTMLElement | null>(null);
     const [lastFocusableElement, setLastFocusableElement] = useState<HTMLElement | null>(null);
@@ -398,9 +417,8 @@ function MorphingDialogContent({
             }
         } else {
             document.body.classList.remove('overflow-hidden');
-            if (!isOpen) triggerRef.current?.focus();
         }
-    }, [isOpen, state, triggerRef]);
+    }, [isOpen, state]);
 
     useClickOutside(containerRef, () => {
         if (typeof document !== 'undefined') {
@@ -435,6 +453,7 @@ function MorphingDialogContent({
             layoutId={state === 'minimized' ? undefined : `dialog-${uniqueId}`}
             className={cn('overflow-hidden', className, stateClassName)}
             style={mergedStyle}
+            id={`motion-ui-morphing-dialog-content-${uniqueId}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby={`motion-ui-morphing-dialog-title-${uniqueId}`}

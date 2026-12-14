@@ -10,10 +10,6 @@ test.describe('@cross-browser public application posture', () => {
         browserName,
         page
     }) => {
-        test.fail(
-            browserName === 'webkit',
-            'Known main-branch gap: WebKit does not hydrate the seeded public gallery result.'
-        );
         const runtimeErrors: string[] = [];
         const inFlightServerFunctions = new Set<Request>();
         const isServerFunctionRequest = (request: Request) =>

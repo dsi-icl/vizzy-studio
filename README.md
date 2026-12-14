@@ -188,6 +188,7 @@ For full flow maps (bind/unbind, hydrate, scope internals, YJS bridge path), see
 - Quality checks: `bun run check`
 - Build web (generates legal notice artifacts): `bun run --filter=@repo/web build`
 - Unit tests: `bun run test:unit`
+- [UI regressions](./docs/testing/playwright-integration-strategy.md#general-ui-regressions) against the seeded stack with `bun run test:ui`
 - Full test harness (unit + containerized integration + Playwright): `bun run test:all`
 - Browser smoke tests against a prepared stack: `bun run test:e2e:smoke`
 - Visual regression tests against a prepared stack: `bun run test:visual`
