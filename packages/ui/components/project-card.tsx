@@ -59,7 +59,21 @@ interface ProjectCardProps {
     onLoadProject?: (wallId: string) => Promise<boolean | void>;
     onWallRebootRequest?: (wallId: string) => Promise<boolean | void> | boolean | void;
     onWallUnbindRequest?: (wallId: string) => Promise<boolean | void> | boolean | void;
-    onControllerTokenRequest?: (wallId: string) => Promise<string | null | void>;
+    onControllerTokenRequest?: (
+        wallId: string,
+        launchId?: string
+    ) => Promise<
+        | string
+        | {
+              token: string;
+              expiresAt: number;
+              revision: number;
+              launchId?: string;
+              watch?: (refresh: (revision: number) => void) => () => void;
+          }
+        | null
+        | void
+    >;
     onActiveWallIdChange?: (wallId: string | null) => void;
     previewHref?: string;
     previewDisabledReason?: string;
@@ -125,6 +139,7 @@ function ProjectCardDialogBody({
     loadUnavailableMessage
 }: ProjectCardProps) {
     const { state, fullscreen } = useMorphingDialog();
+    const nativeFrame = useRef<HTMLIFrameElement>(null);
     const loadInFlightRef = useRef(false);
     const [showWallPicker, setShowWallPicker] = useState(false);
     const [isLoadingWall, setIsLoadingWall] = useState(false);
@@ -152,23 +167,59 @@ function ProjectCardDialogBody({
         }
 
         let cancelled = false;
+        let timer: ReturnType<typeof setTimeout>;
+        let revision: number | undefined;
+        let launchId: string | undefined;
+        let detach: (() => void) | undefined;
+        let attempt = 0;
+        let requestedRevision = 0;
         setControllerPortalToken(null);
-
-        (async () => {
+        const request = async () => {
+            clearTimeout(timer);
+            const current = ++attempt;
             try {
-                const token = await onControllerTokenRequest(activeWallId);
-                if (cancelled) return;
-                setControllerPortalToken(token ?? null);
+                const grant = await onControllerTokenRequest(activeWallId, launchId);
+                if (cancelled || current !== attempt) return;
+                if (!grant) throw Error('Grant unavailable');
+                if (typeof grant === 'string') {
+                    setControllerPortalToken(grant);
+                    return;
+                }
+                if (revision === undefined) setControllerPortalToken(grant.token);
+                else if (launchId ? grant.launchId !== launchId : revision !== grant.revision) {
+                    setControllerPortalToken(null);
+                    return;
+                } else
+                    nativeFrame.current?.contentWindow?.postMessage(
+                        { type: 'vizzy:renew', wallId: activeWallId, token: grant.token },
+                        window.location.origin
+                    );
+                revision = grant.revision;
+                launchId = grant.launchId;
+                if (!project.customControlUrl?.trim() && launchId)
+                    detach ??= grant.watch?.((next) => {
+                        // The same binding is also announced on every screen join and disconnect.
+                        if (next <= Math.max(revision ?? 0, requestedRevision)) return;
+                        requestedRevision = next;
+                        void request();
+                    });
+                if (!project.customControlUrl?.trim())
+                    timer = setTimeout(
+                        request,
+                        Math.max(1000, grant.expiresAt - Date.now() - 300000)
+                    );
             } catch {
-                if (cancelled) return;
-                setControllerPortalToken(null);
+                if (!cancelled && current === attempt && revision !== undefined)
+                    timer = setTimeout(request, 30000);
             }
-        })();
-
+        };
+        void request();
         return () => {
             cancelled = true;
+            detach?.();
+            clearTimeout(timer);
         };
-    }, [activeWallId, controllerReloadNonce, onControllerTokenRequest]);
+    }, [activeWallId, controllerReloadNonce, onControllerTokenRequest, project.customControlUrl]);
 
     const handleSelectWall = async (wallId: string) => {
         if (!onLoadProject) return;
@@ -307,6 +358,7 @@ function ProjectCardDialogBody({
                 >
                     {hasController && controllerUrl ? (
                         <iframe
+                            ref={nativeFrame}
                             title={`Controller for ${project.name}`}
                             src={controllerUrl}
                             className="h-full w-full border-0 bg-background"

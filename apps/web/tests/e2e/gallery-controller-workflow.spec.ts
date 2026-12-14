@@ -14,10 +14,6 @@ test('gallery binding converges across the wall and enrolled controller while po
     browser
 }) => {
     test.setTimeout(90_000);
-    test.fail(
-        true,
-        'Known main-branch gap: a controller reconnect clears the fresh authoritative slide snapshot.'
-    );
     const manifest = readHarnessManifest();
     const contexts: BrowserContext[] = [];
     let wallPage: Page | null = null;
@@ -108,17 +104,14 @@ test('gallery binding converges across the wall and enrolled controller while po
         await expect(firstSlide).toBeVisible({ timeout: 20_000 });
         await waitForCanvasReady(controllerPage, '.konvajs-content canvas');
 
-        // Token issuance and iframe creation are observable even though the current
-        // single-server build has a known /controller/ canonicalisation defect.
-        // The standalone controller remains the rendering/control authority here.
         const embeddedController = galleryPage.locator(
             'iframe[title="Controller for Harness Public Project"]'
         );
         await expect(embeddedController).toBeVisible({ timeout: 20_000 });
-        await expect(embeddedController).toHaveAttribute(
-            'src',
-            /\/controller\/\?.*_viz_t=viz_ctrl_/
-        );
+        const nativeController = embeddedController.contentFrame();
+        await expect(
+            nativeController.getByRole('button', { name: 'Rendering baseline' })
+        ).toBeVisible({ timeout: 20000 });
 
         await forceRuntimeReconnect(galleryPage, '__GALLERY_ENGINE__');
 
@@ -134,6 +127,10 @@ test('gallery binding converges across the wall and enrolled controller while po
         await expect(controllerPage.getByText('Switching slide...')).toBeHidden();
         await expect(alternateSlide).toHaveClass(/bg-primary\/10/);
 
+        await expect(nativeController.getByRole('button', { name: 'Alternate' })).toHaveClass(
+            /bg-primary\/10/,
+            { timeout: 20000 }
+        );
         await forceRuntimeReconnect(wallPage, '__WALL_ENGINE__');
         await waitForWallHydrated(wallPage, {
             source: 'gallery',

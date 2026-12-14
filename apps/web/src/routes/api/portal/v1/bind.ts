@@ -4,7 +4,7 @@ import { scopedState, wallBindings } from '~/lib/busState';
 import { getCorsHeaders, json, getBearerToken } from '~/lib/portalHttp';
 import { validatePortalToken, createPortalToken } from '~/lib/portalTokens';
 import { z } from '~/lib/zod';
-import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
+import { logAudit, logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
 import { performLiveBind } from '~/server/bus/bus.binding';
 
 const bindRequestSchema = z.object({
@@ -120,7 +120,22 @@ export const Route = createFileRoute('/api/portal/v1/bind')({
                         ? await createPortalToken(
                               validated.wallId,
                               newScopeId,
-                              validated.revision + 1
+                              validated.revision + 1,
+                              (session) =>
+                                  logAudit(
+                                      {
+                                          action: 'PORTAL_TOKEN_ISSUED',
+                                          actorId: 'portal:' + validated.wallId,
+                                          resourceType: 'portal_token',
+                                          resourceId: validated.wallId,
+                                          executionContext: {
+                                              surface: 'http',
+                                              operation: 'POST /api/portal/v1/bind',
+                                              request
+                                          }
+                                      },
+                                      session
+                                  )
                           )
                         : null;
 

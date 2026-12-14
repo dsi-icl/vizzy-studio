@@ -1,6 +1,7 @@
 import type { Peer } from 'crossws';
 
 import { scopedState, wallBindings, wallBindingSources, type PeerEntry } from '~/lib/busState';
+import { wallRevisions } from '~/lib/busState.state';
 import { logAuditDenied } from '~/server/audit';
 import {
     buildRateLimitSubjectKey,
@@ -141,6 +142,23 @@ export function isWsMessageAuthorized(
     scopeId: number | null
 ): boolean {
     const type = data.type;
+    const grant = entry.meta.authContext?.portal;
+    if (grant) {
+        const scope = scopedState.get(wallBindings.get(grant.wallId) ?? -1);
+        if (
+            entry.meta.specimen !== 'controller' ||
+            grant.wallId !== entry.meta.wallId ||
+            !grant.expiresAt ||
+            grant.expiresAt <= Date.now() ||
+            !grant.revision ||
+            grant.revision !== wallRevisions.get(grant.wallId) ||
+            !scope ||
+            (data.wallId && data.wallId !== grant.wallId) ||
+            (data.projectId && data.projectId !== scope.projectId) ||
+            (data.commitId && data.commitId !== scope.commitId)
+        )
+            return false;
+    }
 
     if (
         entry.meta.specimen === 'controller' &&

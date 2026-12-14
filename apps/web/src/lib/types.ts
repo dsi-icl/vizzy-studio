@@ -643,6 +643,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('wall_binding_changed'),
+        revision: z.number().optional(),
         wallId: z.string(),
         bound: z.boolean(),
         projectId: z.string().optional(),

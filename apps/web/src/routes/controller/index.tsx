@@ -161,6 +161,7 @@ function Controller() {
         };
     }, [searchStr]);
 
+    const [renewal, setRenewal] = useState<{ initial: string; wall: string; token: string }>();
     const showHideHeadAndFoot = mountLocation === 'gallery';
 
     const engine = useMemo(
@@ -170,6 +171,24 @@ function Controller() {
                 : null,
         [wallId, portalToken]
     );
+    useEffect(() => {
+        if (!engine || !portalToken || !wallId || !showHideHeadAndFoot || window.parent === window)
+            return;
+        const receive = ({ origin, source, data }: MessageEvent) => {
+            if (
+                origin !== window.location.origin ||
+                source !== window.parent ||
+                data?.type !== 'vizzy:renew' ||
+                data.wallId !== wallId ||
+                typeof data.token !== 'string'
+            )
+                return;
+            engine.renew(data.token);
+            setRenewal({ initial: portalToken, wall: wallId, token: data.token });
+        };
+        window.addEventListener('message', receive);
+        return () => window.removeEventListener('message', receive);
+    }, [engine, wallId, portalToken, showHideHeadAndFoot]);
     const [placement, setPlacement] = useState<Placement>();
     useEffect(
         () => engine?.onHydrate((data) => setPlacement((last) => navigateSlide(last, data))),
@@ -388,8 +407,8 @@ function Controller() {
         }
 
         if (scopeChanged) {
-            // Bound scope changed (different project/commit): drop stale local slide cache.
-            setSlides([]);
+            // The engine has already reconciled slides for this binding. Clearing
+            // that snapshot here would lose a deduplicated reconnect replay.
             setActiveSlideId(null);
             setRequestedSlideId(binding.slideId ?? null);
             setPendingSlideId(null);
@@ -1090,7 +1109,11 @@ function Controller() {
                     </button>
                     <WorkspaceFrame
                         controller
-                        portalToken={portalToken}
+                        portalToken={
+                            renewal && renewal.initial === portalToken && renewal.wall === wallId
+                                ? renewal.token
+                                : portalToken
+                        }
                         project={binding.projectId}
                         commit={binding.commitId}
                         wall={wallId}
