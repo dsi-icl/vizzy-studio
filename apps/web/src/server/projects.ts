@@ -788,6 +788,7 @@ export async function ensureMutableHead(
             projectId,
             stageId,
             parentId: stage.headCommitId,
+            workspaceBranch: head?.workspaceBranch,
             authorEmail: userEmail,
             message: 'HEAD',
             content: head?.content ?? { slides: [] },
@@ -983,7 +984,12 @@ export async function getProjectCommits(projectId: string, stageId: string) {
             .toArray()
     ]);
     const builds = new Map(releases.map((r) => [r._id, r.artifact.slice(0, 12)]));
-    return commits.map((commit) => ({ ...commit, pinnedBuild: builds.get(commit.id) }));
+    const names = new Map(sources.map((row) => [row._id.slice(projectId.length + 1), row.refName]));
+    return commits.map((commit) => ({
+        ...commit,
+        sourceName: commit.workspaceBranch ? names.get(commit.workspaceBranch) : undefined,
+        pinnedBuild: builds.get(commit.id)
+    }));
 }
 
 /**

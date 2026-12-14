@@ -29,18 +29,26 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
     const a = repository(db, store, project),
         b = repository(db, store, project);
     const dir = await mkdtemp(join(tmpdir(), 'workspace-smoke-'));
-    const server = Bun.serve({
-        port: 0,
-        hostname: '127.0.0.1',
-        async fetch(req) {
-            try {
-                return await gitHttp(b, await b.head(), req, new URL(req.url).pathname.slice(1));
-            } catch (err) {
-                console.error(err);
-                return new Response(null, { status: 409 });
+    const serve = (repo: typeof b) =>
+        Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            async fetch(req) {
+                try {
+                    return await gitHttp(
+                        repo,
+                        await repo.head(),
+                        req,
+                        new URL(req.url).pathname.slice(1)
+                    );
+                } catch (err) {
+                    console.error(err);
+                    return new Response(null, { status: 409 });
+                }
             }
-        }
-    });
+        });
+    const server = serve(b);
+    let peer = serve(a);
     async function git(...args: string[]) {
         const p = Bun.spawn(
             [
@@ -136,7 +144,7 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
         );
         await git('pull', '--ff-only');
         assert.equal((await git('rev-parse', 'HEAD')).trim(), updated.commit);
-        await git('clone', server.url.href, 'second');
+        await git('clone', peer.url.href, 'second');
         await git('-C', 'second', 'switch', 'feat/chart');
         await git('-C', 'second', 'commit', '--allow-empty', '-m', 'competing');
         await git('commit', '--allow-empty', '-m', 'winner');
@@ -154,6 +162,36 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
         console.log(
             'Shared origin, two clones, stage refs, Studio edits, local merge and protected refs passed'
         );
+
+        await git('pull', '--ff-only');
+        await git('commit', '--allow-empty', '-m', 'left');
+        await git('-C', 'second', 'commit', '--allow-empty', '-m', 'right');
+        const tips = await Promise.all([
+            git('rev-parse', 'HEAD'),
+            git('-C', 'second', 'rev-parse', 'HEAD')
+        ]);
+        const race = await Promise.allSettled([
+            git('push', 'origin', 'feat/chart'),
+            git('-C', 'second', 'push', 'origin', 'feat/chart')
+        ]);
+        assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
+        const winner = tips[race.findIndex((r) => r.status === 'fulfilled')].trim();
+        peer.stop(true);
+        peer = serve(repository(db, store, project));
+        await git('clone', '--branch', 'feat/chart', peer.url.href, 'reopened');
+        assert.equal((await git('-C', 'reopened', 'rev-parse', 'HEAD')).trim(), winner);
+        assert.equal((await source.head()).commit, winner);
+        const independent = repository(db, store, new ObjectId().toString());
+        const otherServer = serve(independent);
+        try {
+            await git('push', otherServer.url.href, 'HEAD:refs/heads/feat/chart');
+            assert.equal((await independent.refs())[0].commit, tips[0].trim());
+        } finally {
+            otherServer.stop(true);
+        }
+        assert.equal((await independent.refs())[0].name, 'feat/chart');
+        assert.equal((await source.head()).commit, winner);
+        console.log('Concurrent pushes on two HTTP listeners and reopening persisted refs passed');
         const runs = test.collection<Run>('runs');
         const owner = await claim(runs, 'task', 'a');
         assert.ok(owner);
@@ -164,6 +202,8 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
         assert.ok(!(await checkpoint(runs, owner, 1, 0)));
         assert.ok(await checkpoint(runs, successor, 2, 0));
         if (!(await executionAvailable())) {
+            if (process.env.TEST_WORKSPACE_RUNNER === '1')
+                throw Error('Required Linux execution unavailable');
             console.log(
                 'Git and lease checks passed. Isolated execution unavailable on this host.'
             );
@@ -224,6 +264,7 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
             store ? 'S3' : 'Mongo'
         );
     } finally {
+        peer.stop(true);
         server.stop(true);
         await test.dropDatabase();
         await client.close();

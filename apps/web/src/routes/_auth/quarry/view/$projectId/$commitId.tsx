@@ -145,7 +145,7 @@ function CommitViewer() {
                 toast.error('This commit no longer belongs to a project stage');
                 return;
             }
-            if (commit.isMutableHead && stage.headCommitId === commitId) {
+            if (!existing && commit.isMutableHead && stage.headCommitId === commitId) {
                 // This is the stage head — just navigate to the editor.
                 const firstSlideId = slides[0]?.id;
                 if (!firstSlideId) {
@@ -239,7 +239,14 @@ function CommitViewer() {
                                     }
                                     onChange={(e) => setExisting(e.target.value)}
                                 >
-                                    <option value="">Fork independent code</option>
+                                    <option value="">
+                                        {commit.isMutableHead &&
+                                        project.stages.some(
+                                            (stage) => stage.headCommitId === commitId
+                                        )
+                                            ? 'Continue editing stage'
+                                            : 'Fork independent code'}
+                                    </option>
                                     {sources.map((r) => (
                                         <option key={r.name} value={r.key || 'main'}>
                                             Link {r.name}
