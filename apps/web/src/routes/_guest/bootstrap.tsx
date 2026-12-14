@@ -210,7 +210,7 @@ function BootstrapPage() {
     );
 
     return (
-        <div className="grid h-[75vh] px-1">
+        <div className="grid h-[min(75svh,calc(100svh-10rem))] grid-rows-1 overflow-hidden">
             <AnimatePresence mode="sync" custom={direction}>
                 {view === 'welcome' && (
                     <SlidePanel key="welcome" direction={direction}>
@@ -509,7 +509,7 @@ function BootstrapPage() {
 function SlidePanel({ children, direction }: { children: React.ReactNode; direction: number }) {
     return (
         <motion.div
-            className="col-start-1 row-start-1 w-full"
+            className="col-start-1 row-start-1 min-h-0 w-full overflow-y-auto p-1"
             custom={direction}
             variants={slidePanelVariants}
             initial="enter"
