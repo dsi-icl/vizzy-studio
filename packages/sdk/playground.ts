@@ -7,20 +7,38 @@ if (!(await Bun.file(file).exists())) throw Error('Pass a screen or element entr
 const folder = resolve(file, '..');
 const nested = ['slides', 'elements'].includes(folder.split(sep).at(-2) ?? '');
 const root = resolve(folder, nested ? '../..' : '..');
-const { handle } = preview({
+const { handle, route } = preview({
     root,
     client: undefined,
     entry: relative(root, file).split(sep).join('/'),
-    simulate: process.argv.includes('--simulate')
+    simulate: process.argv.includes('--mock')
+        ? false
+        : process.argv.includes('--simulate')
+          ? true
+          : undefined
 });
 const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
+    maxRequestBodySize: 2000000,
     async fetch(request, server) {
-        if (request.headers.get('host') !== '127.0.0.1:' + server.port || request.method !== 'GET')
-            return new Response(null, { status: 403 });
         const url = new URL(request.url);
-        const response = await handle(url.pathname.slice(1), url.searchParams);
+        const path = route(url.pathname);
+        if (path === null) return new Response(null, { status: 404 });
+        const post =
+            request.method === 'POST' &&
+            path === 'session' &&
+            request.headers.get('x-vizzy-preview') === '1';
+        if (
+            request.headers.get('host') !== '127.0.0.1:' + server.port ||
+            (!post && request.method !== 'GET')
+        )
+            return new Response(null, { status: 403 });
+        const response = await handle(
+            path,
+            url.searchParams,
+            post ? await request.text() : undefined
+        );
         response.headers.set('cache-control', 'no-store');
         return response;
     }

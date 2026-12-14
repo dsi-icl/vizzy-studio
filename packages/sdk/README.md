@@ -31,24 +31,38 @@ import { defineConfig } from 'vite';
 import { vizzy } from '@vizzy/sdk/vite';
 
 export default defineConfig({
-    plugins: [vizzy({ root: '../presentation', simulate: true })]
+    plugins: [vizzy()]
 });
 ```
 
-Start the usual Vite dev server and open `/__vizzy/` under its base URL. For example, a base of `/demo/` gives `/demo/__vizzy/`. Use localhost or a loopback IP. The plugin adds development middleware and uses Vite's existing file watcher and hot update channel. It starts no additional HTTP listener. When HMR is off the preview polls for changes.
+Start the usual Vite dev server and open its base URL. With a base of `/demo/`, the playground opens at `/demo/` and the tile route is `/demo/wall`. Use localhost or a loopback IP. The plugin adds development middleware and uses Vite's existing file watcher and hot update channel. It starts no additional HTTP listener. When HMR is off the preview polls for changes.
 
 - `root` defaults to Vite's root. Set it to the directory containing the workspace folders above.
 - `entry` defaults to `project/screen.tsx`. Use forward slashes relative to the workspace.
-- `simulate` defaults to false for mock responses. Set it to true for a workspace with `server/index.ts`.
+- The SDK detects backend, function and task entries automatically. Set `simulate: false` or pass `--mock` to the CLI for mock responses.
+- Set `shell: false` to preserve an existing Vite homepage. The shared shell remains available at `__vizzy/` under the Vite base.
 - `bun` optionally specifies the Bun executable. Vite can run on Node. Each changed revision compiles in a short-lived Bun process. Tested with Bun 1.4.4.
 
 ### Without Vite
 
 In a tooling directory with the SDK installed, run `bunx vizzy-playground ../presentation/project/screen.tsx --simulate`. To try the built-in example from the Vizzy repository root, run `bun packages/sdk/playground.ts packages/sdk/example/project/screen.tsx`. The CLI prints its own loopback URL.
 
+### Preview routes
+
+| Path under the base URL                | Behaviour                                                            |
+| -------------------------------------- | -------------------------------------------------------------------- |
+| `/`                                    | Shared wall grid, controller preview, task runner and recorded feeds |
+| `/wall?w=lab&c=2&r=1&columns=3&rows=2` | One full-window tile with zero-based column and row                  |
+| `/controller?w=lab&l=gallery`          | One controller, suitable for embedding                               |
+| `/__vizzy/`                            | Alternate shell URL, also available when the host owns its homepage  |
+
+Use the same `w` for all windows on a simulated wall. It defaults to `preview`. The shell's links carry the selected layout and entry. When opening a tile directly supply the full dimensions so every tile has the same projection. `entry=slide/Map` selects the Map slide and its controller. If the slide has no controller, the project controller handles commands. Commands identify their actual entry, including those sent from screens.
+
+The Vite plugin and CLI hold per-wall simulation snapshots in memory. Browser frames run project logic and submit updates against the current revision. Concurrent updates may replay a local tick. Keep test code deterministic and side effects mocked. This is a loopback developer tool for trusted projects. No production credentials are required. Up to 64 simulated walls and 2 MB per submitted snapshot are supported. Rebuild resets the current wall. Source edits reset all simulated walls.
+
 ### Using the preview
 
-Choose one screen, 2×2, 3×2 or 3×3. For 16×4 choose one tile at a time. When `project/controller.tsx` exists, select one or two controllers. Both instances share the same simulated wall. Editing a file rebuilds the preview and resets local state. Reapply commands, recorded feeds and ticks as needed.
+Choose one screen, 2×2, 3×2 or 3×3. For 16×4 choose one tile at a time. When a matching controller exists, select one or two instances. Both instances share the same simulated wall. Editing a file rebuilds the preview and resets local state. Reapply commands, recorded feeds and ticks as needed.
 
 The local compiler uses the same virtual import resolver, JSX settings, browser entry wrapper and injected SDK as Studio. Use relative modules in the workspace directories above and `@vizzy/sdk`. Arbitrary npm imports from the Vite host are unavailable inside presentation code. Preview trusted workspaces only. Local simulation runs inside a browser frame and does not exercise production leases, live feeds, server isolation or release validation. Push to the Git URL shown in Code, check the linked stage and source hash, then review and publish from Stages.
 
@@ -59,7 +73,7 @@ The local compiler uses the same virtual import resolver, JSX settings, browser 
 
 ## Retrying commands and scheduled work
 
-Pass an optional second argument to `dispatch(input, key)`. Reuse the same key and JSON payload when retrying a lost acknowledgement. The live gateway remembers the last 128 keyed requests per wall and release, scoped by entry. Acknowledgement means queued. Local simulation does not reproduce that receipt window.
+Pass an optional second argument to `dispatch(input, key)`. Reuse the same key and JSON payload when retrying a lost acknowledgement. The live gateway remembers the last 128 keyed requests per wall and release, scoped by entry. Acknowledgement means queued. The local simulator keeps the same 128-entry window per wall until reset.
 
 A task receives `job.run` for the schedule and `job.operation` for one invocation. The operation survives continuations and retries. Return `{ continueWith: cursor, progress: 50 }` to resume with that cursor on a later step. Progress is an optional integer percentage. A final return becomes the last result. Keep side effects retry-safe. A cancelled task loses its cursor and retains its previously committed records. A restart gets a fresh operation.
 
@@ -86,7 +100,7 @@ The package is available in the repository. No registry release is required for 
 
 ## Local simulation
 
-Pass `--simulate` to the playground with a project entry to exercise local functions, tasks and backend commands. Reloading resets the simulation.
+The simulator runs when a backend, function or task is present. Reloading a tab reconnects it to the current wall state.
 
 Use `@vizzy/sdk/testing` in local tests outside your project source tree. The playground discovers `server/index.ts`, functions under `server/functions/` and tasks under `tasks/` under the project root. Tasks run on demand.
 

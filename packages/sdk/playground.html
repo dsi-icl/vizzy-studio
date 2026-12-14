@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="en">
-    <meta charset="utf-8" /><title>Vizzy playground</title>
+    <meta charset="utf-8" /><meta name="referrer" content="no-referrer" /><meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    /><title>Vizzy playground</title>
     <style>
         body {
             background: #10121b;
@@ -64,9 +67,47 @@
         label {
             display: block;
         }
+
+        a {
+            color: #a6c9ff;
+        }
+        body.device main {
+            display: block;
+            padding: 0;
+        }
+        body.device header,
+        body.device aside,
+        body.device #wall {
+            display: none;
+        }
+        body.device #view {
+            width: 100vw;
+            height: 100dvh;
+            overflow: hidden;
+        }
+        body.device iframe {
+            display: block;
+        }
+        #error {
+            padding: 12px;
+            color: #ffc9bb;
+        }
+        #controller {
+            display: grid;
+            gap: 12px;
+        }
+        #controller iframe {
+            background: #fff;
+            border-radius: 8px;
+        }
     </style>
+    <div id="error" hidden role="alert"></div>
+    <div id="view"></div>
     <header>
         <strong>Vizzy playground</strong
+        ><label
+            >Entry
+            <select id="entry"></select></label
         ><label
             >Wall
             <select id="layout">
@@ -86,6 +127,8 @@
         >
         <button id="reload">Rebuild</button>
         <button id="next">Next slide</button>
+        <a id="openWall" target="_blank" rel="noopener">Open wall tile</a>
+        <a id="openControl" target="_blank" rel="noopener">Open controller</a>
     </header>
     <main>
         <div id="wall"></div>
@@ -110,288 +153,5 @@
             <pre id="log"></pre>
         </aside>
     </main>
-    <script type="module">
-        const el = (id) => document.getElementById(id);
-        const ports = [];
-        function log(value) {
-            el('log').textContent = (value + '\n' + el('log').textContent).slice(0, 4096);
-        }
-        let mode = await (await fetch('./mode')).json();
-        const { simulate } = mode;
-        el('controls').hidden = !simulate;
-        el('mock').hidden = simulate;
-        el('state').readOnly = simulate;
-        if (simulate) el('caption').textContent = 'Public state';
-        let service,
-            sequence = 0,
-            slide,
-            launchId;
-        function navigate() {
-            const previous = slide?.current ?? null;
-            sequence++;
-            slide = {
-                previous,
-                current: { id: 'slide-' + sequence, cue: 'Slide ' + sequence, parameters: {} },
-                launchId,
-                sequence,
-                effectiveAt: Date.now(),
-                reason: previous ? 'navigate' : 'mount'
-            };
-            for (const port of ports) port.postMessage({ type: 'slide_change', slide });
-        }
-        function startService(code) {
-            return new Promise((resolve, reject) => {
-                const frame = document.createElement('iframe');
-                frame.hidden = true;
-                frame.sandbox = 'allow-scripts';
-                frame.src = './frame';
-                const { port1, port2 } = new MessageChannel();
-                const pending = new Map();
-                const timeout = setTimeout(() => reject(Error('Backend startup timed out')), 5000);
-                service = {
-                    close() {
-                        frame.remove();
-                        port1.close();
-                    },
-                    run(op, ...args) {
-                        return new Promise((done, fail) => {
-                            const id = crypto.randomUUID();
-                            const timer = setTimeout(() => {
-                                pending.delete(id);
-                                fail(Error('Local call timed out'));
-                            }, 5000);
-                            pending.set(id, (data) => {
-                                clearTimeout(timer);
-                                data.error ? fail(Error(data.error)) : done(data.result);
-                            });
-                            port1.postMessage({ id, op, args });
-                        });
-                    }
-                };
-                port1.onmessage = ({ data }) => {
-                    if (data.log) return log(data.log);
-                    if (data.ready) {
-                        clearTimeout(timeout);
-                        el('tasks').replaceChildren();
-                        for (const name of data.tasks) {
-                            const button = document.createElement('button');
-                            button.textContent = 'Run ' + name;
-                            button.onclick = () =>
-                                service
-                                    .run('task', name)
-                                    .then((value) => log(name + ' ' + JSON.stringify(value)))
-                                    .catch((e) => log(e.message));
-                            el('tasks').append(button);
-                        }
-                        resolve();
-                        return;
-                    }
-                    if (Object.hasOwn(data, 'state'))
-                        el('state').value = JSON.stringify(data.state, null, 2);
-                    pending.get(data.id)?.(data);
-                    pending.delete(data.id);
-                };
-                frame.onload = () => frame.contentWindow.postMessage({ code }, '*', [port2]);
-                document.body.append(frame);
-            });
-        }
-        let feeds = {};
-        el('replay').onclick = async () => {
-            try {
-                const samples = JSON.parse(el('feeds').value);
-                if (!samples || Array.isArray(samples) || typeof samples !== 'object')
-                    throw Error('Expected named arrays of JSON messages');
-                const next = Object.create(null);
-                for (const [name, values] of Object.entries(samples)) {
-                    if (!Array.isArray(values)) throw Error('Expected a list for ' + name);
-                    const messages = values
-                        .map((data, i) => ({ sequence: i + 1, data }))
-                        .reverse()
-                        .slice(0, 64);
-                    const size = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
-                    if (messages.some((m) => size(m) > 16384)) throw Error('Oversized message');
-                    while (size(messages) > 24576) messages.pop();
-                    next[name] = { messages, updated: Date.now() };
-                }
-                feeds = next;
-                await tick();
-                log('Replayed ' + Object.keys(feeds).join(', '));
-            } catch (e) {
-                log(e.message);
-            }
-        };
-        function tick(commands = [], transitions = []) {
-            return service.run('tick', { slide: slide.current.id, commands, transitions, feeds });
-        }
-        el('next').onclick = () => {
-            navigate();
-            if (simulate) tick([], [slide]).catch((e) => log(e.message));
-        };
-        el('tick').onclick = () => tick().catch((e) => log(e.message));
-        el('send').onclick = async () => {
-            try {
-                await tick([
-                    { entry: 'controller/Project', input: JSON.parse(el('command').value) }
-                ]);
-            } catch (e) {
-                log(e.message);
-            }
-        };
-        async function rebuild() {
-            const selected = Number(el('tile').value);
-            const layout = el('layout').value;
-            ports.splice(0).forEach((p) => p.close());
-            service?.close();
-            feeds = {};
-            slide = null;
-            sequence = 0;
-            launchId = crypto.randomUUID();
-            navigate();
-            if (simulate) {
-                const response = await fetch('./service');
-                const source = await response.text();
-                if (!response.ok) throw Error(source);
-                await startService(source);
-                await tick([], [slide]);
-            }
-            const wall = el('wall');
-            wall.replaceChildren();
-            const result = await fetch('./bundle');
-            const code = await result.text();
-            if (!result.ok) return log(code);
-            const [columns, height = columns] = layout.split('x').map(Number);
-            const single = columns * height > 9;
-            el('tile').hidden = !single;
-            const n = single ? 1 : columns,
-                rows = single ? 1 : height;
-            wall.style.aspectRatio = 16 * n + '/' + 9 * rows;
-            el('controller').replaceChildren();
-            el('phones').hidden = !mode.controller;
-            const count = mode.controller ? Number(el('controllers').value) : 0;
-            let control;
-            if (mode.controller) {
-                const response = await fetch('./controller');
-                control = await response.text();
-                if (!response.ok) throw Error(control);
-            }
-            wall.style.gridTemplateColumns = 'repeat(' + n + ',minmax(0,1fr))';
-            wall.style.gridTemplateRows = 'repeat(' + rows + ',minmax(0,1fr))';
-            for (let i = 0; i < n * rows + count; i++) {
-                const isControl = i >= n * rows;
-                const index = single ? selected : i;
-                const frame = document.createElement('iframe');
-                frame.title = isControl
-                    ? 'Controller ' + (i - n * rows + 1)
-                    : 'Screen ' + (index + 1);
-                frame.sandbox = 'allow-scripts';
-                frame.src = './frame';
-                frame.onload = () => {
-                    const { port1, port2 } = new MessageChannel();
-                    ports.push(port1);
-                    port1.onmessage = async ({ data }) => {
-                        if (data.log) return log(data.log);
-                        try {
-                            let result;
-                            if (data.name === '#dispatchOnce') {
-                                data.name = '#dispatch';
-                                data.input = data.input.value;
-                            }
-                            if (data.name === '#dispatch') {
-                                log(JSON.stringify(data.input));
-                                if (simulate)
-                                    await tick([
-                                        { entry: 'controller/Project', input: data.input }
-                                    ]);
-                                result = { queued: true };
-                            } else if (data.name === '#assetPart') {
-                                const response = await fetch(
-                                    './asset?path=' +
-                                        encodeURIComponent(data.input.path) +
-                                        '&part=' +
-                                        encodeURIComponent(data.input.index)
-                                );
-                                if (!response.ok) throw Error('Unknown preview asset');
-                                result = await response.json();
-                            } else if (data.name === '#public')
-                                result = JSON.parse(el('state').value);
-                            else if (simulate)
-                                result = await service.run('call', data.name, data.input);
-                            else {
-                                const mocks = JSON.parse(el('functions').value);
-                                if (!Object.hasOwn(mocks, data.name))
-                                    throw Error('Add a mock for ' + data.name);
-                                result = mocks[data.name];
-                            }
-                            port1.postMessage({ id: data.id, result });
-                        } catch (e) {
-                            log(e.message);
-                            port1.postMessage({ id: data.id, error: e.message });
-                        }
-                    };
-                    frame.contentWindow.postMessage(
-                        {
-                            code: isControl ? control : code,
-                            context: {
-                                slide,
-                                col: isControl ? 0 : index % columns,
-                                row: isControl ? 0 : Math.floor(index / columns),
-                                layout: {
-                                    columns,
-                                    rows: height,
-                                    screenWidth: 1920,
-                                    screenHeight: 1080
-                                }
-                            }
-                        },
-                        '*',
-                        [port2]
-                    );
-                };
-                if (isControl) {
-                    frame.style.height = '380px';
-                    el('controller').append(frame);
-                } else wall.append(frame);
-            }
-        }
-        let queue = Promise.resolve(),
-            revision = 0;
-        function reload() {
-            const requested = ++revision;
-            queue = queue
-                .then(() => (requested === revision ? rebuild() : undefined))
-                .catch((e) => log(e.message));
-        }
-        for (let i = 0; i < 64; i++)
-            el('tile').add(
-                new Option(
-                    'Column ' + ((i % 16) + 1) + ' · Row ' + (Math.floor(i / 16) + 1),
-                    String(i)
-                )
-            );
-        el('controllers').onchange =
-            el('tile').onchange =
-            el('layout').onchange =
-            el('reload').onclick =
-                reload;
-        reload();
-        async function watch() {
-            try {
-                const next = await (await fetch('./mode')).json();
-                if (next.version !== mode.version) {
-                    mode = next;
-                    log('Source changed · restarting preview and resetting state');
-                    reload();
-                }
-            } catch (e) {
-                log(e.message);
-            }
-            if (!mode.client) setTimeout(watch, 1000);
-        }
-        if (mode.client) {
-            const { createHotContext } = await import(mode.client);
-            const hot = createHotContext('/__vizzy/playground');
-            hot.on('vizzy:changed', watch);
-            await watch();
-        } else setTimeout(watch, 1000);
-    </script>
+    <script type="module" src="shell.js"></script>
 </html>

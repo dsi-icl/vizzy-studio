@@ -80,19 +80,56 @@ export function preview({
     entry,
     simulate,
     bun = process.versions.bun ? process.execPath : 'bun',
-    client
+    client,
+    base = '/',
+    shell = true
 }) {
+    const sessions = new Map();
     let compiled,
         version = 0,
         last;
     const invalidate = () => {
         compiled = undefined;
         version++;
+        sessions.clear();
     };
-    async function handle(path, params) {
+    async function handle(path, params, body) {
+        if (path === 'session') {
+            const wall = params.get('w') || 'preview';
+            if (wall.length > 160) return missing();
+            const current = sessions.get(wall) ?? { revision: 0 };
+            if (body == null) return Response.json(current);
+            if (Buffer.byteLength(body) > 2000000) return new Response(null, { status: 413 });
+            let data;
+            try {
+                data = JSON.parse(body);
+            } catch {
+                return new Response(null, { status: 400 });
+            }
+            if (data?.version !== version || data.revision !== current.revision)
+                return new Response(null, { status: 409 });
+            if (!sessions.has(wall) && sessions.size >= 64)
+                return new Response(null, { status: 429 });
+            const next = { ...data, revision: current.revision + 1 };
+            sessions.set(wall, next);
+            return Response.json(next);
+        }
+        if (path === 'shell.js')
+            return new Response(await readFile(join(dir, 'shell.js'), 'utf8'), {
+                headers: { 'content-type': 'text/javascript' }
+            });
+
         if (path === '' || path === 'frame') {
             const html = await readFile(join(dir, path ? 'frame.html' : 'playground.html'), 'utf8');
-            return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+            return new Response(
+                path
+                    ? html
+                    : html.replace(
+                          'src="shell.js"',
+                          'src="' + encodeURI(base) + '__vizzy/shell.js"'
+                      ),
+                { headers: { 'content-type': 'text/html; charset=utf-8' } }
+            );
         }
         if (path === 'asset') return asset(root, params);
         if (path === 'mode') {
@@ -103,26 +140,26 @@ export function preview({
                     invalidate();
                 }
             }
-            return Response.json({
-                version,
-                client,
-                simulate,
-                controller:
-                    entry !== 'project/controller.tsx' &&
-                    (await stat(join(root, 'project/controller.tsx')).then(
-                        (s) => s.isFile(),
-                        () => false
-                    ))
-            });
+            return Response.json({ version, client });
         }
-        if (!['bundle', 'controller', 'service'].includes(path)) return missing();
+        if (!['catalog', 'program', 'service'].includes(path)) return missing();
         try {
             compiled ??= run(
                 bun,
                 ['--no-env-file', join(dir, 'build-preview.js'), root, entry, String(simulate)],
                 { maxBuffer: 16000000, timeout: 30000, windowsHide: true }
             ).then(({ stdout }) => JSON.parse(stdout));
-            const code = (await compiled)[path];
+            const { catalog, programs, service } = await compiled;
+            if (path === 'catalog') return Response.json(catalog);
+            const name = params.get('entry') ?? '';
+            const code =
+                path === 'service'
+                    ? service
+                    : Object.hasOwn(programs, name)
+                      ? programs[name]
+                      : name.startsWith('controller/')
+                        ? programs['controller/Project']
+                        : null;
             return code ? new Response(code) : missing();
         } catch (e) {
             compiled = undefined;
@@ -134,5 +171,11 @@ export function preview({
             );
         }
     }
-    return { handle, invalidate };
+    function route(path) {
+        if (!path.startsWith(base)) return null;
+        const local = path.slice(base.length);
+        if ((shell && local === '') || /^(wall|controller)\/?$/.test(local)) return '';
+        return local.startsWith('__vizzy/') ? local.slice('__vizzy/'.length) : null;
+    }
+    return { handle, invalidate, route };
 }

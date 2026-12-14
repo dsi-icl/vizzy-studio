@@ -16,8 +16,11 @@ export function dispatch(input, key) {
     if (key !== undefined) return call('#dispatchOnce', { key, value: input });
     return call('#dispatch', input);
 }
+// Replies are scoped to this iframe's private MessagePort. A local sequence is sufficient
+// even when the embedding document does not provide a secure context.
+let callSequence = 0;
 export function call(name, input) {
-    const id = crypto.randomUUID();
+    const id = String(++callSequence);
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
             cleanup();
