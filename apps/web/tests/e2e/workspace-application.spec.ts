@@ -94,25 +94,26 @@ if (app)
             await git('push', 'origin', 'FETCH_HEAD:refs/heads/main');
             const tree = await (await page.request.get(base + 'tree')).json();
             expect(tree.commit).toBe(sha);
-            await expect(async () => {
-                const review = await page.request.post(base + 'review', {
-                    headers,
-                    data: { version: tree.version, stageCommit: f.commit }
-                });
-                if (
-                    review.status() === 409 &&
-                    (await review.json()).error ===
-                        'Unable to confirm edits on every gateway. Retry.'
-                )
-                    throw Error('Waiting for cluster discovery');
-                expect(review.ok(), await review.text()).toBe(true);
-                expect((await review.json()).source).toBe(sha);
-            }).toPass({ timeout: 30000, intervals: [2000] });
+            const pendingPeers = 'Unable to confirm edits on every gateway. Retry.';
             await page.goto('/quarry/projects/' + project + '/commits');
             await page.getByRole('button', { name: 'Review code' }).first().click();
-            await expect(
-                page.frameLocator('iframe[title="application/Project"]').locator('canvas')
-            ).toBeVisible();
+            const preview = page
+                .frameLocator('iframe[title="application/Project"]')
+                .locator('canvas');
+            const unavailable = page.getByRole('alert').filter({ hasText: pendingPeers });
+            // A gateway can join between the push and the first review. Retry only the read-only review.
+            await expect
+                .poll(
+                    async () => {
+                        if (await unavailable.isVisible())
+                            await page.getByRole('button', { name: 'Refresh review' }).click();
+                        return preview.isVisible();
+                    },
+                    { timeout: 35000, intervals: [500, 1500, 2500] }
+                )
+                .toBe(true);
+            const plan = await post('review', { version: tree.version, stageCommit: f.commit });
+            expect(plan.source).toBe(sha);
             await expect(
                 page.frameLocator('iframe[title="controller/Project"]').getByRole('button').first()
             ).toBeVisible();
