@@ -8,10 +8,10 @@ Vizzy Studio lets multiple users edit decks in real time and publish synchronize
 
 Start with the [workspace filesystem conventions](./packages/sdk/README.md#workspace-layout) and [local preview](./packages/sdk/README.md#local-preview). The SDK provides the wall simulator. Projects supply the screen, controller and backend code. See [workspace staging](./docs/WORKSPACE_STAGING.md) for Git, release review and deployment checks.
 
-The two preview paths share the SDK runtime.
+Local previews and Studio share the [workspace compiler](./packages/sdk/compiler.js) and [SDK runtime](./packages/sdk/index.js).
 
-- **Local development** runs [the playground CLI](./packages/sdk/playground.ts) as its own loopback HTTP server. A Bun build plugin resolves `@vizzy/sdk` and the selected entry. [The playground page](./packages/sdk/playground.html) creates the screen and controller frames.
-- **Studio release review** loads the SDK runtime as raw source in [the workspace compiler](./apps/web/src/server/workspace/build.ts). The isolated Bun build resolves the SDK and project modules. [ReleaseReview](./apps/web/src/components/ReleaseReview.tsx) displays the compiled artifact through [WorkspaceFrame](./apps/web/src/components/WorkspaceFrame.tsx). Studio does not start the playground or install a playground Vite plugin.
+- **Local development** mounts [the SDK Vite plugin](./packages/sdk/vite.js) at `/__vizzy/` on an existing Vite dev server. The [standalone CLI](./packages/sdk/playground.ts) remains available for checkouts without Vite. Both use the [same preview page](./packages/sdk/playground.html) with one or two controllers.
+- **Studio release review** loads the SDK runtime as raw source in [the workspace compiler](./apps/web/src/server/workspace/build.ts). The isolated Bun build resolves the SDK and project modules. [ReleaseReview](./apps/web/src/components/ReleaseReview.tsx) displays the compiled artifact through [WorkspaceFrame](./apps/web/src/components/WorkspaceFrame.tsx). The local development middleware is excluded from production.
 
 ## Architecture Docs
 

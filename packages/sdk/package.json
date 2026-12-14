@@ -1,6 +1,6 @@
 {
     "name": "@vizzy/sdk",
-    "version": "0.2.1",
+    "version": "0.3.0",
     "description": "Vizzy programmable presentation SDK and local screen preview",
     "bin": {
         "vizzy-playground": "./playground.ts",
@@ -15,7 +15,12 @@
         "frame.html",
         "testing.js",
         "testing.d.ts",
-        "example"
+        "example",
+        "vite.js",
+        "vite.d.ts",
+        "preview.js",
+        "build-preview.js",
+        "compiler.js"
     ],
     "type": "module",
     "exports": {
@@ -26,6 +31,10 @@
         ".": {
             "types": "./index.d.ts",
             "default": "./index.js"
+        },
+        "./vite": {
+            "types": "./vite.d.ts",
+            "default": "./vite.js"
         }
     },
     "scripts": {
