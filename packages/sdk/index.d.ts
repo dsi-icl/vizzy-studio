@@ -38,7 +38,22 @@ export function publicState<T = unknown>(): Promise<T | null>;
 export function dispatch(input: unknown): Promise<{ queued: true }>;
 export type BitcoinTransaction = { hash: string; time: number; outputs: number; satoshis: number };
 export type BitcoinSnapshot = { transactions: BitcoinTransaction[]; updated: number };
+export interface StoredCollection<T> {
+    get(key: string): { value: T; version: string } | null;
+    /** Stage one change against the invocation snapshot. Use null to insert. */
+    set(key: string, value: T, expected: string | null): boolean;
+    delete(key: string, expected: string): boolean;
+}
+export interface BackendStore<Scope extends string = 'project' | 'wall'> {
+    collection<T>(name: string, scope?: Scope): StoredCollection<T>;
+}
+export interface TaskEvent {
+    task: string;
+    run: string;
+    store: BackendStore<'project'>;
+}
 export interface BackendEvent {
+    store: BackendStore;
     type: 'start' | 'tick';
     wall: string;
     slide?: string;

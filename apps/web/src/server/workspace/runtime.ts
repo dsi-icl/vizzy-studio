@@ -13,7 +13,7 @@ import { repository } from './store';
 
 export function startWorkspaceRuntime() {
     const db = collections.workspace;
-    const runner = scheduler(db.runs, randomUUID());
+    const runner = scheduler(db.runs, randomUUID(), db);
     const feeds = feedBroker(db.runs, async (id) => (await getConfigValue(feedKey(id))) === true);
     let checkedUntil = 0;
     let eligible = false;

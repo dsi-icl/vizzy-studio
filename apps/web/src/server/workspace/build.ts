@@ -19,7 +19,9 @@ globalThis.invoke=async ({sources,entries,sdk})=>{
             "';" +
             (client
                 ? 'Promise.resolve(run(globalThis.vizzyContext||{})).then(node=>{if(node!=null)document.body.replaceChildren(node)})'
-                : 'globalThis.invoke=run;');
+                : entry.kind === 'backend' || entry.kind === 'task'
+                  ? 'import {bindStorage} from "@vizzy/sdk";globalThis.invoke=bindStorage(run,'+(entry.kind==='backend')+');'
+                  : 'globalThis.invoke=run;');
         const result = await Bun.build({
             entrypoints: ['vizzy:root'],
             format: 'iife',
@@ -99,6 +101,7 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
     const programs = config.entries.map((entry, i) => ({
         ...entry,
         parameters: fields[i],
+        storage: entry.kind === 'backend' || entry.kind === 'task' ? 1 : undefined,
         code: output[i]
     }));
     return { sdk: config.sdk, programs, schedules: config.schedules };
