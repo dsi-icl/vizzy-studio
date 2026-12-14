@@ -148,9 +148,15 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
         await first.step(a, release, 'backend', 'wall');
         assert.equal(JSON.parse((await runs.findOne({ _id: key }))!.state!).type, 'tick');
         await runs.updateOne({ _id: key }, { $set: { until: new Date(0) } });
-        await other.step(b, release, 'backend', 'wall');
+        await first.step(a, release, 'backend', 'wall');
         assert.deepEqual(JSON.parse((await runs.findOne({ _id: key }))!.state!), {
             ticks: 3,
+            type: 'start'
+        });
+        await runs.updateOne({ _id: key }, { $set: { until: new Date(0) } });
+        await other.step(b, release, 'backend', 'wall');
+        assert.deepEqual(JSON.parse((await runs.findOne({ _id: key }))!.state!), {
+            ticks: 4,
             type: 'start'
         });
         first.prune(new Set());
