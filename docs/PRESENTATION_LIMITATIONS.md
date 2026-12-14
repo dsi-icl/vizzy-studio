@@ -1,6 +1,6 @@
 # Presentation limitations and follow-up checks
 
-Phase 10 is implemented on the integration branch. See the [staging workflow](WORKSPACE_STAGING.md) and [decision record](PHASE_10_DECISIONS.md). These checks remain open for deployment.
+See the [integration record](INTEGRATION_STATUS.md) for the scope through Phase 15. See the [staging workflow](WORKSPACE_STAGING.md) and [decision record](PHASE_10_DECISIONS.md). These checks remain open for deployment.
 
 ## Mixed-slide staging checks
 
@@ -24,7 +24,7 @@ Phase 10 is implemented on the integration branch. See the [staging workflow](WO
 | C04 | Checkpoints share the MongoDB document budget with slide JSON. Remote projection scans the slide. No representative upper bound has been established.                                                 | Measure head size, growth, CPU and latency on large, long-lived slides. Keep storage unchanged unless real projects show pressure. See the experiment below.                                                  |
 | C05 | Manual saves wait up to six seconds for known peers. The barrier cannot cover an undiscovered peer or edits arriving after acknowledgement. Losing all replicas can lose uncheckpointed work.         | Exercise partitions, membership expiry, simultaneous saves, database elections and loss of every gateway. Verify recovery and report the possible loss window.                                                |
 | C06 | Local multi-process checks do not establish capacity behind two load balancers or across the physical walls. Selective spatial delivery remains deferred.                                             | Test mixed media, rotation, rapid movement, reconnect and cold tile loads on representative independent hosts, including the 64-screen wall. Compare against full delivery before enabling spatial filtering. |
-| C07 | Protocol 5 requires a coordinated gateway upgrade. A protocol mismatch can isolate peers sharing a database.                                                                                          | Rehearse upgrade, rollback and recovery from mismatched versions in staging before production.                                                                                                                |
+| C07 | Compatible protocol 5 builds support rolling admission. Incompatible protocols require coordinated deployment. Legacy peers lack readiness checks.                                                    | Rehearse upgrade, rollback and recovery from mismatched versions in staging before production.                                                                                                                |
 
 See [cluster staging](CLUSTER_STAGING.md) for current checks and [integration status](INTEGRATION_STATUS.md) for storage, execution and deployment acceptance.
 

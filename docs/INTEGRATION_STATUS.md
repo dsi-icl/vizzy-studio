@@ -1,10 +1,21 @@
 # Vizzy integration status
 
-Phase 10A–10D, [Phase 11 backend storage and recovery](WORKSPACE_STAGING.md#backend-storage-and-recovery) and [Phase 12 collaborative history](CLUSTER_STAGING.md#canvas-undo-and-redo) are available on the integration branch for staging. See the [mixed-slide design](MIXED_SLIDES.md), [staging guide](WORKSPACE_STAGING.md) and [remaining checks](PRESENTATION_LIMITATIONS.md).
+**The seven requested workstreams have implementations on `feat/studio-integration`. Acceptance is still open.** This record covers implementation through `fae003e9`. The goal is to let projects combine designed slides, versioned code, on-demand backends and scheduled work. Vizzy still renders browser code in sandboxed frames.
 
-The integration branch is `codex/studio-integration`. The local merge of `codex/review-integration` into `main` preserves history with no changes to the main tree. The implementation is on the integration branch only.
+## Product boundary
 
-## Programmable presentations
+Vizzy owns the workspace, Studio, SDK, build and release lifecycle, execution, coordination and platform operations. [DO Starter](https://github.com/dsi-icl/do-starter-playground) and [DO Bitcoin](https://github.com/dsi-icl/do-bitcoin-playground) are independent applications. A port can demonstrate the SDK as a separate example project. Neither application is a Vizzy deliverable, a merge target or an acceptance dependency. Their visualisations, domain data and feature backlogs stay with those applications.
+
+The branch currently includes a Bitcoin example and application-specific wiring in Studio, the workspace API, the feed broker, scheduler and SDK. The example installer writes project files on request. The live permission is separate. This work does **not** establish a general feed API. Track the boundary explicitly when reviewing those changes. A generic contract for approved, leased inputs belongs to Vizzy. Provider-specific parsing, chart logic and controls belong to the example. Preserve host enforcement of network policy when separating those responsibilities.
+
+## How the work fits together
+
+- Initial cluster, storage and deployment work supplies the infrastructure for the original seven workstreams below. Phase 9 extended collaborative canvas editing across gateways while preserving the live bus.
+- Phases 10–12 covered [mixed slides and release pinning](MIXED_SLIDES.md), [backend checkpoints and storage](WORKSPACE_STAGING.md#backend-storage-and-recovery) and [collaborative undo](CLUSTER_STAGING.md#canvas-undo-and-redo).
+- Phases 13–15 were subsequent, separately agreed improvements to [operational resilience](PHASE_13.md), [developer tooling](PHASE_14.md) and [element settings and release management](PHASE_15.md). They do not imply another phase. Advanced visualisation work has no approved scope.
+- [Decision C16](PHASE_10_DECISIONS.md#execution-and-recovery) remains open. Tasks follow the published release while older wall sessions can keep their backends. Restoring a pin does not migrate data or relaunch walls. Durable offline editing, checkpoint storage changes and selective spatial delivery remain deferred.
+
+## Original workstreams
 
 | Workstream | Available for staging                                                                                 | Remaining acceptance                                                                      |
 | ---------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -18,17 +29,27 @@ The integration branch is `codex/studio-integration`. The local merge of `codex/
 
 Use the [workspace guide](WORKSPACE_STAGING.md) for supported paths and limits. A long task works in bounded steps. Guest memory is disposable. The checkpoint, command queue and current lease are the durable state. External inputs may have gaps or duplicates. The Bitcoin example is a sample of recent transactions.
 
+## Acceptance possible without physical walls
+
+Use small, independent fixtures to check platform behaviour. The [application proposal](APPLICATION_ARCHITECTURE_PROPOSAL.md#proposed-validation-before-wider-adoption) gives example scenarios. The [cluster proposal](CLUSTER_ARCHITECTURE_PROPOSAL.md#delivery-sequence-and-acceptance-tests) has separate infrastructure checks.
+
+1. Exercise an interruptible long-running job. Check cancellation, retry after a lost acknowledgement and failure during publication. Verify one visible result per accepted operation. A recovered feed or timed-out task is only partial evidence.
+2. Test two simulated walls sharing an input while keeping independent controls. Reconnect a screen mid-update and stop one wall. Verify state recovery and continued operation on the other. Test the SDK without relying on a named provider.
+3. Exercise interrupted freeze, pin and publish, competing publishers and a rollback with an older wall still running. Verify workspace conflict handling and paired database and object-store restore.
+4. Ask an independent author to exercise the documented SDK on a project of their choice. Record any required host changes. Registry publication, integration into main and production deployment are separate decisions.
+
 ## Cluster validation order
 
 1. **Baseline and recovery targets.** Agree on maximum interruption, acceptable unflushed edit loss, tile latency and cross-screen skew. Record a baseline on the three staging walls. Preserve a consistent database and bucket backup.
 2. **Workers.** Stop an owner during video, OCR, deep zoom and programmable work. Confirm that a replacement publishes one visible result. Test interruption during upload separately because resumable transfers still use local storage.
-3. **Gateway redundancy.** Put the editor, controller and screens on different machines behind both balancers. Remove one gateway. Check wall bindings, Portal reconnection, signage and text convergence. Exercise canvas updates between independent editor gateways, restart a screen gateway during playback, then verify a saved branch and a pinned release. Undo history resets on reconnect. Measure large-slide checkpoint size and CPU before production.
-4. **Recoverable presentations.** Launch the same pinned revision on two walls. Stop one owner, then restore it. Verify independent wall state, stale write rejection, feed takeover and time to usable controls. Port the starter controls and repeat with a second application.
+3. **Gateway redundancy.** Put the editor, controller and screens on different machines behind both balancers. Remove one gateway. Check wall bindings, Portal reconnection, signage and text convergence. Exercise canvas updates between independent editor gateways, restart a screen gateway during playback, then verify a saved branch and a pinned release. Check that the same editor tab recovers bounded canvas and slide history on same-origin reconnect. Text history is separate. Measure large-slide checkpoint size and CPU before production.
+4. **Recoverable presentations.** Launch the same pinned revision on two walls. Stop one owner, then restore it. Verify independent wall state, stale write rejection, feed takeover and time to usable controls. Repeat with an independent workload.
 5. **Capacity and rollout.** Exercise the [wall harness](WALL_LOAD.md) from separate machines with 64 screens × 12 tiles on the largest wall and simultaneous traffic on the other two. Collect raw cold, warm and failover results with the harness. Compare against on-screen recovery with the client retry enabled. Drill storage slowdown, replica election, restart, drain, upgrade and rollback. Decide on movement-aware subscriptions from the measurements.
 
 ## Local validation
 
-- 415 web unit tests and six Linux agent tests passed. All 30 selected Chromium checks passed on a fresh disposable database. The Code tab HTTP fixture separately verified Git access, feed controls, schedules and two-client editing.
+- Phase 15 recorded 440 passing web unit tests, three Chromium release checks, a production build and a local Linux process-loss drill with recovery in about 15.5 seconds. This is a local observation. The release test left the live feed disabled and the recovery drill used simulated transactions.
+- Earlier runs recorded 415 passing web unit tests and six Linux agent tests. All 30 selected Chromium checks passed on a fresh disposable database. The Code tab HTTP fixture separately verified Git access, feed controls, schedules and two-client editing.
 - Two gateway processes and three SeaweedFS volume servers exercised storage failover locally. The 768-request burst intermittently produced transport refusals. See [the recorded limits](SHARED_STORAGE.md#local-burst-test-limits) before interpreting a clean run.
 - A live opt-in subscription yielded 24 validated transaction summaries. Competing ownership, recovery and revocation were tested separately with controlled sockets and a MongoDB replica set.
 - Ubuntu 26.04.1 under WSL ran all three rootless images with a local replica set and SeaweedFS. The test upgraded the DEB, activated the revised image, rolled back to the previous image set and reactivated. HTTP, worker health, guest invocation and object storage passed after a supervisor restart.

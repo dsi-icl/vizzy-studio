@@ -1,6 +1,6 @@
 # Programmable presentations in staging
 
-Phase 10A–10D is available on the integration branch for staging. See the [mixed-slide design](MIXED_SLIDES.md), [staging guide](WORKSPACE_STAGING.md) and [remaining checks](PRESENTATION_LIMITATIONS.md).
+See the [integration record](INTEGRATION_STATUS.md) for scope and acceptance, [mixed slides](MIXED_SLIDES.md) for the design and [Phase 15](PHASE_15.md) for element settings and release restoration.
 
 This implementation gives each project an implicit workspace. The project repository upgrades version 2 to 3 on read. The project ID identifies its workspace. No source, runtime or Git repository is created by migration. The first edit creates a draft. Legacy slides and existing custom render and controller settings remain usable.
 
