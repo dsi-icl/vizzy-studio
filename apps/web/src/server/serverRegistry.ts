@@ -5,12 +5,16 @@ import { env } from '@repo/env';
 import { peers } from '~/lib/busState.state';
 
 import { collections } from './collections';
-import { HEARTBEAT_INTERVAL_MS, pickLeastLoaded, STALE_AFTER_MS } from './serverRegistry.compute';
+import {
+    HEARTBEAT_INTERVAL_MS,
+    pickLeastLoaded,
+    shouldFence,
+    STALE_AFTER_MS
+} from './serverRegistry.compute';
 import type { ServerDocument } from './serverRegistry.types';
 
-const FENCE_AFTER_FAILURES = 3;
-
-let consecutiveFailures = 0;
+let lastSuccessAt = Date.now();
+let writeInFlight = false;
 let fenced = false;
 let fenceHandler: (() => void) | null = null;
 const startedAt = Date.now();
@@ -23,7 +27,10 @@ export function getServerAddress(): string {
     return env.SERVER_ADDRESS || `${hostname()}:${env.PORT}`;
 }
 
-/** True once we have repeatedly failed to publish our heartbeat. */
+/**
+ * True once this server has gone long enough without publishing a heartbeat that
+ * the others will have written it off.
+ */
 export function isFenced(): boolean {
     return fenced;
 }
@@ -33,7 +40,20 @@ export function onFenced(handler: () => void): void {
     if (fenced) handler();
 }
 
+/** Evaluated on every tick, not just after a write, so a permanently stuck write still fences. */
+function evaluateFence(): void {
+    if (fenced || !shouldFence(lastSuccessAt, Date.now())) return;
+    fenced = true;
+    console.error(
+        `[ServerRegistry] ${getServerAddress()} has not published a heartbeat for ${STALE_AFTER_MS}ms and must assume it is considered dead`
+    );
+    fenceHandler?.();
+}
+
 async function writeHeartbeat(): Promise<void> {
+    if (fenced || writeInFlight) return;
+    writeInFlight = true;
+
     const address = getServerAddress();
     try {
         await collections.servers.updateOne(
@@ -41,25 +61,18 @@ async function writeHeartbeat(): Promise<void> {
             { $set: { lastSeenAt: Date.now(), peerCount: peers.size, startedAt } },
             { upsert: true }
         );
-        if (consecutiveFailures > 0) {
-            console.warn(
-                `[ServerRegistry] Heartbeat recovered for ${address} after ${consecutiveFailures} failure(s)`
-            );
+        const downFor = Date.now() - lastSuccessAt;
+        lastSuccessAt = Date.now();
+        if (downFor >= HEARTBEAT_INTERVAL_MS * 2) {
+            console.warn(`[ServerRegistry] Heartbeat for ${address} recovered after ${downFor}ms`);
         }
-        consecutiveFailures = 0;
     } catch (err) {
-        consecutiveFailures++;
         const message = err instanceof Error ? err.message : String(err);
         console.error(
-            `[ServerRegistry] Heartbeat write failed for ${address} (${consecutiveFailures}/${FENCE_AFTER_FAILURES}): ${message}`
+            `[ServerRegistry] Heartbeat write failed for ${address} (last success ${Date.now() - lastSuccessAt}ms ago): ${message}`
         );
-        if (consecutiveFailures >= FENCE_AFTER_FAILURES && !fenced) {
-            fenced = true;
-            console.error(
-                `[ServerRegistry] ${address} can no longer publish its heartbeat and must assume it is considered dead`
-            );
-            fenceHandler?.();
-        }
+    } finally {
+        writeInFlight = false;
     }
 }
 
@@ -74,16 +87,18 @@ export async function getLeastLoadedServer(): Promise<ServerDocument | null> {
     return pickLeastLoaded(await getLiveServers());
 }
 
-export async function startServerRegistry(): Promise<void> {
-    try {
-        await collections.servers.createIndex({ address: 1 }, { unique: true });
-    } catch (err) {
-        console.error('[ServerRegistry] Failed to create address index:', err);
-    }
-
+export function startServerRegistry(): void {
     if (process.__SERVER_REGISTRY_INTERVAL__) clearInterval(process.__SERVER_REGISTRY_INTERVAL__);
-    await writeHeartbeat();
+
+    lastSuccessAt = Date.now();
+
+    void collections.servers.createIndex({ address: 1 }, { unique: true }).catch((err) => {
+        console.error('[ServerRegistry] Failed to create address index:', err);
+    });
+    void writeHeartbeat();
+
     process.__SERVER_REGISTRY_INTERVAL__ = setInterval(() => {
+        evaluateFence();
         void writeHeartbeat();
     }, HEARTBEAT_INTERVAL_MS);
 

@@ -176,7 +176,7 @@ async function runStartupChecksOnce(): Promise<void> {
             await getBootstrapStatus();
             await startMediaWorker();
             startSignageRunner();
-            await startServerRegistry();
+            startServerRegistry();
         })();
     }
     await startupChecksPromise;
