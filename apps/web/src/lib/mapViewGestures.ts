@@ -1,4 +1,4 @@
-import { LngLat, Point, type Map as MapLibreMap } from 'maplibre-gl';
+import maplibre, { type Map as MapLibreMap } from 'maplibre-gl';
 
 export const MAP_ZOOM_MIN = 0;
 export const MAP_ZOOM_MAX = 20;
@@ -64,7 +64,7 @@ export function mapZoomCenterAtLocalPoint(
 
     // The editor stretches a smaller MapLibre viewport to the layer's bounds.
     // Its camera transform uses that smaller viewport's CSS pixel space.
-    const mapPoint = new Point(
+    const mapPoint = new maplibre.Point(
         (point.x / displaySize.width) * container.clientWidth,
         (point.y / displaySize.height) * container.clientHeight
     );
@@ -74,7 +74,7 @@ export function mapZoomCenterAtLocalPoint(
     camera.setZoom(view.zoom);
     camera.setPitch(Math.max(0, Math.min(80, view.pitch)));
     camera.setBearing(view.bearing);
-    camera.setCenter(new LngLat(view.longitude, view.latitude));
+    camera.setCenter(new maplibre.LngLat(view.longitude, view.latitude));
     const location = camera.screenPointToLocation(mapPoint);
     if (!Number.isFinite(location.lng) || !Number.isFinite(location.lat)) return null;
     camera.setZoom(nextZoom);

@@ -1,7 +1,7 @@
 'use client';
 
 import { MapboxOverlay, type MapboxOverlayProps } from '@deck.gl/mapbox';
-import { LngLat, Map as MapLibreMap, type StyleSpecification } from 'maplibre-gl';
+import maplibre, { type Map as MapLibreMap, type StyleSpecification } from 'maplibre-gl';
 import {
     useCallback,
     useEffect,
@@ -211,7 +211,7 @@ function WallMapCanvas({
         const container = containerRef.current;
         const retainedCanvas = retainedCanvasRef.current;
         if (!container || !retainedCanvas) return;
-        const map = new MapLibreMap({
+        const map = new maplibre.Map({
             container,
             style: { version: 8, sources: {}, layers: [] },
             interactive: false,
@@ -488,7 +488,7 @@ function createWallMapRenderer(
 
         full.resize(plan.fullWidth, plan.fullHeight, false);
         full.setZoom(layer.view.zoom);
-        full.setCenter(new LngLat(layer.view.longitude, layer.view.latitude));
+        full.setCenter(new maplibre.LngLat(layer.view.longitude, layer.view.latitude));
         full.setPitch(layer.view.pitch);
         full.setBearing(layer.view.bearing);
 
