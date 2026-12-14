@@ -8,7 +8,7 @@ import { ObjectId } from 'mongodb';
 import { chromium } from 'playwright';
 
 import { scaffold } from '../src/lib/workspace';
-import { commitFiles } from '../src/server/workspace/git';
+import { commitFiles, forkSource } from '../src/server/workspace/git';
 import { executionAvailable } from '../src/server/workspace/isolate';
 import { repository, type WorkspaceDB } from '../src/server/workspace/store';
 
@@ -192,6 +192,37 @@ try {
         stderr: 'pipe'
     });
     assert.equal(await clone.exited, 0, 'Scoped Git clone failed');
+    const branch = randomUUID().replaceAll('-', '');
+    const fork = repository(fixtures, null, String(project), branch);
+    const original = await repo.head();
+    const restored = await forkSource(repo, fork, { source: original.commit, pack: original.pack });
+    assert.equal(restored.commit, original.commit);
+    const forkPath = 'branches/' + branch + '/';
+    const branchClone = Bun.spawn(
+        [
+            'git',
+            'clone',
+            '--quiet',
+            '--branch',
+            'stage-' + branch,
+            base + forkPath + 'git',
+            join(root, 'fork')
+        ],
+        { env: gitEnv, stdout: 'ignore', stderr: 'pipe' }
+    );
+    assert.equal(await branchClone.exited, 0, 'Branch Git clone failed');
+    const files = await request(forkPath + 'files/slides/Globe/screen.tsx', 'PUT', {
+        version: restored.version,
+        text: scaffold('slide', 'Globe').text
+    });
+    const committed = await request(forkPath + 'commits', 'POST', {
+        version: files.version,
+        message: 'Add branch slide'
+    });
+    assert.notEqual(committed.commit, original.commit);
+    assert.equal((await repo.head()).commit, original.commit);
+    assert.equal((await request(forkPath + 'backgrounds')).entries[0].name, 'Globe');
+    console.log('Presentation branch clone, independent commit and slide discovery passed');
     await request('token', 'DELETE');
     const revoked = Bun.spawn(['git', 'ls-remote', base + 'git'], {
         env: gitEnv,

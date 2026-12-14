@@ -1,6 +1,6 @@
 # Mixing designed and programmable slides
 
-**Phase 10 proposal.** See the [decision record](PHASE_10_DECISIONS.md) for approved scope and unresolved choices. The [staging guide](WORKSPACE_STAGING.md) describes the shipped workflow. [Open limitations](PRESENTATION_LIMITATIONS.md) tracks the gaps.
+**Phase 10 design.** The integration branch implements 10A–10D for staging. The guide takes precedence over proposed details below. See the [decision record](PHASE_10_DECISIONS.md) for approved scope and unresolved choices. The [staging guide](WORKSPACE_STAGING.md) describes the shipped workflow. [Open limitations](PRESENTATION_LIMITATIONS.md) tracks the gaps.
 
 ## One running order per stage
 
