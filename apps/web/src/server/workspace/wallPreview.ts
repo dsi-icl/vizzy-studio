@@ -94,7 +94,7 @@ export async function previewWall(
         if (pinned.artifact !== artifact) throw new WorkspaceError('Pinned release changed', 409);
         await validatePinned(repo.id, target.content, pinned);
     } else {
-        const build = await buildRevision(repo, base, await settings(repo.id));
+        const build = await buildRevision(repo, base, await settings(repo));
         if (build.hash !== artifact || base.version !== (await repo.head()).version)
             throw new WorkspaceError('Build changed. Review again.', 409);
         checkPrograms(target.content, build.programs);

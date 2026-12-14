@@ -1,11 +1,12 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
-import type { Collection } from 'mongodb';
+import type { Collection, MongoClient } from 'mongodb';
 
 import type { ObjectStore } from '~/lib/assetStorage';
 
 export type FileEntry = { path: string; hash: string; size: number; draft?: string; seed?: string };
 export type Head = {
+    refName?: string;
     _id: string;
     version: number;
     commit: string;
@@ -16,6 +17,7 @@ export type Head = {
 export type Access = { _id: string; project: string; email: string; expires: Date };
 export type Stored = { _id: string; data: string };
 export type WorkspaceDB = {
+    client: MongoClient;
     heads: Collection<Head>;
     objects: Collection<Stored>;
     access: Collection<Access>;
@@ -134,6 +136,76 @@ export function repository(
             throw e;
         }
     }
+    function at(key?: string): Repository {
+        return repository(db, storage, id, key);
+    }
+    async function refs() {
+        const rows = await db.heads
+            .find(
+                { _id: { $regex: '^' + id + '(?::[a-f0-9]{32})?$' } },
+                {
+                    projection: { _id: 1, commit: 1, pack: 1, version: 1, dirty: 1, refName: 1 },
+                    readConcern: { level: 'majority' }
+                }
+            )
+            .toArray();
+        return rows.map((row) => {
+            const key = row._id === id ? undefined : row._id.slice(25);
+            return {
+                key,
+                name: row.refName ?? (key ? 'stage-' + key : 'main'),
+                commit: row.commit,
+                pack: row.pack,
+                version: row.version,
+                dirty: row.dirty
+            };
+        });
+    }
+    // The namespace counter serializes concurrent foo and foo/bar creations.
+    // Existing heads still use independent compare-and-swap writes.
+    async function createNamed(name: string, patch: Pick<Head, 'files' | 'commit' | 'pack'>) {
+        validateTree(patch.files);
+        const key = randomUUID().replaceAll('-', '');
+        const created: Head = {
+            _id: id + ':' + key,
+            version: 1,
+            dirty: false,
+            refName: name,
+            ...patch
+        };
+        await db.client.withSession((session) =>
+            session.withTransaction(
+                async () => {
+                    await db.heads.updateOne(
+                        { _id: id + '#refs' },
+                        { $inc: { version: 1 } },
+                        { session, upsert: true }
+                    );
+                    const names = await db.heads
+                        .find(
+                            { _id: { $regex: '^' + id + ':' }, refName: { $exists: true } },
+                            { session, projection: { refName: 1 } }
+                        )
+                        .toArray();
+                    if (names.length >= 128)
+                        throw new WorkspaceError('Project branch limit reached', 409);
+                    const normalized = name.toLowerCase();
+                    for (const row of names) {
+                        const n = row.refName!.toLowerCase();
+                        if (
+                            n === normalized ||
+                            n.startsWith(normalized + '/') ||
+                            normalized.startsWith(n + '/')
+                        )
+                            throw new WorkspaceError('Conflicting branch name', 409);
+                    }
+                    await db.heads.insertOne(created, { session });
+                },
+                { ...majority, readConcern: { level: 'snapshot' } }
+            )
+        );
+        return created;
+    }
     async function source(files: FileEntry[]) {
         const tree = new Map<string, string>();
         for (let i = 0; i < files.length; i += 8)
@@ -144,6 +216,6 @@ export function repository(
             );
         return tree;
     }
-    return { id, branch, head, save, put, read, entry, source };
+    return { id, branch, head, save, put, read, entry, source, refs, createNamed, at };
 }
 export type Repository = ReturnType<typeof repository>;

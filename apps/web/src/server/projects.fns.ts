@@ -902,6 +902,10 @@ export const $createBranchHead = createServerFn({ method: 'POST' })
         z.object({
             projectId: z.string(),
             sourceCommitId: z.string(),
+            sourceBranch: z
+                .string()
+                .regex(/^(main|[a-f0-9]{32})$/)
+                .optional(),
             restoreSource: z.boolean().optional()
         })
     )
@@ -936,7 +940,8 @@ export const $createBranchHead = createServerFn({ method: 'POST' })
             data.sourceCommitId,
             context.user.email,
             buildProjectFnAuditContext(context, '$createBranchHead'),
-            data.restoreSource
+            data.restoreSource,
+            data.sourceBranch
         );
     });
 

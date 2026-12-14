@@ -9,7 +9,7 @@ import * as Y from 'yjs';
 
 import type { ObjectStore } from '../src/lib/assetStorage';
 import { editFile, document, merge } from '../src/server/workspace/drafts';
-import { commitFiles, gitHttp, history } from '../src/server/workspace/git';
+import { commitFiles, gitHttp, history, forkSource } from '../src/server/workspace/git';
 import { executionAvailable } from '../src/server/workspace/isolate';
 import { scheduler, claim, checkpoint, type Release, type Run } from '../src/server/workspace/runs';
 import { repository, type WorkspaceDB } from '../src/server/workspace/store';
@@ -20,6 +20,7 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
     const client = await MongoClient.connect(uri);
     const test = client.db('vizzy_test_' + randomUUID().replaceAll('-', ''));
     const db: WorkspaceDB = {
+        client: client,
         heads: test.collection('heads'),
         objects: test.collection('objects'),
         access: test.collection('access')
@@ -97,6 +98,62 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
         await git('pull', '--ff-only');
         assert.equal(await readFile(join(dir, 'demo.ts'), 'utf8'), 'studio change');
         assert.equal((await history(b, await b.head())).length, 3);
+        const initial = await a.head();
+        const stage = 'a'.repeat(32);
+        await forkSource(a, b.at(stage));
+        const draft = await editFile(a, initial, 'demo.ts', 'pending');
+        await git('switch', '-c', 'feat/chart');
+        await writeFile(join(dir, 'demo.ts'), 'chart');
+        await git('commit', '-am', 'chart');
+        await git('push', '-u', 'origin', 'feat/chart');
+        const chart = (await b.refs()).find((r) => r.name === 'feat/chart')!;
+        assert.ok(chart.key);
+        assert.equal(chart.commit, (await git('rev-parse', 'HEAD')).trim());
+        assert.equal((await b.head()).version, draft.version);
+        const refs = await git('ls-remote', '--heads', 'origin');
+        for (const name of ['main', 'stage-' + stage, 'feat/chart'])
+            assert.ok(refs.includes('refs/heads/' + name));
+        await assert.rejects(git('push', 'origin', 'HEAD:main'), /shared draft/);
+        await assert.rejects(
+            git('push', 'origin', 'HEAD:refs/heads/feat/chart/bad'),
+            /Conflicting branch/
+        );
+        await assert.rejects(git('push', 'origin', '--delete', 'feat/chart'), /Deleting/);
+        await assert.rejects(
+            git('push', 'origin', '--force', 'HEAD~1:refs/heads/feat/chart'),
+            /fast-forward/
+        );
+        await assert.rejects(
+            git('push', 'origin', 'HEAD:refs/heads/feat/a', 'HEAD:refs/heads/feat/b'),
+            /one branch/
+        );
+        assert.equal((await b.refs()).length, 3);
+        const source = a.at(chart.key);
+        const updated = await commitFiles(
+            source,
+            await editFile(source, await source.head(), 'demo.ts', 'studio branch'),
+            'branch edit'
+        );
+        await git('pull', '--ff-only');
+        assert.equal((await git('rev-parse', 'HEAD')).trim(), updated.commit);
+        await git('clone', server.url.href, 'second');
+        await git('-C', 'second', 'switch', 'feat/chart');
+        await git('-C', 'second', 'commit', '--allow-empty', '-m', 'competing');
+        await git('commit', '--allow-empty', '-m', 'winner');
+        await git('push', 'origin', 'feat/chart');
+        await assert.rejects(git('-C', 'second', 'push', 'origin', 'feat/chart'));
+        await git('-C', 'second', 'pull', '--no-rebase', '--no-edit');
+        await git('-C', 'second', 'push', 'origin', 'feat/chart');
+        assert.equal(
+            (await source.head()).commit,
+            (await git('-C', 'second', 'rev-parse', 'HEAD')).trim()
+        );
+        await git('push', 'origin', 'HEAD:refs/heads/stage-' + stage);
+        assert.equal((await b.at(stage).head()).commit, (await git('rev-parse', 'HEAD')).trim());
+        assert.equal((await b.head()).commit, initial.commit);
+        console.log(
+            'Shared origin, two clones, stage refs, Studio edits, local merge and protected refs passed'
+        );
         const runs = test.collection<Run>('runs');
         const owner = await claim(runs, 'task', 'a');
         assert.ok(owner);

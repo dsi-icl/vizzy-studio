@@ -9,7 +9,7 @@ import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { WorkspaceSchedules } from '~/components/WorkspaceSchedules';
 import { kinds, scaffold, type Kind } from '~/lib/workspace';
-import { workspace, workspaceUrl, type Tree } from '~/lib/workspaceClient';
+import { workspace, workspaceUrl, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions, commitsQueryOptions } from '~/server/projects.queries';
 import type { diagnostics } from '~/server/workspace/diagnostics';
 
@@ -280,6 +280,13 @@ function Code() {
     const [artifact, setArtifact] = useState('');
     const [problem, setProblem] = useState('');
     const [token, setToken] = useState('');
+    const [refs, setRefs] = useState<SourceBranch[]>([]);
+    const [newRef, setNewRef] = useState('');
+    function switchRef(key: string) {
+        window.location.assign(
+            '/quarry/projects/' + projectId + '/code' + (key ? '?branch=' + key : '')
+        );
+    }
     const [git, setGit] = useState(false);
     const load = async () => {
         const next = await workspace<Tree>(id, 'tree');
@@ -324,6 +331,58 @@ function Code() {
                     {problem}
                 </p>
             )}
+            <div className="flex flex-wrap items-center gap-2">
+                <label>
+                    Source branch{' '}
+                    <select
+                        className="rounded border bg-background p-1"
+                        aria-label="Source branch"
+                        disabled={blocked}
+                        value={branch ?? ''}
+                        onFocus={() =>
+                            void workspace<SourceBranch[]>(projectId, 'branches')
+                                .then(setRefs)
+                                .catch(() => setProblem('Cannot load branches'))
+                        }
+                        onChange={(e) => switchRef(e.target.value)}
+                    >
+                        {!refs.length && (
+                            <option value={branch ?? ''}>{tree?.refName ?? 'main'}</option>
+                        )}
+                        {refs.map((r) => (
+                            <option key={r.name} value={r.key}>
+                                {r.name}
+                                {r.dirty ? ' · draft' : ''}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <input
+                    className="rounded border p-1"
+                    placeholder="feat/chart"
+                    aria-label="New source branch"
+                    value={newRef}
+                    onChange={(e) => setNewRef(e.target.value)}
+                />
+                <Button
+                    variant="outline"
+                    disabled={blocked || !tree?.commit || tree.dirty || !newRef}
+                    onClick={() =>
+                        action(async () =>
+                            switchRef(
+                                (
+                                    await workspace<SourceBranch>(id, 'branches', 'POST', {
+                                        version: tree!.version,
+                                        name: newRef
+                                    })
+                                ).key
+                            )
+                        )
+                    }
+                >
+                    Branch from commit
+                </Button>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
                 <select
                     aria-label="New entry type"
@@ -436,8 +495,9 @@ function Code() {
                 <div className="space-y-2 rounded border p-3">
                     <p>Clone over HTTPS using your email and a one-hour project password.</p>
                     <code className="block break-all">
-                        git clone {typeof window === 'undefined' ? '' : window.location.origin}
-                        {workspaceUrl(id)}git
+                        git clone {branch ? '--branch ' + tree?.refName + ' ' : ''}
+                        {typeof window === 'undefined' ? '' : window.location.origin}
+                        {workspaceUrl(projectId)}git
                     </code>
                     <Button
                         onClick={() =>
@@ -491,7 +551,7 @@ function Code() {
             )}
             <div className="grid overflow-hidden rounded-lg border md:grid-cols-[15rem_minmax(0,1fr)]">
                 <aside className="space-y-2 overflow-auto border-r bg-muted/30 p-3">
-                    <strong>Workspace {branch ? '· stage-' + branch.slice(0, 8) : '· main'}</strong>
+                    <strong>Workspace · {tree?.refName ?? 'main'}</strong>
                     {tree?.files.map((f) => {
                         const entry = tree.entries.find((e) => e.path === f.path);
                         return (

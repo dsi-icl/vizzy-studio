@@ -53,7 +53,7 @@ import {
     wallLayoutTemplatesQueryOptions
 } from '~/server/projects.queries';
 
-type Commit = PublicDoc<CommitDocument> & { pinnedBuild?: string };
+type Commit = PublicDoc<CommitDocument> & { sourceName?: string; pinnedBuild?: string };
 
 function topoSort(commits: Commit[], headCommitId: string | null): Commit[] {
     if (commits.length === 0) return [];
@@ -567,7 +567,9 @@ function StageDetail({
                                                     commit.workspaceBranch
                                                 }
                                             >
-                                                Code · stage-{commit.workspaceBranch.slice(0, 8)}
+                                                Code ·{' '}
+                                                {commit.sourceName ??
+                                                    'stage-' + commit.workspaceBranch.slice(0, 8)}
                                             </a>
                                         )}
                                     </TableCell>

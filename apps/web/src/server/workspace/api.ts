@@ -14,7 +14,7 @@ import { buildRevision } from './build';
 import { diagnostics } from './diagnostics';
 import { document, editFile, merge } from './drafts';
 import { feedKey } from './feed';
-import { commitFiles, gitHttp, history, limitedBody } from './git';
+import { createSourceBranch, commitFiles, gitHttp, history, limitedBody } from './git';
 import { parameters } from './parameters';
 import { program, pin } from './program';
 import { freeze, review } from './review';
@@ -29,6 +29,8 @@ export function summary(head: Head) {
         .sort((a, b) => a.path.localeCompare(b.path));
     return {
         version: head.version,
+        refName:
+            head.refName ?? (head._id.includes(':') ? 'stage-' + head._id.split(':')[1] : 'main'),
         commit: head.commit,
         dirty: head.dirty,
         files,
@@ -84,6 +86,21 @@ export async function workspaceRequest(
             return json({ error: 'Project editor access required' }, 403);
         if (branch && !(await repo.head()).version)
             return json({ error: 'Unknown source branch' }, 404);
+        if (method === 'GET' && path === 'branches') {
+            const rows = (await repo.refs()).map(({ key, name, commit, dirty }) => ({
+                key: key ?? '',
+                name,
+                commit,
+                dirty
+            }));
+            if (!rows.some((r) => !r.key))
+                rows.unshift({ key: '', name: 'main', commit: '', dirty: false });
+            return json(
+                rows.sort(
+                    (a, b) => Number(!!a.key) - Number(!!b.key) || a.name.localeCompare(b.name)
+                )
+            );
+        }
         if (method === 'GET' && path === 'runtime')
             return json(
                 await diagnostics(collections.workspace.runs, id, collections.workspace.journal)
@@ -118,7 +135,7 @@ export async function workspaceRequest(
                         occupied: !!w.boundProjectId
                     }))
                 );
-            if (path === 'settings') return json(await settings(id));
+            if (path === 'settings') return json(await settings(repo));
             if (path === 'backgrounds' || path === 'elements') {
                 const entries = summary(base).entries.filter(
                     (e) => e.kind === (path === 'elements' ? 'element' : 'slide')
@@ -246,6 +263,11 @@ export async function workspaceRequest(
                 })
                 .parse(JSON.parse(raw));
             if (body.version !== base.version) throw conflict();
+            if (path === 'branches' && method === 'POST') {
+                const name = z.object({ name: z.string() }).parse(JSON.parse(raw)).name;
+                const created = await createSourceBranch(repo, base, name);
+                return json({ key: created._id.slice(25), name });
+            }
             if (path === 'starters/bitcoin' && method === 'POST') {
                 const { addBitcoin } = await import('./starter');
                 return json(summary(await addBitcoin(repo, base)));
@@ -263,7 +285,7 @@ export async function workspaceRequest(
                     await freeze(repo, body.stageCommit, body.contentRevision, actor.email)
                 );
             if (path === 'builds' && method === 'POST')
-                return json(await buildRevision(repo, base, await settings(id)));
+                return json(await buildRevision(repo, base, await settings(repo)));
             if (path === 'releases' && method === 'POST' && body.stageCommit)
                 return json(await pin(repo, base, auth, body.stageCommit, body.artifact));
             if (file && method === 'DELETE')
