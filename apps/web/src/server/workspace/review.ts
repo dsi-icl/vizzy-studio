@@ -4,6 +4,7 @@ import { collections, dbCol } from '~/server/collections';
 
 import { flushLocal, flushPeers } from '../yjs/canvasSave';
 import { buildRevision } from './build';
+import { compareRevision, describePrograms } from './comparison';
 import { readBundle, type Release } from './runs';
 import { settings } from './settings';
 import { repository, WorkspaceError, type Repository, type Head } from './store';
@@ -58,7 +59,32 @@ export async function review(repo: Repository, base: Head, id: string) {
     } catch (e) {
         throw new WorkspaceError((e as Error).message, 422);
     }
+    const artifact = release?.artifact ?? ('hash' in build ? build.hash : '');
+    const bundle = await readBundle(repo, artifact);
+    const candidate = { content: commit.content, bundle };
+    const project = await dbCol.projects.findById(repo.id);
+    const published =
+        project?.stages.find((stage) => stage.id === commit.stageId)?.publishedCommitId ?? null;
+    let comparison;
+    if (published) {
+        const current = await dbCol.commits.findById(published);
+        if (!current || current.projectId !== repo.id || current.stageId !== commit.stageId)
+            throw new WorkspaceError('Published revision changed. Refresh the stage.', 409);
+        const pin = await collections.workspace.releases.findOne({
+            _id: published,
+            project: repo.id,
+            stage: commit.stageId
+        });
+        const prior = pin ? await readBundle(repo, pin.artifact) : undefined;
+        comparison = {
+            artifact: pin?.artifact ?? null,
+            source: pin?.source ?? null,
+            changes: compareRevision({ content: current.content, bundle: prior }, candidate)
+        };
+    }
     return {
+        published,
+        comparison,
         version: base.version,
         commit: id,
         contentRevision: commit.contentRevision ?? 0,
@@ -66,8 +92,8 @@ export async function review(repo: Repository, base: Head, id: string) {
         pinned: !!release,
         mutable: !!commit.isMutableHead,
         source: release?.source ?? base.commit,
-        artifact: release?.artifact ?? ('hash' in build ? build.hash : ''),
-        programs: build.programs.map(({ kind, name, parameters }) => ({ kind, name, parameters })),
+        artifact,
+        programs: describePrograms(candidate),
         schedules: build.schedules
     };
 }

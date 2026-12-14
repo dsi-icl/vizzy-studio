@@ -948,7 +948,14 @@ export async function getProjectCommits(projectId: string, stageId: string) {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
     getProjectStage(project, stageId);
-    return dbCol.commits.findByProjectStage(projectId, stageId, { sort: { createdAt: -1 } });
+    const [commits, releases] = await Promise.all([
+        dbCol.commits.findByProjectStage(projectId, stageId, { sort: { createdAt: -1 } }),
+        collections.workspace.releases
+            .find({ project: projectId, stage: stageId }, { projection: { _id: 1, artifact: 1 } })
+            .toArray()
+    ]);
+    const builds = new Map(releases.map((r) => [r._id, r.artifact.slice(0, 12)]));
+    return commits.map((commit) => ({ ...commit, pinnedBuild: builds.get(commit.id) }));
 }
 
 /**

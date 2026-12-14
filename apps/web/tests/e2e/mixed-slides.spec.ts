@@ -106,7 +106,7 @@ test('review keeps a background alive, previews on a test wall and restores its 
             await page
                 .getByRole('row')
                 .filter({ hasText: marker })
-                .getByRole('button', { name: 'Review and publish' })
+                .getByRole('button', { name: /Review and publish|Compare and restore/ })
                 .click();
             await expect(page.getByRole('dialog')).toBeVisible({ timeout: 2000 });
         }).toPass({ timeout: 10000 });
