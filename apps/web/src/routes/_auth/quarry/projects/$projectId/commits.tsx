@@ -32,8 +32,10 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { Suspense, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
+import { ReleaseReview } from '~/components/ReleaseReview';
 import { WallPresetPicker } from '~/components/WallPresetPicker';
 import { canPublishProject } from '~/lib/authz';
+import { requiresPrograms } from '~/lib/releaseChecks';
 import {
     $archiveStage,
     $createStage,
@@ -337,6 +339,7 @@ function StageDetail({
     const navigate = useNavigate();
     const [name, setName] = useState(stage.name);
     const [layout, setLayout] = useState<StageLayout | null>(stage.layout);
+    const [review, setReview] = useState<string>();
     const [openingEditor, setOpeningEditor] = useState(false);
     const takenLayoutKeys = useMemo(
         () =>
@@ -536,7 +539,22 @@ function StageDetail({
                                             isPublished={isPublished}
                                         />
                                     </TableCell>
-                                    <TableCell className="font-medium">{commit.message}</TableCell>
+                                    <TableCell className="font-medium">
+                                        {commit.message}
+                                        {commit.workspaceBranch && (
+                                            <a
+                                                className="block text-xs underline"
+                                                href={
+                                                    '/quarry/projects/' +
+                                                    projectId +
+                                                    '/code?branch=' +
+                                                    commit.workspaceBranch
+                                                }
+                                            >
+                                                Code · stage-{commit.workspaceBranch.slice(0, 8)}
+                                            </a>
+                                        )}
+                                    </TableCell>
                                     <TableCell className="text-muted-foreground">
                                         {commit.authorEmail ?? '-'}
                                     </TableCell>
@@ -582,6 +600,17 @@ function StageDetail({
                                                 </Button>
                                             )}
                                         {canPublish &&
+                                            !isPublished &&
+                                            !requiresPrograms(commit.content) && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    onClick={() => setReview(commit.id)}
+                                                >
+                                                    Review code
+                                                </Button>
+                                            )}
+                                        {canPublish &&
                                             (isPublished ? (
                                                 <Button
                                                     variant="outline"
@@ -595,13 +624,17 @@ function StageDetail({
                                                     variant="outline"
                                                     size="xs"
                                                     onClick={() =>
-                                                        publishMutation.mutate(commit.id)
+                                                        requiresPrograms(commit.content)
+                                                            ? setReview(commit.id)
+                                                            : publishMutation.mutate(commit.id)
                                                     }
                                                 >
                                                     <GlobeIcon />{' '}
-                                                    {commit.isMutableHead
-                                                        ? 'Save and publish'
-                                                        : 'Publish'}
+                                                    {requiresPrograms(commit.content)
+                                                        ? 'Review and publish'
+                                                        : commit.isMutableHead
+                                                          ? 'Save and publish'
+                                                          : 'Publish'}
                                                 </Button>
                                             ))}
                                     </TableCell>
@@ -610,6 +643,18 @@ function StageDetail({
                         })}
                     </TableBody>
                 </Table>
+                {review && (
+                    <ReleaseReview
+                        project={projectId}
+                        stage={stage}
+                        branch={commits.find((c) => c.id === review)?.workspaceBranch}
+                        commit={review}
+                        onClose={() => {
+                            setReview(undefined);
+                            invalidate();
+                        }}
+                    />
+                )}
             </div>
         </div>
     );

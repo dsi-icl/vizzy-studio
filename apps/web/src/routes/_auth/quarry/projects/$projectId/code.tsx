@@ -150,10 +150,15 @@ function Editor({
 }
 
 function Code() {
-    const { projectId: id } = Route.useParams();
-    const { data: project } = useSuspenseQuery(projectQueryOptions(id));
+    const { projectId } = Route.useParams();
+    const branch =
+        typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('branch')
+            : null;
+    const id = branch && /^[a-f0-9]{32}$/.test(branch) ? projectId + ':' + branch : projectId;
+    const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const [stage, setStage] = useState(project.defaultStageId);
-    const { data: commits } = useSuspenseQuery(commitsQueryOptions(id, stage));
+    const { data: commits } = useSuspenseQuery(commitsQueryOptions(projectId, stage));
     const [stageCommit, setStageCommit] = useState('');
     const [tree, setTree] = useState<Tree>();
     const [path, setPath] = useState('');
@@ -331,7 +336,7 @@ function Code() {
             )}
             <div className="grid overflow-hidden rounded-lg border md:grid-cols-[15rem_minmax(0,1fr)]">
                 <aside className="space-y-2 overflow-auto border-r bg-muted/30 p-3">
-                    <strong>Workspace</strong>
+                    <strong>Workspace {branch ? '· stage-' + branch.slice(0, 8) : '· main'}</strong>
                     {tree?.files.map((f) => {
                         const entry = tree.entries.find((e) => e.path === f.path);
                         return (
@@ -501,6 +506,7 @@ function Code() {
                             {commits
                                 .filter(
                                     (c) =>
+                                        c.workspaceBranch === (branch ?? undefined) &&
                                         !c.isMutableHead &&
                                         !c.isAutoSave &&
                                         !project.stages.some((s) => s.publishedCommitId === c.id)

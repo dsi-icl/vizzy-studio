@@ -211,6 +211,7 @@ export const allGalleries: Set<PeerEntry> = _hmr.allGalleries;
 export const allEditors: Set<PeerEntry> = _hmr.allEditors;
 
 // wallId > ScopeId: which content a wall displays
+export const previewWalls = new Set<string>();
 export const wallNavigation = new Map<
     string,
     { launchId: string; sequence: number; effectiveAt: number }

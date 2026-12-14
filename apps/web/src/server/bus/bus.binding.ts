@@ -24,7 +24,7 @@ import {
     wallBindingSources,
     wallsByWallId
 } from '~/lib/busState';
-import { wallNavigation } from '~/lib/busState.state';
+import { previewWalls, wallNavigation } from '~/lib/busState.state';
 import {
     controllersByWallId,
     wallRevisions,
@@ -386,6 +386,7 @@ async function performLiveBindNow(
             }))
         )
             return { ok: false, error: 'stale_binding' };
+        previewWalls.delete(wallId);
         wallNavigation.set(wallId, { launchId, sequence: revision + 1, effectiveAt: bindingTime });
         applyBinding(wallId, revision + 1, scopeId, source);
         getCluster()?.relay({ kind: 'binding', wallId });
@@ -450,6 +451,7 @@ function applyBinding(
 }
 
 function applyUnbound(wallId: string, revision: number) {
+    previewWalls.delete(wallId);
     wallNavigation.delete(wallId);
     installRevision(wallId, revision);
     cancelWallUnbindGrace(wallId);
@@ -560,6 +562,8 @@ export function refreshBinding(wallId: string, minRevision?: number) {
             stage.id
         );
         if (!state.layers.size) await seedScopeFromDb(id);
+        if (wall.programPreview) previewWalls.add(wallId);
+        else previewWalls.delete(wallId);
         wallNavigation.set(wallId, {
             launchId: wall.launchId ?? commitId,
             sequence: revision,
@@ -570,6 +574,7 @@ export function refreshBinding(wallId: string, minRevision?: number) {
 }
 
 export function releaseIfVacant(wallId: string, revision: number, reason: 'wall' | 'editor') {
+    if (previewWalls.has(wallId)) return;
     const cluster = getCluster();
     const remote = cluster?.remotePresence();
     if (cluster && !remote) return;

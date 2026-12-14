@@ -14,6 +14,7 @@ export interface LayerClipboard {
 export interface EditorState {
     // ── State ──
     projectId: string | null;
+    workspaceBranch?: string;
     projectName: string | null;
     stageId: string | null;
     stageName: string | null;

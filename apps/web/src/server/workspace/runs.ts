@@ -11,6 +11,7 @@ export type Release = {
     _id: string;
     project: string;
     source: string;
+    pack?: string;
     configVersion?: number;
     artifact: string;
     stage: string;

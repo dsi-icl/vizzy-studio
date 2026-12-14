@@ -69,7 +69,14 @@ export function validateTree(files: FileEntry[]) {
     }
 }
 const majority = { writeConcern: { w: 'majority' as const } };
-export function repository(db: WorkspaceDB, storage: ObjectStore | null, id: string) {
+export function repository(
+    db: WorkspaceDB,
+    storage: ObjectStore | null,
+    id: string,
+    branch?: string
+) {
+    if (branch && !/^[a-f0-9]{32}$/.test(branch)) throw new WorkspaceError('Invalid source branch');
+    const headId = branch ? id + ':' + branch : id;
     if (!/^[a-f0-9]{24}$/.test(id)) throw new WorkspaceError('Invalid project');
     async function put(data: Uint8Array) {
         const hash = digest(data);
@@ -100,10 +107,13 @@ export function repository(db: WorkspaceDB, storage: ObjectStore | null, id: str
         return { path, hash: await put(data), size: data.length };
     }
     async function head() {
-        const found = await db.heads.findOne({ _id: id }, { readConcern: { level: 'majority' } });
+        const found = await db.heads.findOne(
+            { _id: headId },
+            { readConcern: { level: 'majority' } }
+        );
         return (
             found ??
-            ({ _id: id, version: 0, files: [], dirty: false, pack: '', commit: '' } as Head)
+            ({ _id: headId, version: 0, files: [], dirty: false, pack: '', commit: '' } as Head)
         );
     }
     async function save(
@@ -113,7 +123,7 @@ export function repository(db: WorkspaceDB, storage: ObjectStore | null, id: str
         const next = { ...base, ...patch, version: base.version + 1 };
         validateTree(next.files);
         try {
-            const result = await db.heads.replaceOne({ _id: id, version: base.version }, next, {
+            const result = await db.heads.replaceOne({ _id: headId, version: base.version }, next, {
                 upsert: base.version === 0,
                 ...majority
             });
@@ -134,6 +144,6 @@ export function repository(db: WorkspaceDB, storage: ObjectStore | null, id: str
             );
         return tree;
     }
-    return { id, head, save, put, read, entry, source };
+    return { id, branch, head, save, put, read, entry, source };
 }
 export type Repository = ReturnType<typeof repository>;

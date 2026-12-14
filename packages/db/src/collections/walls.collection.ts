@@ -65,6 +65,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             slideId: string;
             launchId?: string;
             bindingTime?: number;
+            programPreview?: WallDocument['programPreview'];
             source: NonNullable<WallDocument['boundSource']>;
         } | null
     ): Promise<boolean> {
@@ -81,12 +82,14 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         const result = await bindings.updateOne(
             {
                 wallId,
+                ...(next?.programPreview ? { allowLivePreview: true } : {}),
                 ...(expected === 0
                     ? { $or: [{ bindingRevision: { $exists: false } }, { bindingRevision: 0 }] }
                     : { bindingRevision: expected })
             },
             {
                 $set: {
+                    programPreview: next?.programPreview ?? null,
                     launchId: next?.launchId ?? null,
                     bindingTime: next?.bindingTime ?? Date.now(),
                     boundProjectId: next?.projectId ?? null,

@@ -39,6 +39,8 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                 : null;
         // Canvas bytes are private to mutable-head persistence. Never expose to clients or forks.
         Reflect.deleteProperty(base, 'canvasCheckpoints');
+        if (!base.workspaceBranch) Reflect.deleteProperty(base, 'workspaceBranch');
+        Reflect.deleteProperty(base, 'releaseArtifact');
         Reflect.deleteProperty(base, 'canvasIndex');
         return {
             ...base,
@@ -106,6 +108,22 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         };
     }
 
+    // A saved revision can be sealed as canvas-only OR paired with one immutable artifact.
+    async sealRelease(id: string, artifact: string | null) {
+        const key = artifact ?? 'canvas';
+        const result = await this.raw.updateOne(
+            {
+                _id: new OID(id),
+                isMutableHead: { $ne: true },
+                isAutoSave: { $ne: true },
+                $or: [{ releaseArtifact: { $exists: false } }, { releaseArtifact: key }]
+            },
+            { $set: { releaseArtifact: key } },
+            { writeConcern: { w: 'majority' } }
+        );
+        if (!result.matchedCount)
+            throw Error('Revision already sealed for a different release. Save a new revision.');
+    }
     async canvasRevisions(ids: string[]) {
         const rows = await this.raw
             .find(

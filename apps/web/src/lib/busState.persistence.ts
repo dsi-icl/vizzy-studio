@@ -423,6 +423,7 @@ async function writeScope(
             {
                 projectId: scope.projectId,
                 stageId: currentHead.stageId,
+                workspaceBranch: currentHead.workspaceBranch,
                 parentId: currentHead.parentId ?? null,
                 authorEmail:
                     typeof authorEmail === 'string' && authorEmail.trim().length > 0

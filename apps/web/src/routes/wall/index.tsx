@@ -32,6 +32,7 @@ type HydrateScopeContext = {
     slideId?: string;
 };
 type HydrateStagePayload = {
+    programPreview?: boolean;
     program?: import('~/lib/types').SlideProgram;
     navigation?: import('~/lib/slideNavigation').Navigation;
     layers: LayerWithWallComponentState[];
@@ -51,6 +52,7 @@ export const Route = createFileRoute('/wall/')({
 function WallApp() {
     const [layers, setLayers] = useState<LayerWithWallComponentState[]>([]);
     const [placement, setPlacement] = useState<Placement>();
+    const [previewing, setPreviewing] = useState(false);
     const [workspaceCommit, setWorkspaceCommit] = useState<string>();
     const [projectId, setProjectId] = useState<string>();
     const [customRenderUrl, setCustomRenderUrl] = useState<string | undefined>();
@@ -190,6 +192,7 @@ function WallApp() {
         setLayers(next.layers);
         setProjectId(next.projectId);
         setPlacement((last) => navigateSlide(last, next));
+        setPreviewing(!!next.programPreview);
         setWorkspaceCommit(next.commitId);
         setBoundProjectId(next.projectId ?? null);
         setCustomRenderUrl(next.customRenderUrl);
@@ -335,6 +338,7 @@ function WallApp() {
                 }
                 stageHydrateRef.current?.({
                     layers: data.layers,
+                    programPreview: data.programPreview,
                     program: data.program,
                     navigation: data.navigation,
                     customRenderUrl: data.customRender?.url,
@@ -936,6 +940,11 @@ function WallApp() {
                     transformOrigin: 'top left'
                 }}
             >
+                {previewing && (
+                    <div className="absolute top-4 right-4 z-[1000000] rounded bg-amber-300 px-4 py-2 text-xl font-bold text-black">
+                        Studio preview
+                    </div>
+                )}
                 {/* Visual Debugger: Shows the Screen ID in the corner */}
                 {showVisualDebugger ? (
                     <div

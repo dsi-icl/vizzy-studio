@@ -31,6 +31,11 @@ export function startWorkspaceRuntime() {
         const active = new Set<string>();
         const samples = new Map<string, BitcoinSnapshot | undefined>();
         try {
+            await (
+                await import('./wallPreview')
+            )
+                .expirePreviews()
+                .catch(() => console.warn('[Workspace] Wall preview cleanup delayed'));
             const candidates = await db.releases
                 .find({ $or: [{ backend: true }, { 'tasks.0': { $exists: true } }] })
                 .toArray();

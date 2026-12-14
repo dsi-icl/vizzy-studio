@@ -1,5 +1,5 @@
-import '@tanstack/react-start/server-only';
 import { getConfigValue } from '@repo/db/config';
+import '@tanstack/react-start/server-only';
 import type {
     AuthContext,
     AuditResourceType,
@@ -15,6 +15,7 @@ import {
     type ProjectVisibility
 } from '@repo/db/schema';
 
+import { requiresPrograms } from '~/lib/releaseChecks';
 import type { AuditExecutionContextInput } from '~/server/audit';
 
 const INITIAL_STAGE_NAME = 'DO';
@@ -638,7 +639,8 @@ export async function publishCommit(
     stageId: string,
     commitId: string | null,
     userEmail: string,
-    auditContext?: ProjectAuditContext
+    auditContext?: ProjectAuditContext,
+    expectedPublished?: string | null
 ) {
     const existing = await dbCol.projects.findById(projectId);
     if (!existing) throw new Error('Project not found');
@@ -652,6 +654,8 @@ export async function publishCommit(
             throw new Error('Commit does not belong to this stage');
         }
         if (commit.isMutableHead) {
+            if (requiresPrograms(commit.content))
+                throw Error('Review and pin the program before publishing.');
             const { flushPeers, flushLocal } = await import('./yjs/canvasSave');
             const id = commit.id;
             if (!(await flushPeers(id)) || !(await flushLocal(id)))
@@ -664,9 +668,12 @@ export async function publishCommit(
                     head.stageId !== stageId
                 )
                     throw Error('Working copy changed. Retry publishing.');
+                if (requiresPrograms(head.content))
+                    throw Error('Slide programs changed. Review the release.');
                 return dbCol.commits.saveHeadSnapshot(id, head.contentRevision ?? 0, {
                     projectId,
                     stageId,
+                    workspaceBranch: head.workspaceBranch,
                     parentId: head.parentId ?? null,
                     authorEmail: userEmail,
                     message: 'Published snapshot',
@@ -680,7 +687,29 @@ export async function publishCommit(
 
     const isPublishing = commitId !== null;
 
-    await dbCol.projects.setStagePublishedCommit(projectId, stageId, commitId);
+    if (commitId) {
+        const saved = await dbCol.commits.findById(commitId);
+        if (!saved || saved.isMutableHead || saved.isAutoSave)
+            throw Error('Select an immutable snapshot');
+        const release = await collections.workspace.releases.findOne({
+            _id: commitId,
+            project: projectId,
+            stage: stageId
+        });
+        if (!release && requiresPrograms(saved.content))
+            throw Error('Review the release and pin all slide programs before publishing.');
+        if (release)
+            await (
+                await import('./workspace/review')
+            ).validatePinned(projectId, saved.content, release);
+        await dbCol.commits.sealRelease(commitId, release?.artifact ?? null);
+    }
+    await dbCol.projects.setStagePublishedCommit(
+        projectId,
+        stageId,
+        commitId,
+        expectedPublished === undefined ? (stage.publishedCommitId ?? null) : expectedPublished
+    );
 
     await logAuditSuccess({
         action: commitId ? 'STAGE_PUBLISHED' : 'STAGE_UNPUBLISHED',
@@ -809,7 +838,8 @@ export async function createBranchHead(
     projectId: string,
     sourceCommitId: string,
     userEmail: string,
-    auditContext?: ProjectAuditContext
+    auditContext?: ProjectAuditContext,
+    restoreSource = true
 ): Promise<string> {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
@@ -818,7 +848,17 @@ export async function createBranchHead(
     if (!source) throw new Error('Source commit not found');
     if (source.projectId !== projectId) throw new Error('Commit does not belong to project');
 
+    const workspaceBranch = crypto.randomUUID().replaceAll('-', '');
+    const { branchWorkspace } = await import('./workspace/branch');
+    await branchWorkspace(
+        projectId,
+        sourceCommitId,
+        source.workspaceBranch,
+        workspaceBranch,
+        restoreSource
+    );
     const branchHead = await dbCol.commits.insert({
+        workspaceBranch,
         projectId,
         stageId: source.stageId,
         parentId: sourceCommitId,

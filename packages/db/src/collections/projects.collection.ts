@@ -140,10 +140,26 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
     async setStagePublishedCommit(
         projectId: string,
         stageId: string,
-        commitId: string | null
+        commitId: string | null,
+        expected?: string | null
     ): Promise<void> {
-        await this.raw.updateOne(
-            { _id: new OID(projectId), 'stages.id': stageId },
+        const result = await this.raw.updateOne(
+            {
+                _id: new OID(projectId),
+                stages: {
+                    $elemMatch: {
+                        id: stageId,
+                        archivedAt: null,
+                        ...(expected !== undefined
+                            ? {
+                                  publishedCommitId: expected
+                                      ? { $in: [new OID(expected), expected] }
+                                      : null
+                              }
+                            : {})
+                    }
+                }
+            },
             {
                 $set: {
                     'stages.$[stage].publishedCommitId': commitId ? new OID(commitId) : null,
@@ -151,8 +167,10 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
                     _version: this.currentVersion
                 }
             },
-            { arrayFilters: [{ 'stage.id': stageId }] }
+            { writeConcern: { w: 'majority' }, arrayFilters: [{ 'stage.id': stageId }] }
         );
+        if (!result.matchedCount)
+            throw Error('The published revision changed. Reload before publishing.');
     }
 
     async replaceStages(
