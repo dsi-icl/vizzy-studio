@@ -51,11 +51,21 @@ export function checkPath(path: string) {
         throw new WorkspaceError('Use a relative source path without reserved filenames');
     return path;
 }
+export const assetLimit = 8_000_000;
+export const editorLimit = 256_000;
+function fileLimit(path: string) {
+    return path.startsWith('assets/')
+        ? assetLimit
+        : /^vendor\/[-a-zA-Z0-9_]+\.js$/.test(path)
+          ? 1_500_000
+          : editorLimit;
+}
 export function validateTree(files: FileEntry[]) {
     if (
         files.length > 200 ||
-        files.reduce((n, f) => n + f.size, 0) > 2_000_000 ||
-        files.some((f) => f.size > 256000) ||
+        files.reduce((n, f) => n + (f.path.startsWith('assets/') ? 0 : f.size), 0) > 2_000_000 ||
+        files.reduce((n, f) => n + f.size, 0) > 9_000_000 ||
+        files.some((f) => f.size > fileLimit(f.path)) ||
         JSON.stringify(files).length > 6000000
     )
         throw new WorkspaceError('Source workspace exceeds its limit', 413);
@@ -104,8 +114,8 @@ export function repository(
     async function entry(path: string, text: string): Promise<FileEntry> {
         checkPath(path);
         const data = Buffer.from(text);
-        if (data.length > 256000 || text.includes('\0') || data.toString() !== text)
-            throw new WorkspaceError('Use UTF-8 source files up to 256 kB');
+        if (data.length > fileLimit(path) || text.includes('\0') || data.toString() !== text)
+            throw new WorkspaceError('Use UTF-8 and respect the workspace file size limit');
         return { path, hash: await put(data), size: data.length };
     }
     async function head() {

@@ -35,10 +35,7 @@ test('review keeps a background alive, previews on a test wall and restores its 
         wall = manifest.fixtures.wallId;
     const screen = await browser.newContext({ baseURL: manifest.baseUrl });
     // A fixed, prebuilt browser fixture exercises pinned playback even on hosts without a Linux compiler.
-    const sdk = readFileSync('packages/sdk/index.js', 'utf8').replaceAll(
-        'export function',
-        'function'
-    );
+    const sdk = readFileSync('packages/sdk/index.js', 'utf8').replaceAll(/^export /gm, '');
     const code =
         sdk +
         "\nlet calls=0;onSlideChange(({current})=>{document.body.textContent=current.cue+' '+(++calls)})";

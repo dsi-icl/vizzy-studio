@@ -564,7 +564,10 @@ function Code() {
                         return (
                             <button
                                 type="button"
-                                disabled={blocked}
+                                disabled={blocked || f.size > 256_000}
+                                title={
+                                    f.size > 256_000 ? 'Update large files through Git' : undefined
+                                }
                                 key={f.path}
                                 className="block w-full rounded p-2 text-left break-all hover:bg-muted aria-pressed:bg-accent"
                                 aria-pressed={path === f.path}
@@ -576,6 +579,11 @@ function Code() {
                                     </span>
                                 )}
                                 <code className="text-xs text-muted-foreground">{f.path}</code>
+                                {f.size > 256_000 && (
+                                    <small className="block">
+                                        Git only · {Math.ceil(f.size / 1000)} kB
+                                    </small>
+                                )}
                             </button>
                         );
                     })}

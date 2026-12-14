@@ -70,3 +70,6 @@ export interface BackendEvent {
 
 /** Read a UTF-8 file from the assets/ directory pinned to the current release. */
 export function asset(path: string): Promise<string>;
+
+/** Iterate immutable UTF-8 bytes in parts of up to 256000 bytes. */
+export function assetChunks(path: string): AsyncGenerator<Uint8Array>;
