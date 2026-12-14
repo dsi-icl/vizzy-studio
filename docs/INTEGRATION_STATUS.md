@@ -8,7 +8,7 @@ See the [application boundary and Git workflow audit](WORKSPACE_BOUNDARY_AUDIT.m
 
 Vizzy owns the workspace, Studio, SDK, build and release lifecycle, execution, coordination and platform operations. [DO Starter](https://github.com/dsi-icl/do-starter-playground) and [DO Bitcoin](https://github.com/dsi-icl/do-bitcoin-playground) are independent applications. A port can demonstrate the SDK as a separate example project. Neither application is a Vizzy deliverable, a merge target or an acceptance dependency. Their visualisations, domain data and feature backlogs stay with those applications.
 
-The branch currently includes a Bitcoin example and application-specific wiring in Studio, the workspace API, the feed broker, scheduler and SDK. The example installer writes project files on request. The live permission is separate. This work does **not** establish a general feed API. Track the boundary explicitly when reviewing those changes. A generic contract for approved, leased inputs belongs to Vizzy. Provider-specific parsing, chart logic and controls belong to the example. Preserve host enforcement of network policy when separating those responsibilities.
+The operator catalogue and per-project approvals supply named JSON snapshots. Applications own parsing, deduplication, chart logic and controls. The Studio installer and provider-specific SDK types have been removed.
 
 ## How the work fits together
 
@@ -24,12 +24,12 @@ The branch currently includes a Bitcoin example and application-specific wiring 
 | Workspace  | Implicit project repository, immutable revisions, MongoDB coordination, SeaweedFS objects             | Verify backup and restore of both stores, define retention and reclamation                |
 | Discovery  | Conventions for elements, slides, controllers, applications, functions and tasks. Settings in MongoDB | Confirm ordering, renaming and mixed slides with an author                                |
 | HTTP       | File operations, history and optimistic concurrency                                                   | Replay conflicts against independent gateways                                             |
-| Git        | Authenticated clone, pull, push and revocation                                                        | Exercise independent clients and realistic history within pack limits                     |
+| Git        | Project Git remote, named branches, explicit presentation links and revocation                        | Measure larger real histories and many refs within pack limits                            |
 | Studio     | Code explorer and collaborative editor, staff library, OCR and search                                 | Staff acceptance on real projects, storage migration and recovery drills                  |
-| SDK        | Shared runtime, typed package, standalone preview and Bitcoin example                                 | Verify the publishing scope, publish an approved version and run an external author pilot |
+| SDK        | Shared runtime, installed SDK tarball and standalone preview                                          | Verify the publishing scope, publish an approved version and run an external author pilot |
 | Execution  | Rootless guests, functions, leased backend ticks, checkpointed scheduled work, read-only feed         | Test host loss, capacity and task recovery during a database election                     |
 
-Use the [workspace guide](WORKSPACE_STAGING.md) for supported paths and limits. A long task works in bounded steps. Guest memory is disposable. The checkpoint, command queue and current lease are the durable state. External inputs may have gaps or duplicates. The Bitcoin example is a sample of recent transactions.
+Use the [workspace guide](WORKSPACE_STAGING.md) for supported paths and limits. A long task works in bounded steps. Guest memory is disposable. The checkpoint, command queue and current lease are the durable state. External inputs may have gaps or duplicates.
 
 ## Acceptance possible without physical walls
 
