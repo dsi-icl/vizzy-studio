@@ -109,6 +109,16 @@ export function bindStorage(run, wall) {
     };
 }
 
-export function asset(path) {
-    return call('#asset', path);
+export async function* assetChunks(path) {
+    for (let index = 0; ; index++) {
+        const part = await call('#assetPart', { path, index });
+        yield Uint8Array.from(atob(part.data), (c) => c.charCodeAt(0));
+        if (!part.more) return;
+    }
+}
+export async function asset(path) {
+    const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+    let text = '';
+    for await (const chunk of assetChunks(path)) text += decoder.decode(chunk, { stream: true });
+    return text + decoder.decode();
 }

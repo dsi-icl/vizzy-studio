@@ -291,9 +291,12 @@
                                         { entry: 'controller/Project', input: data.input }
                                     ]);
                                 result = { queued: true };
-                            } else if (data.name === '#asset') {
+                            } else if (data.name === '#assetPart') {
                                 const response = await fetch(
-                                    '/asset?path=' + encodeURIComponent(data.input)
+                                    '/asset?path=' +
+                                        encodeURIComponent(data.input.path) +
+                                        '&part=' +
+                                        encodeURIComponent(data.input.index)
                                 );
                                 if (!response.ok) throw Error('Unknown preview asset');
                                 result = await response.json();

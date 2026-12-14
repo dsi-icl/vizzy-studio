@@ -38,6 +38,7 @@ try {
         resolve(example, 'assets/fragment.glsl'),
         'precision mediump float; void main(){gl_FragColor=vec4(1.,0.,0.,1.);}'
     );
+    await writeFile(resolve(example, 'assets/large.txt'), 'x'.repeat(255999) + '🌐end');
     for (const simulate of [false, true]) {
         const child = Bun.spawn(
             [
@@ -81,6 +82,7 @@ try {
                     `import {asset} from '@vizzy/sdk';
 import {vec2} from '../vendor/geometry.js';
 export default async ()=>{
+if(!(await asset('assets/large.txt')).endsWith('🌐end'))throw Error('Chunk boundary');
 const canvas=document.createElement('canvas');
 const gl=canvas.getContext('webgl');
 const fragment=gl.createShader(gl.FRAGMENT_SHADER);

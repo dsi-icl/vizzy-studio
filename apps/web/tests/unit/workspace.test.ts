@@ -152,3 +152,17 @@ test('SDK simulation serializes commands and drops failed writes', async () => {
     expect(await sim.call('Report')).toBe(2);
     await assert.rejects(sim.call('toString'), /Unknown function/);
 });
+
+test('workspace applies independent editing, vendor, data and aggregate byte budgets', () => {
+    const entry = (path: string, size: number) => ({ path, size, hash: '' });
+    const vendor = entry('vendor/deck.js', 1_500_000);
+    const data = entry('assets/coast.json', 8_000_000);
+    const source = entry('shared/view.ts', 256_000);
+    validateTree([data, source]);
+    validateTree([vendor, source, entry('assets/places.json', 7_244_000)]);
+    for (const f of [source, data, vendor])
+        expect(() => validateTree([{ ...f, size: f.size + 1 }])).toThrow();
+    expect(() => validateTree([vendor, data])).toThrow();
+    expect(() => validateTree([vendor, source, entry('shared/other.ts', 250_000)])).toThrow();
+    expect(() => validateTree([entry('vendor/nested/foo.js', 256_001)])).toThrow();
+});

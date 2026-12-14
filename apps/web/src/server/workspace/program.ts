@@ -150,6 +150,26 @@ export async function program(
         };
     if (!screen) throw forbidden();
     const { name, input } = JSON.parse((await limitedBody(request, 65536)).toString());
+    if (name === '#assetPart') {
+        const path = input?.path,
+            index = input?.index;
+        if (
+            typeof path !== 'string' ||
+            !path.startsWith('assets/') ||
+            !Number.isSafeInteger(index) ||
+            index < 0
+        )
+            throw new WorkspaceError('Invalid asset request');
+        const chunks =
+            bundle.assetParts?.[path] ?? (bundle.assets?.[path] ? [bundle.assets[path]] : []);
+        if (!chunks[index]) throw new WorkspaceError('Unknown release asset part', 404);
+        return {
+            result: {
+                data: (await repo.read(chunks[index])).toString('base64'),
+                more: index + 1 < chunks.length
+            }
+        };
+    }
     if (name === '#asset') {
         if (
             typeof input !== 'string' ||

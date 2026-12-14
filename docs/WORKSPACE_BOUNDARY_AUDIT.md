@@ -43,7 +43,7 @@ The checkout sent to Vizzy needs a compatible **tree and history**. The [Starter
 
 - Prefer a dedicated source-only port branch in each application repository, with the same commit IDs on both remotes. A branch sharing the full application ancestry may still exceed pack limits. An independent root avoids pulling unrelated history into Vizzy.
 - A port subdirectory plus a generated subtree export is an alternative. Exported commit IDs differ from application commits. Record both and define how Studio edits return upstream before allowing two-way authoring.
-- The importer currently accepts regular mode 100644 UTF-8 files, up to 200 files, 256 kB per file, 2 MB total and constrained paths. Requests and persisted packs are bounded at 10 MB. Check the actual export and packed history before onboarding. Neither full repository was imported or measured.
+- The importer currently accepts regular mode 100644 UTF-8 files, with constrained paths. Up to 200 regular UTF-8 files are allowed. Ordinary source files and edits in Studio are capped at 256,000 bytes per file. Git accepts up to 1,500,000 bytes for a vendor/<name>.js bundle and 8,000,000 bytes per file under assets/. All non-asset files together must fit in 2,000,000 bytes. The entire tree must fit in 9,000,000 bytes. Requests and persisted packs are bounded at 10 MB. Check the actual export and packed history before onboarding. Neither full repository was imported or measured.
 - Today a single port can be mapped explicitly to an empty Vizzy main. Once Studio has commits, fetch and reconcile history first. Never overwrite a dirty draft or force unrelated histories together. A push updates source only. Stage review, publication and wall launch remain distinct.
 
 ## Separation inventory

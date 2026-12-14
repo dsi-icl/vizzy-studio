@@ -21,8 +21,8 @@ if (
     Object.values(build.metafile!.outputs).some((o) => o.imports.length)
 )
     throw Error('Expected one self-contained browser module');
-if (output.size > 256000)
-    throw Error('Select fewer exports. A single file must be at most 256000 bytes.');
+if (output.size > 1500000)
+    throw Error('Select fewer exports. A single file must be at most 1500000 bytes.');
 const dir = join(resolve(workspace), 'vendor');
 await mkdir(dir, { recursive: true });
 const file = join(dir, name + '.js');

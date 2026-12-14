@@ -3,7 +3,7 @@ import { manifest, type Settings } from '~/lib/workspace';
 import sdk from '../../../../../packages/sdk/index.js?raw';
 import { compileGuest } from './isolate';
 import { parameters } from './parameters';
-import { digest, WorkspaceError, type Head, type Repository } from './store';
+import { editorLimit, digest, WorkspaceError, type Head, type Repository } from './store';
 
 // This fixed compiler runs in the same private namespaces as backend calls.
 const compiler = String.raw`
@@ -147,7 +147,24 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
 }
 // Older immutable releases predate the optional asset index.
 type Compiled = Awaited<ReturnType<typeof compile>>;
-export type Bundle = Omit<Compiled, 'assets'> & Partial<Pick<Compiled, 'assets'>>;
+export type Bundle = Omit<Compiled, 'assets'> &
+    Partial<Pick<Compiled, 'assets'>> & { assetParts?: Record<string, string[]> };
+export async function indexLargeAssets(
+    repo: Pick<Repository, 'read' | 'put'>,
+    entries: Head['files']
+) {
+    const parts: Record<string, string[]> = Object.create(null);
+    for (const f of entries
+        .filter((f) => f.path.startsWith('assets/') && f.size > editorLimit)
+        .sort((a, b) => (a.path < b.path ? -1 : 1))) {
+        const bytes = await repo.read(f.hash);
+        const hashes: string[] = [];
+        for (let start = 0; start < bytes.length; start += editorLimit)
+            hashes.push(await repo.put(bytes.subarray(start, start + editorLimit)));
+        parts[f.path] = hashes;
+    }
+    return parts;
+}
 export async function buildRevision(
     repo: Repository,
     base: Head,
@@ -159,7 +176,8 @@ export async function buildRevision(
         throw new WorkspaceError(
             'Unrecognised legacy settings. Review the file, save schedules in Studio and remove the legacy file before building.'
         );
-    const files = await repo.source(base.files);
+    const assetParts = await indexLargeAssets(repo, base.files);
+    const files = await repo.source(base.files.filter((f) => !assetParts[f.path]));
     let bundle;
     try {
         bundle = await compile(files, config.value);
@@ -172,7 +190,12 @@ export async function buildRevision(
     }
     const hash = await repo.put(
         Buffer.from(
-            JSON.stringify({ ...bundle, configVersion: config.version, commit: base.commit })
+            JSON.stringify({
+                ...bundle,
+                ...(Object.keys(assetParts).length ? { assetParts } : {}),
+                configVersion: config.version,
+                commit: base.commit
+            })
         )
     );
     return {

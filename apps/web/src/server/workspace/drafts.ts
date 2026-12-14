@@ -1,6 +1,13 @@
 import * as Y from 'yjs';
 
-import { checkPath, conflict, WorkspaceError, type Repository, type Head } from './store';
+import {
+    editorLimit,
+    checkPath,
+    conflict,
+    WorkspaceError,
+    type Repository,
+    type Head
+} from './store';
 
 export async function editFile(
     repo: Repository,
@@ -30,6 +37,11 @@ export async function editFile(
 export async function document(repo: Repository, head: Head, path: string) {
     const file = head.files.find((f) => f.path === path);
     if (!file) throw new WorkspaceError('File removed', 404);
+    if (file.size > editorLimit)
+        throw new WorkspaceError(
+            'Large assets and vendor modules are read-only in Studio. Update through Git.',
+            413
+        );
     const doc = new Y.Doc();
     if (file.draft) Y.applyUpdate(doc, Buffer.from(file.draft, 'base64'));
     else {

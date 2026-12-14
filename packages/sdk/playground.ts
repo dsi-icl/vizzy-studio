@@ -90,6 +90,23 @@ const server = Bun.serve({
             if (!full || !full.startsWith((await realpath(root)) + sep + 'assets' + sep))
                 return new Response(null, { status: 404 });
             const f = Bun.file(full);
+            const part = new URL(request.url).searchParams.get('part');
+            if (part !== null) {
+                const index = Number(part);
+                const start = index * 256000;
+                if (
+                    !Number.isSafeInteger(index) ||
+                    index < 0 ||
+                    f.size > 8000000 ||
+                    (index > 0 && start >= f.size)
+                )
+                    return new Response(null, { status: 404 });
+                const bytes = await f.slice(start, start + 256000).arrayBuffer();
+                return Response.json(
+                    { data: Buffer.from(bytes).toString('base64'), more: start + 256000 < f.size },
+                    { headers: { 'cache-control': 'no-store' } }
+                );
+            }
             if (f.size > 256000) return new Response(null, { status: 413 });
             return Response.json(await f.text(), { headers: { 'cache-control': 'no-store' } });
         }
