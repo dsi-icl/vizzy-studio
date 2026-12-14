@@ -10,8 +10,8 @@ Start with the [workspace filesystem conventions](./packages/sdk/README.md#works
 
 Local previews and Studio share the [workspace compiler](./packages/sdk/compiler.js) and [SDK runtime](./packages/sdk/index.js).
 
-- **Local development** mounts [the SDK Vite plugin](./packages/sdk/vite.js) at `/__vizzy/` on an existing Vite dev server. The [standalone CLI](./packages/sdk/playground.ts) remains available for checkouts without Vite. Both use the [same preview page](./packages/sdk/playground.html) with one or two controllers.
-- **Studio release review** loads the SDK runtime as raw source in [the workspace compiler](./apps/web/src/server/workspace/build.ts). The isolated Bun build resolves the SDK and project modules. [ReleaseReview](./apps/web/src/components/ReleaseReview.tsx) displays the compiled artifact through [WorkspaceFrame](./apps/web/src/components/WorkspaceFrame.tsx). The local development middleware is excluded from production.
+- **Local development** mounts [the SDK Vite plugin](./packages/sdk/vite.js) at `/`, `/wall` and `/controller` under the Vite base. Use `shell: false` to keep a host homepage and open `/__vizzy/` instead. The [standalone CLI](./packages/sdk/playground.ts) remains available for checkouts without Vite. Both use the [same preview page](./packages/sdk/playground.html) with one or two controllers.
+- **Studio release review** loads the SDK runtime as raw source in [the workspace compiler](./apps/web/src/server/workspace/build.ts). The isolated Bun build resolves the SDK and project modules. [ReleaseReview](./apps/web/src/components/ReleaseReview.tsx) displays the compiled artifact through [WorkspaceFrame](./apps/web/src/components/WorkspaceFrame.tsx). The local development middleware is excluded from production. See [routing, permissions and audit](./docs/WORKSPACE_STAGING.md#routing-permissions-and-audit).
 
 ## Architecture Docs
 
