@@ -13,6 +13,9 @@ export async function diagnostics(
     const recent = await runs
         .aggregate<{
             id: string;
+            controlVersion?: string;
+            status?: string;
+            progress?: number;
             active: boolean;
             error: boolean;
             due: number | null;
@@ -32,6 +35,9 @@ export async function diagnostics(
                     $project: {
                         _id: 0,
                         id: '$_id',
+                        status: 1,
+                        progress: 1,
+                        controlVersion: 1,
                         active: { $gt: ['$until', '$$NOW'] },
                         error: { $ifNull: ['$error', false] },
                         due: { $toLong: '$due' },

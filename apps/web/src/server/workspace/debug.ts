@@ -56,7 +56,7 @@ export async function debugInvocation(repo: Repository, request: unknown) {
               ]
             : entry.kind === 'task'
               ? [
-                    { task: entry.name, run: 'preview', ...event },
+                    { task: entry.name, run: 'preview', operation: 'preview', ...event },
                     sample.state,
                     sample.records.filter((r) => r.scope === 'project')
                 ]

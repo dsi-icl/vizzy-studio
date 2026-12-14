@@ -17,6 +17,7 @@ import { inputSettings } from './inputs';
 import { parameters } from './parameters';
 import { program, pin } from './program';
 import { freeze, review } from './review';
+import { controlTask } from './runs';
 import { openWorkspace, settings, updateSettings } from './settings';
 import { repository, WorkspaceError, conflict, digest, type Head } from './store';
 
@@ -104,6 +105,21 @@ export async function workspaceRequest(
             return json(
                 await diagnostics(collections.workspace.runs, id, collections.workspace.journal)
             );
+        if (path === 'runtime/tasks' && method === 'POST') {
+            if (!canPublishProject(actor) || auth.user?.impersonatedBy)
+                return json({ error: 'Publisher access required' }, 403);
+            const { run, controlVersion, action } = z
+                .object({
+                    run: z.string().regex(/^[a-f0-9]{24}:task:[A-Za-z][A-Za-z0-9_-]*$/),
+                    controlVersion: z.uuid(),
+                    action: z.enum(['cancel', 'restart'])
+                })
+                .strict()
+                .parse(JSON.parse((await limitedBody(request, 1024)).toString()));
+            if (!(await controlTask(collections.workspace.runs, id, run, controlVersion, action)))
+                throw conflict();
+            return json({ ok: true });
+        }
         if (path === 'inputs') {
             const admin = actor.role === 'admin' && !auth.user?.impersonatedBy;
             let change;
@@ -261,6 +277,7 @@ export async function workspaceRequest(
                         .regex(/^[a-f0-9]{24}$/)
                         .optional(),
                     contentRevision: z.number().int().nonnegative().optional(),
+                    requestId: z.uuid().optional(),
                     artifact: z.string().optional(),
                     text: z.string().optional(),
                     message: z.string().optional(),
@@ -284,7 +301,13 @@ export async function workspaceRequest(
                 canPublishProject(actor)
             )
                 return json(
-                    await freeze(repo, body.stageCommit, body.contentRevision, actor.email)
+                    await freeze(
+                        repo,
+                        body.stageCommit,
+                        body.contentRevision,
+                        actor.email,
+                        body.requestId
+                    )
                 );
             if (path === 'builds' && method === 'POST')
                 return json(await buildRevision(repo, base, await settings(repo)));

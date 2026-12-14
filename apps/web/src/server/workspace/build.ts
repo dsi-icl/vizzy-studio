@@ -132,7 +132,12 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
         code: output[i].code,
         map: output[i].map
     }));
-    return { sdk: config.sdk, programs, schedules: config.schedules };
+    return {
+        sdk: config.sdk,
+        programs,
+        schedules: config.schedules,
+        ...(config.boundTasks?.length ? { boundTasks: config.boundTasks } : {})
+    };
 }
 export type Bundle = Awaited<ReturnType<typeof compile>>;
 export async function buildRevision(

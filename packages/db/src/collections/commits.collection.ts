@@ -110,7 +110,11 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
     }
 
     // A saved revision can be sealed as canvas-only OR paired with one immutable artifact.
-    async sealRelease(id: string, artifact: string | null) {
+    async sealRelease(
+        id: string,
+        artifact: string | null,
+        session?: import('mongodb').ClientSession
+    ) {
         const key = artifact ?? 'canvas';
         const result = await this.raw.updateOne(
             {
@@ -120,7 +124,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                 $or: [{ releaseArtifact: { $exists: false } }, { releaseArtifact: key }]
             },
             { $set: { releaseArtifact: key } },
-            { writeConcern: { w: 'majority' } }
+            session ? { session } : { writeConcern: { w: 'majority' } }
         );
         if (!result.matchedCount)
             throw Error('Revision already sealed for a different release. Save a new revision.');
@@ -176,12 +180,13 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         commitId: string,
         expected: number,
         snapshot: CommitInsertData,
-        canvasCheckpoints?: CanvasCheckpoint[]
+        canvasCheckpoints?: CanvasCheckpoint[],
+        snapshotId?: string
     ) {
         const now = Date.now();
         const row = {
             ...this.toRaw(snapshot),
-            _id: new OID(),
+            _id: new OID(snapshotId),
             _version: this.currentVersion,
             createdAt: now,
             updatedAt: now

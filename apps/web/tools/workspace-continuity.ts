@@ -12,6 +12,7 @@ import { executionAvailable } from '../src/server/workspace/isolate';
 import { openStorage, StoreConflict, type Partition } from '../src/server/workspace/persistence';
 import {
     claim,
+    controlTask,
     checkpoint,
     publicSnapshot,
     scheduler,
@@ -117,6 +118,16 @@ try {
             new Map([
                 ['server/index.ts', source],
                 [
+                    'tasks/Long.ts',
+                    `export default ({operation,store},previous)=>{
+ if(!previous?.cursor)return {continueWith:{cursor:1,operation},progress:50};
+ if(previous.operation!==operation)throw Error('lost operation');
+ const results=store.collection('results');
+ results.set(operation,'published',null);
+ return {done:true};
+}`
+                ],
+                [
                     'tasks/Report.ts',
                     `export default ({store})=>{
                 const count=store.collection('samples').get('summary').value.updates;
@@ -125,7 +136,7 @@ try {
             }`
                 ]
             ]),
-            { sdk: 1, schedules: { Report: 60 } }
+            { sdk: 1, schedules: { Report: 60, Long: 60 } }
         );
         const artifact = await repo.put(Buffer.from(JSON.stringify(bundle)));
         const release = {
@@ -139,6 +150,55 @@ try {
             approvedBy: 'test',
             created: new Date()
         };
+        const long = { ...release, _id: 'long', tasks: ['Long'] };
+        const runId = 'long:task:Long';
+        const runState = async () => (await runs.findOne({ _id: runId }))!;
+        await one.step(repo, long, 'task', 'Long');
+        const partial = await runState();
+        assert.equal(partial.status, 'pending');
+        assert.equal(partial.progress, 50);
+        assert.ok(await controlTask(runs, project, runId, partial.controlVersion!, 'cancel'));
+        assert.ok(await controlTask(runs, project, runId, partial.controlVersion!, 'cancel'));
+        assert.equal(await checkpoint(runs, partial, 'stale', 0), false);
+        assert.equal(await claim(runs, runId, 'peer'), null);
+        assert.ok(
+            await controlTask(runs, project, runId, (await runState()).controlVersion!, 'restart')
+        );
+        await one.step(repo, long, 'task', 'Long');
+        const retry = await runState();
+        assert.notEqual(retry.operation, partial.operation);
+        assert.equal(
+            await controlTask(runs, project, runId, partial.controlVersion!, 'cancel'),
+            false
+        );
+        await runs.updateOne({ _id: runId }, { $set: { due: new Date(0) } });
+        const conflicts = scheduler(runs, 'conflicted', storage, undefined, async () => {
+            throw new StoreConflict();
+        });
+        await conflicts.step(repo, long, 'task', 'Long');
+        const retriable = await runState();
+        assert.equal(retriable.status, 'pending');
+        assert.equal(retriable.operation, retry.operation);
+        assert.equal(retriable.progress, 50);
+        const lost = (await claim(runs, runId, 'lost'))!;
+        assert.equal(lost.operation, retry.operation);
+        assert.equal(lost.controlVersion, retry.controlVersion);
+        assert.notEqual(lost.controlVersion, lost.attempt);
+        await runs.updateOne({ _id: runId }, { $set: { until: new Date(0) } });
+        await Promise.all([
+            one.step(repo, long, 'task', 'Long'),
+            two.step(repo, long, 'task', 'Long')
+        ]);
+        assert.equal((await runState()).status, 'complete');
+        assert.equal((await runState()).progress, 100);
+        assert.equal(await checkpoint(runs, lost, 'stale', 0), false);
+        assert.deepEqual(
+            (await snapshot()).records.filter((r) => r.name === 'results').map((r) => r.key),
+            [retry.operation]
+        );
+        console.log(
+            'PASS task cancellation, restart, checkpoint recovery and one committed result'
+        );
         const feed = (hash: string) => ({
             ticker: { messages: [{ sequence: 1, data: hash.repeat(64) }], updated: 1 }
         });

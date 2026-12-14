@@ -6,6 +6,8 @@ export function createSimulation({ backend, functions = {}, tasks = {}, wall = '
         records = [],
         started = false,
         revision = 0;
+    const operations = new Map();
+    let serial = 0;
     const results = Object.create(null);
     const copy = (value) => JSON.parse(JSON.stringify(value ?? null));
     let pending = Promise.resolve();
@@ -52,12 +54,16 @@ export function createSimulation({ backend, functions = {}, tasks = {}, wall = '
         task: (name) =>
             enqueue(async () => {
                 if (!Object.hasOwn(tasks, name)) throw Error('Unknown task');
+                if (!operations.has(name)) operations.set(name, 'local-' + ++serial);
                 const output = await bindStorage(tasks[name], false)(
-                    { task: name, run: 'preview:task:' + name },
+                    { task: name, run: 'preview:task:' + name, operation: operations.get(name) },
                     copy(results[name]),
                     copy(records.filter((r) => r.scope === 'project'))
                 );
-                results[name] = apply(output);
+                const value = apply(output);
+                const pending = value && typeof value === 'object' && 'continueWith' in value;
+                results[name] = pending ? value.continueWith : value;
+                if (!pending) operations.delete(name);
                 return copy(results[name]);
             }),
         call: (name, input) =>

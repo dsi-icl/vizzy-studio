@@ -20,11 +20,17 @@ export type Release = {
     stage: string;
     approvedBy: string;
     created: Date;
+    boundTasks?: string[];
     tasks: string[];
     backend: boolean;
 };
 export type Run = {
     _id: string;
+    operation?: string;
+    status?: 'running' | 'pending' | 'retry' | 'complete' | 'cancelled' | 'ready';
+    progress?: number;
+    control?: string;
+    controlVersion?: string;
     owner: string;
     attempt: string;
     until: Date;
@@ -39,6 +45,7 @@ export type Run = {
     failedAt?: Date;
     due: Date;
     commands?: string[];
+    receipts?: { key: string; hash: string }[];
     navigationSequence?: number;
     state?: string;
     updated?: Date;
@@ -60,6 +67,8 @@ export async function claim(
     project?: string
 ) {
     const attempt = randomUUID();
+    const task = id.split(':')[1] === 'task';
+    const operation = randomUUID();
     const continued = {
         $and: [
             { $eq: ['$owner', owner] },
@@ -79,6 +88,7 @@ export async function claim(
                         $cond: [
                             {
                                 $and: [
+                                    { $ne: [{ $ifNull: ['$status', 'ready'] }, 'cancelled'] },
                                     { $lte: [{ $ifNull: ['$due', new Date(0)] }, '$$NOW'] },
                                     {
                                         $or: [
@@ -102,6 +112,38 @@ export async function claim(
                                 $mergeObjects: [
                                     '$$ROOT',
                                     {
+                                        ...(task
+                                            ? {
+                                                  status: 'running',
+                                                  // Remain cancellable across continuations and ownership changes.
+                                                  controlVersion: {
+                                                      $cond: [
+                                                          { $eq: ['$status', 'complete'] },
+                                                          randomUUID(),
+                                                          {
+                                                              $ifNull: [
+                                                                  '$controlVersion',
+                                                                  randomUUID()
+                                                              ]
+                                                          }
+                                                      ]
+                                                  },
+                                                  operation: {
+                                                      $cond: [
+                                                          { $eq: ['$status', 'complete'] },
+                                                          operation,
+                                                          { $ifNull: ['$operation', operation] }
+                                                      ]
+                                                  },
+                                                  progress: {
+                                                      $cond: [
+                                                          { $eq: ['$status', 'complete'] },
+                                                          0,
+                                                          { $ifNull: ['$progress', 0] }
+                                                      ]
+                                                  }
+                                              }
+                                            : {}),
                                         owner,
                                         attempt,
                                         until: { $add: ['$$NOW', 15000] },
@@ -137,6 +179,44 @@ export async function claim(
         throw e;
     }
 }
+// Cancellation replaces the attempt, fencing both the old checkpoint and its staged writes.
+// Replaying the same control request is harmless, including after a lost acknowledgement.
+export async function controlTask(
+    runs: Collection<Run>,
+    project: string,
+    id: string,
+    controlVersion: string,
+    action: 'cancel' | 'restart'
+) {
+    const control = action + ':' + controlVersion;
+    const saved = await runs.updateOne(
+        {
+            _id: id,
+            project,
+            controlVersion,
+            status: action === 'restart' ? 'cancelled' : { $ne: 'cancelled' }
+        },
+        {
+            $set: {
+                control,
+                controlVersion: randomUUID(),
+                attempt: randomUUID(),
+                until: new Date(0),
+                due: new Date(0),
+                status: action === 'cancel' ? 'cancelled' : 'ready',
+                progress: 0,
+                error: false
+            },
+            $unset: { state: '', operation: '' },
+            $currentDate: { updated: true }
+        },
+        majority
+    );
+    return (
+        !!saved.matchedCount ||
+        !!(await runs.findOne({ _id: id, project, control }, { projection: { _id: 1 } }))
+    );
+}
 export async function checkpoint(
     runs: Collection<Run>,
     run: Run,
@@ -144,7 +224,9 @@ export async function checkpoint(
     delay: number,
     error = false,
     session?: ClientSession,
-    reason?: string
+    reason?: string,
+    pending = false,
+    progress?: number
 ) {
     const result = await runs.updateOne(
         {
@@ -156,6 +238,12 @@ export async function checkpoint(
         [
             {
                 $set: {
+                    ...(run._id.split(':')[1] === 'task'
+                        ? {
+                              status: error ? 'retry' : pending ? 'pending' : 'complete',
+                              progress: error || pending ? (progress ?? run.progress ?? 0) : 100
+                          }
+                        : {}),
                     state: { $literal: JSON.stringify(state ?? null) },
                     due: { $add: ['$$NOW', delay] },
                     until: '$$NOW',
@@ -207,7 +295,8 @@ export function scheduler(
     runs: Collection<Run>,
     owner: string,
     storage?: StorageDB,
-    journal?: Collection<Journal>
+    journal?: Collection<Journal>,
+    eligible?: (release: Release, task: string, session?: ClientSession) => Promise<boolean>
 ) {
     const live = new Map<string, { vm: Awaited<ReturnType<typeof isolate>>; attempt: string }>();
     function stop(id: string) {
@@ -260,20 +349,40 @@ export function scheduler(
                 try {
                     const { result: output, save } = await execute(
                         vm,
-                        { task: key, run: id },
+                        { task: key, run: id, operation: run.operation },
                         state
                     );
                     const pending =
                         output && typeof output === 'object' && 'continueWith' in output;
-                    await save((session) =>
-                        checkpoint(
+                    const progress = pending
+                        ? (output as { progress?: number }).progress
+                        : undefined;
+                    if (
+                        progress !== undefined &&
+                        (!Number.isInteger(progress) || progress < 0 || progress > 100)
+                    )
+                        throw Error('Expected progress from 0 to 100');
+                    const commitStep = async (session?: ClientSession) => {
+                        if (eligible && !(await eligible(release, key, session))) return false;
+                        return checkpoint(
                             runs,
                             run,
                             pending ? output.continueWith : output,
                             pending ? 1000 : bundle.schedules[key] * 1000,
                             false,
-                            session
-                        )
+                            session,
+                            undefined,
+                            !!pending,
+                            progress
+                        );
+                    };
+                    // A task with no store writes still needs publication fencing.
+                    await save((session) =>
+                        session || !eligible || !storage
+                            ? commitStep(session)
+                            : storage.client.withSession((tx) =>
+                                  tx.withTransaction(() => commitStep(tx), majority)
+                              )
                     );
                 } finally {
                     vm.close();
@@ -351,7 +460,17 @@ export function scheduler(
         } catch (error) {
             stop(id);
             if (error instanceof StoreConflict) {
-                await checkpoint(runs, run, state ?? null, 0);
+                // A conflicting store write did not complete the logical task.
+                await checkpoint(
+                    runs,
+                    run,
+                    state ?? null,
+                    0,
+                    false,
+                    undefined,
+                    undefined,
+                    kind === 'task'
+                );
                 return;
             }
             await checkpoint(runs, run, state ?? null, 30000, true, undefined, failure(error));

@@ -11,6 +11,12 @@ Push your own project to the Git URL shown in Code. Studio injects @vizzy/sdk at
 - Use `publicState()` to read the backend's latest `public` field. It returns null when no live state is available. Keep private fields outside that projection.
 - Read optional named inputs from `event.feeds[name]?.messages`. Newest first, each entry contains a sequence and untyped JSON data. Validate and deduplicate in the application. Snapshots can repeat, miss messages or be stale.
 
+## Retrying commands and scheduled work
+
+Pass an optional second argument to `dispatch(input, key)`. Reuse the same key and JSON payload when retrying a lost acknowledgement. The live gateway remembers the last 128 keyed requests per wall and release, scoped by entry. Acknowledgement means queued. Local simulation does not reproduce that receipt window.
+
+A task receives `job.run` for the schedule and `job.operation` for one invocation. The operation survives continuations and retries. Return `{ continueWith: cursor, progress: 50 }` to resume with that cursor on a later step. Progress is an optional integer percentage. A final return becomes the last result. Keep side effects retry-safe. A cancelled task loses its cursor and retains its previously committed records. A restart gets a fresh operation.
+
 ## Persistent records
 
 A backend receives `event.store` and a scheduled task receives `job.store`. The default scope is the project, shared across releases and stages. A backend can use `'wall'` for the current wall. The example below saves the last destination per wall.

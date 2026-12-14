@@ -47,7 +47,11 @@ export function WorkspaceSchedules({
         try {
             await workspace(project, 'settings', 'PUT', {
                 version: data.version,
-                value: { sdk: data.value.sdk, schedules }
+                value: {
+                    sdk: data.value.sdk,
+                    schedules,
+                    boundTasks: Object.keys(schedules).filter((n) => values.has('bound:' + n))
+                }
             });
             changed();
             setData(undefined);
@@ -108,24 +112,36 @@ export function WorkspaceSchedules({
                 >
                     <p>
                         Enter an interval in seconds. Leave it blank to disable a task. Changes
-                        apply when you build, pin and publish a new release.
+                        apply when you build, pin and publish a new release. Keep shared jobs on the
+                        published release only. Opt in only for jobs safe to run once per version
+                        concurrently.
                     </p>
                     {!tasks.length && <p>Create a task in the file explorer to schedule it.</p>}
                     {tasks.map((name) => (
-                        <label key={name} className="flex items-center gap-3">
-                            <span className="min-w-36 font-mono">{name}</span>
-                            <input
-                                className="rounded border p-2"
-                                name={name}
-                                type="number"
-                                min={60}
-                                max={31536000}
-                                step={1}
-                                placeholder="Disabled"
-                                defaultValue={data.value.schedules[name] ?? ''}
-                            />{' '}
-                            seconds
-                        </label>
+                        <div key={name} className="flex flex-wrap gap-3">
+                            <label className="flex items-center gap-3">
+                                <span className="min-w-36 font-mono">{name}</span>
+                                <input
+                                    className="rounded border p-2"
+                                    name={name}
+                                    type="number"
+                                    min={60}
+                                    max={31536000}
+                                    step={1}
+                                    placeholder="Disabled"
+                                    defaultValue={data.value.schedules[name] ?? ''}
+                                />{' '}
+                                seconds
+                            </label>
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    name={'bound:' + name}
+                                    defaultChecked={data.value.boundTasks?.includes(name)}
+                                />{' '}
+                                Keep running while this release is on a wall
+                            </label>
+                        </div>
                     ))}
                     {Object.keys(data.value.schedules)
                         .filter((name) => !tasks.includes(name))

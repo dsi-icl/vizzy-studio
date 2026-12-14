@@ -648,6 +648,8 @@ export async function publishCommit(
     if (!existing) throw new Error('Project not found');
     const stage = getProjectStage(existing, stageId);
     if (stage.archivedAt) throw new Error('Archived stages cannot be published');
+    if (expectedPublished !== undefined && (stage.publishedCommitId ?? null) === commitId)
+        return commitId !== null;
 
     if (commitId) {
         const commit = await dbCol.commits.findById(commitId);

@@ -18,6 +18,21 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         1: (doc) => doc
     };
 
+    async taskBinding(project: string, commit: string, session?: import('mongodb').ClientSession) {
+        const filter = {
+            boundSource: { $in: ['gallery', 'signage'] },
+            boundProjectId: project,
+            boundCommitId: commit
+        };
+        if (!session) return !!(await this.raw.findOne(filter, { projection: { _id: 1 } }));
+        return !!(
+            await this.raw.updateOne(
+                filter,
+                { $set: { workspaceTaskFence: crypto.randomUUID() } },
+                { session }
+            )
+        ).matchedCount;
+    }
     constructor(db: Db) {
         super(db.collection('walls'));
     }
@@ -30,6 +45,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             boundCommitId?: unknown;
             boundSlideId?: unknown;
         };
+        Reflect.deleteProperty(base, 'workspaceTaskFence');
         Reflect.deleteProperty(base, 'navigationLog');
         return {
             ...base,
