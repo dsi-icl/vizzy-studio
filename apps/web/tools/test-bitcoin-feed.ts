@@ -71,15 +71,23 @@ try {
         assert.equal(value?.transactions.length, 1);
         assert.equal(value?.transactions[0].satoshis, 5);
     }
+    // Simulate the old worker resuming after lease loss with an unsaved local event.
+    socket.onmessage?.(
+        new MessageEvent('message', { data: data.replace('a'.repeat(64), 'b'.repeat(64)) })
+    );
+    await runs.updateOne({ _id: 'bitcoin:' + project }, { $set: { until: new Date(0) } });
+    assert.equal((await brokers[owner].sample(project))?.transactions.length, 1);
+    assert.equal(socket.readyState, 3);
+    assert.equal(sockets.length, 2);
     brokers[owner].stop();
     await runs.updateOne({ _id: 'bitcoin:' + project }, { $set: { until: new Date(0) } });
     await read();
-    assert.equal(sockets.length, 2);
+    assert.equal(sockets.length, 3);
     assert.equal(socket.readyState, 3);
     assert.equal((await read())[owner]?.transactions.length, 1);
     enabled = false;
     await read();
-    assert.equal(sockets[1].readyState, 3);
+    assert.equal(sockets[2].readyState, 3);
     console.log(
         'PASS project consent, competing owners, deduplication, checkpoint recovery and revocation'
     );

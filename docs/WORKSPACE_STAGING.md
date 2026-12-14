@@ -127,6 +127,26 @@ The API base is `/api/projects/<projectId>/workspace/`. Studio uses its normal a
 | POST / DELETE | token           | Issue or revoke Git access                                                    |
 | GET / POST    | program / call  | Load client code or invoke a function for an authorized preview or bound wall |
 
+## Backend storage and recovery
+
+After upgrading every execution gateway, rebuild the source and publish a new immutable release. Existing bundles retain their original invocation format. No configuration file or database migration is needed. See the [SDK example](../packages/sdk/README.md#persistent-records).
+
+- The per-wall backend checkpoint is tied to the release and wall. A task has its own checkpoint per release and task name. The host saves the consumed command prefix and navigation cursor with the backend result.
+- A project record survives republishing, rollback, branch changes and worker replacement. All running releases in that project share it. Use compatible data formats or distinct collection names across upgrades. Wall records additionally use the wall ID. Only the bound backend can use that scope. Preview, browser code and one-shot functions have no store handle.
+- The host sends a bounded snapshot at invocation time. It verifies record versions and commits changed partitions and the fenced run checkpoint in one MongoDB transaction with majority write concern. Use a replica set. No transaction stays open while the guest executes. Unchanged partitions are read snapshots and can advance concurrently. Even unrelated writes to the same partition can conflict. The losing worker drops its guest and retries on a later tick. Retried code can run more than once.
+- Back up `workspacePartitions` with `workspaceRuns` and the rest of the project. Each project and each project/wall pair have a separate 64 KiB JSON allowance including metadata, up to 256 records. Each invocation can stage up to 32 changes. The existing guest response limit covers both result and changes. These are initial implementation limits. There is no automatic record expiry or bulk history browser.
+- On lease expiry a replacement guest starts from committed state. A paused process must also start fresh if it wins a new lease. The feed owner can differ from a wall backend owner. During handover the public state may be unavailable. Counters in the example measure changes of the latest sampled hash. They cannot measure every transaction on the upstream network.
+
+### Reproduce a worker failure
+
+Set `VIZZY_TEST_MONGO` to a disposable replica set. On an eligible Ubuntu runner execute the following from the repository root.
+
+```sh
+bun --no-env-file --conditions=production apps/web/tools/workspace-continuity.ts --crash
+```
+
+The harness uses a unique database, a local WebSocket simulator, two wall IDs and two worker processes. It compiles the SDK example, checks task and release continuity, kills the child owner and waits for the real lease timeout. It checks the recovered feed, saved update counter and number of connections. The Linux section reports a skip on ineligible hosts. This exercise covers process loss on one host. A Mongo primary election, network partition and physical wall timing still need separate staging checks.
+
 ## Operational limits
 
 - Each gateway stores source blobs, whole Git packs and compiled bundles under `workspaces/<projectId>/objects/<sha256>`. MongoDB holds the versioned head, collaboration data, scoped Git grants, release records and run checkpoints. Without S3, object bytes use MongoDB. Configure storage before authors begin. Copy and verify objects before switching storage modes. Back up the database and bucket together. There is no garbage collector for unreachable objects yet.
