@@ -10,7 +10,7 @@ This implementation gives each project an implicit workspace. The project reposi
 2. As a project editor open **Project → Code**. Choose **Element**, enter `Clock` and create the file. A single source file is sufficient. Studio discovers the entry from its path. Enter a commit message, choose **Commit all**, then **Build**. The selected element appears in the preview. To preview another client entry open it and build again.
 3. In the designer, choose **Insert element** and select Clock. Move, rotate or resize it like a web layer. For a full-stage experience, create a slide entry in Code and choose **Background** on an existing slide or **Add from Code** for a new slide. Place ordinary layers above it. Commit source edits before review.
 4. In **Stages**, choose **Review and publish**. Review the combined slide and controller, check global programs and schedules, then publish. Use **Review code** to include code on an otherwise ordinary stage. The gateway builds committed source or loads the existing pin. For a mutable stage it flushes collaboration and freezes a snapshot before pinning. A stale review requires a refresh. A failed attempt can leave a saved revision or pin, while the current publication remains in place.
-5. Launch from the gallery. A running wall keeps its revision until relaunched. Only the published release schedules recurring tasks. Republish a previous pin to roll back. To edit independently, open a revision and choose **Edit from this version** with **Use pinned code when available**. Open Code from the fork for its own working tree. The project Code tab defaults to main.
+5. Launch from the gallery. A running wall keeps its revision until relaunched. Recurring tasks follow publication by default. See [task lifecycle](#task-lifecycle) for opt-in behaviour. Republish a previous pin to roll back. To edit independently, open a revision and choose **Edit from this version** with **Use pinned code when available**. Open Code from the fork for its own working tree. The project Code tab defaults to main.
 
 ## Backgrounds and navigation
 
@@ -81,18 +81,29 @@ export default (_input, state) => state?.count ?? 0;
 
 The element above reads on mount. Call again to refresh a live display. Browser programs run in an opaque sandbox with a message channel to the host. Only the host signs device requests. The command queue accepts up to 32 pending commands of at most 4,096 characters each. Dispatch acknowledges queueing. Commands leave the queue in the same conditional write that saves the reducer state. Treat command data as untrusted. Entry names identify the requested surface, not a user role. Preview calls use empty state and cannot dispatch live commands.
 
-Open **Project → Code → Task schedules**. Set an interval in seconds for each discovered task. Leave it blank to disable that task. Intervals range from 60 seconds to one year. You can edit schedules without changing Git history. Studio checks the configuration revision before saving. Reopen schedules if another editor saved first. Build and pin a new release, then publish it. Scheduling begins when the scheduler sees the published revision.
+For commands that may need retrying, supply a stable key to `dispatch(input, key)`. Generate it once per intended action. The gateway retains the last 128 keyed receipts per release and wall. Keys are scoped to the entry, with a maximum of 128 characters. Reusing a key with the same serialized input returns the original queue acknowledgement. A changed payload returns a conflict. Old receipts can expire from the window. For durable business identity, also validate an application operation ID in the backend and store it transactionally with the result.
+
+## Task lifecycle
+
+Open **Project → Code → Tasks and feeds**. Set an interval in seconds for each discovered task. Leave it blank to disable that task. Intervals range from 60 seconds to one year. You can edit schedules without changing Git history. Studio checks the configuration revision before saving. Reopen schedules if another editor saved first. Build and pin a new release, then publish it. Scheduling begins when the scheduler sees the published revision.
 
 ```ts
 // tasks/refresh.ts
 export default (_job, previous) => {
     const cursor = previous?.cursor ?? 0;
-    if (cursor < 10) return { continueWith: { cursor: cursor + 1 } };
+    if (cursor < 10) return { continueWith: { cursor: cursor + 1 }, progress: (cursor + 1) * 10 };
     return { completed: Date.now() };
 };
 ```
 
 A continuation yields until another scheduler pass. The last checkpoint, including an intermediate cursor, is visible in the third argument of functions. A failure can retry. Keep steps idempotent. A 15 second claim and unique attempt ID fence results. Backend leases renew on successful ticks and expire after 10 seconds. An owner change reconstructs the guest from the checkpoint. Guests stop when the binding disappears. A later launch of the same wall and stage revision resumes its saved state. Other walls have independent state.
+
+A scheduled invocation gets one `job.operation` across continuation, retry, worker takeover and store contention. The next recurring invocation gets a new identifier. `job.run` identifies the schedule. Report integer progress from 0 to 100 on a continuation. Store the final result under the operation ID if callers need a stable result address. The guest can run more than once. Only the current owner can commit a checkpoint and staged store writes. This guarantee does not cover arbitrary external effects.
+
+- **Published only** is the default. Use it for shared jobs. Republishing resumes that release's own checkpoint and due time. Different releases have independent cursors. For a shared cursor use a versioned project record.
+- **Keep running while this release is on a wall** allows overlapping releases. Each opted-in release has one schedule regardless of wall count. Gallery and signage bindings count, including a disconnected screen whose binding persists. Clearing the last binding retires an unpublished schedule. An archived stage or deleted project cannot authorize a new result. Use compatible record schemas or separate collections across versions.
+- **Cancel schedule** in Code's runtime panel discards the task cursor and stops recurrence for that pinned release. The current bounded step may finish computing, but loses write authority. Committed project records remain. **Restart** creates a fresh invocation at the next eligible tick. Only non-impersonating publishers with project edit access can change schedules at runtime. Cancellation survives republishing the same pin. Removing a task in a newer release does not revoke opt-in work on an older bound release.
+- **Recovery during publication.** The client sends a stable request UUID for a freeze retry. The snapshot and Mongo parent update are transactional. Sealing the saved snapshot and inserting its immutable pin share a second transaction. Publication compares the expected stage pointer. Repeating the same target is harmless. A competing change to another target requires a fresh review. Interrupted steps can leave a valid saved snapshot or unpublished pin. They do not redirect existing walls. Restoring a pin changes future launches, without restoring database records.
 
 ## Git and HTTP
 
@@ -124,25 +135,26 @@ Clean working copies follow pushes. If the shared draft has edits, commit them i
 
 The API base is `/api/projects/<projectId>/workspace/`. Studio uses its normal authenticated session. Send `X-Vizzy-Workspace: 1` on writes and JSON bodies with the version returned by tree. A stale version returns 409.
 
-| Method        | Path            | Purpose                                                                              |
-| ------------- | --------------- | ------------------------------------------------------------------------------------ |
-| GET / POST    | branches        | List source IDs, names and draft state or create from a clean version with name      |
-| GET / PUT     | inputs          | List operator-defined names and project grants or change a grant as an administrator |
-| GET           | tree            | Current version, files, entries, commit and dirty state                              |
-| GET           | files/<path>    | Source and Yjs snapshot                                                              |
-| PUT           | files/<path>    | Replace or create using text and version                                             |
-| POST          | files/<path>    | Merge base64 Yjs update and version                                                  |
-| DELETE        | files/<path>    | Delete using version                                                                 |
-| POST          | commits         | Commit the shared draft with message and version                                     |
-| GET / PUT     | settings        | Read or replace branch SDK and schedules with their own version check                |
-| GET           | history         | Latest 50 commits                                                                    |
-| POST          | builds          | Compile a clean source revision                                                      |
-| POST          | review / freeze | Validate a stage and save a reviewed snapshot                                        |
-| GET           | preview-walls   | List preview targets                                                                 |
-| POST          | wall-preview    | Start or end a temporary wall preview                                                |
-| POST          | releases        | Pin stageCommit, artifact and version                                                |
-| POST / DELETE | token           | Issue or revoke Git access                                                           |
-| GET / POST    | program / call  | Load client code or invoke a function for an authorized preview or bound wall        |
+| Method        | Path            | Purpose                                                                               |
+| ------------- | --------------- | ------------------------------------------------------------------------------------- |
+| GET / POST    | branches        | List source IDs, names and draft state or create from a clean version with name       |
+| GET / PUT     | inputs          | List operator-defined names and project grants or change a grant as an administrator  |
+| POST          | runtime/tasks   | Cancel or restart with run, controlVersion from runtime, and action cancel or restart |
+| GET           | tree            | Current version, files, entries, commit and dirty state                               |
+| GET           | files/<path>    | Source and Yjs snapshot                                                               |
+| PUT           | files/<path>    | Replace or create using text and version                                              |
+| POST          | files/<path>    | Merge base64 Yjs update and version                                                   |
+| DELETE        | files/<path>    | Delete using version                                                                  |
+| POST          | commits         | Commit the shared draft with message and version                                      |
+| GET / PUT     | settings        | Read or replace branch SDK and schedules with their own version check                 |
+| GET           | history         | Latest 50 commits                                                                     |
+| POST          | builds          | Compile a clean source revision                                                       |
+| POST          | review / freeze | Validate a stage and save a reviewed snapshot                                         |
+| GET           | preview-walls   | List preview targets                                                                  |
+| POST          | wall-preview    | Start or end a temporary wall preview                                                 |
+| POST          | releases        | Pin stageCommit, artifact and version                                                 |
+| POST / DELETE | token           | Issue or revoke Git access                                                            |
+| GET / POST    | program / call  | Load client code or invoke a function for an authorized preview or bound wall         |
 
 ## Backend storage and recovery
 
@@ -219,8 +231,13 @@ Use a disposable MongoDB replica set in `VIZZY_TEST_MONGO`. Build the Bun gatewa
 ```sh
 bun test --conditions=production apps/web/tests/unit/workspace.test.ts
 bun --conditions=production apps/web/tools/workspace-smoke.ts
+bun --conditions=production apps/web/tools/workspace-publication.ts
 bun --conditions=production apps/web/tools/test-workspace-inputs.ts
 bun --no-env-file --conditions=production apps/web/tools/workspace-http.ts
 ```
 
 Run `bash tooling/testing/workspace-acceptance.sh` from the repository root with a local disposable replica set URI in `VIZZY_TEST_MONGO`, an eligible Linux runner and installed Chromium. The script builds the gateway, seeds disposable fixtures, starts two gateways on ports 29486 and 29487, exercises the installed SDK and runs the required Chromium cases. It fails on unavailable execution or skipped cases. Standard CI runs the portable Git, input and packaged SDK checks. The full Linux workflow is manually dispatched. SeaweedFS replication remains a separate fixture.
+
+## Independent application acceptance
+
+On a freshly seeded, isolated two-gateway harness, set `VIZZY_PORT_PATH` to a local source-only checkout with the port at HEAD. Set `VIZZY_PORT_COMMAND` and `VIZZY_PORT_EXPECT` to JSON for a controller action and the expected change in public state. Run `bun run test:e2e --project=chromium workspace-application.spec.ts`. Reseed before each application. This optional contract expects a canvas screen, controller buttons and a backend. It pushes through a temporary Git origin, checks SHA identity, renders both entry points, publishes, binds a simulated wall, and tests command replay and payload conflict. It does not modify the application's remote configuration or contact an external provider.
