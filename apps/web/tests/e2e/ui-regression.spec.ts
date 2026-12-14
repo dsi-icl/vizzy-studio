@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from 'playwright/test';
 
-import { actorStorageState } from '../support/harness';
+import { waitForGalleryReady, actorStorageState } from '../support/harness';
 
 async function fits(control: Locator) {
     await expect(control).toBeVisible();
@@ -22,6 +22,7 @@ for (const width of [390, 1280]) {
         async ({ page }) => {
             await page.setViewportSize({ width, height: 844 });
             await page.goto('/gallery');
+            await waitForGalleryReady(page);
             const card = page.getByRole('button', { name: /Harness Public Project/ }).first();
             await fits(card);
             await card.focus();
