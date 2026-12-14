@@ -40,7 +40,10 @@ try {
             const screen = page.locator('#wall iframe').first().contentFrame();
             await screen.getByText(simulate ? 'Slide 1' : '42', { exact: true }).waitFor();
             if (simulate) {
-                await page.locator('#send').click();
+                await page
+                    .frameLocator('#controller iframe')
+                    .getByRole('button', { name: 'Vote' })
+                    .click();
                 await screen.getByText('1', { exact: true }).waitFor();
                 await page.locator('#next').click();
                 await screen.getByText('Slide 2', { exact: true }).waitFor();
@@ -49,8 +52,22 @@ try {
                 await page.locator('#reload').click();
                 await screen.getByText('0', { exact: true }).waitFor();
             }
+            if (!simulate) {
+                await writeFile(
+                    resolve(sdk, 'example/project/screen.tsx'),
+                    "export default ()=>document.createTextNode('Updated')"
+                );
+                await screen.getByText('Updated').waitFor();
+            }
+            await page.selectOption('#layout', '3x2');
+            await page.locator('#wall iframe').nth(5).waitFor();
             await page.selectOption('#layout', '2');
             await page.locator('#wall iframe').nth(3).waitFor();
+            await page.selectOption('#layout', '16x4');
+            await page.selectOption('#tile', '63');
+            await page.locator('#wall iframe[title="Screen 64"]').waitFor();
+            assert.equal(await page.locator('#wall iframe').count(), 1);
+
             console.log('PASS', simulate ? 'simulation' : 'mocks');
         } catch (e) {
             console.error(await page.locator('#log').textContent());

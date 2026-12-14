@@ -5,6 +5,24 @@ if (!(await Bun.file(entry).exists())) throw Error('Pass a screen or element ent
 const dir = import.meta.dir;
 const simulate = process.argv.includes('--simulate');
 const root = resolve(entry, '../..');
+const controller = join(root, 'project/controller.tsx');
+async function mode() {
+    const files: string[] = [];
+    for await (const file of new Bun.Glob(
+        '{shared,project,elements,slides,server,tasks}/**/*.{ts,tsx,js,jsx,json}'
+    ).scan(root)) {
+        const source = Bun.file(join(root, file));
+        files.push(file + ':' + source.lastModified + ':' + source.size);
+    }
+    return Response.json(
+        {
+            simulate,
+            controller: entry !== controller && (await Bun.file(controller).exists()),
+            version: Bun.hash(files.sort().join('|')).toString()
+        },
+        { headers: { 'cache-control': 'no-store' } }
+    );
+}
 async function simulator() {
     const imports = [
         "import {createSimulation} from 'vizzy:test';",
@@ -59,9 +77,10 @@ const server = Bun.serve({
             return new Response(
                 Bun.file(join(dir, path === '/' ? 'playground.html' : 'frame.html'))
             );
-        if (path === '/mode') return Response.json({ simulate });
+        if (path === '/mode') return mode();
         const service = simulate && path === '/service' ? await simulator() : undefined;
-        if (!service && path !== '/bundle') return new Response(null, { status: 404 });
+        if (!service && path !== '/bundle' && path !== '/controller')
+            return new Response(null, { status: 404 });
         const result = await Bun.build({
             entrypoints: ['vizzy:screen'],
             target: 'browser',
@@ -92,7 +111,9 @@ const server = Bun.serve({
                                 "import render from 'vizzy:source'; Promise.resolve(render(globalThis.vizzyContext)).then(node=>{if(node)document.body.replaceChildren(node)})",
                             loader: 'js'
                         }));
-                        build.onResolve({ filter: /^vizzy:source$/ }, () => ({ path: entry }));
+                        build.onResolve({ filter: /^vizzy:source$/ }, () => ({
+                            path: path === '/controller' ? controller : entry
+                        }));
                     }
                 }
             ]

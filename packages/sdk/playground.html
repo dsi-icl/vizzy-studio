@@ -71,14 +71,18 @@
             <select id="layout">
                 <option value="1">One screen</option>
                 <option value="2">2 × 2</option>
+                <option value="3x2">3 × 2</option>
                 <option value="3">3 × 3</option>
+                <option value="16x4">16 × 4 · one tile</option>
             </select></label
+        ><select hidden aria-label="Screen" id="tile"></select
         ><button id="reload">Rebuild</button>
         <button id="next">Next slide</button>
     </header>
     <main>
         <div id="wall"></div>
         <aside>
+            <div id="controller"></div>
             <div id="controls" hidden>
                 <h3>Local backend</h3>
                 <label>Command JSON<textarea rows="2" id="command">"vote"</textarea></label>
@@ -102,7 +106,8 @@
         function log(value) {
             el('log').textContent = (value + '\n' + el('log').textContent).slice(0, 4096);
         }
-        const { simulate } = await (await fetch('/mode')).json();
+        let mode = await (await fetch('/mode')).json();
+        const { simulate } = mode;
         el('controls').hidden = !simulate;
         el('mock').hidden = simulate;
         el('state').readOnly = simulate;
@@ -216,12 +221,26 @@
             const result = await fetch('/bundle');
             const code = await result.text();
             if (!result.ok) return log(code);
-            const n = Number(el('layout').value);
+            const [columns, height = columns] = el('layout').value.split('x').map(Number);
+            const single = columns * height > 9;
+            el('tile').hidden = !single;
+            const n = single ? 1 : columns,
+                rows = single ? 1 : height;
+            wall.style.aspectRatio = 16 * n + '/' + 9 * rows;
+            el('controller').replaceChildren();
+            let control;
+            if (mode.controller) {
+                const response = await fetch('/controller');
+                control = await response.text();
+                if (!response.ok) throw Error(control);
+            }
             wall.style.gridTemplateColumns = 'repeat(' + n + ',minmax(0,1fr))';
-            wall.style.gridTemplateRows = 'repeat(' + n + ',minmax(0,1fr))';
-            for (let i = 0; i < n * n; i++) {
+            wall.style.gridTemplateRows = 'repeat(' + rows + ',minmax(0,1fr))';
+            for (let i = 0; i < n * rows + Number(mode.controller); i++) {
+                const isControl = i === n * rows;
+                const index = single ? Number(el('tile').value) : i;
                 const frame = document.createElement('iframe');
-                frame.title = 'Screen ' + (i + 1);
+                frame.title = isControl ? 'Controller' : 'Screen ' + (index + 1);
                 frame.sandbox = 'allow-scripts';
                 frame.src = '/frame';
                 frame.onload = () => {
@@ -260,14 +279,14 @@
                     };
                     frame.contentWindow.postMessage(
                         {
-                            code,
+                            code: isControl ? control : code,
                             context: {
                                 slide,
-                                col: i % n,
-                                row: Math.floor(i / n),
+                                col: isControl ? 0 : index % columns,
+                                row: isControl ? 0 : Math.floor(index / columns),
                                 layout: {
-                                    columns: n,
-                                    rows: n,
+                                    columns,
+                                    rows: height,
                                     screenWidth: 1920,
                                     screenHeight: 1080
                                 }
@@ -277,10 +296,38 @@
                         [port2]
                     );
                 };
-                wall.append(frame);
+                if (isControl) {
+                    frame.style.height = '380px';
+                    el('controller').append(frame);
+                } else wall.append(frame);
             }
         }
-        el('layout').onchange = el('reload').onclick = () => rebuild().catch((e) => log(e.message));
-        el('reload').click();
+        let queue = Promise.resolve();
+        function reload() {
+            queue = queue.then(rebuild).catch((e) => log(e.message));
+        }
+        for (let i = 0; i < 64; i++)
+            el('tile').add(
+                new Option(
+                    'Column ' + ((i % 16) + 1) + ' · Row ' + (Math.floor(i / 16) + 1),
+                    String(i)
+                )
+            );
+        el('tile').onchange = el('layout').onchange = el('reload').onclick = reload;
+        reload();
+        async function watch() {
+            try {
+                const next = await (await fetch('/mode')).json();
+                if (next.version !== mode.version) {
+                    mode = next;
+                    log('Source changed · restarting preview');
+                    reload();
+                }
+            } catch (e) {
+                log(e.message);
+            }
+            setTimeout(watch, 1000);
+        }
+        setTimeout(watch, 1000);
     </script>
 </html>
