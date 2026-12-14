@@ -110,6 +110,8 @@ export interface CommitDocument {
 }
 
 export interface AssetDocument {
+    /** Virtual path in the owning project. Missing for unfiled uploads. */
+    folder?: string;
     _id: ObjectId;
     id: string;
     projectId: string;

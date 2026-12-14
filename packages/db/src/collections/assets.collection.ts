@@ -25,6 +25,22 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
         super(db.collection('assets'));
     }
 
+    async moveToFolder(id: string, projectId: string, folder: string) {
+        const result = await this.raw.updateOne(
+            {
+                _id: new OID(id),
+                projectId: new OID(projectId),
+                deletedAt: { $exists: false },
+                hidden: { $ne: true },
+                public: { $ne: true }
+            },
+            folder
+                ? { $set: { folder, updatedAt: Date.now() } }
+                : { $unset: { folder: '' }, $set: { updatedAt: Date.now() } }
+        );
+        return result.matchedCount === 1;
+    }
+
     /** Only the transactional tiled-upload path supplies a deterministic id. */
     async insertDeepZoomUpload(id: string, data: AssetInsertData, session: ClientSession) {
         const now = Date.now();

@@ -1,6 +1,7 @@
 import {
     CaretUpDownIcon,
     DownloadIcon,
+    FolderIcon,
     EyeIcon,
     FileIcon,
     FileTextIcon,
@@ -11,6 +12,7 @@ import {
     TrashIcon,
     VideoCameraIcon
 } from '@phosphor-icons/react';
+import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import type { AssetDocument } from '@repo/db/documents';
 
 type Asset = Omit<AssetDocument, '_id' | '_version'>;
@@ -41,9 +43,10 @@ import { toast } from 'sonner';
 import { AssetPreviewPortal, downloadAsset, isVideoAsset } from '~/components/AssetPreviewOverlay';
 import { FontPlaceholder } from '~/components/FontPlaceholder';
 import { UploadDialog } from '~/components/UploadDialog';
+import { isAdmin } from '~/lib/authz';
 import { isFontAsset, sortAssetsFontsLast } from '~/lib/mediaUtils';
 import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
-import { $deleteAsset } from '~/server/projects.fns';
+import { $deleteAsset, $moveAsset } from '~/server/projects.fns';
 import { projectAssetsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
 const assetColumnHelper = createColumnHelper<Asset>();
@@ -91,12 +94,71 @@ function AssetsTab() {
     } | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
+    const { data: user } = useSuspenseQuery(authQueryOptions());
+    const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
+    const canMove =
+        isAdmin(user?.role) ||
+        project.collaborators.some(
+            (c) => c.email === user?.email && ['owner', 'editor'].includes(c.role)
+        );
+    const [folder, setFolder] = useState<string | null>(null);
+    const [moving, setMoving] = useState<Asset | null>(null);
+    const [destination, setDestination] = useState('');
+    const folders = useMemo(() => {
+        const paths = new Set<string>();
+        for (const asset of assets) {
+            if (!asset.folder || asset.projectId !== projectId || asset.public) continue;
+            const parts = asset.folder.split('/');
+            while (parts.length) {
+                paths.add(parts.join('/'));
+                parts.pop();
+            }
+        }
+        return [...paths].sort();
+    }, [assets, projectId]);
+    const move = useMutation({
+        mutationFn: $moveAsset,
+        onSuccess: async () => {
+            await queryClient.invalidateQueries({
+                queryKey: projectAssetsQueryOptions(projectId).queryKey
+            });
+            setFolder(destination.trim());
+            setMoving(null);
+            toast.success('Asset moved');
+        },
+        onError: (e) => toast.error(e.message)
+    });
+    const moveButton = useCallback(
+        (asset: Asset) =>
+            canMove && !asset.public && asset.projectId === projectId ? (
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={'Move ' + asset.name + ' to folder'}
+                    title={asset.folder ? 'Move from ' + asset.folder : 'Move to folder'}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        setMoving(asset);
+                        setDestination(asset.folder ?? '');
+                    }}
+                >
+                    <FolderIcon />
+                </Button>
+            ) : null,
+        [canMove, projectId]
+    );
+
     const displayedAssets = useMemo(() => {
         const sorted = sortAssetsFontsLast(assets ?? []);
-        return sorted.filter((asset) =>
-            kindFilter === 'font' ? isFontAsset(asset) : !isFontAsset(asset)
-        );
-    }, [assets, kindFilter]);
+        return sorted.filter((asset) => {
+            if ((kindFilter === 'font') !== isFontAsset(asset)) return false;
+            if (folder === null) return true;
+            if (asset.projectId !== projectId || asset.public) return false;
+            return folder
+                ? asset.folder === folder || asset.folder?.startsWith(folder + '/')
+                : !asset.folder;
+        });
+    }, [assets, kindFilter, folder, projectId]);
 
     const deleteAssetMutation = useMutation({
         mutationFn: $deleteAsset,
@@ -260,6 +322,7 @@ function AssetsTab() {
                             >
                                 <DownloadIcon />
                             </Button>
+                            {moveButton(asset)}
                             <Button
                                 variant="ghost"
                                 size="icon-sm"
@@ -275,7 +338,7 @@ function AssetsTab() {
             })
         ],
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [deleteAssetMutation.isPending]
+        [deleteAssetMutation.isPending, moveButton]
     );
 
     // oxlint-disable-next-line
@@ -349,6 +412,70 @@ function AssetsTab() {
 
     return (
         <div className="flex flex-col gap-4">
+            <label className="flex items-center gap-2 text-sm">
+                <FolderIcon /> Folder
+                <select
+                    aria-label="Asset folder"
+                    className="max-w-full min-w-0 truncate rounded border bg-background p-2"
+                    value={folder ?? '/'}
+                    onChange={(e) => setFolder(e.target.value === '/' ? null : e.target.value)}
+                >
+                    <option value="/">All assets</option>
+                    <option value="">Unfiled</option>
+                    {folders.map((path) => (
+                        <option key={path} value={path}>
+                            {path}
+                        </option>
+                    ))}
+                </select>
+            </label>
+            <Dialog
+                open={!!moving}
+                onOpenChange={(open) => {
+                    if (!open && !move.isPending) setMoving(null);
+                }}
+            >
+                <DialogContent>
+                    <DialogTitle>Move to folder</DialogTitle>
+                    <DialogDescription className="break-all">{moving?.name}</DialogDescription>
+                    <form
+                        className="space-y-4"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            if (moving)
+                                move.mutate({
+                                    data: { projectId, id: moving.id, folder: destination }
+                                });
+                        }}
+                    >
+                        <label className="block">
+                            Destination
+                            <input
+                                autoFocus
+                                list="asset-folders"
+                                value={destination}
+                                onChange={(e) => setDestination(e.target.value)}
+                                maxLength={240}
+                                disabled={move.isPending}
+                                placeholder="Campaigns/Summer"
+                                className="mt-1 block w-full rounded border bg-background p-2"
+                            />
+                        </label>
+                        <datalist id="asset-folders">
+                            {folders.map((f) => (
+                                <option key={f} value={f} />
+                            ))}
+                        </datalist>
+                        <p className="text-sm text-muted-foreground">
+                            Choose a folder or type a new path. Use / for subfolders. Leave blank to
+                            move to Unfiled.
+                        </p>
+                        <Button type="submit" disabled={move.isPending}>
+                            Move asset
+                        </Button>
+                    </form>
+                </DialogContent>
+            </Dialog>
             {displayedAssets.length === 0 && (
                 <div className="flex h-48 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed text-muted-foreground">
                     <p>{kindFilter === 'font' ? 'No fonts yet' : 'No media assets yet'}</p>
@@ -485,6 +612,7 @@ function AssetsTab() {
                                 >
                                     <DownloadIcon />
                                 </Button>
+                                {moveButton(asset)}
                                 <Button
                                     variant="ghost"
                                     size="icon-sm"
@@ -504,6 +632,9 @@ function AssetsTab() {
                 <div className="grid grid-cols-4 gap-2">
                     {displayedAssets.map((asset) => (
                         <div key={asset.id} className="group relative">
+                            <div className="absolute top-1 left-1 z-30 rounded-full bg-background">
+                                {moveButton(asset)}
+                            </div>
                             {isFontAsset(asset) ? (
                                 <FontPlaceholder
                                     name={asset.name}
