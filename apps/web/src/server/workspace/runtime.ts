@@ -4,6 +4,7 @@ import { getConfigValue } from '@repo/db/config';
 
 import { objectStore } from '~/lib/assetStorage';
 import { navigateSlide, type Placement, type SlideEvent } from '~/lib/slideNavigation';
+import { getCluster } from '~/server/cluster/access';
 import { collections, dbCol } from '~/server/collections';
 
 import { feedBroker, feedKey, type BitcoinSnapshot } from './feed';
@@ -27,10 +28,12 @@ export function startWorkspaceRuntime() {
     };
     process.once('SIGTERM', stop);
     process.once('SIGINT', stop);
+    const available = () => !stopped && getCluster()?.readiness() === 'ready';
     async function tick() {
         const active = new Set<string>();
         const samples = new Map<string, BitcoinSnapshot | undefined>();
         try {
+            if (!available()) return;
             await (
                 await import('./wallPreview')
             )
@@ -54,6 +57,7 @@ export function startWorkspaceRuntime() {
                 boundCommitId: { $ne: null }
             });
             for (const release of candidates) {
+                if (!available()) return;
                 if (stopped) return;
                 const targets = walls.filter(
                     (w) => w.boundProjectId === release.project && w.boundCommitId === release._id
@@ -96,6 +100,7 @@ export function startWorkspaceRuntime() {
                             });
                             if (last) navigation.push(last.event);
                         }
+                        if (!available()) return;
                         active.add(release._id + ':backend:' + wall.wallId);
                         await runner.step(
                             repo,
@@ -116,15 +121,17 @@ export function startWorkspaceRuntime() {
                             s.publishedCommitId === release._id
                     )
                 ) {
-                    for (const task of release.tasks)
+                    for (const task of release.tasks) {
+                        if (!available()) return;
                         await runner.step(repo, release, 'task', task);
+                    }
                 }
             }
         } catch {
             console.warn('[Workspace] Runtime reconciliation delayed');
         } finally {
-            feeds.prune(new Set(samples.keys()));
-            runner.prune(stopped ? new Set() : active);
+            feeds.prune(available() ? new Set(samples.keys()) : new Set());
+            runner.prune(!available() ? new Set() : active);
             if (!stopped) timer = setTimeout(() => void tick(), 2000).unref();
         }
     }

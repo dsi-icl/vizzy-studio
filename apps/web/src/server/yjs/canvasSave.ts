@@ -14,7 +14,7 @@ export async function flushPeers(commitId: string) {
     const cluster = getCluster();
     if (!cluster) return true;
     const status = cluster.status();
-    if (status.stale) return false;
+    if (status.stale || status.readiness === 'incompatible') return false;
     const peers = new Set(status.members.filter((m) => m.boot !== status.boot).map((m) => m.boot));
     if (!peers.size) return true;
     const request = randomUUID();

@@ -14,6 +14,12 @@ export function startGatewayCluster() {
     if (singleton.__vizzyCluster) return;
     const state: { current?: Awaited<ReturnType<typeof startCluster>> } = {};
     singleton.__vizzyCluster = state;
+    let draining = false;
+    if (process.platform !== 'win32')
+        process.on('SIGUSR2', () => {
+            draining = true;
+            state.current?.drain();
+        });
     const advertise = process.env.VIZZY_CLUSTER_HOST || hostname();
     const launch = async () => {
         try {
@@ -37,6 +43,7 @@ export function startGatewayCluster() {
                     for (const entry of allGalleries) entry.peer.send(payload);
                 }
             });
+            if (draining) state.current.drain();
         } catch (error) {
             console.warn('[Cluster] Startup failed, retrying in 10 seconds', error);
             setTimeout(launch, 10000).unref();

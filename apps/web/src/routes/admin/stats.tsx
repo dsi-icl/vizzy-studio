@@ -162,6 +162,7 @@ function AdminStats() {
             </h2>
             {stats.cluster ? (
                 <div className="space-y-3 rounded-lg border bg-card p-4 text-sm">
+                    <p>Gateway readiness · {stats.cluster.readiness}</p>
                     {stats.cluster.stale && (
                         <p role="alert">Discovery is delayed. Last known state shown.</p>
                     )}
@@ -173,17 +174,22 @@ function AdminStats() {
                             <span>
                                 {member.node}{' '}
                                 <code className="text-xs text-muted-foreground">
-                                    {member.boot.slice(0, 8)}
+                                    {member.boot.slice(0, 8)} · {member.build.slice(0, 12)} ·
+                                    protocol {member.protocol}
                                 </code>
                             </span>
                             <span>
-                                {member.boot === stats.cluster?.boot
-                                    ? 'This gateway'
-                                    : !member.connected
-                                      ? 'Disconnected'
-                                      : member.rtt === null
-                                        ? 'Connecting'
-                                        : `Connected · ${member.rtt} ms`}
+                                {!member.compatible
+                                    ? 'Incompatible'
+                                    : member.draining
+                                      ? 'Draining'
+                                      : member.boot === stats.cluster?.boot
+                                        ? 'This gateway'
+                                        : !member.connected
+                                          ? 'Disconnected'
+                                          : member.rtt === null
+                                            ? 'Connecting'
+                                            : `Connected · ${member.rtt} ms`}
                             </span>
                         </div>
                     ))}

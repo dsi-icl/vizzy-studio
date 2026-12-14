@@ -10,7 +10,7 @@ import { objectStore } from '~/lib/assetStorage';
 import { startMediaWorker } from '~/lib/jobs/mediaWorker';
 import { UPLOAD_DIR, TMP_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { getBootstrapStatus } from '~/server/bootstrap';
-import { startGatewayCluster } from '~/server/cluster';
+import { getCluster, startGatewayCluster } from '~/server/cluster';
 import { startSignageRunner } from '~/server/signageRunner';
 import { startWorkspaceRuntime } from '~/server/workspace/runtime';
 
@@ -193,6 +193,15 @@ async function runStartupChecksOnce(): Promise<void> {
 export default createServerEntry({
     async fetch(request) {
         await runStartupChecksOnce();
+        if (new URL(request.url).pathname === '/api/ready') {
+            const status = bootIssues.length
+                ? 'startup'
+                : (getCluster()?.readiness() ?? 'discovery');
+            return Response.json(
+                { status },
+                { status: status === 'ready' ? 200 : 503, headers: { 'Cache-Control': 'no-store' } }
+            );
+        }
         if (bootIssues.length > 0) {
             console.error('[Boot] Startup checks encountered issues:', bootIssues);
             const publicIssues =
