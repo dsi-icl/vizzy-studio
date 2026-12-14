@@ -45,7 +45,8 @@ export function applyKeyboardArrowTransform(
 
 export function broadcastKeyboardLayerTransform(
     broadcaster: KeyboardMoveBroadcaster,
-    layer: LayerWithEditorState
+    layer: LayerWithEditorState,
+    gesture?: string
 ): void {
     const { config } = layer;
     broadcaster.broadcastBinaryMove(
@@ -61,6 +62,7 @@ export function broadcastKeyboardLayerTransform(
     broadcaster.sendJSON({
         type: 'upsert_layer',
         origin: 'editor:keyboard_arrow',
+        ...(gesture ? { gesture } : {}),
         layer
     });
 }

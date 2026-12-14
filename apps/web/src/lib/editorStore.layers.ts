@@ -52,8 +52,18 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
         if (highestZIndex >= helpers.peekNextZIndex()) helpers.setNextZIndex(highestZIndex + 1);
 
         const engine = EditorEngine.getInstance();
+        const gesture = crypto.randomUUID();
         for (const layer of updatedLayers) {
-            engine.sendJSON({ type: 'upsert_layer', origin, layer });
+            if (origin === 'editor:add_background_layer' && layer.type === 'background') {
+                engine.createLayer(origin, layer, gesture);
+                continue;
+            }
+            engine.sendJSON({
+                type: 'upsert_layer',
+                origin,
+                layer,
+                ...(updatedLayers.length > 1 ? { gesture } : {})
+            });
         }
         get().markDirty();
     };
@@ -366,8 +376,9 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             });
 
             const engine = EditorEngine.getInstance();
+            const gesture = crypto.randomUUID();
             for (const layer of pastedLayers) {
-                engine.createLayer('editor:paste_layers', layer);
+                engine.createLayer('editor:paste_layers', layer, gesture);
             }
             get().markDirty();
             return selectedLayerIds;
@@ -381,8 +392,9 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             );
             if (!deletableIds.length) return;
             const engine = EditorEngine.getInstance();
+            const gesture = crypto.randomUUID();
             for (const numericId of deletableIds) {
-                engine.sendJSON({ type: 'delete_layer', numericId });
+                engine.sendJSON({ type: 'delete_layer', numericId, gesture });
             }
             const deletedSet = new Set(deletableIds);
             set((s) => {
@@ -467,6 +479,7 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             const newLayers = new Map(s.layers);
             const updatedLayers: LayerWithEditorState[] = [];
 
+            const gesture = crypto.randomUUID();
             for (const box of boxes) {
                 if (box.layer.config.locked) continue;
                 let newCx = box.layer.config.cx;
@@ -507,6 +520,7 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
                 engine.sendJSON({
                     type: 'upsert_layer',
                     origin: 'editor:align_selected_layers',
+                    gesture,
                     layer: updatedLayer
                 });
             }
@@ -854,10 +868,12 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
 
             set({ layers: new Map(updatedLayers.map((l) => [l.numericId, l])) });
 
+            const gesture = crypto.randomUUID();
             updatedLayers.forEach((layer) => {
                 engine.sendJSON({
                     type: 'upsert_layer',
                     origin: 'editor:reorder_layers',
+                    gesture,
                     layer
                 });
             });

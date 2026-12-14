@@ -120,7 +120,11 @@ export const useEditorStore =
                       const start = crypto.getRandomValues(new Uint16Array(1))[0];
                       for (let i = 0; i < 65535; i++) {
                           const id = 1 + ((start + i) % 65535);
-                          if (!layers.has(id) && !reserved.has(id)) {
+                          if (
+                              !layers.has(id) &&
+                              !reserved.has(id) &&
+                              !EditorEngine.getInstance().addressReserved(id)
+                          ) {
                               reserved.add(id);
                               return id;
                           }

@@ -1,4 +1,5 @@
-'use client';
+import { editorHistoryId } from './editorHistory';
+('use client');
 
 import { throttle, Throttler } from '@tanstack/pacer';
 import { toast } from 'sonner';
@@ -66,7 +67,12 @@ export class EditorEngine {
     private clockOffset = 0;
     private bestRTT = Infinity;
     private pingTimer: ReturnType<typeof setTimeout> | null = null;
-    private readonly drafts = new Map<number, { base: Layer; local: Layer }>();
+    private readonly identities = new Map<number, string>();
+    private retired = new Set<number>();
+    addressReserved(id: number) {
+        return this.retired.has(id);
+    }
+    private readonly drafts = new Map<number, { base: Layer; local: Layer; entityId?: string }>();
     private readonly projected = new Map<number, Layer>();
     private currentProjectId: string | null = null;
     private currentCommitId: string | null = null;
@@ -102,6 +108,7 @@ export class EditorEngine {
             if (!this.currentProjectId || !this.currentCommitId || !this.currentSlideId) return;
             this.sendJSON({
                 type: 'switch_scope',
+                historyId: editorHistoryId(),
                 projectId: this.currentProjectId,
                 commitId: this.currentCommitId,
                 slideId: this.currentSlideId
@@ -174,11 +181,18 @@ export class EditorEngine {
             }
 
             if (data.type === 'hydrate') {
+                this.identities.clear();
+                this.retired = new Set(data.retired);
+                for (const [id, entity] of Object.entries(data.identities ?? {}))
+                    this.identities.set(Number(id), entity);
                 this.projected.clear();
                 for (const layer of data.layers)
                     this.projected.set(layer.numericId, structuredClone(layer));
                 for (const [id, draft] of this.drafts) {
-                    const merged = rebaseDraft(draft.base, draft.local, this.projected.get(id));
+                    const merged =
+                        draft.entityId && draft.entityId !== this.identities.get(id)
+                            ? null
+                            : rebaseDraft(draft.base, draft.local, this.projected.get(id));
                     this.drafts.delete(id);
                     if (!merged) {
                         toast.error('Skipped an offline edit because the layer changed.');
@@ -194,9 +208,13 @@ export class EditorEngine {
                         break;
                     data.layers = data.layers.map((row) => (row.numericId === id ? merged : row));
                 }
-            } else if (data.type === 'upsert_layer')
+            } else if (data.type === 'upsert_layer') {
+                if (data.entityId) this.identities.set(data.layer.numericId, data.entityId);
                 this.projected.set(data.layer.numericId, structuredClone(data.layer));
-            else if (data.type === 'delete_layer') this.projected.delete(data.numericId);
+            } else if (data.type === 'delete_layer') {
+                this.retired.add(data.numericId);
+                this.projected.delete(data.numericId);
+            }
 
             if (data.type === 'video_sync' || data.type === 'video_seek') {
                 const nextPlayback = data.playback ??
@@ -240,12 +258,14 @@ export class EditorEngine {
             if (data.type === 'transform_history_notice') {
                 toast.info(
                     data.reason === 'empty'
-                        ? 'No more canvas edits in this slide session.'
-                        : 'Skipped this change because the layer was changed, removed or locked.'
+                        ? 'No more saved changes in this history.'
+                        : 'Skipped this change because its target changed, was removed or is locked.'
                 );
                 return;
             }
             if (data.type === 'layer_create_response') {
+                if (data.success && data.entityId)
+                    this.identities.set(data.numericId, data.entityId);
                 this.settleLayerCreate(data);
                 return;
             }
@@ -452,6 +472,7 @@ export class EditorEngine {
         if (this.bus.ready) {
             this.sendJSON({
                 type: 'switch_scope',
+                historyId: editorHistoryId(),
                 projectId,
                 commitId,
                 slideId
@@ -502,6 +523,8 @@ export class EditorEngine {
     private clearDrafts() {
         if (this.drafts.size) toast.error('Leaving this slide discarded offline edits.');
         this.drafts.clear();
+        this.retired.clear();
+        this.identities.clear();
         this.projected.clear();
     }
     public leaveScope() {
@@ -612,15 +635,17 @@ export class EditorEngine {
      * confirm it reached the commit. Use this instead of sendJSON whenever a
      * layer is created, so a failed write cannot pass silently.
      */
-    public createLayer = (origin: string, layer: Layer): void => {
+    public createLayer = (origin: string, layer: Layer, gesture?: string): void => {
         if ((layer as LayerWithEditorState).isUploading) return;
-        const createRequestId = `create_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        const createRequestId = crypto.randomUUID();
+        this.identities.set(layer.numericId, createRequestId);
         this.trackLayerCreate(createRequestId, layer.numericId);
 
         const message = {
             type: 'upsert_layer',
             origin,
             layer,
+            gesture,
             createRequestId
         } as GSMessage;
 
@@ -638,7 +663,7 @@ export class EditorEngine {
         });
     };
 
-    public transformHistory(direction: 'undo' | 'redo') {
+    public transformHistory(direction: 'undo' | 'redo', target: 'slides' | 'canvas' = 'canvas') {
         const {
             currentProjectId: projectId,
             currentCommitId: commitId,
@@ -648,7 +673,14 @@ export class EditorEngine {
             !projectId ||
             !commitId ||
             !slideId ||
-            !this.sendJSON({ type: 'transform_history', direction, projectId, commitId, slideId })
+            !this.sendJSON({
+                type: 'transform_history',
+                direction,
+                target,
+                projectId,
+                commitId,
+                slideId
+            })
         )
             toast.error('Reconnect to edit this slide.');
     }
@@ -683,16 +715,24 @@ export class EditorEngine {
         }
         // Diff against committed JSON, never transient binary motion or the mutable canvas nodes.
         if (data.type === 'upsert_layer') {
+            if (!data.createRequestId)
+                data = { ...data, entityId: this.identities.get(data.layer.numericId) };
             const before = this.projected.get(data.layer.numericId);
             if (before && !data.createRequestId && before.type === data.layer.type)
                 data = { ...data, fields: changedFields(before, data.layer) };
         }
+        if (data.type === 'delete_layer')
+            data = { ...data, entityId: this.identities.get(data.numericId) };
         const accepted = (sent: boolean) => {
             if (!sent && data.type === 'upsert_layer' && data.fields && !data.createRequestId) {
                 const id = data.layer.numericId;
                 const base = this.projected.get(id);
                 if (base && (this.drafts.has(id) || this.drafts.size < 100))
-                    this.drafts.set(id, { base, local: structuredClone(data.layer) });
+                    this.drafts.set(id, {
+                        base,
+                        entityId: this.identities.get(id),
+                        local: structuredClone(data.layer)
+                    });
                 else toast.error('Offline edit could not be queued.');
             }
             if (sent) {
@@ -700,7 +740,10 @@ export class EditorEngine {
                     this.drafts.delete(data.layer.numericId);
                     this.projected.set(data.layer.numericId, structuredClone(data.layer));
                 }
-                if (data.type === 'delete_layer') this.projected.delete(data.numericId);
+                if (data.type === 'delete_layer') {
+                    this.retired.add(data.numericId);
+                    this.projected.delete(data.numericId);
+                }
                 if (data.type === 'clear_stage') this.projected.clear();
             }
             return sent;
@@ -727,7 +770,11 @@ export class EditorEngine {
             scaleY: number,
             rotation: number
         ) => {
-            if (this.isLocalUpload(numericId)) return;
+            if (
+                this.isLocalUpload(numericId) ||
+                this.pendingLayerCreates.has(this.identities.get(numericId) ?? '')
+            )
+                return;
             const buffer = new ArrayBuffer(33);
             const view = new DataView(buffer);
             view.setUint8(0, 0x05);

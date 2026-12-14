@@ -1,4 +1,5 @@
 import { $copySlideInCommit, $deleteSlideFromCommit } from '../server/projects.fns';
+import { editorHistoryId } from './editorHistory';
 import type { EditorState, SliceHelpers } from './editorStore.types';
 import type { Slide } from './types';
 
@@ -54,7 +55,13 @@ export function createSlideSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
 
             try {
                 await $copySlideInCommit({
-                    data: { commitId, sourceSlideId: slide.id, newSlideId, newSlideName }
+                    data: {
+                        commitId,
+                        historyId: editorHistoryId(),
+                        sourceSlideId: slide.id,
+                        newSlideId,
+                        newSlideName
+                    }
                 });
 
                 const newSlide: Slide = {
@@ -78,7 +85,9 @@ export function createSlideSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             if (!commitId || slides.length <= 1) return;
 
             try {
-                const ok = await $deleteSlideFromCommit({ data: { commitId, slideId } });
+                const ok = await $deleteSlideFromCommit({
+                    data: { commitId, historyId: editorHistoryId(), slideId }
+                });
                 if (!ok) return;
 
                 const newSlides = slides

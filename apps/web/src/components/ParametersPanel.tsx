@@ -9,7 +9,7 @@ import {
     SelectTrigger,
     SelectValue
 } from '@repo/ui/components/select';
-import { throttle } from '@tanstack/pacer';
+import { Throttler } from '@tanstack/pacer';
 import { useCallback, useRef } from 'react';
 
 import { EditorEngine } from '~/lib/editorEngine';
@@ -49,13 +49,18 @@ export function ParametersPanel({
         else onCollapse?.();
     };
 
+    const gesture = useRef<string | undefined>(undefined);
+    const startGesture = () => {
+        gesture.current = crypto.randomUUID();
+    };
     const throttledWebUrlUpdate = useRef(
-        throttle(
-            (layer: LayerWithEditorState) => {
+        new Throttler(
+            (layer: LayerWithEditorState, gesture?: string) => {
                 const engine = EditorEngine.getInstance();
                 engine.sendJSON({
                     type: 'upsert_layer',
                     origin: 'editor:parameters_web_url',
+                    gesture,
                     layer
                 });
                 markDirty();
@@ -64,12 +69,13 @@ export function ParametersPanel({
         )
     );
     const throttledConfigUpdate = useRef(
-        throttle(
-            (layer: LayerWithEditorState) => {
+        new Throttler(
+            (layer: LayerWithEditorState, gesture?: string) => {
                 const engine = EditorEngine.getInstance();
                 engine.sendJSON({
                     type: 'upsert_layer',
                     origin: 'editor:parameters',
+                    gesture,
                     layer
                 });
                 markDirty();
@@ -90,7 +96,7 @@ export function ParametersPanel({
                 return { layers: newLayers };
             });
 
-            throttledWebUrlUpdate.current(updatedLayer);
+            throttledWebUrlUpdate.current.maybeExecute(updatedLayer, gesture.current);
         },
         [selectedLayer]
     );
@@ -116,7 +122,7 @@ export function ParametersPanel({
                 store.queueMapLayerUpdate(selectedLayer.numericId);
                 if (store.saveStatus !== 'dirty') store.markDirty();
             } else {
-                throttledConfigUpdate.current(updatedLayer);
+                throttledConfigUpdate.current.maybeExecute(updatedLayer, gesture.current);
             }
         },
         [selectedLayer]
@@ -180,7 +186,22 @@ export function ParametersPanel({
             {!collapsed && (
                 <div className="flex-1 overflow-y-auto p-3">
                     {selectedLayer ? (
-                        <div className="space-y-3">
+                        <div
+                            className="space-y-3"
+                            onFocusCapture={startGesture}
+                            onPointerDownCapture={startGesture}
+                            onKeyDownCapture={(e) => {
+                                if (e.key.startsWith('Arrow') && !e.repeat) startGesture();
+                            }}
+                            onKeyUpCapture={(e) => {
+                                if (e.key === 'Enter') startGesture();
+                            }}
+                            onBlurCapture={() => {
+                                throttledConfigUpdate.current.flush();
+                                throttledWebUrlUpdate.current.flush();
+                                gesture.current = undefined;
+                            }}
+                        >
                             <fieldset className="space-y-1.5">
                                 {/* <legend className="text-xs font-semibold">Position</legend> */}
                                 <div className="grid grid-cols-2 gap-2">
