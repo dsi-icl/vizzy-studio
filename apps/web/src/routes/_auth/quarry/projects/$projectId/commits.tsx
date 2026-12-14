@@ -411,6 +411,10 @@ function StageDetail({
             const commitId = await $ensureMutableHead({
                 data: { projectId, stageId: stage.id }
             });
+            // The first edit can create a working copy. Refresh the cached stage before Back can reuse it.
+            if (!commits.some((row) => row.id === commitId)) {
+                await queryClient.invalidateQueries({ queryKey: ['projects', projectId] });
+            }
             const commit = await $getCommit({ data: { id: commitId } });
             const slideId = commit?.content.slides[0]?.id;
             if (!slideId) throw new Error('Stage has no slides');

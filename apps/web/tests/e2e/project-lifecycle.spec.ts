@@ -11,7 +11,7 @@ test('create, publish, rename, and archive transitions update the public gallery
     test.setTimeout(90_000);
     const manifest = readHarnessManifest();
     let guestContext: BrowserContext | null = null;
-    const originalName = `Harness Lifecycle ${testInfo.retry}`;
+    const originalName = `Harness Lifecycle ${testInfo.retry}-${Date.now()}`;
     const renamedName = `${originalName} Renamed`;
 
     try {
@@ -57,15 +57,18 @@ test('create, publish, rename, and archive transitions update the public gallery
         await galleryPage.goto('/gallery');
         await expect(galleryPage.getByText(originalName, { exact: true })).toBeHidden();
 
-        await adminPage.goto(`/quarry/projects/${projectId}/commits`);
+        await adminPage.getByRole('tab', { name: 'Stages' }).click();
         await adminPage.getByRole('button', { name: 'Edit stage' }).first().click();
         await expect(adminPage).toHaveURL(
             new RegExp(`/quarry/editor/${projectId}/[0-9a-f]{24}/[^/]+$`)
         );
         await expect(adminPage.getByText('Loading slide...')).toBeHidden();
 
-        await adminPage.goto(`/quarry/projects/${projectId}/commits`);
-        await expect(adminPage.getByText('HEAD', { exact: true })).toBeVisible();
+        await adminPage.goBack();
+        await expect(adminPage).toHaveURL(`/quarry/projects/${projectId}/commits`);
+        const head = adminPage.getByRole('cell', { name: 'HEAD', exact: true });
+        await expect(head).toHaveCount(1);
+        await expect(head).toBeVisible();
         await adminPage.getByRole('button', { name: 'Save and publish', exact: true }).click();
         await expect(
             adminPage
