@@ -17,6 +17,7 @@
         }
         header {
             background: #1e2231;
+            flex-wrap: wrap;
         }
         main {
             align-items: flex-start;
@@ -76,7 +77,14 @@
                 <option value="16x4">16 × 4 · one tile</option>
             </select></label
         ><select hidden aria-label="Screen" id="tile"></select
-        ><button id="reload">Rebuild</button>
+        ><label id="phones" hidden
+            >Controllers
+            <select id="controllers">
+                <option value="1">One</option>
+                <option value="2">Two</option>
+            </select></label
+        >
+        <button id="reload">Rebuild</button>
         <button id="next">Next slide</button>
     </header>
     <main>
@@ -108,7 +116,7 @@
         function log(value) {
             el('log').textContent = (value + '\n' + el('log').textContent).slice(0, 4096);
         }
-        let mode = await (await fetch('/mode')).json();
+        let mode = await (await fetch('./mode')).json();
         const { simulate } = mode;
         el('controls').hidden = !simulate;
         el('mock').hidden = simulate;
@@ -136,7 +144,7 @@
                 const frame = document.createElement('iframe');
                 frame.hidden = true;
                 frame.sandbox = 'allow-scripts';
-                frame.src = '/frame';
+                frame.src = './frame';
                 const { port1, port2 } = new MessageChannel();
                 const pending = new Map();
                 const timeout = setTimeout(() => reject(Error('Backend startup timed out')), 5000);
@@ -240,7 +248,7 @@
             launchId = crypto.randomUUID();
             navigate();
             if (simulate) {
-                const response = await fetch('/service');
+                const response = await fetch('./service');
                 const source = await response.text();
                 if (!response.ok) throw Error(source);
                 await startService(source);
@@ -248,7 +256,7 @@
             }
             const wall = el('wall');
             wall.replaceChildren();
-            const result = await fetch('/bundle');
+            const result = await fetch('./bundle');
             const code = await result.text();
             if (!result.ok) return log(code);
             const [columns, height = columns] = layout.split('x').map(Number);
@@ -258,21 +266,25 @@
                 rows = single ? 1 : height;
             wall.style.aspectRatio = 16 * n + '/' + 9 * rows;
             el('controller').replaceChildren();
+            el('phones').hidden = !mode.controller;
+            const count = mode.controller ? Number(el('controllers').value) : 0;
             let control;
             if (mode.controller) {
-                const response = await fetch('/controller');
+                const response = await fetch('./controller');
                 control = await response.text();
                 if (!response.ok) throw Error(control);
             }
             wall.style.gridTemplateColumns = 'repeat(' + n + ',minmax(0,1fr))';
             wall.style.gridTemplateRows = 'repeat(' + rows + ',minmax(0,1fr))';
-            for (let i = 0; i < n * rows + Number(mode.controller); i++) {
-                const isControl = i === n * rows;
+            for (let i = 0; i < n * rows + count; i++) {
+                const isControl = i >= n * rows;
                 const index = single ? selected : i;
                 const frame = document.createElement('iframe');
-                frame.title = isControl ? 'Controller' : 'Screen ' + (index + 1);
+                frame.title = isControl
+                    ? 'Controller ' + (i - n * rows + 1)
+                    : 'Screen ' + (index + 1);
                 frame.sandbox = 'allow-scripts';
-                frame.src = '/frame';
+                frame.src = './frame';
                 frame.onload = () => {
                     const { port1, port2 } = new MessageChannel();
                     ports.push(port1);
@@ -293,7 +305,7 @@
                                 result = { queued: true };
                             } else if (data.name === '#assetPart') {
                                 const response = await fetch(
-                                    '/asset?path=' +
+                                    './asset?path=' +
                                         encodeURIComponent(data.input.path) +
                                         '&part=' +
                                         encodeURIComponent(data.input.index)
@@ -341,9 +353,13 @@
                 } else wall.append(frame);
             }
         }
-        let queue = Promise.resolve();
+        let queue = Promise.resolve(),
+            revision = 0;
         function reload() {
-            queue = queue.then(rebuild).catch((e) => log(e.message));
+            const requested = ++revision;
+            queue = queue
+                .then(() => (requested === revision ? rebuild() : undefined))
+                .catch((e) => log(e.message));
         }
         for (let i = 0; i < 64; i++)
             el('tile').add(
@@ -352,21 +368,30 @@
                     String(i)
                 )
             );
-        el('tile').onchange = el('layout').onchange = el('reload').onclick = reload;
+        el('controllers').onchange =
+            el('tile').onchange =
+            el('layout').onchange =
+            el('reload').onclick =
+                reload;
         reload();
         async function watch() {
             try {
-                const next = await (await fetch('/mode')).json();
+                const next = await (await fetch('./mode')).json();
                 if (next.version !== mode.version) {
                     mode = next;
-                    log('Source changed · restarting preview');
+                    log('Source changed · restarting preview and resetting state');
                     reload();
                 }
             } catch (e) {
                 log(e.message);
             }
-            setTimeout(watch, 1000);
+            if (!mode.client) setTimeout(watch, 1000);
         }
-        setTimeout(watch, 1000);
+        if (mode.client) {
+            const { createHotContext } = await import(mode.client);
+            const hot = createHotContext('/__vizzy/playground');
+            hot.on('vizzy:changed', watch);
+            await watch();
+        } else setTimeout(watch, 1000);
     </script>
 </html>

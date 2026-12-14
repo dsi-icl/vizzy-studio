@@ -18,19 +18,39 @@ Paths are relative to the root of the Git branch pushed to Vizzy. Studio discove
 | `assets/`                                   | UTF-8 data read with `asset()` or `assetChunks()` |
 | `vendor/`                                   | Prebundled browser libraries                      |
 
-Use only the entries you need. Named entries start with a letter and may contain ASCII letters, digits, underscores and hyphens. Studio also accepts `Name/index.ts` or `Name/index.tsx` in the named element, slide, function and task directories. Define each kind and name once. Use the flat function and task paths above for local simulation.
+Use only the entries you need. Named entries start with a letter and may contain ASCII letters, digits, underscores and hyphens. Studio also accepts `Name/index.ts` or `Name/index.tsx` in the named element, slide, function and task directories. Define each kind and name once.
 
 ## Local preview
 
-The SDK ships `vizzy-playground` as a standalone Bun CLI. It builds the entry with Bun and serves the wall layout and one optional controller in browser frames. There is no Vite plugin or second simultaneous controller preview. The controller UI itself belongs in the project.
+### Existing Vite application
 
-From the repository root run `bun packages/sdk/playground.ts packages/sdk/example/project/screen.tsx` with Bun 1.4.4. Open the printed loopback URL. Choose one screen, a 2×2, 3×2 or 3×3 wall. For a 16×4 wall, choose one tile at a time to avoid starting 64 frames. Edit the JSON for public state and function responses, then reload. Dispatches appear in the log. A sibling project/controller.tsx opens next to the screens and shares the simulated service. Saving a source file in project, shared, vendor, assets, elements, slides, server or tasks restarts the preview, including local backend state. This is a clean rebuild, so use manual Tick and commands to replay an interaction.
+Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.3.0.tgz` from the Vite project. Keep host tooling outside the branch pushed to Vizzy. Add the plugin to the existing Vite configuration.
 
-Install a packed SDK with `bun add -d ./vizzy-sdk-0.2.1.tgz` in a separate tooling directory, then run `bunx vizzy-playground ../presentation/project/screen.tsx --simulate` for a sibling checkout named `presentation`. Keep dependencies and tooling outside your Vizzy source tree. Use relative source imports and @vizzy/sdk for deployable code. Local npm resolution alone cannot establish release compatibility. Use the Code tab Git URL as a separate remote, push the source branch, then check the linked stage and source hash in release review.
+```ts
+import { defineConfig } from 'vite';
+import { vizzy } from '@vizzy/sdk/vite';
 
-Pass a trusted local TSX entry to preview your own code. The default preview uses a local Bun build and mock responses. The optional simulation below runs project logic inside a separate sandboxed browser frame. Use trusted code locally. Neither mode claims leases, connects to live inputs or enforces the Studio compiler’s import rules.
+export default defineConfig({
+    plugins: [vizzy({ root: '../presentation', simulate: true })]
+});
+```
 
-Push your own project to the Git URL shown in Code. Studio injects @vizzy/sdk at build time. Review and publish from Stages.
+Start the usual Vite dev server and open `/__vizzy/` under its base URL. For example, a base of `/demo/` gives `/demo/__vizzy/`. Use localhost or a loopback IP. The plugin adds development middleware and uses Vite's existing file watcher and hot update channel. It starts no additional HTTP listener. When HMR is off the preview polls for changes.
+
+- `root` defaults to Vite's root. Set it to the directory containing the workspace folders above.
+- `entry` defaults to `project/screen.tsx`. Use forward slashes relative to the workspace.
+- `simulate` defaults to false for mock responses. Set it to true for a workspace with `server/index.ts`.
+- `bun` optionally specifies the Bun executable. Vite can run on Node. Each changed revision compiles in a short-lived Bun process. Tested with Bun 1.4.4.
+
+### Without Vite
+
+In a tooling directory with the SDK installed, run `bunx vizzy-playground ../presentation/project/screen.tsx --simulate`. To try the built-in example from the Vizzy repository root, run `bun packages/sdk/playground.ts packages/sdk/example/project/screen.tsx`. The CLI prints its own loopback URL.
+
+### Using the preview
+
+Choose one screen, 2×2, 3×2 or 3×3. For 16×4 choose one tile at a time. When `project/controller.tsx` exists, select one or two controllers. Both instances share the same simulated wall. Editing a file rebuilds the preview and resets local state. Reapply commands, recorded feeds and ticks as needed.
+
+The local compiler uses the same virtual import resolver, JSX settings, browser entry wrapper and injected SDK as Studio. Use relative modules in the workspace directories above and `@vizzy/sdk`. Arbitrary npm imports from the Vite host are unavailable inside presentation code. Preview trusted workspaces only. Local simulation runs inside a browser frame and does not exercise production leases, live feeds, server isolation or release validation. Push to the Git URL shown in Code, check the linked stage and source hash, then review and publish from Stages.
 
 - Import `h` for JSX and export a render function with `defineElement`.
 - Use `call(name, input)` for server functions and `dispatch(input)` for backend commands. Acknowledgement means queued.
@@ -68,7 +88,7 @@ The package is available in the repository. No registry release is required for 
 
 Pass `--simulate` to the playground with a project entry to exercise local functions, tasks and backend commands. Reloading resets the simulation.
 
-Use `@vizzy/sdk/testing` in local tests outside your project source tree. The playground discovers `server/index.ts`, flat `server/functions/*.ts` and `tasks/*.ts` under the project root. Tasks run on demand.
+Use `@vizzy/sdk/testing` in local tests outside your project source tree. The playground discovers `server/index.ts`, functions under `server/functions/` and tasks under `tasks/` under the project root. Tasks run on demand.
 
 ```ts
 import { createSimulation } from '@vizzy/sdk/testing';

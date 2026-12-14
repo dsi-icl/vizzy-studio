@@ -21,6 +21,7 @@ try {
         cwd: temp,
         env: { ...process.env, BUN_INSTALL_CACHE_DIR: resolve(temp, 'cache') }
     });
+    execFileSync('node', [resolve(import.meta.dir, 'sdk-vite.mjs'), temp], { stdio: 'inherit' });
     const example = resolve(temp, 'example');
     await cp(resolve(sdk, 'example'), example, { recursive: true });
     assert.equal(
