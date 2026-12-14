@@ -26,6 +26,7 @@ import { env } from '@repo/env';
 import { ObjectId, type ChangeStream } from 'mongodb';
 import sharp from 'sharp';
 
+import { verifyDestination } from '../../../../packages/db/src/storageDestination';
 import { objectStore, publishAsset, assetKey, tileKey } from '../lib/assetStorage';
 import {
     type ImageTileSettings,
@@ -77,7 +78,7 @@ if (process.argv.includes('--healthcheck')) {
 
     const clearHealth = () => rm(healthFile, { force: true });
     const writeHealth = async () => {
-        await db.command({ ping: 1 });
+        await verifyDestination(db, objectStore()?.namespace, false);
         if (stopping) return;
         const temporary = `${healthFile}.${process.pid}`;
         await writeFile(temporary, JSON.stringify({ pid: process.pid, checkedAt: Date.now() }));
@@ -106,6 +107,7 @@ if (process.argv.includes('--healthcheck')) {
         if (!hello.setName && hello.msg !== 'isdbgrid')
             throw new Error('Image jobs require a MongoDB replica set or mongos.');
 
+        await verifyDestination(db, objectStore()?.namespace);
         const work = join(APP_DATA_DIR, 'image-tile-work');
         const tiles = join(APP_DATA_DIR, 'image-tiles');
         const previews = join(APP_DATA_DIR, 'previews');

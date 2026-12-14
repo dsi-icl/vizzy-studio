@@ -42,6 +42,10 @@ Create a dedicated private bucket. Use bucket-scoped read, head and write permis
 | VIZZY_S3_SECRET_KEY     | Inject at runtime   |
 | IMAGE_DEEP_ZOOM_NODE_ID | staging-image-pool  |
 
+The installation records a non-secret storage.destination value in MongoDB. It identifies local mode or hashes the normalized S3 endpoint origin and bucket. Credentials can rotate independently. For an existing environment-only installation verify these values before the first upgraded gateway or worker starts, since that first process establishes the record. For encrypted storage.s3, start the agent sync or gateway first to check the decrypted destination and establish the record. The worker needs only its resolved settings and a matching record. It checks again on health updates.
+
+This guard detects conflicting starts, including changes in environment files. It cannot detect two different local directories, a storage service replaced behind the same URL or protect against older running binaries. Stop writers for migration. The media copy tool alone does not migrate workspace objects or change the record. For S3 restore into a fresh database the archive tool rewrites the destination. Moving a pinned local installation to S3 requires a separately verified offline database and workspace migration.
+
 Use an endpoint origin with path-style bucket addressing. Omit all five S3 variables for local files. Partial configuration fails validation. Shared mode uses the bucket as the origin. Cached immutable tiles may still be served after an object disappears. Verify migrations directly against storage. The existing image upload policy and pixel limits still apply.
 
 - `assets/<filename>` holds finished images, variants, fonts, screenshots, video outputs, previews and deep-zoom originals. Vizzy streams from storage after authorization and forwards single byte ranges. The application uses one signed PUT per object. Verify upload limits, proxy timeouts and available local disk for large media.

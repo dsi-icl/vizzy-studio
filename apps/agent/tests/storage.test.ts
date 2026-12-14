@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 
 import { MongoClient } from 'mongodb';
 
+import { verifyDestination } from '../../../packages/db/src/storageDestination';
 import { configure, read, parse } from '../src/deployment';
 import { resolveStorage, syncStorage } from '../src/storage';
 const uri = process.env.VIZZY_TEST_MONGO;
@@ -27,6 +28,11 @@ test.skipIf(!uri)('storage import, discovery, destination guard and worker isola
             JSON.stringify(await client.db().collection('config').findOne({ key: 'storage.s3' }))
         ).not.toContain('private-example');
         await expect(syncStorage(dir, true)).rejects.toThrow('already configured');
+        await client.db().collection('config').deleteOne({ key: 'storage.destination' });
+        await expect(
+            verifyDestination(client.db(), 'http://127.0.0.1:8333/other', true, 'example')
+        ).rejects.toThrow('mismatch');
+        await expect(verifyDestination(client.db(), undefined)).rejects.toThrow('destination');
         const node = parse(await resolveStorage(base));
         expect(node.VIZZY_S3_BUCKET).toBe('fixture');
         await syncStorage(dir);

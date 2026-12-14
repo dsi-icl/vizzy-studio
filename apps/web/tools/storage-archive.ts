@@ -10,6 +10,7 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { BSON, MongoClient, type Db, type Document } from 'mongodb';
 
 import { decryptValue, encryptValue } from '../../../packages/db/src/configEnvelope';
+import { destinationKey, destinationId } from '../../../packages/db/src/storageDestination';
 import { createObjectStore } from '../src/lib/assetStorage';
 
 type Env = Record<string, string | undefined>;
@@ -198,6 +199,8 @@ export async function restore(db: Db, env: Env, dir: string, expected: string) {
         const collection = await db.createCollection(e.name, options);
         const batch: Document[] = [];
         for await (const doc of documents(file(dir, i))) {
+            if (e.name === 'config' && doc.key === destinationKey)
+                doc.value = destinationId(store.namespace);
             if (e.name === 'config' && doc.key === 'storage.s3') {
                 const target = Object.fromEntries(
                     [
