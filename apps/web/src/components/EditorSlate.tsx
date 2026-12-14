@@ -532,16 +532,17 @@ export function EditorSlate() {
     }, [engine, isPinching]);
 
     useEffect(() => {
-        let pending: LayerWithEditorState | undefined;
+        const pending = new Map<number, LayerWithEditorState>();
         let timer: ReturnType<typeof setTimeout> | undefined;
         function flush() {
             clearTimeout(timer);
-            const layer = pending;
-            pending = undefined;
-            if (!layer || !engine) return;
-            const latest = useEditorStore.getState().layers.get(layer.numericId);
-            // A remote update, delete or slide change supersedes this gesture.
-            if (latest?.config === layer.config) broadcastKeyboardLayerTransform(engine, latest);
+            const group = crypto.randomUUID();
+            for (const layer of pending.values()) {
+                const latest = useEditorStore.getState().layers.get(layer.numericId);
+                if (engine && latest?.config === layer.config)
+                    broadcastKeyboardLayerTransform(engine, latest, group);
+            }
+            pending.clear();
         }
         function handleKeyUp(e: KeyboardEvent) {
             if (isEditorArrowKey(e.key)) flush();
@@ -598,19 +599,20 @@ export function EditorSlate() {
             }
             if (!isEditorArrowKey(e.key)) return;
 
-            const currentSelected = store.layers.get(parseInt(store.selectedLayerIds[0]));
-            if (!currentSelected || currentSelected.config.locked) return;
-
-            e.preventDefault();
-            const updatedLayer = applyKeyboardArrowTransform(
-                currentSelected,
-                e.key,
-                e.shiftKey,
-                isSnapping ? snapGrid : 10
-            );
-            store.updateLayerConfig(currentSelected.numericId, updatedLayer.config);
-            if (pending && pending.numericId !== updatedLayer.numericId) flush();
-            pending = updatedLayer;
+            if (!e.repeat) flush();
+            for (const id of store.selectedLayerIds) {
+                const layer = store.layers.get(Number(id));
+                if (!layer || layer.config.locked) continue;
+                e.preventDefault();
+                const updated = applyKeyboardArrowTransform(
+                    layer,
+                    e.key,
+                    e.shiftKey,
+                    isSnapping ? snapGrid : 10
+                );
+                store.updateLayerConfig(layer.numericId, updated.config);
+                pending.set(layer.numericId, updated);
+            }
             clearTimeout(timer);
             timer = setTimeout(flush, 250);
         };
@@ -1127,6 +1129,7 @@ export function EditorSlate() {
         );
     };
 
+    const gesture = useRef<string | undefined>(undefined);
     const handleTransformEnd = useCallback(
         (e: Pick<KonvaEventObject<Event>, 'target' | 'type'>, numericId: number) => {
             if (!engine) return;
@@ -1287,6 +1290,7 @@ export function EditorSlate() {
             engine.sendJSON({
                 type: 'upsert_layer',
                 origin: 'editor:handle_transform_end',
+                gesture: gesture.current,
                 layer: updatedLayer ?? { ...layerToUpdate, config: updatedConfig }
             });
         },
@@ -1417,6 +1421,7 @@ export function EditorSlate() {
     };
 
     const handleStageInteractionStart = (e: KonvaEventObject<TouchEvent | MouseEvent>) => {
+        gesture.current = crypto.randomUUID();
         if (isTouchEvent(e.evt) || (e.evt instanceof MouseEvent && e.evt.button === 0)) {
             setHoveredLayerId(null);
         }
