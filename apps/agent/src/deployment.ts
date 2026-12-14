@@ -26,7 +26,7 @@ export function run(command: string, ...args: string[]) {
     if (result.status !== 0) throw Error(command + ' failed');
 }
 export const read = (path: string) => readFileSync(path, 'utf8');
-function save(path: string, text: string) {
+export function save(path: string, text: string) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     const tmp = path + '.' + randomUUID();
     writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
@@ -45,7 +45,7 @@ export function discover(
         throw Error('Choose --interface or --address from ' + JSON.stringify(choices));
     return choices[0][1];
 }
-function parse(text: string) {
+export function parse(text: string) {
     const values: Record<string, string> = Object.create(null);
     for (const line of text.split(/\r?\n/)) {
         if (!line || line.startsWith('#')) continue;
@@ -68,7 +68,7 @@ export const storageKeys = [
     'VIZZY_S3_ACCESS_KEY',
     'VIZZY_S3_SECRET_KEY'
 ];
-function checkStorage(env: Record<string, string>) {
+export function checkStorage(env: Record<string, string>) {
     const shared = [...storageKeys, 'VIZZY_S3_REGION'].some((key) => env[key]);
     if (shared) {
         for (const key of storageKeys) if (!env[key]?.trim()) throw Error('Missing ' + key);

@@ -9,7 +9,8 @@
         "compile": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/index.ts --outfile dist/vizzy"
     },
     "dependencies": {
-        "@repo/runtime-protocol": "workspace:*"
+        "@repo/runtime-protocol": "workspace:*",
+        "mongodb": "catalog:"
     },
     "devDependencies": {
         "@types/bun": "catalog:",
