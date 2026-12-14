@@ -5,6 +5,7 @@ import { getOrCreateDeviceIdentity, type DeviceIdentity } from './deviceIdentity
 import { type ConnectionStatus, ReconnectingWebSocket } from './reconnectingWs';
 import { getWebSocketUrl } from './runtimeUrl';
 import type { GSMessage } from './types';
+import { acceptSnapshot, clearSnapshot, type Snapshot } from './workspaceSnapshots';
 
 type HelloMessage = Extract<GSMessage, { type: 'hello' }>;
 type ServerHelloMessage = Extract<GSMessage, { type: 'server_hello' }>;
@@ -90,6 +91,7 @@ export class BusClient {
         this.rws = new ReconnectingWebSocket(getVizzyBusUrl(), {
             binaryType: 'arraybuffer',
             onOpen: () => {
+                clearSnapshot(this);
                 void this.handleOpen();
             },
             onMessage: (event) => {
@@ -124,6 +126,7 @@ export class BusClient {
     }
 
     public destroy() {
+        clearSnapshot(this);
         this.readyCallbacks.clear();
         this.rws.destroy();
     }
@@ -243,13 +246,22 @@ export class BusClient {
     private handleAuthMessage(event: MessageEvent): boolean {
         if (typeof event.data !== 'string') return false;
 
-        let parsed: GSMessage;
+        let parsed: GSMessage | Snapshot;
         try {
-            parsed = JSON.parse(event.data) as GSMessage;
+            parsed = JSON.parse(event.data) as GSMessage | Snapshot;
         } catch {
             return false;
         }
 
+        if (parsed.type === 'workspace_public') {
+            const auth = this.opts.auth;
+            if (
+                (auth?.kind === 'wall' || auth?.kind === 'controller') &&
+                (!auth.wallId || auth.wallId === parsed.wall)
+            )
+                acceptSnapshot(this, parsed);
+            return true;
+        }
         if (parsed.type === 'hello_challenge') {
             void this.respondToHelloChallenge(parsed);
             return true;

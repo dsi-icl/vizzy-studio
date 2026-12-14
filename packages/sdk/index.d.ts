@@ -73,3 +73,23 @@ export function asset(path: string): Promise<string>;
 
 /** Iterate immutable UTF-8 bytes in parts of up to 256000 bytes. */
 export function assetChunks(path: string): AsyncGenerator<Uint8Array>;
+
+export interface SnapshotInfo {
+    clockOffset: number;
+    generation: string;
+    sequence: number;
+    updated: number;
+}
+export function subscribe<T = unknown>(
+    field: string,
+    listener: (value: T | null, info: SnapshotInfo) => void
+): () => void;
+
+export function subscribeEvents<T = unknown>(
+    field: string,
+    listener: (value: T, info: SnapshotInfo & { eventSequence: number; gap: boolean }) => void
+): () => void;
+export function subscribeCue<T = unknown>(
+    field: string,
+    listener: (value: T, info: SnapshotInfo & { effectiveAt: number; lateBy: number }) => void
+): () => void;

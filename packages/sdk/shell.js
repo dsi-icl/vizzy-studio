@@ -72,7 +72,29 @@ let slide,
     controller,
     feedOverride,
     loaded = false;
+const following = new WeakSet();
+let localSequence = 0;
+function publish(port, snapshot) {
+    if (!following.has(port)) return;
+    const value = simulate
+        ? (snapshot.checkpoint?.state?.public ?? null)
+        : JSON.parse(el('state').value);
+    port.postMessage({
+        type: 'workspace_public',
+        value,
+        generation: snapshot.slide?.launchId ?? wallId,
+        sequence: simulate ? snapshot.revision : ++localSequence,
+        updated: Date.now()
+    });
+}
+el('state').onchange = () => {
+    if (!simulate)
+        void state()
+            .then(reflect)
+            .catch((e) => log(e.message));
+};
 function reflect(snapshot) {
+    for (const port of ports) publish(port, snapshot);
     if (!snapshot.slide) return;
     if (slide?.launchId !== snapshot.slide.launchId || slide.sequence < snapshot.slide.sequence) {
         slide = snapshot.slide;
@@ -324,6 +346,15 @@ async function rebuild() {
             port1.onmessage = async ({ data }) => {
                 if (data.log) return log(data.log);
                 try {
+                    if (data.type === 'follow_public') {
+                        following.add(port1);
+                        publish(port1, await state());
+                        return;
+                    }
+                    if (data.type === 'unfollow_public') {
+                        following.delete(port1);
+                        return;
+                    }
                     let result;
                     let receipt;
                     if (data.name === '#dispatchOnce') {

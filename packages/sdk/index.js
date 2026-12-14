@@ -125,3 +125,85 @@ export async function asset(path) {
     for await (const chunk of assetChunks(path)) text += decoder.decode(chunk, { stream: true });
     return text + decoder.decode();
 }
+
+export function subscribe(field, listener) {
+    const port = globalThis.vizzyPort;
+    let previous,
+        generation,
+        sequence = -1;
+    function receive({ data }) {
+        if (
+            data?.type !== 'workspace_public' ||
+            (generation === data.generation && sequence >= data.sequence)
+        )
+            return;
+        const value =
+            field === '*'
+                ? data.value
+                : Object.hasOwn(data.value ?? {}, field)
+                  ? data.value[field]
+                  : null;
+        const encoded = JSON.stringify(value);
+        sequence = data.sequence;
+        if (generation === data.generation && encoded === previous) return;
+        generation = data.generation;
+        previous = encoded;
+        listener(value, {
+            generation,
+            sequence,
+            updated: data.updated,
+            clockOffset: data.clockOffset ?? 0
+        });
+    }
+    port.addEventListener('message', receive);
+    port.start();
+    subscriptions++;
+    port.postMessage({ type: 'follow_public' });
+    let active = true;
+    return () => {
+        if (!active) return;
+        active = false;
+        port.removeEventListener('message', receive);
+        if (!--subscriptions) port.postMessage({ type: 'unfollow_public' });
+    };
+}
+let subscriptions = 0;
+
+export function subscribeEvents(field, listener) {
+    let generation, sequence;
+    return subscribe(field, (events, info) => {
+        if (generation !== info.generation) {
+            generation = info.generation;
+            sequence = undefined;
+        }
+        if (!Array.isArray(events)) return;
+        for (const event of events) {
+            if (
+                !Number.isSafeInteger(event?.sequence) ||
+                (sequence !== undefined && event.sequence <= sequence)
+            )
+                continue;
+            const gap = sequence !== undefined && event.sequence > sequence + 1;
+            sequence = event.sequence;
+            listener(event.value, { ...info, eventSequence: sequence, gap });
+        }
+    });
+}
+
+export function subscribeCue(field, listener) {
+    let timer;
+    const stop = subscribe(field, (cue, info) => {
+        clearTimeout(timer);
+        if (!Number.isFinite(cue?.effectiveAt)) return;
+        const fire = () => {
+            const remaining = cue.effectiveAt - Date.now() - info.clockOffset;
+            if (remaining > 0) timer = setTimeout(fire, Math.min(remaining, 2147483647));
+            else listener(cue.value, { ...info, effectiveAt: cue.effectiveAt, lateBy: -remaining });
+        };
+        fire();
+    });
+    return () => {
+        clearTimeout(timer);
+        stop();
+    };
+}

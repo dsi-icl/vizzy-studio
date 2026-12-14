@@ -8,6 +8,7 @@ import { collections, dbCol } from '~/server/collections';
 import { feedBroker, type FeedSamples } from './feed';
 import { approvedInputs } from './inputs';
 import { executionAvailable } from './isolate';
+import { snapshotPublisher } from './publicBus';
 import { scheduler } from './runs';
 import { repository } from './store';
 
@@ -33,7 +34,9 @@ export function startWorkspaceRuntime() {
     let eligible = false;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const snapshots = snapshotPublisher(db.runs, () => available());
     const stop = () => {
+        snapshots.stop();
         stopped = true;
         feeds.stop();
         clearTimeout(timer);
@@ -64,6 +67,7 @@ export function startWorkspaceRuntime() {
                         '[Workspace] No isolated Linux runner available. This node will not claim services or tasks.'
                     );
             }
+            void snapshots.flush();
             if (!eligible) return;
             const walls = await dbCol.walls.find({
                 boundSource: { $in: ['gallery', 'signage'] },

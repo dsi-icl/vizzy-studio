@@ -47,6 +47,7 @@ export type Run = {
     commands?: string[];
     receipts?: { key: string; hash: string }[];
     navigationSequence?: number;
+    sequence?: number;
     state?: string;
     updated?: Date;
     error?: boolean;
@@ -430,6 +431,7 @@ export function scheduler(
                                 [
                                     {
                                         $set: {
+                                            sequence: { $add: [{ $ifNull: ['$sequence', 0] }, 1] },
                                             state: { $literal: JSON.stringify(next ?? null) },
                                             navigationSequence:
                                                 transitions.at(-1)?.sequence ??
