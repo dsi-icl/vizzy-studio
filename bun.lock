@@ -26,6 +26,7 @@
       "name": "@repo/agent",
       "dependencies": {
         "@repo/runtime-protocol": "workspace:*",
+        "mongodb": "catalog:",
       },
       "devDependencies": {
         "@types/bun": "catalog:",

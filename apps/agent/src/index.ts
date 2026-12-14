@@ -13,14 +13,16 @@ import {
     release,
     required,
     storageKeys,
+    parse,
     run,
     serviceNames,
     systemctl
 } from './deployment';
+import { resolveStorage, syncStorage } from './storage';
 import { supervise } from './supervisor';
 
 const help = `vizzy setup [--interface NAME | --address IPv4] [--stdin]
-vizzy activate | rollback | status | start | stop | restart | logs | doctor
+vizzy storage-import | storage-sync | activate | rollback | status | start | stop | restart | logs | doctor
 vizzy supervisor IMAGE@sha256:DIGEST (systemd)`;
 
 async function main() {
@@ -33,6 +35,8 @@ async function main() {
     if (
         ![
             'setup',
+            'storage-import',
+            'storage-sync',
             'activate',
             'rollback',
             'status',
@@ -85,6 +89,16 @@ async function main() {
         return supervise(home, rest[0], 8, 2);
     }
     if (command !== 'setup' && rest.length) throw Error(help);
+    if (command === 'storage-sync') {
+        await syncStorage(home, false, true);
+        console.log('Resolved storage.s3. Restart the local services to apply the credentials.');
+        return;
+    }
+    if (command === 'storage-import') {
+        await syncStorage(home, true);
+        console.log('Imported encrypted storage.s3');
+        return;
+    }
     if (command === 'setup') {
         const { values } = parseArgs({
             args: rest,
@@ -104,24 +118,29 @@ async function main() {
                 values.interface
             );
         console.log('Selected host address', address);
-        const text = values.stdin
-            ? readFileSync(0, 'utf8')
-            : [...required, ...storageKeys, 'VIZZY_S3_REGION', 'IMAGE_DEEP_ZOOM_NODE_ID']
-                  .map(
-                      (key) =>
-                          key +
-                          '=' +
-                          execFileSync('systemd-ask-password', [key], {
-                              encoding: 'utf8',
-                              stdio: ['inherit', 'pipe', 'inherit']
-                          }).trimEnd()
-                  )
-                  .join('\n');
+        const ask = (keys: string[]) =>
+            keys
+                .map(
+                    (key) =>
+                        key +
+                        '=' +
+                        execFileSync('systemd-ask-password', [key], {
+                            encoding: 'utf8',
+                            stdio: ['inherit', 'pipe', 'inherit']
+                        }).trimEnd()
+                )
+                .join('\n');
+        let text = await resolveStorage(
+            values.stdin ? readFileSync(0, 'utf8') : ask([...required, 'IMAGE_DEEP_ZOOM_NODE_ID'])
+        );
+        if (!values.stdin && !parse(text).VIZZY_S3_ENDPOINT)
+            text += '\n' + ask([...storageKeys, 'VIZZY_S3_REGION']);
         configure(home, address, text);
     }
     if (['setup', 'activate', 'rollback'].includes(command)) {
         if (!existsSync(home + '/studio.env')) throw Error('Run vizzy setup first');
         const text = read(command === 'rollback' ? home + '/previous' : release);
+        if (command === 'activate') await syncStorage(home);
         await activate(home, text);
         console.log('Active release', text.split('\n')[0]);
         return;
