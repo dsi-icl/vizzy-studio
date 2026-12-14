@@ -1,4 +1,5 @@
 import type { AuthContext } from '@repo/db/documents';
+import type { ClientSession } from 'mongodb';
 
 import { checkPrograms } from '~/lib/releaseChecks';
 import { collections, dbCol } from '~/server/collections';
@@ -19,7 +20,8 @@ export async function pin(
     head: Head,
     auth: AuthContext,
     commit: string,
-    artifact?: string
+    artifact?: string,
+    record?: (session: ClientSession) => Promise<void>
 ) {
     const actor = actorFromAuthContext(auth);
     if (!actor || !canPublishProject(actor) || !/^[a-f0-9]{24}$/.test(commit)) throw forbidden();
@@ -75,7 +77,7 @@ export async function pin(
         boundTasks: config.value.boundTasks,
         backend: built.programs.some((p) => p.kind === 'backend')
     };
-    return persistRelease(collections.workspace, dbCol.commits, release);
+    return persistRelease(collections.workspace, dbCol.commits, release, record);
 }
 
 export async function program(
@@ -83,7 +85,12 @@ export async function program(
     request: Request,
     auth: AuthContext,
     call: boolean,
-    audit: { readOnly: boolean; action: string; entry?: string }
+    audit: {
+        record: (session: ClientSession) => Promise<void>;
+        readOnly: boolean;
+        action: string;
+        entry?: string;
+    }
 ) {
     const query = new URL(request.url).searchParams;
     const wall = query.get('wall') ?? '';
@@ -207,20 +214,31 @@ export async function program(
         const key = once ? digest(JSON.stringify([resolved, input.key])) : '';
         const hash = digest(event);
         if (event.length > 4096) throw new WorkspaceError('Command too large', 413);
-        const queued = await db.runs.updateOne(
-            {
-                _id: commit + ':backend:' + wall,
-                'commands.31': { $exists: false },
-                ...(once ? { 'receipts.key': { $ne: key } } : {}),
-                $expr: { $gt: ['$until', '$$NOW'] }
-            },
-            {
-                $push: {
-                    commands: event,
-                    ...(once ? { receipts: { $each: [{ key, hash }], $slice: -128 } } : {})
-                }
-            },
-            { writeConcern: { w: 'majority' } }
+        const queued = await db.client.withSession((session) =>
+            session.withTransaction(
+                async () => {
+                    const result = await db.runs.updateOne(
+                        {
+                            _id: commit + ':backend:' + wall,
+                            'commands.31': { $exists: false },
+                            ...(once ? { 'receipts.key': { $ne: key } } : {}),
+                            $expr: { $gt: ['$until', '$$NOW'] }
+                        },
+                        {
+                            $push: {
+                                commands: event,
+                                ...(once
+                                    ? { receipts: { $each: [{ key, hash }], $slice: -128 } }
+                                    : {})
+                            }
+                        },
+                        { session }
+                    );
+                    if (result.matchedCount) await audit.record(session);
+                    return result;
+                },
+                { writeConcern: { w: 'majority' } }
+            )
         );
         if (!queued.matchedCount && once) {
             const previous = await db.runs.findOne(

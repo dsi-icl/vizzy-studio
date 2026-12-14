@@ -67,6 +67,18 @@ try {
         undefined
     );
     assert.equal(await releases.countDocuments(), 0);
+    await assert.rejects(
+        persistRelease(fixture, commits, left, async (session) => {
+            assert.ok(await releases.findOne({ _id: left._id }, { session }));
+            throw Error('audit unavailable');
+        }),
+        /audit unavailable/
+    );
+    assert.equal(await releases.countDocuments(), 0);
+    assert.equal(
+        (await fixtureDb.collection('commits').findOne({ _id: snapshots[0] }))?.releaseArtifact,
+        undefined
+    );
     await persistRelease(fixture, commits, left);
     await persistRelease(fixture, commits, { ...left, approvedBy: 'another' });
     assert.equal((await releases.findOne({ _id: left._id }))?.approvedBy, 'fixture');

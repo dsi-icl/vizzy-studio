@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { getConfigValue, setConfigValue } from '@repo/db/config';
+import type { ClientSession } from 'mongodb';
 
 import { z } from '~/lib/zod';
 
@@ -45,22 +46,29 @@ export async function catalog() {
 }
 export async function inputSettings(
     id: string,
-    change?: { name: string; enabled: boolean; email: string }
+    change?: { name: string; enabled: boolean; email: string },
+    session?: ClientSession
 ) {
     const inputs = await catalog();
     if (change) {
         const input = inputs.find((i) => i.name === change.name);
         if (!input) throw new WorkspaceError('Unknown input', 404);
-        await setConfigValue({
-            key: key(id, input.name),
-            value: change.enabled ? input.digest : false,
-            updatedBy: change.email
-        });
+        await setConfigValue(
+            {
+                key: key(id, input.name),
+                value: change.enabled ? input.digest : false,
+                updatedBy: change.email
+            },
+            session
+        );
     }
     return Promise.all(
         inputs.map(async (input) => ({
             ...input,
-            enabled: (await getConfigValue(key(id, input.name))) === input.digest
+            enabled:
+                change?.name === input.name
+                    ? change.enabled
+                    : (await getConfigValue(key(id, input.name))) === input.digest
         }))
     );
 }

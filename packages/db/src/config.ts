@@ -1,5 +1,6 @@
-import '@tanstack/react-start/server-only';
 import { env } from '@repo/env';
+import '@tanstack/react-start/server-only';
+import type { ClientSession } from 'mongodb';
 
 import { type SecretEnvelope, encryptValue, decryptValue } from './configEnvelope';
 import { db } from './index';
@@ -44,7 +45,8 @@ export async function saveWorkspaceSettings(
     projectId: string,
     value: WorkspaceSettings,
     version: number,
-    updatedBy: string
+    updatedBy: string,
+    session?: ClientSession
 ) {
     const rows = configCollection();
     workspaceIndex ??= rows
@@ -69,7 +71,10 @@ export async function saveWorkspaceSettings(
                 $set: { value, updatedBy, updatedAt: new Date().toISOString(), encrypted: false },
                 $inc: { version: 1 }
             },
-            { upsert: version === 0, writeConcern: { w: 'majority' } }
+            {
+                upsert: version === 0,
+                ...(session ? { session } : { writeConcern: { w: 'majority' as const } })
+            }
         );
         return !!(result.matchedCount || result.upsertedCount);
     } catch (error) {
@@ -86,14 +91,17 @@ export async function getConfigValue<T>(key: string): Promise<T | null> {
     return (configRecord.value ?? null) as T | null;
 }
 
-export async function setConfigValue(input: {
-    key: string;
-    value: unknown;
-    encrypted?: boolean;
-    updatedBy: string;
-}): Promise<void> {
+export async function setConfigValue(
+    input: {
+        key: string;
+        value: unknown;
+        encrypted?: boolean;
+        updatedBy: string;
+    },
+    session?: ClientSession
+): Promise<void> {
     const now = new Date().toISOString();
-    const prev = await configCollection().findOne({ key: input.key });
+    const prev = await configCollection().findOne({ key: input.key }, { session });
     const version = (prev?.version ?? 0) + 1;
 
     if (input.encrypted) {
@@ -111,7 +119,7 @@ export async function setConfigValue(input: {
                     version
                 }
             },
-            { upsert: true }
+            { upsert: true, session }
         );
         return;
     }
@@ -131,7 +139,7 @@ export async function setConfigValue(input: {
                 secret: ''
             }
         },
-        { upsert: true }
+        { upsert: true, session }
     );
 }
 

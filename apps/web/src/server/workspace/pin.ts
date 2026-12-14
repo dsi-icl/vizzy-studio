@@ -7,7 +7,8 @@ import { WorkspaceError } from './store';
 export async function persistRelease(
     db: { client: MongoClient; releases: Collection<Release> },
     commits: { sealRelease(id: string, artifact: string, session: ClientSession): Promise<void> },
-    release: Release
+    release: Release,
+    record?: (session: ClientSession) => Promise<void>
 ) {
     try {
         await db.client.withSession((session) =>
@@ -15,6 +16,7 @@ export async function persistRelease(
                 async () => {
                     await commits.sealRelease(release._id, release.artifact, session);
                     await db.releases.insertOne(release, { session });
+                    await record?.(session);
                 },
                 { writeConcern: { w: 'majority' } }
             )

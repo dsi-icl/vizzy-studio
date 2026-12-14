@@ -1,5 +1,5 @@
 import '@tanstack/react-start/server-only';
-import type { Db, Document, FindOptions, ObjectId } from 'mongodb';
+import type { ClientSession, Db, Document, FindOptions, ObjectId } from 'mongodb';
 import { ObjectId as OID } from 'mongodb';
 
 import type { AuditLogDocument, AuditResourceType } from '../documents';
@@ -280,7 +280,8 @@ export class AuditsCollection extends BaseCollection<AuditLogDocument> {
      * Override insert to skip the `updatedAt` stamp that the base would add.
      */
     async insertLog(
-        data: Omit<AuditLogDocument, '_id' | 'id' | 'createdAt' | '_version'>
+        data: Omit<AuditLogDocument, '_id' | 'id' | 'createdAt' | '_version'>,
+        session?: ClientSession
     ): Promise<PublicDoc<AuditLogDocument>> {
         await this.ensureIndexes();
         const doc = {
@@ -290,7 +291,7 @@ export class AuditsCollection extends BaseCollection<AuditLogDocument> {
             ...data,
             projectId: data.projectId ? new OID(data.projectId) : null
         };
-        await this.raw.insertOne(doc);
+        await this.raw.insertOne(doc, { session });
         return this.expose(this.fromDB(doc));
     }
 }
