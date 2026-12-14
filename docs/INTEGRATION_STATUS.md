@@ -2,6 +2,8 @@
 
 **The seven requested workstreams have implementations on `feat/studio-integration`. Acceptance is still open.** This record covers implementation through `fae003e9`. The goal is to let projects combine designed slides, versioned code, on-demand backends and scheduled work. Vizzy still renders browser code in sandboxed frames.
 
+See the [application boundary and Git workflow audit](WORKSPACE_BOUNDARY_AUDIT.md) for reproduced branch behaviour, test coverage and acceptance criteria.
+
 ## Product boundary
 
 Vizzy owns the workspace, Studio, SDK, build and release lifecycle, execution, coordination and platform operations. [DO Starter](https://github.com/dsi-icl/do-starter-playground) and [DO Bitcoin](https://github.com/dsi-icl/do-bitcoin-playground) are independent applications. A port can demonstrate the SDK as a separate example project. Neither application is a Vizzy deliverable, a merge target or an acceptance dependency. Their visualisations, domain data and feature backlogs stay with those applications.
