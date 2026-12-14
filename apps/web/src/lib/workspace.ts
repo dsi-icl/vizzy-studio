@@ -105,14 +105,25 @@ export function scaffold(kind: Kind, name: string) {
                   '})',
                   ''
               ].join('\n')
-            : kind === 'backend'
-              ? 'export default (state = {}, event) => ({ ...state, lastEvent: event })\n'
-              : kind === 'task'
-                ? 'export default (job, previous) => ({ runs: (previous?.runs ?? 0) + 1, time: Date.now() })\n'
-                : kind === 'function'
-                  ? 'export default (input, state) => ({ input, state, time: Date.now() })\n'
-                  : 'import { defineElement, h } from \'@vizzy/sdk\'\n\nexport default defineElement(() => (\n  <main style="display:grid;place-items:center;height:100vh;background:#153349;color:white;font:6vw system-ui">' +
-                    name +
-                    '</main>\n))\n';
+            : kind === 'element'
+              ? [
+                    "import { defineElement, h } from '@vizzy/sdk'",
+                    "export const parameters = { title: { label: 'Title', default: '" +
+                        name +
+                        "' } } as const;",
+                    'export default defineElement(({parameters: values}) => (',
+                    '  <main style="display:grid;place-items:center;height:100vh;background:#153349;color:white;font:6vw system-ui">{values?.title ?? parameters.title.default}</main>',
+                    '))',
+                    ''
+                ].join('\n')
+              : kind === 'backend'
+                ? 'export default (state = {}, event) => ({ ...state, lastEvent: event })\n'
+                : kind === 'task'
+                  ? 'export default (job, previous) => ({ runs: (previous?.runs ?? 0) + 1, time: Date.now() })\n'
+                  : kind === 'function'
+                    ? 'export default (input, state) => ({ input, state, time: Date.now() })\n'
+                    : 'import { defineElement, h } from \'@vizzy/sdk\'\n\nexport default defineElement(() => (\n  <main style="display:grid;place-items:center;height:100vh;background:#153349;color:white;font:6vw system-ui">' +
+                      name +
+                      '</main>\n))\n';
     return { path, text };
 }

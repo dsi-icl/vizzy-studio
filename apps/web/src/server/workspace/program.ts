@@ -145,7 +145,19 @@ export async function program(
         (entry?.startsWith('controller/')
             ? bundle.programs.find((p) => p.kind === 'controller' && p.name === 'Project')
             : undefined);
-    if (!call) return { code: screen?.code ?? null };
+    if (!call)
+        return {
+            code: screen?.code ?? null,
+            defaults:
+                screen?.kind === 'element'
+                    ? Object.fromEntries(
+                          Object.entries(screen.parameters ?? {}).map(([key, field]) => [
+                              key,
+                              field.default
+                          ])
+                      )
+                    : undefined
+        };
     if (!screen) throw forbidden();
     const { name, input } = JSON.parse((await limitedBody(request, 65536)).toString());
     if (name === '#public') {

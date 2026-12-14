@@ -22,6 +22,7 @@ globalThis.invoke=async ({sources,entries,sdk})=>{
                 : entry.kind === 'backend' || entry.kind === 'task'
                   ? 'import {bindStorage} from "@vizzy/sdk";globalThis.invoke=bindStorage(run,'+(entry.kind==='backend')+');'
                   : 'globalThis.invoke=run;');
+        const dependencies=new Set();
         const result = await Bun.build({
             entrypoints: ['vizzy:root'],
             format: 'iife',
@@ -51,6 +52,7 @@ globalThis.invoke=async ({sources,entries,sdk})=>{
                             ].find((p) => files.has(p));
                             if (!path || !/\.(tsx?|jsx?|json)$/.test(path))
                                 throw Error('Unknown module ' + args.path);
+                            if(path!==entry.path)dependencies.add(path);
                             return { namespace: 'code', path };
                         });
                         build.onLoad({ filter: /.*/, namespace: 'code' }, (args) => ({
@@ -78,7 +80,7 @@ globalThis.invoke=async ({sources,entries,sdk})=>{
             const {sources,mappings}=JSON.parse(await result.outputs[1].text());
             map={sources,mappings};
         }
-        programs.push({code,map});
+        programs.push({code,map,dependencies:[...dependencies].sort()});
     }
 
     return {output:programs};
@@ -87,7 +89,9 @@ globalThis.invoke=async ({sources,entries,sdk})=>{
 export async function compile(files: Map<string, string>, settings?: Settings) {
     const config = manifest(files, settings);
     const fields = config.entries.map((e) =>
-        e.kind === 'slide' ? parameters(files.get(e.path)!, e.path) : undefined
+        e.kind === 'slide' || e.kind === 'element'
+            ? parameters(files.get(e.path)!, e.path)
+            : undefined
     );
     if (config.entries.length > 32) throw new WorkspaceError('Maximum 32 entry points');
     const response = (await compileGuest(compiler, {
@@ -96,7 +100,11 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
         sdk
     })) as {
         error?: string;
-        output?: { code: string; map?: { sources: string[]; mappings: string } }[];
+        output?: {
+            dependencies: string[];
+            code: string;
+            map?: { sources: string[]; mappings: string };
+        }[];
     };
     if (typeof response?.error === 'string')
         throw new WorkspaceError(response.error.slice(0, 600), 422);
@@ -107,6 +115,8 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
         output.some(
             (p) =>
                 typeof p?.code !== 'string' ||
+                !Array.isArray(p.dependencies) ||
+                p.dependencies.some((d) => !files.has(d)) ||
                 (p.map &&
                     (!Array.isArray(p.map.sources) ||
                         p.map.sources.some((v) => typeof v !== 'string') ||
@@ -118,6 +128,7 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
         ...entry,
         parameters: fields[i],
         storage: entry.kind === 'backend' || entry.kind === 'task' ? 1 : undefined,
+        dependencies: output[i].dependencies,
         code: output[i].code,
         map: output[i].map
     }));

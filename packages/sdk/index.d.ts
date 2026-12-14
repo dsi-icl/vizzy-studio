@@ -13,6 +13,7 @@ export type SlideEvent = {
 };
 export function onSlideChange(callback: (event: SlideEvent) => void): () => void;
 export interface ScreenContext {
+    parameters?: Record<string, string | number | boolean>;
     slide?: SlideEvent;
     col?: number;
     row?: number;
