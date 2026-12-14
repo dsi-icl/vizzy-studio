@@ -64,10 +64,12 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
                     id: string;
                     order: number;
                     name?: string;
+                    program?: Slide['program'];
                     layers: LayerWithEditorState[];
                 }>;
                 const slides: Slide[] = commitSlides.map((s, i) => ({
                     id: s.id,
+                    program: s.program,
                     order: s.order ?? i,
                     name: s.name || `Slide ${(s.order ?? i) + 1}`
                 }));

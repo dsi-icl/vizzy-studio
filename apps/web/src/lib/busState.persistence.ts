@@ -3,6 +3,7 @@ import { editIndex } from '~/server/yjs/slideIndex';
 
 import { broadcastToEditorsByCommit, notifyControllersByCommit } from './busState.broadcast';
 import { scopeKeyToId } from './busState.state';
+import type { SlideIntent, SlideProgram } from './types';
 import { makeScopeLabel } from './types';
 type Checkpoint = { slideId: string; fingerprint: string; update: string };
 import { createHash } from 'node:crypto';
@@ -176,7 +177,12 @@ export function logPeerCounts() {
 // another gateway saved but only fetched HEAD after that save committed.
 const slideLists = new WeakMap<ScopeState, string>();
 function syncList(scope: ScopeState, head: Pick<CommitDocument, 'content' | 'contentRevision'>) {
-    const slides = head.content.slides.map(({ id, name, order }) => ({ id, name, order }));
+    const slides = head.content.slides.map(({ id, name, order, program }) => ({
+        id,
+        name,
+        order,
+        program
+    }));
     const next = JSON.stringify(slides);
     if (slideLists.has(scope) && slideLists.get(scope) !== next) {
         const payload = JSON.stringify({
@@ -211,9 +217,9 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
         const commit = await dbCol.commits.readCanvasHead(scope.commitId);
         if (!commit?.content?.slides) throw new Error('Commit unavailable during hydration');
 
-        const slide = (commit.content.slides as Array<{ id: string; layers: any[] }>).find(
-            (s) => s.id === scope.slideId
-        );
+        const slide = (
+            commit.content.slides as Array<{ id: string; layers: any[]; program?: SlideProgram }>
+        ).find((s) => s.id === scope.slideId);
         if (!slide) throw new Error('Slide unavailable during hydration');
         if (
             scopedState.get(scopeId) !== scope ||
@@ -224,6 +230,7 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
         )
             return false;
 
+        scope.program = slide.program;
         baselines.set(scope, fingerprint(slide.layers ?? []));
 
         try {
@@ -497,7 +504,7 @@ export async function persistSlideMetadata(
     commitId: string,
     slides: Array<{ id: string; order: number; name: string }>,
     createSlideId?: string | string[],
-    intent?: { names: string[]; order: boolean },
+    intent?: SlideIntent,
     accepted?: (
         slides: Array<{ id: string; name: string; order: number }>,
         revision: number
@@ -520,16 +527,22 @@ export async function persistSlideMetadata(
                 const revision = commit.contentRevision ?? 0;
                 await dbCol.commits.updateSlides(
                     commitId,
-                    merged.map((s) => ({
-                        ...byId.get(s.id),
-                        ...s,
-                        layers: byId.get(s.id)?.layers ?? []
-                    })),
+                    merged.map((s) => {
+                        const old = byId.get(s.id);
+                        const row = { ...old, ...s, layers: old?.layers ?? [] };
+                        if (!s.program) delete row.program;
+                        return row;
+                    }),
                     revision,
                     undefined,
                     commit.checkpoints.filter((c) => byId.has(c.slideId)),
                     update
                 );
+                for (const [id, scope] of scopedState)
+                    if (scope.commitId === commitId) {
+                        scope.program = merged.find((s) => s.id === scope.slideId)?.program;
+                        invalidateHydrateCache(id);
+                    }
                 accepted?.(merged, revision + 1);
                 return true;
             } catch (e) {
@@ -574,6 +587,8 @@ export async function reconcileCanvases() {
             scope.retired = true;
             continue;
         }
+        scope.program = slide.program;
+        invalidateHydrateCache(id);
         const record = head.checkpoints.find((c) => c.slideId === scope.slideId);
         if (record && record.fingerprint === fingerprint(slide.layers)) {
             canvasFor(scope)?.merge(record.update);

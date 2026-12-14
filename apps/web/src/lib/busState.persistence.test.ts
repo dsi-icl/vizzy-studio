@@ -374,3 +374,28 @@ test('a disconnected gateway retries a stale checkpoint and merges both edits be
         snapshot?.content.slides
     );
 });
+
+test('slide programs round trip through metadata, canvas snapshots and cold hydration', async () => {
+    const { persistSlideMetadata } = await import('./busState.persistence');
+    const slides = (await commits.findById(headId))!.content.slides;
+    const program = {
+        kind: 'slide' as const,
+        name: 'Globe',
+        cue: 'London',
+        parameters: { zoom: 5 }
+    };
+    const update = (before: typeof program | null, after: typeof program | null) =>
+        persistSlideMetadata(headId, slides, undefined, {
+            names: [],
+            order: false,
+            bindings: [{ id: 'map-slide', before, after }]
+        });
+    expect(await update(null, program)).toBe(true);
+    const release = await saveScope(SCOPE_ID, 'With program', false);
+    expect(await update(program, null)).toBe(true);
+    expect((await commits.findById(headId))!.content.slides[0]).not.toHaveProperty('program');
+    const cold = { ...scope, commitId: release.commitId!, layers: new Map(), dirty: false };
+    scopedState.set(SCOPE_ID, cold);
+    await seedScopeFromDb(SCOPE_ID);
+    expect(cold.program).toEqual(program);
+});

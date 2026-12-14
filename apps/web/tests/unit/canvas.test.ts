@@ -153,3 +153,33 @@ test('a disconnected edit rebases independent fields and respects removal, confl
     for (const remote of [undefined, other({ cx: 12 }), other({ locked: true })])
         expect(rebaseDraft(base, local, remote)).toBeUndefined();
 });
+
+test('explicit background operations survive stale editors and reject concurrent replacement', () => {
+    const first = { id: 's', name: 'Start', order: 0 };
+    const program = {
+        kind: 'slide' as const,
+        name: 'Globe',
+        parameters: { zoom: 3 },
+        cue: 'world'
+    };
+    const apply = (before: typeof program | null, after: typeof program | null) => ({
+        names: [],
+        order: false,
+        bindings: [{ id: 's', before, after }]
+    });
+    const a = editIndex([first], [first], new Set(), undefined, apply(null, program));
+    const b = editIndex(a.slides, [{ ...first, name: 'Changed' }], new Set(), a.update);
+    expect(b.slides[0]).toEqual({ ...first, name: 'Changed', program });
+    expect(() =>
+        editIndex(
+            b.slides,
+            [first],
+            new Set(),
+            b.update,
+            apply(null, { ...program, name: 'Other' })
+        )
+    ).toThrow('Background changed');
+    const c = editIndex(b.slides, [first], new Set(), b.update, apply(program, null));
+    expect(c.slides[0]).not.toHaveProperty('program');
+    expect(() => editIndex([], [first], new Set(), c.update, apply(null, program))).toThrow();
+});

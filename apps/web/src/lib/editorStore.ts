@@ -70,7 +70,8 @@ export const useEditorStore =
               function broadcastSlides(
                   slides: Parameters<SliceHelpers['broadcastSlides']>[0],
                   createSlideId?: string,
-                  renameId?: string
+                  renameId?: string,
+                  binding?: Parameters<SliceHelpers['broadcastSlides']>[3]
               ) {
                   const engine = EditorEngine.getInstance();
                   const commitId = get().commitId;
@@ -81,11 +82,16 @@ export const useEditorStore =
                           type: 'update_slides',
                           intent: {
                               names: renameId ? [renameId] : [],
-                              order: !renameId && !createSlideId
+                              order:
+                                  !binding &&
+                                  !renameId &&
+                                  (!createSlideId ||
+                                      !!slides.find((s) => s.id === createSlideId)?.program),
+                              bindings: binding ? [binding] : undefined
                           },
                           createSlideId,
                           commitId,
-                          slides: slides.map((s) => ({ id: s.id, order: s.order, name: s.name }))
+                          slides
                       },
                       (message) => engine.sendJSON(message),
                       (retry) => {
