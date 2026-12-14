@@ -25,6 +25,56 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
         super(db.collection('assets'));
     }
 
+    async ensureMediaIndexQueue() {
+        await this.raw.createIndex({ 'mediaIndex.version': 1, mediaRetryAt: 1, _id: -1 });
+    }
+    async claimMediaIndex(token: string, id?: string) {
+        const doc = await this.raw.findOneAndUpdate(
+            {
+                ...(id ? { _id: new OID(id) } : {}),
+                'mediaIndex.version': null,
+                mediaProcessing: { $ne: true },
+                hidden: { $ne: true },
+                public: { $ne: true },
+                deletedAt: null,
+                $and: [
+                    { $or: [{ deepZoom: null }, { 'deepZoom.status': 'ready' }] },
+                    { $or: [{ mediaRetryAt: null }, { mediaRetryAt: { $lte: Date.now() } }] }
+                ]
+            },
+            { $set: { mediaIndexOwner: token, mediaRetryAt: Date.now() + 120000 } },
+            { sort: { _id: -1 }, returnDocument: 'after' }
+        );
+        return doc ? this.expose(this.fromDB(doc)) : null;
+    }
+    async renewMediaIndex(id: string, token: string) {
+        return (
+            (
+                await this.raw.updateOne(
+                    { _id: new OID(id), mediaIndexOwner: token, deletedAt: null },
+                    { $set: { mediaRetryAt: Date.now() + 120000 } }
+                )
+            ).matchedCount === 1
+        );
+    }
+    async finishMediaIndex(id: string, token: string, mediaIndex?: AssetDocument['mediaIndex']) {
+        return (
+            (
+                await this.raw.updateOne(
+                    { _id: new OID(id), mediaIndexOwner: token, deletedAt: null },
+                    mediaIndex
+                        ? {
+                              $set: { mediaIndex },
+                              $unset: { mediaIndexOwner: '', mediaRetryAt: '' }
+                          }
+                        : {
+                              $set: { mediaRetryAt: Date.now() + 300000 },
+                              $unset: { mediaIndexOwner: '' }
+                          }
+                )
+            ).matchedCount === 1
+        );
+    }
     async moveToFolder(id: string, projectId: string, folder: string) {
         const result = await this.raw.updateOne(
             {
@@ -85,7 +135,8 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
     }
 
     protected fromDB(doc: Document): AssetDocument {
-        const base = super.fromDB(doc) as unknown as AssetDocument & { projectId: unknown };
+        const { mediaIndexOwner: _owner, mediaRetryAt: _retry, ...fields } = doc;
+        const base = super.fromDB(fields) as unknown as AssetDocument & { projectId: unknown };
         return {
             ...base,
             projectId: String(base.projectId)

@@ -352,12 +352,14 @@ export async function startMediaWorker() {
     process.__MEDIA_WORKER_STARTED__ = true;
     startWorkerPresence('media', workerNodeId);
     startLibraryMaintenance(db, workerNodeId, libraryReader(ASSET_DIR));
+    const { wakeMediaIndexer } = await import('~/server/workspace/mediaIndexer');
     let sweeping = false;
     const sync = async () => {
         if (sweeping) return;
         sweeping = true;
         try {
             await reconcileMedia(db, [workerNodeId, hostname()], ASSET_DIR);
+            wakeMediaIndexer();
             await adoptJobs(workerNodeId);
         } catch {
             console.warn('[MediaWorker] Recovery sweep will retry');

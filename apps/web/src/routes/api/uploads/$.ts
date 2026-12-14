@@ -356,9 +356,16 @@ const tusServer = new Server({
                         blurhash,
                         previewUrl: previewFilename ?? undefined,
                         sizes: sizes.length > 0 ? sizes : undefined,
+                        ...(!STRICT_BLOCKING && (isImage || isVideo) && !isPublicAsset
+                            ? { mediaProcessing: true }
+                            : {}),
                         public: isPublicAsset,
                         createdBy: userEmail
                     }));
+                if (!isPublicAsset && !tiledAsset && !created.mediaProcessing) {
+                    const { wakeMediaIndexer } = await import('~/server/workspace/mediaIndexer');
+                    wakeMediaIndexer();
+                }
                 // Standard images have a local original and a persisted ID here in
                 // both STRICT_BLOCKING modes. Never join the OCR job to upload success.
                 if (isImage && !tiledAsset && ocrSource(created)) {

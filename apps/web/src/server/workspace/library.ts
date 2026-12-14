@@ -20,9 +20,9 @@ const mime = (name: string) =>
 const variantName = (name: string, width: number) =>
     name.slice(0, -extname(name).length) + '_' + width + '.webp';
 
-// Index bytes at review time. Only hashes enter the workspace, never the upload.
+// Index bytes after processing. Only hashes enter the workspace, never the upload.
 // A damaged or replaced file must not silently change an old release.
-async function indexFile(reader: Reader, file: string) {
+async function indexFile(reader: Reader, file: string, signal?: AbortSignal) {
     const size = await reader.size(file);
     if (!size) throw changed();
     const hashes: string[] = [];
@@ -43,25 +43,30 @@ async function indexFile(reader: Reader, file: string) {
         }
         used = 0;
     }
-    const stream = (await reader.stream(file)).getReader();
-    for (;;) {
-        const { done, value: chunk } = await stream.read();
-        if (done) break;
-        for (let pos = 0; pos < chunk.length;) {
-            const n = Math.min(blockSize - used, chunk.length - pos);
-            block.set(chunk.subarray(pos, pos + n), used);
-            used += n;
-            pos += n;
-            total += n;
-            if (used === blockSize) await finish();
+    const stream = (await reader.stream(file, undefined, signal)).getReader();
+    try {
+        for (;;) {
+            signal?.throwIfAborted();
+            const { done, value: chunk } = await stream.read();
+            if (done) break;
+            for (let pos = 0; pos < chunk.length;) {
+                const n = Math.min(blockSize - used, chunk.length - pos);
+                block.set(chunk.subarray(pos, pos + n), used);
+                used += n;
+                pos += n;
+                total += n;
+                if (used === blockSize) await finish();
+            }
         }
+    } finally {
+        await stream.cancel();
     }
     if (used) await finish();
     if (total !== size) throw changed();
     return { file, hashes, info: { size, mimeType, width, height } };
 }
 
-export async function indexUpload(upload: Upload, reader: Reader) {
+export async function indexUpload(upload: Upload, reader: Reader, signal?: AbortSignal) {
     if (
         upload.hidden ||
         upload.deletedAt ||
@@ -69,12 +74,10 @@ export async function indexUpload(upload: Upload, reader: Reader) {
         (upload.deepZoom && upload.deepZoom.status !== 'ready')
     )
         throw changed();
-    const original = await indexFile(reader, upload.url);
+    const original = await indexFile(reader, upload.url, signal);
     const poster =
-        upload.previewUrl &&
-        upload.previewUrl !== upload.url &&
-        (await reader.size(upload.previewUrl))
-            ? await indexFile(reader, upload.previewUrl)
+        upload.previewUrl && upload.previewUrl !== upload.url
+            ? await indexFile(reader, upload.previewUrl, signal)
             : undefined;
     const variants: (typeof original)[] = [];
     if (
@@ -87,7 +90,7 @@ export async function indexUpload(upload: Upload, reader: Reader) {
             const item =
                 original.info.mimeType === 'image/webp' && original.info.width === width
                     ? original
-                    : await indexFile(reader, variantName(upload.url, width));
+                    : await indexFile(reader, variantName(upload.url, width), signal);
             if (!item.info.width || !item.info.height) throw changed();
             if (!variants.some((v) => v.info.width === item.info.width)) variants.push(item);
         }
@@ -112,7 +115,6 @@ export type LibraryIndex = Record<
 >;
 export async function indexLibrary(repo: Repository, bindings: Record<string, string>) {
     const library: LibraryIndex = {};
-    const reader = assetReader(ASSET_DIR);
     const done = new Map<string, LibraryIndex[string]>();
     for (const path of Object.keys(bindings).sort()) {
         const id = bindings[path];
@@ -121,13 +123,17 @@ export async function indexLibrary(repo: Repository, bindings: Record<string, st
             const row = await dbCol.assets.findById(id);
             if (!row || row.projectId !== repo.id || row.deletedAt || row.public || row.hidden)
                 throw new WorkspaceError('Choose a project upload for ' + path, 409);
-            const snapshot = await indexUpload(row, reader);
-            record = {
-                id,
-                version: snapshot.version,
-                index: await repo.put(Buffer.from(JSON.stringify(snapshot))),
-                name: row.name
-            };
+            if (!row.mediaIndex || row.mediaProcessing)
+                throw new WorkspaceError(
+                    'Media indexing is incomplete for ' +
+                        path +
+                        '. Wait for processing to finish and retry.',
+                    409
+                );
+            const { version, index } = row.mediaIndex;
+            const manifest = JSON.parse((await repo.read(index)).toString()) as Snapshot;
+            if (manifest.id !== id || manifest.version !== version) throw changed();
+            record = { id, version, index, name: row.name };
             done.set(id, record);
         }
         library[path] = record;
