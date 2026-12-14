@@ -197,7 +197,21 @@ function ProjectLayout() {
                         >
                             <ArrowLeftIcon />
                         </Button>
-                        <h2 className="text-xl font-semibold">{project.name}</h2>
+                        <h2 className="min-w-0 truncate text-xl font-semibold">{project.name}</h2>
+                        {currentTab !== 'code' && tabs.some((tab) => tab.key === 'code') && (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                className="order-last ml-auto"
+                                nativeButton={false}
+                                render={
+                                    <a href={'/quarry/projects/' + projectId + '/code?git=1'} />
+                                }
+                            >
+                                <GitBranchIcon />
+                                Clone repository
+                            </Button>
+                        )}
                         {defaultStage?.publishedCommitId && (
                             <Badge variant="default" className="text-xs">
                                 Default stage published

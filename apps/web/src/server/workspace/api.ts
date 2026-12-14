@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import type { AuthContext } from '@repo/db/documents';
+import { env } from '@repo/env';
 import type { ClientSession } from 'mongodb';
 import * as Y from 'yjs';
 
@@ -15,6 +16,7 @@ import { buildRevision } from './build';
 import { diagnostics } from './diagnostics';
 import { document, editFile, merge } from './drafts';
 import { createSourceBranch, commitFiles, gitHttp, history, limitedBody } from './git';
+import { initializeWorkspace } from './initialize';
 import { inputSettings } from './inputs';
 import { parameters } from './parameters';
 import { program, pin } from './program';
@@ -73,6 +75,7 @@ export async function workspaceRequest(
         const denied = response.status === 401 || response.status === 403;
         // Keep continuous reads off the audit write path. Never store bodies, query strings or Git credentials.
         if (
+            session ||
             denied ||
             response.status >= 500 ||
             (!audit.readOnly &&
@@ -174,7 +177,35 @@ async function handleRequest(
             audit.actorId = 'user:' + user.email.toLowerCase();
             if (branch && !(await repo.head()).version)
                 return json({ error: 'Unknown source branch' }, 404);
-            return await gitHttp(repo, await openWorkspace(repo), request, path.slice(4));
+            let head = await openWorkspace(repo);
+            if (
+                !branch &&
+                !head.version &&
+                method === 'GET' &&
+                path === 'git/info/refs' &&
+                new URL(request.url).searchParams.get('service') === 'git-upload-pack' &&
+                !(await repo.refs()).length
+            ) {
+                // Git advertises refs before it can negotiate a clone. Fetch and
+                // ls-remote use this same read service. Never seed receive-pack.
+                try {
+                    audit.action = 'initialize';
+                    head = await initializeWorkspace(
+                        repo,
+                        head,
+                        project,
+                        new URL(env.VITE_BASE_URL).origin,
+                        (session, source) => audit.record(session, { source, trigger: 'git' })
+                    );
+                } catch (error) {
+                    if (!(error instanceof WorkspaceError) || error.status !== 409) throw error;
+                    head = await repo.head();
+                    if (!head.version && !(await repo.refs()).length) throw error;
+                } finally {
+                    audit.action = 'git';
+                }
+            }
+            return await gitHttp(repo, head, request, path.slice(4));
         }
         const actor = actorFromAuthContext(auth);
         if (method !== 'GET' && request.headers.get('x-vizzy-workspace') !== '1')
@@ -422,6 +453,22 @@ async function handleRequest(
                 })
                 .parse(JSON.parse(raw));
             if (body.version !== base.version) throw conflict();
+            if (path === 'initialize' && method === 'POST') {
+                if (branch || auth.user?.impersonatedBy)
+                    return json({ error: 'Initialize main as yourself' }, 403);
+                return json(
+                    summary(
+                        await initializeWorkspace(
+                            repo,
+                            base,
+                            project,
+                            new URL(env.VITE_BASE_URL).origin,
+                            (session, source) =>
+                                audit.record(session, { source, trigger: 'studio' })
+                        )
+                    )
+                );
+            }
             if (path === 'branches' && method === 'POST') {
                 const name = z.object({ name: z.string() }).parse(JSON.parse(raw)).name;
                 const created = await createSourceBranch(repo, base, name);

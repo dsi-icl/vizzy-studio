@@ -10,6 +10,7 @@ import {
     validateTree,
     WorkspaceError,
     type Head,
+    type InitialCommit,
     type Repository
 } from './store';
 
@@ -103,17 +104,27 @@ async function advance(
     base: Head,
     git: Git,
     commit: string,
-    files: Head['files']
+    files: Head['files'],
+    initialize?: InitialCommit
 ) {
     const pack = await repo.put(await git(['pack-objects', '--stdout', '--revs'], commit + '\n'));
-    return repo.save(base, {
-        commit,
-        pack,
-        dirty: false,
-        files: files.map(({ path, hash, size }) => ({ path, hash, size }))
-    });
+    return repo.save(
+        base,
+        {
+            commit,
+            pack,
+            dirty: false,
+            files: files.map(({ path, hash, size }) => ({ path, hash, size }))
+        },
+        initialize
+    );
 }
-export function commitFiles(repo: Repository, base: Head, message: string) {
+export function commitFiles(
+    repo: Repository,
+    base: Head,
+    message: string,
+    initialize?: InitialCommit
+) {
     if (!base.dirty || !message.trim() || message.length > 500)
         throw new WorkspaceError('Provide changes and a commit message');
     return withRepo(repo, base, async (git) => {
@@ -134,7 +145,7 @@ export function commitFiles(repo: Repository, base: Head, message: string) {
         )
             .toString()
             .trim();
-        return advance(repo, base, git, commit, base.files);
+        return advance(repo, base, git, commit, base.files, initialize);
     });
 }
 export function history(repo: Repository, base: Head) {
