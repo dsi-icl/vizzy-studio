@@ -175,6 +175,7 @@ function Controller() {
         () => engine?.onHydrate((data) => setPlacement((last) => navigateSlide(last, data))),
         [engine]
     );
+    const [expanded, setExpanded] = useState(false);
     const [binding, setBinding] = useState<BindingStatus>({ bound: false });
     const [deviceEnrollmentId, setDeviceEnrollmentId] = useState<string | null>(null);
     const [enrollmentQrDataUrl, setEnrollmentQrDataUrl] = useState<string | null>(null);
@@ -1071,7 +1072,22 @@ function Controller() {
             )}
         >
             {binding.projectId && binding.commitId && (
-                <div className="h-44 w-full empty:hidden">
+                <div
+                    className={cn(
+                        'hidden w-full shrink-0 flex-col has-[iframe]:flex [&>iframe]:min-h-0 [&>iframe]:flex-1',
+                        expanded
+                            ? 'fixed inset-0 z-[1000002] bg-background'
+                            : 'h-[min(38dvh,22rem)]'
+                    )}
+                >
+                    <button
+                        type="button"
+                        aria-expanded={expanded}
+                        className="shrink-0 bg-muted px-3 py-2 text-right text-sm font-medium hover:underline"
+                        onClick={() => setExpanded((v) => !v)}
+                    >
+                        {expanded ? 'Show slides' : 'Expand app controls'}
+                    </button>
                     <WorkspaceFrame
                         controller
                         project={binding.projectId}
