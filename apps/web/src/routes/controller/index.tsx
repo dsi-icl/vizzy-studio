@@ -26,6 +26,7 @@ import { adjustEraserWidth } from '~/lib/eraser';
 import { MIN_LAYER_DIMENSION } from '~/lib/fitSizeToViewport';
 import { eraseLinePaths } from '~/lib/lineEraser';
 import { isTouchEvent } from '~/lib/pointerEvents';
+import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import { getLineBounds } from '~/lib/stageGeometry';
 import { getLinePaths, migrateLegacyLayers, type LayerWithEditorState } from '~/lib/types';
 
@@ -168,6 +169,11 @@ function Controller() {
                 ? ControllerEngine.getInstance(wallId, portalToken)
                 : null,
         [wallId, portalToken]
+    );
+    const [placement, setPlacement] = useState<Placement>();
+    useEffect(
+        () => engine?.onHydrate((data) => setPlacement((last) => navigateSlide(last, data))),
+        [engine]
     );
     const [binding, setBinding] = useState<BindingStatus>({ bound: false });
     const [deviceEnrollmentId, setDeviceEnrollmentId] = useState<string | null>(null);
@@ -1071,7 +1077,12 @@ function Controller() {
                         project={binding.projectId}
                         commit={binding.commitId}
                         wall={wallId}
-                        entry={'controller/' + (slideController ?? 'Project')}
+                        key={placement?.event.launchId ?? binding.commitId}
+                        slide={placement?.commit === binding.commitId ? placement.event : undefined}
+                        entry={
+                            'controller/' +
+                            (placement?.name ? 'Project' : (slideController ?? 'Project'))
+                        }
                     />
                 </div>
             )}

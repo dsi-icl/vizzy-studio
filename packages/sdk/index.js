@@ -40,3 +40,32 @@ export function call(name, input) {
 export function publicState() {
     return call('#public', null);
 }
+
+let latestSlide;
+const slideListeners = new Set();
+let connectedPort;
+export function onSlideChange(callback) {
+    const port = globalThis.vizzyPort;
+    if (port && connectedPort !== port) {
+        connectedPort = port;
+        port.addEventListener('message', ({ data }) => {
+            if (data?.type !== 'slide_change') return;
+            const next = data.slide;
+            if (
+                latestSlide &&
+                next.launchId === latestSlide.launchId &&
+                next.sequence <= latestSlide.sequence
+            )
+                return;
+            latestSlide = next;
+            for (const listener of slideListeners) listener(next);
+        });
+        port.start();
+    }
+    latestSlide ??= globalThis.vizzyContext?.slide;
+    slideListeners.add(callback);
+    if (latestSlide) callback({ ...latestSlide, reason: 'mount', previous: null });
+    return () => {
+        slideListeners.delete(callback);
+    };
+}

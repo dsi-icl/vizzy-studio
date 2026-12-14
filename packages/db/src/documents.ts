@@ -145,6 +145,8 @@ export interface WallDocument {
     boundSlideId?: string | null;
     boundSource?: 'live' | 'gallery' | 'signage' | null;
     bindingRevision?: number;
+    launchId?: string | null;
+    bindingTime?: number;
     layoutTemplate?: (StageLayout & { configuredAt: number; configuredBy: string }) | null;
     allowLivePreview?: boolean;
     site?: string | null;

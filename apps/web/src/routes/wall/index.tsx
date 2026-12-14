@@ -16,6 +16,7 @@ import { resolveIframeSandbox } from '~/lib/iframeSandbox';
 import { toCssFilterString } from '~/lib/layerFilters';
 import { imagePreviewUrl } from '~/lib/mediaUtils';
 import { signedFetch } from '~/lib/signedFetch';
+import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import { getCullingPadding, getLineBounds } from '~/lib/stageGeometry';
 import { TEXT_BASE_STYLE } from '~/lib/textRenderConfig';
 import { getLinePaths, type LayerWithWallComponentState } from '~/lib/types';
@@ -31,6 +32,8 @@ type HydrateScopeContext = {
     slideId?: string;
 };
 type HydrateStagePayload = {
+    program?: import('~/lib/types').SlideProgram;
+    navigation?: import('~/lib/slideNavigation').Navigation;
     layers: LayerWithWallComponentState[];
     customRenderUrl?: string;
     customRenderCompat: boolean;
@@ -47,6 +50,7 @@ export const Route = createFileRoute('/wall/')({
 
 function WallApp() {
     const [layers, setLayers] = useState<LayerWithWallComponentState[]>([]);
+    const [placement, setPlacement] = useState<Placement>();
     const [workspaceCommit, setWorkspaceCommit] = useState<string>();
     const [projectId, setProjectId] = useState<string>();
     const [customRenderUrl, setCustomRenderUrl] = useState<string | undefined>();
@@ -167,7 +171,9 @@ function WallApp() {
     };
 
     const hasHydrateContent = (next: HydrateStagePayload) =>
-        !!next.customRenderUrl || next.layers.some((layer) => layer.config.visible);
+        !!next.program ||
+        !!next.customRenderUrl ||
+        next.layers.some((layer) => layer.config.visible);
 
     const shouldFadeHydrate = (next: HydrateStagePayload) => {
         const prev = lastHydrateContextRef.current;
@@ -183,6 +189,7 @@ function WallApp() {
         engine?.layers.clear();
         setLayers(next.layers);
         setProjectId(next.projectId);
+        setPlacement((last) => navigateSlide(last, next));
         setWorkspaceCommit(next.commitId);
         setBoundProjectId(next.projectId ?? null);
         setCustomRenderUrl(next.customRenderUrl);
@@ -328,6 +335,8 @@ function WallApp() {
                 }
                 stageHydrateRef.current?.({
                     layers: data.layers,
+                    program: data.program,
+                    navigation: data.navigation,
                     customRenderUrl: data.customRender?.url,
                     customRenderCompat: Boolean(data.customRender?.compat),
                     customRenderProxy: Boolean(data.customRender?.proxy),
@@ -678,6 +687,7 @@ function WallApp() {
                                 commit={workspaceCommit}
                                 wall={wallId}
                                 entry={layer.url.slice(6)}
+                                slide={placement?.event}
                                 context={{ col, row, layout: stageLayout }}
                                 ready={() =>
                                     markIframeReady('web:' + layer.numericId, iframeGateCycle)
@@ -947,6 +957,27 @@ function WallApp() {
                         getNow={engine ? () => engine.getServerTime() : Date.now}
                     />
                 )}
+                {placement?.name && projectId && workspaceCommit && wallId && !customRenderUrl && (
+                    <div
+                        className="pointer-events-none absolute overflow-hidden"
+                        style={{
+                            width: columns * screenWidth,
+                            height: rows * screenHeight,
+                            left: -col * screenWidth,
+                            top: -row * screenHeight
+                        }}
+                    >
+                        <WorkspaceFrame
+                            key={placement.key}
+                            project={projectId}
+                            commit={workspaceCommit}
+                            wall={wallId}
+                            entry={'slide/' + placement.name}
+                            slide={placement.event}
+                            context={{ col, row, layout: stageLayout }}
+                        />
+                    </div>
+                )}
                 {stageContent}
                 {projectId && workspaceCommit && wallId && (
                     <div className="pointer-events-none absolute inset-0">
@@ -954,7 +985,9 @@ function WallApp() {
                             project={projectId}
                             commit={workspaceCommit}
                             wall={wallId}
+                            key={placement?.event.launchId}
                             entry="application/Project"
+                            slide={placement?.event}
                             context={{ col, row, layout: stageLayout }}
                         />
                     </div>

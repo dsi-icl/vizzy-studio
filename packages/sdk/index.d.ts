@@ -1,4 +1,19 @@
+export type SlideView = {
+    id: string;
+    cue?: string;
+    parameters: Record<string, string | number | boolean>;
+};
+export type SlideEvent = {
+    previous: SlideView | null;
+    current: SlideView;
+    launchId: string;
+    sequence: number;
+    effectiveAt: number;
+    reason: 'mount' | 'navigate' | 'resync';
+};
+export function onSlideChange(callback: (event: SlideEvent) => void): () => void;
 export interface ScreenContext {
+    slide?: SlideEvent;
     col?: number;
     row?: number;
     layout?: { columns: number; rows: number; screenWidth: number; screenHeight: number };
@@ -27,6 +42,7 @@ export interface BackendEvent {
     type: 'start' | 'tick';
     wall: string;
     slide?: string;
+    transitions: SlideEvent[];
     commands: Array<{ entry: string; input: unknown }>;
     feeds: { bitcoin?: BitcoinSnapshot };
 }
