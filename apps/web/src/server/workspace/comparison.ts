@@ -18,7 +18,16 @@ function inventory({ content, bundle }: Snapshot) {
         record('program:' + key, key, [program.code, program.parameters, program.storage]);
     }
     for (const [name, seconds] of Object.entries(bundle?.schedules ?? {}))
-        record('schedule:' + name, 'Schedule · ' + name + ' every ' + seconds + 's', seconds);
+        record(
+            'schedule:' + name,
+            'Schedule · ' +
+                name +
+                ' every ' +
+                seconds +
+                's' +
+                (bundle?.boundTasks?.includes(name) ? ' while bound' : ''),
+            [seconds, !!bundle?.boundTasks?.includes(name)]
+        );
     return { items, labels };
 }
 export function compareRevision(before: Snapshot, after: Snapshot) {

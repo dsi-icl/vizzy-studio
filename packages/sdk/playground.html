@@ -231,6 +231,10 @@
                         if (data.log) return log(data.log);
                         try {
                             let result;
+                            if (data.name === '#dispatchOnce') {
+                                data.name = '#dispatch';
+                                data.input = data.input.value;
+                            }
                             if (data.name === '#dispatch') {
                                 log(JSON.stringify(data.input));
                                 if (simulate)

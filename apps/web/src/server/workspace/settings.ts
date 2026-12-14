@@ -39,7 +39,10 @@ export async function updateSettings(
             .filter((e) => e.kind === 'task')
             .map((e) => e.name)
     );
-    if (Object.keys(value.schedules).some((name) => !tasks.has(name)))
+    if (
+        value.boundTasks?.some((n) => !Object.hasOwn(value.schedules, n)) ||
+        Object.keys(value.schedules).some((name) => !tasks.has(name))
+    )
         throw new WorkspaceError('Select an existing task');
     if (!(await saveWorkspaceSettings(scope(repo), value, version, email)))
         throw new WorkspaceError(

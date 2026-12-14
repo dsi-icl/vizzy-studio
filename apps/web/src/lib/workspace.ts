@@ -50,6 +50,7 @@ export function discover(paths: string[]) {
 export const workspaceSettings = z
     .object({
         sdk: z.literal(1),
+        boundTasks: z.array(z.string()).max(200).optional(),
         schedules: z.record(
             z.string().regex(/^[A-Za-z][A-Za-z0-9_-]*$/),
             z.number().int().min(60).max(31536000)

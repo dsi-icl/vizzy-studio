@@ -32,6 +32,7 @@ type Plan = {
         changes: { action: string; label: string; from: string | null }[];
     };
     schedules: Record<string, number>;
+    boundTasks?: string[];
 };
 function ComposedPreview({
     plan,
@@ -245,6 +246,7 @@ export function ReleaseReview({
     const [plan, setPlan] = useState<Plan>(),
         [step, setStep] = useState('Loading workspace'),
         [error, setError] = useState('');
+    const [requestId] = useState(() => crypto.randomUUID());
     const [saved, setSaved] = useState(''),
         [pinned, setPinned] = useState(false);
 
@@ -278,6 +280,7 @@ export function ReleaseReview({
         const { id } = await workspace<{ id: string }>(source, 'freeze', 'POST', {
             stageCommit: commit,
             contentRevision: plan.contentRevision,
+            requestId,
             version: plan.version
         });
         setSaved(id);
@@ -478,7 +481,16 @@ export function ReleaseReview({
                                 <p className="mt-2 font-medium">
                                     Publishing enables{' '}
                                     {Object.entries(plan.schedules)
-                                        .map(([name, n]) => name + ' every ' + n + ' seconds')
+                                        .map(
+                                            ([name, n]) =>
+                                                name +
+                                                ' every ' +
+                                                n +
+                                                ' seconds' +
+                                                (plan.boundTasks?.includes(name)
+                                                    ? ' (also while bound)'
+                                                    : '')
+                                        )
                                         .join(', ')}
                                 </p>
                             )}

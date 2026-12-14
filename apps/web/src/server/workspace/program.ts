@@ -7,9 +7,10 @@ import { actorFromAuthContext, canEditProject, canPublishProject } from '~/serve
 import { buildRevision } from './build';
 import { limitedBody } from './git';
 import { invokeForProject } from './isolate';
+import { persistRelease } from './pin';
 import { publicSnapshot, readBundle, type Release } from './runs';
 import { settings } from './settings';
-import { WorkspaceError, type Head, type Repository } from './store';
+import { digest, WorkspaceError, type Head, type Repository } from './store';
 import { observe } from './trace';
 
 const forbidden = () => new WorkspaceError('Program unavailable', 403);
@@ -31,6 +32,13 @@ export async function pin(
         content.isAutoSave
     )
         throw new WorkspaceError('Select a saved, immutable stage revision');
+    if (artifact) {
+        const prior = await collections.workspace.releases.findOne(
+            { _id: commit, project: repo.id, artifact, source: head.commit },
+            { readConcern: { level: 'majority' } }
+        );
+        if (prior) return prior;
+    }
     const project = await dbCol.projects.findById(repo.id);
     if (
         !project ||
@@ -52,7 +60,7 @@ export async function pin(
         (await settings(repo)).version !== config.version
     )
         throw new WorkspaceError('Source or settings changed. Preview again.', 409);
-    await dbCol.commits.sealRelease(commit, built.hash);
+
     const release: Release = {
         _id: commit,
         project: repo.id,
@@ -64,28 +72,10 @@ export async function pin(
         approvedBy: actor.email,
         created: new Date(),
         tasks: Object.keys(built.schedules),
+        boundTasks: config.value.boundTasks,
         backend: built.programs.some((p) => p.kind === 'backend')
     };
-    try {
-        await collections.workspace.releases.insertOne(release, {
-            writeConcern: { w: 'majority' }
-        });
-    } catch (e) {
-        if ((e as { code: number }).code === 11000) {
-            const previous = await collections.workspace.releases.findOne({
-                _id: commit,
-                project: repo.id,
-                artifact: built.hash
-            });
-            if (previous) return previous;
-            throw new WorkspaceError(
-                'Stage revision already pinned. Save a new stage revision to change code.',
-                409
-            );
-        }
-        throw e;
-    }
-    return release;
+    return persistRelease(collections.workspace, dbCol.commits, release);
 }
 
 export async function program(
@@ -164,20 +154,44 @@ export async function program(
         if (preview || !bundle.programs.some((p) => p.kind === 'backend')) return { result: null };
         return { result: await publicSnapshot(db.runs, commit, wall) };
     }
-    if (name === '#dispatch') {
+    if (name === '#dispatch' || name === '#dispatchOnce') {
         if (preview || !bundle.programs.some((p) => p.kind === 'backend'))
             throw new WorkspaceError('Launch a backend to send commands', 409);
-        const event = JSON.stringify({ entry, input });
+        const once = name === '#dispatchOnce';
+        if (once && (typeof input?.key !== 'string' || !input.key.length || input.key.length > 128))
+            throw new WorkspaceError('Invalid command key');
+        const event = JSON.stringify({ entry, input: once ? input.value : input });
+        const key = once ? digest(JSON.stringify([entry, input.key])) : '';
+        const hash = digest(event);
         if (event.length > 4096) throw new WorkspaceError('Command too large', 413);
         const queued = await db.runs.updateOne(
             {
                 _id: commit + ':backend:' + wall,
                 'commands.31': { $exists: false },
+                ...(once ? { 'receipts.key': { $ne: key } } : {}),
                 $expr: { $gt: ['$until', '$$NOW'] }
             },
-            { $push: { commands: event } },
+            {
+                $push: {
+                    commands: event,
+                    ...(once ? { receipts: { $each: [{ key, hash }], $slice: -128 } } : {})
+                }
+            },
             { writeConcern: { w: 'majority' } }
         );
+        if (!queued.matchedCount && once) {
+            const previous = await db.runs.findOne(
+                { _id: commit + ':backend:' + wall, 'receipts.key': key },
+                { projection: { receipts: 1 }, readConcern: { level: 'majority' } }
+            );
+            const receipt = previous?.receipts?.find((r) => r.key === key);
+            if (receipt && receipt.hash !== hash)
+                throw new WorkspaceError(
+                    'Command key was already used for a different payload',
+                    409
+                );
+            if (receipt) return { result: { queued: true } };
+        }
         if (!queued.matchedCount) throw new WorkspaceError('Backend busy or starting', 503);
         return { result: { queued: true } };
     }

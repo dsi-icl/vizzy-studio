@@ -36,7 +36,7 @@ export namespace h {
 }
 export function call<T = unknown>(name: string, input?: unknown): Promise<T>;
 export function publicState<T = unknown>(): Promise<T | null>;
-export function dispatch(input: unknown): Promise<{ queued: true }>;
+export function dispatch(input: unknown, key?: string): Promise<{ queued: true }>;
 export type InputSnapshot = {
     messages: ReadonlyArray<{ sequence: number; data: unknown }>;
     updated: number;
@@ -50,7 +50,10 @@ export interface StoredCollection<T> {
 export interface BackendStore<Scope extends string = 'project' | 'wall'> {
     collection<T>(name: string, scope?: Scope): StoredCollection<T>;
 }
+export type TaskContinuation<T> = { continueWith: T; progress?: number };
 export interface TaskEvent {
+    /** Stable across retries and continuations of one scheduled invocation. */
+    operation: string;
     task: string;
     run: string;
     store: BackendStore<'project'>;

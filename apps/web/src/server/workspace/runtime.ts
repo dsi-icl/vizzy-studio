@@ -19,7 +19,15 @@ export function startWorkspaceRuntime() {
     void db.journal
         .createIndex({ expires: 1 }, { expireAfterSeconds: 0 })
         .catch(() => console.warn('[Workspace] Log expiry index unavailable'));
-    const runner = scheduler(db.runs, randomUUID(), db, db.journal);
+    const runner = scheduler(db.runs, randomUUID(), db, db.journal, async (r, task, session) => {
+        if (!available()) return false;
+        if (await dbCol.projects.taskStage(r.project, r.stage, r._id, false, session)) return true;
+        return (
+            !!r.boundTasks?.includes(task) &&
+            (await dbCol.projects.taskStage(r.project, r.stage, r._id, true, session)) &&
+            (await dbCol.walls.taskBinding(r.project, r._id, session))
+        );
+    });
     const feeds = feedBroker(db.runs, approvedInputs);
     let checkedUntil = 0;
     let eligible = false;
@@ -117,18 +125,15 @@ export function startWorkspaceRuntime() {
                         );
                     }
                 }
-                if (
-                    project.stages.some(
-                        (s) =>
-                            s.id === release.stage &&
-                            !s.archivedAt &&
-                            s.publishedCommitId === release._id
+                const stage = project.stages.find((s) => s.id === release.stage && !s.archivedAt);
+                if (!stage) continue;
+                for (const task of release.tasks) {
+                    if (!available()) return;
+                    if (
+                        stage.publishedCommitId === release._id ||
+                        (targets.length && release.boundTasks?.includes(task))
                     )
-                ) {
-                    for (const task of release.tasks) {
-                        if (!available()) return;
                         await runner.step(repo, release, 'task', task);
-                    }
                 }
             }
         } catch {

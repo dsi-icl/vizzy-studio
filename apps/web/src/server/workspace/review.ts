@@ -7,7 +7,7 @@ import { buildRevision } from './build';
 import { compareRevision, describePrograms } from './comparison';
 import { readBundle, type Release } from './runs';
 import { settings } from './settings';
-import { repository, WorkspaceError, type Repository, type Head } from './store';
+import { digest, repository, WorkspaceError, type Repository, type Head } from './store';
 
 export async function validatePinned(id: string, content: StageContent, release: Release) {
     const bundle = await readBundle(
@@ -94,27 +94,71 @@ export async function review(repo: Repository, base: Head, id: string) {
         source: release?.source ?? base.commit,
         artifact,
         programs: describePrograms(candidate),
-        schedules: build.schedules
+        schedules: build.schedules,
+        boundTasks: bundle.boundTasks
     };
 }
-export async function freeze(repo: Repository, id: string, expected: number, actor: string) {
+export async function freeze(
+    repo: Repository,
+    id: string,
+    expected: number,
+    actor: string,
+    requestId?: string
+) {
     const target = await load(repo, id);
     if (!target.isMutableHead) return { id };
-    await flush(id);
-    const head = await load(repo, id);
-    if (!head.isMutableHead || expected !== (head.contentRevision ?? 0))
-        throw new WorkspaceError('Slide edits arrived during review. Review the new version.', 409);
-    return {
-        id: await dbCol.commits.saveHeadSnapshot(id, expected, {
-            projectId: repo.id,
-            workspaceBranch: head.workspaceBranch,
-            stageId: head.stageId,
-            content: head.content,
-            message: 'Program release',
-            parentId: head.parentId ?? null,
-            authorEmail: actor,
-            isMutableHead: false,
-            isAutoSave: false
-        })
-    };
+    // Give retries of this exact freeze the same Mongo identity, including across gateways.
+    const snapshotId = requestId
+        ? digest(JSON.stringify([repo.id, repo.branch, id, expected, actor, requestId])).slice(
+              0,
+              24
+          )
+        : undefined;
+    async function replay() {
+        if (!snapshotId) return;
+        const prior = await dbCol.commits.findById(snapshotId);
+        if (
+            prior &&
+            prior.projectId === repo.id &&
+            prior.stageId === target.stageId &&
+            !prior.isMutableHead &&
+            prior.workspaceBranch === repo.branch &&
+            prior.authorEmail === actor
+        )
+            return { id: snapshotId };
+    }
+    const saved = await replay();
+    if (saved) return saved;
+    try {
+        await flush(id);
+        const head = await load(repo, id);
+        if (!head.isMutableHead || expected !== (head.contentRevision ?? 0))
+            throw new WorkspaceError(
+                'Slide edits arrived during review. Review the new version.',
+                409
+            );
+        return {
+            id: await dbCol.commits.saveHeadSnapshot(
+                id,
+                expected,
+                {
+                    projectId: repo.id,
+                    workspaceBranch: head.workspaceBranch,
+                    stageId: head.stageId,
+                    content: head.content,
+                    message: 'Program release',
+                    parentId: head.parentId ?? null,
+                    authorEmail: actor,
+                    isMutableHead: false,
+                    isAutoSave: false
+                },
+                undefined,
+                snapshotId
+            )
+        };
+    } catch (error) {
+        const previous = await replay();
+        if (previous) return previous;
+        throw error;
+    }
 }

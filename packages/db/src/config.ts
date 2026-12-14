@@ -75,7 +75,11 @@ function decryptValue(envelope: SecretEnvelope): unknown {
 
 // Workspace settings share the existing configuration collection but have their
 // own namespace. The key index makes competing first writes mutually exclusive.
-export type WorkspaceSettings = { sdk: 1; schedules: Record<string, number> };
+export type WorkspaceSettings = {
+    sdk: 1;
+    boundTasks?: string[];
+    schedules: Record<string, number>;
+};
 const workspaceFilter = (projectId: string) => ({
     scope: 'workspace' as const,
     projectId,

@@ -41,6 +41,7 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
 
     protected fromDB(doc: Document): ProjectDocument {
         const base = super.fromDB(doc) as unknown as ProjectDocument;
+        Reflect.deleteProperty(base, 'workspaceTaskFence');
         return {
             ...base,
             stages: base.stages.map((stage) => ({
@@ -136,6 +137,34 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         );
     }
 
+    // Serialize task record writes with publication and archive changes.
+    async taskStage(
+        project: string,
+        stage: string,
+        commit: string,
+        bound: boolean,
+        session?: import('mongodb').ClientSession
+    ) {
+        const filter = {
+            _id: new OID(project),
+            deletedAt: null,
+            stages: {
+                $elemMatch: {
+                    id: stage,
+                    archivedAt: null,
+                    ...(bound ? {} : { publishedCommitId: { $in: [new OID(commit), commit] } })
+                }
+            }
+        };
+        if (!session) return !!(await this.raw.findOne(filter, { projection: { _id: 1 } }));
+        return !!(
+            await this.raw.updateOne(
+                filter,
+                { $set: { workspaceTaskFence: new OID() } },
+                { session }
+            )
+        ).matchedCount;
+    }
     /** Set (or clear) a stage's published commit pointer. */
     async setStagePublishedCommit(
         projectId: string,
@@ -169,8 +198,19 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
             },
             { writeConcern: { w: 'majority' }, arrayFilters: [{ 'stage.id': stageId }] }
         );
-        if (!result.matchedCount)
+        if (!result.matchedCount) {
+            const latest = await this.findById(projectId);
+            if (
+                latest?.stages.some(
+                    (s) =>
+                        s.id === stageId &&
+                        !s.archivedAt &&
+                        (s.publishedCommitId ?? null) === commitId
+                )
+            )
+                return;
             throw Error('The published revision changed. Reload before publishing.');
+        }
     }
 
     async replaceStages(

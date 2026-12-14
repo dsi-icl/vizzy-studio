@@ -24,7 +24,7 @@ function encode(bytes: Uint8Array) {
 
 type RuntimeReport = Awaited<ReturnType<typeof diagnostics>>;
 function RuntimePanel({ id }: { id: string }) {
-    const { data, error } = useQuery({
+    const { data, error, refetch } = useQuery({
         queryKey: ['workspace-runtime', id],
         queryFn: () => workspace<RuntimeReport>(id, 'runtime'),
         refetchInterval: 5000
@@ -91,15 +91,61 @@ function RuntimePanel({ id }: { id: string }) {
                     <tbody>
                         {recent.map((r) => (
                             <tr key={r.id} className="border-t">
-                                <td className="p-2 font-mono">{r.id}</td>
+                                <td className="p-2 font-mono">
+                                    {r.id}
+                                    {r.controlVersion && (
+                                        <div>
+                                            {r.status} · {r.progress ?? 0}%{' '}
+                                            <Button
+                                                size="xs"
+                                                variant="outline"
+                                                onClick={async () => {
+                                                    const action =
+                                                        r.status === 'cancelled'
+                                                            ? 'restart'
+                                                            : 'cancel';
+                                                    if (
+                                                        action === 'cancel' &&
+                                                        !window.confirm(
+                                                            'Discard this task checkpoint and stop this schedule until restarted? Saved records remain.'
+                                                        )
+                                                    )
+                                                        return;
+                                                    try {
+                                                        await workspace(
+                                                            id,
+                                                            'runtime/tasks',
+                                                            'POST',
+                                                            {
+                                                                run: r.id,
+                                                                controlVersion: r.controlVersion,
+                                                                action
+                                                            }
+                                                        );
+                                                    } catch (e) {
+                                                        window.alert((e as Error).message);
+                                                    } finally {
+                                                        void refetch();
+                                                    }
+                                                }}
+                                            >
+                                                {r.status === 'cancelled'
+                                                    ? 'Restart'
+                                                    : 'Cancel schedule'}
+                                            </Button>
+                                        </div>
+                                    )}
+                                </td>
                                 <td>
-                                    {r.active
-                                        ? 'Held'
-                                        : r.error
-                                          ? 'Retry due ' + time(r.due)
-                                          : r.id.includes(':task:')
-                                            ? 'Next due ' + time(r.due)
-                                            : 'Inactive'}
+                                    {r.status === 'cancelled'
+                                        ? 'Stopped'
+                                        : r.active
+                                          ? 'Held'
+                                          : r.error
+                                            ? 'Retry due ' + time(r.due)
+                                            : r.id.includes(':task:')
+                                              ? 'Next due ' + time(r.due)
+                                              : 'Inactive'}
                                 </td>
                                 <td>
                                     {time(r.updated)}{' '}

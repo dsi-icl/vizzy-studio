@@ -12,7 +12,8 @@ export function h(tag, props, ...children) {
     node.append(...children.flat(Infinity).filter((x) => x != null && x !== false));
     return node;
 }
-export function dispatch(input) {
+export function dispatch(input, key) {
+    if (key !== undefined) return call('#dispatchOnce', { key, value: input });
     return call('#dispatch', input);
 }
 export function call(name, input) {
