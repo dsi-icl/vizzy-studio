@@ -4,6 +4,7 @@ import { objectStore } from '~/lib/assetStorage';
 import { collections } from '~/server/collections';
 
 import { forkSource } from './git';
+import { readBundle } from './runs';
 import { settings } from './settings';
 import { repository } from './store';
 export async function branchWorkspace(
@@ -16,11 +17,15 @@ export async function branchWorkspace(
     const db = collections.workspace,
         storage = objectStore();
     const pinned = restore ? await db.releases.findOne({ _id: commit, project }) : null;
-    const config = await settings(repository(db, storage, project, from));
-    await saveWorkspaceSettings(project + ':' + to, config.value, 0, 'presentation-fork');
-    await forkSource(
-        repository(db, storage, project, from),
-        repository(db, storage, project, to),
-        pinned ?? undefined
+    const source = repository(db, storage, project, from);
+    const config = pinned
+        ? await readBundle(source, pinned.artifact)
+        : (await settings(source)).value;
+    await saveWorkspaceSettings(
+        project + ':' + to,
+        { sdk: config.sdk, schedules: config.schedules },
+        0,
+        'presentation-fork'
     );
+    await forkSource(source, repository(db, storage, project, to), pinned ?? undefined);
 }
