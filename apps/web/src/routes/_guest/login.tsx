@@ -199,6 +199,12 @@ function EmailView({ onSubmit }: { onSubmit: (email: string) => void }) {
             onSubmit(value.email);
         }
     });
+    useEffect(() => {
+        if (!import.meta.env.DEV) return;
+        const address = location.hash.slice(1);
+        if (/^(admin|editor|collaborator|viewer)@example\.test$/.test(address))
+            form.setFieldValue('email', address);
+    }, [form]);
 
     const handleVirtualKey = useCallback(
         (key: string) => {

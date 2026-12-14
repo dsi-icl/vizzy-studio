@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>Vizzy · Development</title>
+        <style>
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                background: #10141d;
+                color: #eef3fa;
+                font: 15px/1.5 system-ui;
+            }
+            main {
+                max-width: 1180px;
+                margin: auto;
+                padding: 3vw;
+            }
+            a,
+            button,
+            select {
+                display: inline-block;
+                border: 1px solid #394257;
+                border-radius: 7px;
+                background: #202838;
+                color: inherit;
+                padding: 8px 12px;
+                text-decoration: none;
+                font: inherit;
+                cursor: pointer;
+            }
+            a:hover,
+            button:hover {
+                border-color: #81dacc;
+            }
+            h1,
+            h2,
+            h3 {
+                font-weight: 550;
+                letter-spacing: -0.025em;
+                margin: 0;
+            }
+            h1 {
+                font-size: clamp(27px, 4vw, 46px);
+            }
+            h2 {
+                font-size: 22px;
+                margin: 28px 0 12px;
+            }
+            small,
+            p {
+                color: #aebbd3;
+            }
+            small {
+                letter-spacing: 0.1em;
+                text-transform: uppercase;
+            }
+            nav,
+            header,
+            .line {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                flex-wrap: wrap;
+            }
+            header,
+            .line {
+                justify-content: space-between;
+            }
+            section {
+                background: #171e2c;
+                border: 1px solid #2a3448;
+                padding: 18px;
+                border-radius: 12px;
+                margin-top: 18px;
+            }
+            article {
+                padding: 14px 0;
+                border-top: 1px solid #303848;
+            }
+            strong,
+            .brand {
+                color: #80e2c5;
+            }
+            code {
+                font-size: 12px;
+                overflow-wrap: anywhere;
+            }
+            #screen {
+                display: grid;
+                gap: 2px;
+                width: 100%;
+                background: #03060a;
+                margin-top: 14px;
+            }
+            iframe {
+                border: 0;
+                width: 100%;
+                height: 100%;
+                display: block;
+            }
+            #desk {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) minmax(300px, 26%);
+                gap: 12px;
+            }
+            aside {
+                height: 78vh;
+                margin-top: 14px;
+            }
+            #project a {
+                font-weight: 500;
+            }
+            .chip {
+                color: #a4bdd8;
+                font-size: 13px;
+            }
+            #status {
+                margin-top: 16px;
+            }
+            body.device {
+                background: black;
+                color: white;
+            }
+            @media (max-width: 800px) {
+                #desk {
+                    display: block;
+                }
+                aside {
+                    height: 560px;
+                }
+                main {
+                    padding: 18px;
+                }
+                article nav {
+                    font-size: 13px;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <main id="app"></main>
+        <script type="module">
+            const app = document.querySelector('#app'),
+                q = new URLSearchParams(location.search);
+            const tag = (parent, name, text) => {
+                const e = document.createElement(name);
+                e.textContent = text ?? '';
+                parent.append(e);
+                return e;
+            };
+            function link(parent, name, href) {
+                const a = tag(parent, 'a', name);
+                a.href = href;
+                return a;
+            }
+            function action(parent, name, fn) {
+                const b = tag(parent, 'button', name);
+                b.onclick = fn;
+                return b;
+            }
+            const simulator = (kind, w, c = 0, r = 0) =>
+                '/dev/device?' + new URLSearchParams({ kind, w, c, r, d: 'vizzydev' });
+            async function device() {
+                document.body.className = 'device';
+                const { getOrCreateDeviceIdentity } = await import('/src/lib/deviceIdentity.ts');
+                const kind = q.get('kind');
+                const { publicKey } = await getOrCreateDeviceIdentity(kind);
+                const response = await fetch('/dev/device', {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ kind, wallId: q.get('w'), publicKey })
+                });
+                if (!response.ok) throw Error(await response.text());
+                q.delete('kind');
+                if (kind === 'gallery') q.set('enroll', '');
+                location.replace('/' + kind + '?' + q);
+            }
+            async function dashboard() {
+                const data = await (await fetch('/dev/catalog')).json();
+                const w = data.walls.find((w) => w.wallId === q.get('wall'));
+                const header = tag(app, 'header'),
+                    name = tag(header, 'div');
+                tag(name, 'small', 'Vizzy   /   Local development').className = 'brand';
+                tag(name, 'h1', w ? w.name : 'Development sandbox');
+                const nav = tag(header, 'nav');
+                if (w) link(nav, 'All walls', '/dev');
+                for (const [label, url] of [
+                    ['Studio', '/quarry'],
+                    ['Gallery', '/gallery'],
+                    ['Administration', '/admin'],
+                    ['Mailpit', 'http://127.0.0.1:38025/']
+                ])
+                    link(nav, label, url).target = '_blank';
+                if (w) {
+                    const { columns, rows, screenWidth, screenHeight } = w.layoutTemplate;
+                    const start = Number(q.get('column') || 0),
+                        count = Math.min(
+                            columns,
+                            columns * rows > 4 ? Math.max(1, Math.floor(8 / rows)) : columns
+                        );
+                    if (columns > count) {
+                        const n = tag(app, 'nav');
+                        tag(n, 'span', 'Columns');
+                        for (let i = 0; i < columns; i += count)
+                            link(
+                                n,
+                                i + 1 + '–' + Math.min(i + count, columns),
+                                '?wall=' + w.wallId + '&column=' + i
+                            );
+                    }
+                    link(nav, 'Wall gallery', simulator('gallery', w.wallId)).target = '_blank';
+                    const desk = tag(app, 'div');
+                    desk.id = 'desk';
+                    const area = tag(desk, 'div'),
+                        grid = tag(area, 'div');
+                    grid.id = 'screen';
+                    grid.style.maxWidth = (76 * screenWidth * count) / (screenHeight * rows) + 'vh';
+                    grid.style.gridTemplateColumns = 'repeat(' + count + ',1fr)';
+                    function frame(parent, kind, c, r) {
+                        const f = tag(parent, 'iframe');
+                        f.title = kind + ' ' + c + ',' + r;
+                        f.src = simulator(kind, w.wallId, c, r);
+                        return f;
+                    }
+                    for (let r = 0; r < rows; r++)
+                        for (let c = start; c < Math.min(columns, start + count); c++) {
+                            const cell = tag(grid, 'div');
+                            cell.style.minWidth = '0';
+                            cell.style.minHeight = '0';
+                            cell.style.overflow = 'hidden';
+                            cell.style.aspectRatio = screenWidth + '/' + screenHeight;
+                            frame(cell, 'wall', c, r);
+                        }
+                    tag(
+                        area,
+                        'p',
+                        'Each tile is an independent wall client. Open Wall gallery to launch a published stage matching this layout.'
+                    );
+                    frame(tag(desk, 'aside'), 'controller', 0, 0);
+                    return;
+                }
+                tag(
+                    app,
+                    'p',
+                    'MongoDB connected   ·   Mailpit ' +
+                        (data.services[0] ? 'reachable' : 'offline') +
+                        '   ·   SeaweedFS ' +
+                        (data.services[1] ? 'reachable' : 'offline') +
+                        '   ·   Workers ' +
+                        (data.workers.join(', ') || 'offline') +
+                        '   ·   ' +
+                        data.screens +
+                        ' connected screens'
+                ).id = 'status';
+                if (!data.walls.length) {
+                    link(app, 'First administrator setup', '/bootstrap');
+                    return;
+                }
+                tag(app, 'h2', 'Virtual walls');
+                const box = tag(app, 'section');
+                for (const { name, wallId, layoutTemplate: l } of data.walls) {
+                    const row = tag(box, 'article');
+                    row.className = 'line';
+                    const text = tag(row, 'div');
+                    tag(text, 'h3', name);
+                    tag(
+                        text,
+                        'span',
+                        l.columns +
+                            ' × ' +
+                            l.rows +
+                            '   ·   ' +
+                            l.screenWidth +
+                            ' × ' +
+                            l.screenHeight
+                    ).className = 'chip';
+                    const controls = tag(row, 'nav');
+                    link(
+                        controls,
+                        l.columns * l.rows > 4 ? 'Launch subset' : 'Launch wall',
+                        '?wall=' + wallId
+                    );
+                    link(controls, 'Controller', simulator('controller', wallId)).target = '_blank';
+                    link(controls, 'Gallery', simulator('gallery', wallId)).target = '_blank';
+                }
+                tag(app, 'h2', 'Development identities');
+                const logins = tag(app, 'nav');
+                for (const email of data.accounts) link(logins, email, '/login#' + email);
+                tag(
+                    app,
+                    'p',
+                    'Sign out before switching identities. Open Mailpit for the email code.'
+                );
+                tag(app, 'h2', 'Example projects');
+                for (const project of data.projects) {
+                    const row = tag(app, 'article');
+                    row.className = 'line';
+                    const text = tag(row, 'div');
+                    tag(text, 'h3', project.name);
+                    const stage = project.stages[0];
+                    tag(
+                        text,
+                        'span',
+                        stage.publishedCommitId ? 'Published + draft' : 'Draft'
+                    ).className = 'chip';
+                    const actions = tag(row, 'nav');
+                    link(actions, 'Open Studio', '/quarry/projects/' + project._id);
+                    const target = data.walls.find((w) =>
+                        ['columns', 'rows', 'screenWidth', 'screenHeight'].every(
+                            (k) => w.layoutTemplate[k] === stage.layout[k]
+                        )
+                    );
+                    if (target && stage.publishedCommitId)
+                        link(
+                            actions,
+                            'Open wall gallery',
+                            simulator('gallery', target.wallId)
+                        ).target = '_blank';
+                    const copy = action(actions, 'Copy clone command', async () => {
+                        await navigator.clipboard.writeText(
+                            'git clone ' + location.origin + '/api/projects/' + project._id + '/git'
+                        );
+                        copy.textContent = 'Copied';
+                    });
+                }
+            }
+            (q.has('kind') ? device() : dashboard()).catch((error) => tag(app, 'p', error.message));
+        </script>
+    </body>
+</html>
