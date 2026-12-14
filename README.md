@@ -4,6 +4,15 @@ Collaborative, multi-tenant presentation system for large video walls.
 
 Vizzy Studio lets multiple users edit decks in real time and publish synchronized output to distributed wall nodes. The platform is optimized for low-latency editing, fast wall playback, and commit-based versioning.
 
+## Programmable presentations
+
+Start with the [workspace filesystem conventions](./packages/sdk/README.md#workspace-layout) and [local preview](./packages/sdk/README.md#local-preview). The SDK provides the wall simulator. Projects supply the screen, controller and backend code. See [workspace staging](./docs/WORKSPACE_STAGING.md) for Git, release review and deployment checks.
+
+The two preview paths share the SDK runtime.
+
+- **Local development** runs [the playground CLI](./packages/sdk/playground.ts) as its own loopback HTTP server. A Bun build plugin resolves `@vizzy/sdk` and the selected entry. [The playground page](./packages/sdk/playground.html) creates the screen and controller frames.
+- **Studio release review** loads the SDK runtime as raw source in [the workspace compiler](./apps/web/src/server/workspace/build.ts). The isolated Bun build resolves the SDK and project modules. [ReleaseReview](./apps/web/src/components/ReleaseReview.tsx) displays the compiled artifact through [WorkspaceFrame](./apps/web/src/components/WorkspaceFrame.tsx). Studio does not start the playground or install a playground Vite plugin.
+
 ## Architecture Docs
 
 - [Deploying Vizzy with APT](./docs/DEBIAN.md) covers signed releases, rootless Podman setup, activation and rollback.
