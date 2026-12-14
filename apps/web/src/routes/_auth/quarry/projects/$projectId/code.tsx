@@ -7,9 +7,10 @@ import * as Y from 'yjs';
 
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
+import { WorkspaceGit } from '~/components/WorkspaceGit';
 import { WorkspaceSchedules } from '~/components/WorkspaceSchedules';
 import { kinds, scaffold, type Kind } from '~/lib/workspace';
-import { workspace, workspaceUrl, type SourceBranch, type Tree } from '~/lib/workspaceClient';
+import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions, commitsQueryOptions } from '~/server/projects.queries';
 import type { diagnostics } from '~/server/workspace/diagnostics';
 
@@ -325,7 +326,6 @@ function Code() {
     const [busy, setBusy] = useState(false);
     const [artifact, setArtifact] = useState('');
     const [problem, setProblem] = useState('');
-    const [token, setToken] = useState('');
     const [refs, setRefs] = useState<SourceBranch[]>([]);
     const [newRef, setNewRef] = useState('');
     function switchRef(key: string) {
@@ -333,7 +333,9 @@ function Code() {
             '/quarry/projects/' + projectId + '/code' + (key ? '?branch=' + key : '')
         );
     }
-    const [git, setGit] = useState(false);
+    const [git, setGit] = useState<boolean>();
+    const showGit =
+        git ?? (!!tree && new URLSearchParams(window.location.search).get('git') === '1');
     const load = async () => {
         const next = await workspace<Tree>(id, 'tree');
         setTree((old) => (!old || old.version <= next.version ? next : old));
@@ -347,6 +349,23 @@ function Code() {
             })
             .catch((err) => setProblem(err.message));
     }, [id]);
+    useEffect(() => {
+        if (!showGit) return;
+        const refresh = () => {
+            void workspace<SourceBranch[]>(projectId, 'branches')
+                .then(setRefs)
+                .catch(() => setProblem('Cannot load branches'));
+            // A clone in a terminal can create the first commit while this panel is open.
+            if (tree?.version === 0) {
+                void workspace<Tree>(id, 'tree')
+                    .then((next) => setTree((old) => (old?.version === 0 ? next : old)))
+                    .catch((err) => setProblem(err.message));
+            }
+        };
+        refresh();
+        window.addEventListener('focus', refresh);
+        return () => window.removeEventListener('focus', refresh);
+    }, [showGit, projectId, id, tree?.version]);
     async function action(f: () => Promise<void>) {
         setBusy(true);
         setProblem('');
@@ -474,7 +493,12 @@ function Code() {
                 >
                     Create
                 </Button>
-                <Button variant="outline" className="ml-auto" onClick={() => setGit(!git)}>
+                <Button
+                    variant="outline"
+                    className="ml-auto"
+                    aria-expanded={showGit}
+                    onClick={() => setGit(!showGit)}
+                >
                     Git access
                 </Button>
                 <Button
@@ -497,53 +521,32 @@ function Code() {
                     Runtime
                 </Button>
             </div>
-            {runtime && <RuntimePanel key={id} id={id} />}
-            {git && (
-                <div className="space-y-2 rounded border p-3">
-                    <p>Clone over HTTPS using your email and a one-hour project password.</p>
-                    <code className="block break-all">
-                        git clone {branch ? '--branch ' + tree?.refName + ' ' : ''}
-                        {typeof window === 'undefined' ? '' : window.location.origin}
-                        {workspaceUrl(projectId)}git
-                    </code>
-                    <Button
-                        onClick={() =>
-                            action(async () =>
-                                setToken(
-                                    (await workspace<{ token: string }>(id, 'token', 'POST')).token
-                                )
-                            )
-                        }
-                    >
-                        Generate password
-                    </Button>{' '}
-                    <Button
-                        variant="outline"
-                        onClick={() =>
-                            action(async () => {
-                                await workspace(id, 'token', 'DELETE');
-                                setToken('');
-                                toast.success('Git access revoked');
-                            })
-                        }
-                    >
-                        Revoke my passwords
-                    </Button>
-                    {token && (
-                        <input
-                            className="w-full border p-2"
-                            type="password"
-                            aria-label="Git password"
-                            value={token}
-                            readOnly
-                            onFocus={(e) => e.target.select()}
-                        />
-                    )}
-                </div>
+            {runtime && <RuntimePanel key={'runtime:' + id} id={id} />}
+            {showGit && tree && (
+                <WorkspaceGit
+                    refs={refs}
+                    key={'git:' + id}
+                    projectId={projectId}
+                    tree={tree}
+                    blocked={blocked}
+                    action={action}
+                    initialize={() =>
+                        void action(async () => {
+                            const initialized = await workspace<Tree>(id, 'initialize', 'POST', {
+                                version: tree.version
+                            });
+                            setTree(initialized);
+                            setHistory([]);
+                            setGit(false);
+                            open('elements/Welcome.tsx');
+                            toast.success('Created the first commit on main');
+                        })
+                    }
+                />
             )}
             {tree && (
                 <WorkspaceSchedules
-                    key={id}
+                    key={'schedule:' + id}
                     project={id}
                     tasks={tree.entries.filter((e) => e.kind === 'task').map((e) => e.name)}
                     changed={() => setArtifact('')}
@@ -558,7 +561,12 @@ function Code() {
             )}
             <div className="grid overflow-hidden rounded-lg border md:grid-cols-[15rem_minmax(0,1fr)]">
                 <aside className="space-y-2 overflow-auto border-r bg-muted/30 p-3">
-                    <strong>Workspace · {tree?.refName ?? 'main'}</strong>
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                        <strong>Files</strong>
+                        <span className="rounded bg-muted px-2 font-mono text-xs">
+                            {tree?.files.length ?? 0}
+                        </span>
+                    </div>
                     {tree?.files.map((f) => {
                         const entry = tree.entries.find((e) => e.path === f.path);
                         return (
@@ -648,13 +656,22 @@ function Code() {
                                 Elements fit onto existing slides. Slides fill the stage. Project
                                 code and services can span slides.
                             </p>
+                            {tree && !tree.commit && !tree.files.length && !showGit && (
+                                <Button
+                                    className="mx-auto mt-4"
+                                    variant="outline"
+                                    onClick={() => setGit(true)}
+                                >
+                                    Set up Git and Vite
+                                </Button>
+                            )}
                         </div>
                     )}
                 </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
                 <code>
-                    main · {tree?.commit.slice(0, 8) || 'No commits'}
+                    {tree?.refName ?? 'main'} · {tree?.commit.slice(0, 8) || 'No commits'}
                     {tree?.dirty ? ' · Changes' : ''}
                 </code>
                 <input

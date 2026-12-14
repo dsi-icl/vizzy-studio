@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import type { Collection, MongoClient } from 'mongodb';
+import type { ClientSession, Collection, MongoClient } from 'mongodb';
 
 import type { ObjectStore } from '~/lib/assetStorage';
 
+export type InitialCommit = (session: ClientSession, commit: string) => Promise<void>;
 export type FileEntry = { path: string; hash: string; size: number; draft?: string; seed?: string };
 export type Head = {
     refName?: string;
@@ -130,11 +131,39 @@ export function repository(
     }
     async function save(
         base: Head,
-        patch: Partial<Pick<Head, 'files' | 'pack' | 'commit' | 'dirty'>>
+        patch: Partial<Pick<Head, 'files' | 'pack' | 'commit' | 'dirty'>>,
+        initialize?: InitialCommit
     ) {
         const next = { ...base, ...patch, version: base.version + 1 };
         validateTree(next.files);
         try {
+            if (initialize) {
+                // Serialize the first clone with createNamed. A first push to
+                // main or an editor draft races on the same versioned head.
+                if (branch || base.version || !next.commit) throw conflict();
+                return await db.client.withSession((session) =>
+                    session.withTransaction(
+                        async () => {
+                            await db.heads.updateOne(
+                                { _id: id + '#refs' },
+                                { $inc: { version: 1 } },
+                                { session, upsert: true }
+                            );
+                            if (
+                                await db.heads.findOne(
+                                    { _id: { $regex: '^' + id + '(?::|$)' } },
+                                    { session, projection: { _id: 1 } }
+                                )
+                            )
+                                throw conflict();
+                            await db.heads.insertOne(next, { session });
+                            await initialize(session, next.commit);
+                            return next;
+                        },
+                        { ...majority, readConcern: { level: 'snapshot' } }
+                    )
+                );
+            }
             const result = await db.heads.replaceOne({ _id: headId, version: base.version }, next, {
                 upsert: base.version === 0,
                 ...majority

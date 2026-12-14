@@ -175,7 +175,7 @@ A scheduled invocation gets one `job.operation` across continuation, retry, work
 
 ## Git and HTTP
 
-Use **Code → Git access** to generate a one-hour password. Use your email as username. Keep credentials out of remote URLs and shell history. Revoking passwords removes this user's grants for the project. Permission checks run on each request.
+Open **Clone repository** in the project header or **Code → Git access**. Copy the command or URL for your selected source branch. Use **Generate password** to create a one-hour password. Use your email as username. Keep credentials out of remote URLs and shell history. Revoking passwords removes this user's grants for the project. Permission checks run on each request.
 
 ```sh
 git clone https://staging.example.org/api/projects/PROJECT_ID/workspace/git
@@ -183,6 +183,18 @@ cd git
 git pull --ff-only
 git push origin main
 ```
+
+### First clone
+
+For a new or existing project with no workspace history, branches or edits, the first authenticated Git read creates one audited commit on `main`. Git uses the same upload-pack discovery for clone, fetch and `git ls-remote`, so any of these can initialize the repository, even if the subsequent transfer is cancelled. Concurrent clones share the same commit. Opening a project, generating a password and advertising a push leave the repository untouched. **Create starter in Studio** performs the same initialization without a Git client.
+
+Run `bun install` and `bun run dev` in the clone. The generated Vite configuration loads the SDK playground at `/`. The SDK tarball is served by the originating Vizzy installation at `/sdk/vizzy-sdk-<version>.tgz` using its configured public origin. Vite comes from the package registry. Keep the SDK URL reachable. After moving hosts or retiring an SDK version, update the URL and lockfile in existing clones.
+
+The Welcome element copies the project title and organisation once. It does not take over playback. Add it to an editor slide, then review and publish through Stages. Later project renames leave the source unchanged. Studio supports collaborative editing, drafts, commits, source branches, history and previews. Use an external editor for local tooling and Git merges.
+
+### Bringing existing source
+
+**Push before fetching or listing remote refs** to preserve your existing history. If a Studio draft already exists, commit it before cloning to include it. An existing named branch also suppresses initialization.
 
 Use one Git remote for each Vizzy project. The project URL advertises all committed source heads available to a project editor. A project can accept its first push on a named branch. Until main exists, clone with `--branch` or explicitly check out a remote branch. To keep an application's upstream separate, run these commands from its source-only port checkout.
 

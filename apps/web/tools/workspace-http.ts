@@ -78,8 +78,8 @@ const collections = {
     walls: legacyDatabase.collection('walls'),
     runs: legacyDatabase.collection('workspaceRuns')
 };
-async function request(path: string, method = 'GET', body?: unknown) {
-    const res = await fetch(base + path, { headers, method, body: JSON.stringify(body) });
+async function request(path: string, method = 'GET', body?: unknown, target = base) {
+    const res = await fetch(target + path, { headers, method, body: JSON.stringify(body) });
     if (!res.ok) throw Error(path + ' ' + res.status + ' ' + (await res.text()).slice(0, 150));
     return res.json();
 }
@@ -221,6 +221,101 @@ try {
         GIT_CONFIG_KEY_1: 'credential.helper',
         GIT_CONFIG_VALUE_1: ''
     };
+    // A legacy project can be cloned without visiting Studio first.
+    const blank = new ObjectId();
+    const template = await collections.projects.findOne({ _id: project });
+    assert.ok(template);
+    const name = 'Tides "east"';
+    await collections.projects.insertOne({
+        ...template,
+        _id: blank,
+        name,
+        authorOrganisation: 'Ocean group'
+    });
+    const remote = base.replace(String(project), String(blank));
+    const starter = (path: string, method = 'GET') => request(path, method, undefined, remote);
+    const discovery = remote + 'git/info/refs?service=git-';
+    assert.equal((await fetch(discovery + 'upload-pack')).status, 401);
+    const grant = await starter('token', 'POST');
+    const authorization = 'Basic ' + Buffer.from(email + ':' + grant.token).toString('base64');
+    assert.equal(
+        (await fetch(discovery + 'receive-pack', { headers: { authorization } })).status,
+        200
+    );
+    assert.equal((await starter('tree')).version, 0);
+    const snapshots = await Promise.all(
+        ['first', 'second'].map(async (folder) => {
+            const dir = join(root, folder);
+            const proc = Bun.spawn(['git', 'clone', '--quiet', remote + 'git', dir], {
+                env: { ...gitEnv, GIT_CONFIG_VALUE_0: 'Authorization: ' + authorization },
+                stderr: 'inherit'
+            });
+            assert.equal(await proc.exited, 0);
+            const read = (file: string) => Bun.file(join(dir, file)).text();
+            assert.ok((await read('elements/Welcome.tsx')).includes(JSON.stringify(name)));
+            assert.ok((await read('vite.config.ts')).includes('@vizzy/sdk/vite'));
+            const sdk = JSON.parse(await read('package.json')).devDependencies['@vizzy/sdk'];
+            assert.equal(new URL(sdk).origin, origin);
+            assert.ok((await fetch(sdk)).ok);
+            return (await read('.git/refs/heads/main')).trim();
+        })
+    );
+    const seeded = await starter('tree');
+    assert.equal(seeded.version, 1);
+    assert.deepEqual(snapshots, [seeded.commit, seeded.commit]);
+    assert.equal((await starter('history')).length, 1);
+    assert.equal(
+        await collections.audits.countDocuments({
+            projectId: blank,
+            action: 'workspace.initialize',
+            actorId: 'user:' + email,
+            outcome: 'success'
+        }),
+        1
+    );
+    for (const mode of ['draft', 'named']) {
+        const target = new ObjectId();
+        await collections.projects.insertOne({ ...template, _id: target });
+        const url = base.replace(String(project), String(target));
+        const { token } = await request('token', 'POST', undefined, url);
+        const authHeader = 'Basic ' + Buffer.from(email + ':' + token).toString('base64');
+        if (mode === 'draft') {
+            await request('files/hello.ts', 'PUT', { text: 'export default 1', version: 0 }, url);
+        } else {
+            const push = Bun.spawn(
+                ['git', 'push', '--quiet', url + 'git', 'HEAD:refs/heads/feat/tides'],
+                {
+                    cwd: join(root, 'first'),
+                    env: { ...gitEnv, GIT_CONFIG_VALUE_0: 'Authorization: ' + authHeader },
+                    stderr: 'inherit'
+                }
+            );
+            assert.equal(await push.exited, 0);
+        }
+        const treeBefore = await request('tree', 'GET', undefined, url);
+        assert.equal(treeBefore.commit, '');
+        assert.equal(
+            (
+                await fetch(url + 'git/info/refs?service=git-upload-pack', {
+                    headers: { authorization: authHeader }
+                })
+            ).status,
+            200
+        );
+        assert.deepEqual(await request('tree', 'GET', undefined, url), treeBefore);
+        assert.equal(
+            (
+                await fetch(url + 'initialize', {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ version: treeBefore.version })
+                })
+            ).status,
+            409
+        );
+    }
+    console.log('Draft and named-branch first projects retained their original source');
+    console.log('Concurrent initial clones share a single starter commit');
     const clone = Bun.spawn(['git', 'clone', '--quiet', base + 'git', join(root, 'repo')], {
         env: gitEnv,
         stdout: 'ignore',

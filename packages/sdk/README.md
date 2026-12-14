@@ -1,5 +1,7 @@
 # Vizzy SDK
 
+Open **Clone repository** in Studio and copy the command. The [first clone](../../docs/WORKSPACE_STAGING.md#first-clone) of an untouched project creates a Vite workspace with this SDK and a Welcome element. Run `bun install` and `bun run dev` in the clone. To import an existing application instead, push it before any clone, fetch or `git ls-remote`.
+
 ## Workspace layout
 
 Paths are relative to the root of the Git branch pushed to Vizzy. Studio discovers entry points by filename. Configure schedules in Studio. No `vizzy.json` is needed.
@@ -161,6 +163,8 @@ Simulation executes serially in memory. Use Linux integration tests for concurre
 ## Browser libraries, assets and recorded feeds
 
 In your developer checkout install the exact third-party dependency versions you want and retain your lockfile. Create a bridge file that exports only the browser functions the application needs. For example, `export {geoMercator, geoPath} from 'd3-geo'`. Run `bunx vizzy-vendor bridge.js ../presentation geography` to write `vendor/geography.js` in the presentation. Review the generated file and its printed digest, include the appropriate licenses, then commit it. Import it with a relative path from the screen. The SDK does not run an installer in a published project. The vendor tool requires one self-contained browser ESM output. Native modules, external chunks, workers and browser requests for more code are outside this workflow.
+
+The Studio Assets tab is a separate, flat media library. Uploads there do not appear in Git, and committing a file under `assets/` does not create a library item. Nested paths here belong to the source revision.
 
 Use `await asset('assets/region.geojson')` in a screen, slide, element or controller to read UTF-8 from the reviewed or published revision. Use JSON.parse for structured data. The preview serves the same path from your local project. Every screen in the release can read these files. Keep secrets outside assets. Split data by region or time for on-demand reads and cache the parsed result. Up to 200 regular UTF-8 files are allowed. Ordinary source files and edits in Studio are capped at 256,000 bytes per file. Git accepts up to 1,500,000 bytes for a vendor/<name>.js bundle and 8,000,000 bytes per file under assets/. All non-asset files together must fit in 2,000,000 bytes. The entire tree must fit in 9,000,000 bytes. Use assetChunks(path) as an async iterator of Uint8Array values for incremental processing. A UTF-8 character can span two chunks. Use a streaming TextDecoder or let asset(path) assemble the text. New SDK clients need a gateway with chunk support. Existing published bundles retain their original asset API. WebGL shaders can use the same API. A large remotely streamed dataset or an external map tile service needs separate integration.
 
