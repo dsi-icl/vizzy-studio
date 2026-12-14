@@ -55,7 +55,7 @@ test.describe('Project management', () => {
         await expect(panel).toContainText('git clone ');
         await panel.getByRole('button', { name: 'URL', exact: true }).click();
         await expect(panel.getByLabel('Clone instructions')).toHaveText(
-            new URL(base + 'git', page.url()).href
+            new URL('/api/projects/' + project + '/git', page.url()).href
         );
         await expect(panel.getByRole('button', { name: 'Create starter in Studio' })).toBeVisible();
         await waitForFonts(page);

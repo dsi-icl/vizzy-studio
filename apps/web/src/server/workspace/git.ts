@@ -269,7 +269,7 @@ export function gitHttp(repo: Repository, base: Head, request: Request, path: st
     )
         throw new WorkspaceError('Invalid Git request');
     return withRepo(repo, base, async (git) => {
-        // The project URL exposes committed refs only. Old branch URLs stay scoped.
+        // The project URL exposes committed refs only. A scoped repository is used only by the internal smoke harness.
         const others = repo.branch ? [] : (await repo.refs()).filter((row) => row.key);
         const loaded = new Set([base.pack]);
         for (const row of others) {

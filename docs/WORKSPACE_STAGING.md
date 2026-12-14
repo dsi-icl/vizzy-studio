@@ -178,11 +178,13 @@ A scheduled invocation gets one `job.operation` across continuation, retry, work
 Open **Clone repository** in the project header or **Code → Git access**. Copy the command or URL for your selected source branch. Use **Generate password** to create a one-hour password. Use your email as username. Keep credentials out of remote URLs and shell history. Revoking passwords removes this user's grants for the project. Permission checks run on each request.
 
 ```sh
-git clone https://staging.example.org/api/projects/PROJECT_ID/workspace/git
+git clone https://staging.example.org/api/projects/PROJECT_ID/git
 cd git
 git pull --ff-only
 git push origin main
 ```
+
+Project IDs remain stable when a project is renamed.
 
 ### First clone
 
@@ -199,7 +201,7 @@ The Welcome element copies the project title and organisation once. It does not 
 Use one Git remote for each Vizzy project. The project URL advertises all committed source heads available to a project editor. A project can accept its first push on a named branch. Until main exists, clone with `--branch` or explicitly check out a remote branch. To keep an application's upstream separate, run these commands from its source-only port checkout.
 
 ```sh
-git remote add vizzy https://staging.example.org/api/projects/PROJECT_ID/workspace/git
+git remote add vizzy https://staging.example.org/api/projects/PROJECT_ID/git
 git push -u vizzy HEAD:refs/heads/feat/chart
 git fetch vizzy
 git branch -r
@@ -207,7 +209,7 @@ git branch -r
 
 **Source and presentation history.** Git stores code ancestry, including merges you make locally. MongoDB stores slide revisions, parent edges and stage pointers. A Git push changes only a source head. In Code, create a named source branch from a clean commit or switch branches. In the presentation version viewer, select **Link feat/chart** and choose **Edit from this version** to create a presentation child attached to that source. Explicit links share one draft. Promotion changes the stage HEAD independently of Git. Without an explicit link, editing the current stage continues it. Forking an earlier version creates independent code, with the option to use its pin. Review and publish pins the source SHA and artifact. Restoring a pin leaves Git and already bound walls alone.
 
-**Compatibility.** The existing Mongo `workspaceBranch` value is the stable ID. A missing ID selects main. Existing forks keep their `stage-<32 hex digits>` names and scoped `/workspace/branches/<id>/git` URLs. Named branches store the Git name alongside a generated ID. Prefix branch-specific HTTP paths with `branches/<id>/`. Pass IDs to Studio links, never display names.
+**Compatibility.** The existing Mongo `workspaceBranch` value is the stable ID. A missing ID selects main. Existing forks keep their `stage-<32 hex digits>` names. Clone any branch through the same project remote using `git clone --branch <name> <url>`. Named branches store the Git name alongside a generated ID. Prefix branch-specific HTTP paths with `branches/<id>/`. Pass IDs to Studio links, never display names.
 
 **Git limits.** Use one fast-forward branch update per push. Merge locally and push the resulting commit. Deletion, forced rewinds, tags, server-side rename and multi-ref updates are unsupported. There are up to 128 named branches per project. Use slash-separated ASCII names of up to 128 characters. Main, HEAD, automatic stage names, case collisions and path-prefix conflicts are reserved. The tip must use mode 100644. Up to 200 regular UTF-8 files are allowed. Ordinary source files and edits in Studio are capped at 256,000 bytes per file. Git accepts up to 1,500,000 bytes for a vendor/<name>.js bundle and 8,000,000 bytes per file under assets/. All non-asset files together must fit in 2,000,000 bytes. The entire tree must fit in 9,000,000 bytes. Keep media in the asset library. The push body and each stored history pack are limited to 10 MB. The gateway reconstructs a temporary repository from distinct reachable packs on each project Git request. Measure cost with representative branch counts before increasing limits. A source-only branch with unrelated large ancestors may still exceed the pack limit.
 

@@ -45,15 +45,14 @@ export async function workspaceRequest(
     request: Request,
     context: unknown,
     id: string,
-    path: string
+    path: string,
+    surface: 'workspace' | 'git' = 'workspace'
 ) {
     const auth = (context as { authContext?: AuthContext })?.authContext ?? {};
     const target = path.replace(/^branches\/[a-f0-9]{32}\//, '');
-    const operation = target.startsWith('files/')
-        ? 'files'
-        : target.startsWith('git/')
-          ? 'git'
-          : target;
+    if (surface === 'workspace' && target.startsWith('git/'))
+        return new Response(null, { status: 404 });
+    const operation = surface === 'git' ? 'git' : target.startsWith('files/') ? 'files' : target;
     let recorded = false;
     const audit = {
         record: async (session: ClientSession, details: Record<string, string | boolean> = {}) => {
@@ -64,7 +63,7 @@ export async function workspaceRequest(
         readOnly: false,
         action: operation
     };
-    const response = await handleRequest(request, auth, id, path, audit);
+    const response = await handleRequest(request, auth, id, path, audit, surface);
     if (!recorded || !response.ok) await report(response);
     return response;
     async function report(
@@ -108,7 +107,10 @@ export async function workspaceRequest(
                         request,
                         surface: 'http',
                         operation: action,
-                        path: '/api/projects/:projectId/workspace/' + action,
+                        path:
+                            surface === 'git'
+                                ? '/api/projects/:projectId/git'
+                                : '/api/projects/:projectId/workspace/' + action,
                         details: {
                             ...details,
                             status: response.status,
@@ -143,10 +145,11 @@ async function handleRequest(
         actorId?: string;
         readOnly: boolean;
         action: string;
-    }
+    },
+    surface: 'workspace' | 'git'
 ) {
     try {
-        const branch = /^branches\/([a-f0-9]{32})\//.exec(path);
+        const branch = surface === 'workspace' ? /^branches\/([a-f0-9]{32})\//.exec(path) : null;
         if (branch) path = path.slice(branch[0].length);
         const repo = repository(collections.workspace, objectStore(), id, branch?.[1]);
 
@@ -154,7 +157,7 @@ async function handleRequest(
         if (!project || project.deletedAt) return json({ error: 'Project unavailable' }, 404);
         const method = request.method;
         const tokens = collections.workspace.access;
-        if (path.startsWith('git/')) {
+        if (surface === 'git') {
             const basic = request.headers.get('authorization')?.match(/^Basic (.+)$/i);
             const token = basic ? Buffer.from(basic[1], 'base64').toString().split(':')[1] : '';
             const grant =
@@ -175,14 +178,11 @@ async function handleRequest(
                     headers: { 'WWW-Authenticate': 'Basic realm="Vizzy workspace"' }
                 });
             audit.actorId = 'user:' + user.email.toLowerCase();
-            if (branch && !(await repo.head()).version)
-                return json({ error: 'Unknown source branch' }, 404);
             let head = await openWorkspace(repo);
             if (
-                !branch &&
                 !head.version &&
                 method === 'GET' &&
-                path === 'git/info/refs' &&
+                path === 'info/refs' &&
                 new URL(request.url).searchParams.get('service') === 'git-upload-pack' &&
                 !(await repo.refs()).length
             ) {
@@ -205,7 +205,7 @@ async function handleRequest(
                     audit.action = 'git';
                 }
             }
-            return await gitHttp(repo, head, request, path.slice(4));
+            return await gitHttp(repo, head, request, path);
         }
         const actor = actorFromAuthContext(auth);
         if (method !== 'GET' && request.headers.get('x-vizzy-workspace') !== '1')
