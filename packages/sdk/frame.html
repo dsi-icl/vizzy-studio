@@ -22,6 +22,12 @@
                 removeEventListener('message', launch);
                 window.vizzyContext = event.data.context;
                 window.vizzyPort = event.ports[0];
+                const report = (value) =>
+                    window.vizzyPort.postMessage({ log: String(value).slice(0, 512) });
+                for (const level of ['info', 'log', 'warn', 'error', 'debug'])
+                    console[level] = (...args) => report(level + ' ' + args.join(' '));
+                window.addEventListener('error', (event) => report(event.message));
+                window.addEventListener('unhandledrejection', (event) => report(event.reason));
                 const script = document.createElement('script');
                 script.textContent = event.data.code;
                 document.body.append(script);

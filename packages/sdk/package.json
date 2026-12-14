@@ -11,10 +11,17 @@
         "playground.ts",
         "playground.html",
         "frame.html",
+        "testing.js",
+        "testing.d.ts",
+        "pulse",
         "example"
     ],
     "type": "module",
     "exports": {
+        "./testing": {
+            "types": "./testing.d.ts",
+            "default": "./testing.js"
+        },
         ".": {
             "types": "./index.d.ts",
             "default": "./index.js"

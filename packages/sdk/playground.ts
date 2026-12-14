@@ -3,6 +3,51 @@ import { join, resolve } from 'node:path';
 const entry = resolve(process.argv[2] ?? 'project/screen.tsx');
 if (!(await Bun.file(entry).exists())) throw Error('Pass a screen or element entry file');
 const dir = import.meta.dir;
+const simulate = process.argv.includes('--simulate');
+const root = resolve(entry, '../..');
+async function simulator() {
+    const imports = [
+        "import {createSimulation} from 'vizzy:test';",
+        "import backend from 'vizzy:backend';"
+    ];
+    const groups: string[] = [];
+    const paths = new Map([
+        ['vizzy:test', join(dir, 'testing.js')],
+        ['vizzy:backend', join(root, 'server/index.ts')]
+    ]);
+    for (const group of ['server/functions', 'tasks']) {
+        const fields: string[] = [];
+        for await (const file of new Bun.Glob(group + '/*.ts').scan(root)) {
+            const name = file.replaceAll('\\', '/').split('/').pop()!.slice(0, -3);
+            if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name)) continue;
+            const key = 'f' + imports.length;
+            paths.set('vizzy:' + key, join(root, file));
+            imports.push('import ' + key + " from 'vizzy:" + key + "';");
+            fields.push(JSON.stringify(name) + ':' + key);
+        }
+        groups.push((group === 'tasks' ? 'tasks' : 'functions') + ':{' + fields.join(',') + '}');
+    }
+    return {
+        paths,
+        code: `
+            ${imports.join('\n')}
+            const options={backend,${groups.join(',')}};
+            const sim=createSimulation(options);
+            const port=globalThis.vizzyPort;
+            port.onmessage=async({data})=>{
+                const {id,op,args}=data;
+                try{
+                    if(!['tick','task','call'].includes(op))throw Error('Unknown operation');
+                    const result=await sim[op](...args);
+                    port.postMessage({id,result,state:sim.publicState()});
+                }catch(e){
+                    port.postMessage({id,error:String(e)});
+                }
+            };
+            port.postMessage({ready:true,tasks:Object.keys(options.tasks)});
+        `
+    };
+}
 const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -14,7 +59,9 @@ const server = Bun.serve({
             return new Response(
                 Bun.file(join(dir, path === '/' ? 'playground.html' : 'frame.html'))
             );
-        if (path !== '/bundle') return new Response(null, { status: 404 });
+        if (path === '/mode') return Response.json({ simulate });
+        const service = simulate && path === '/service' ? await simulator() : undefined;
+        if (!service && path !== '/bundle') return new Response(null, { status: 404 });
         const result = await Bun.build({
             entrypoints: ['vizzy:screen'],
             target: 'browser',
@@ -26,6 +73,12 @@ const server = Bun.serve({
                 {
                     name: 'vizzy',
                     setup(build) {
+                        if (service)
+                            build.onResolve({ filter: /^vizzy:/ }, ({ path }) =>
+                                service.paths.has(path)
+                                    ? { path: service.paths.get(path)! }
+                                    : undefined
+                            );
                         build.onResolve({ filter: /^@vizzy\/sdk$/ }, () => ({
                             path: join(dir, 'index.js')
                         }));
@@ -35,6 +88,7 @@ const server = Bun.serve({
                         }));
                         build.onLoad({ filter: /.*/, namespace: 'vizzy' }, () => ({
                             contents:
+                                service?.code ??
                                 "import render from 'vizzy:source'; Promise.resolve(render(globalThis.vizzyContext)).then(node=>{if(node)document.body.replaceChildren(node)})",
                             loader: 'js'
                         }));
