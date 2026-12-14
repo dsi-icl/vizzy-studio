@@ -1,6 +1,6 @@
 # Vizzy integration status
 
-**The seven requested workstreams have implementations on `feat/studio-integration`. Acceptance is still open.** This record covers implementation through `75d347cc`. The goal is to let projects combine designed slides, versioned code, on-demand backends and scheduled work. Vizzy still renders browser code in sandboxed frames.
+**The seven requested workstreams have implementations on `feat/studio-integration`. Acceptance is still open.** The goal is to let projects combine designed slides, versioned code, on-demand backends and scheduled work. Vizzy still renders browser code in sandboxed frames.
 
 See the [application boundary and Git workflow audit](WORKSPACE_BOUNDARY_AUDIT.md) for reproduced branch behaviour, test coverage and acceptance criteria.
 
@@ -15,7 +15,7 @@ The operator catalogue and per-project approvals supply named JSON snapshots. Ap
 - Initial cluster, storage and deployment work supplies the infrastructure for the original seven workstreams below. Phase 9 extended collaborative canvas editing across gateways while preserving the live bus.
 - Phases 10–12 covered [mixed slides and release pinning](MIXED_SLIDES.md), [backend checkpoints and storage](WORKSPACE_STAGING.md#backend-storage-and-recovery) and [collaborative undo](CLUSTER_STAGING.md#canvas-undo-and-redo).
 - Phases 13–15 were subsequent, separately agreed improvements to [operational resilience](PHASE_13.md), [developer tooling](PHASE_14.md) and [element settings and release management](PHASE_15.md). They do not imply another phase. Advanced visualisation work has no approved scope.
-- [Decision C16](PHASE_10_DECISIONS.md#execution-and-recovery) remains open. Tasks follow the published release while older wall sessions can keep their backends. Restoring a pin does not migrate data or relaunch walls. Durable offline editing, checkpoint storage changes and selective spatial delivery remain deferred.
+- [Decision C16](PHASE_10_DECISIONS.md#execution-and-recovery) is implemented with published-only scheduling by default and per-task opt-in for bound releases. Restoring a pin does not migrate data or relaunch walls. Durable offline editing, checkpoint storage changes and selective spatial delivery remain deferred.
 
 ## Original workstreams
 
@@ -41,10 +41,14 @@ Keep the 10 MB push and pack limits and the 128 named branches per project for n
 
 Use small, independent fixtures to check platform behaviour. The [application proposal](APPLICATION_ARCHITECTURE_PROPOSAL.md#proposed-validation-before-wider-adoption) gives example scenarios. The [cluster proposal](CLUSTER_ARCHITECTURE_PROPOSAL.md#delivery-sequence-and-acceptance-tests) has separate infrastructure checks.
 
-1. Exercise an interruptible long-running job. Check cancellation, retry after a lost acknowledgement and failure during publication. Verify one visible result per accepted operation. A recovered feed or timed-out task is only partial evidence.
+1. The Linux continuity fixture now exercises continuation, cancellation, restart, a conflicting write, owner loss and one committed result. Rehearse larger workloads with real project data before setting capacity targets.
 2. Test two simulated walls sharing an input while keeping independent controls. Reconnect a screen mid-update and stop one wall. Verify state recovery and continued operation on the other. Test the SDK without relying on a named provider.
-3. Exercise interrupted freeze, pin and publish, competing publishers and a rollback with an older wall still running. Verify workspace conflict handling and paired database and object-store restore.
+3. The publication and release fixtures cover retries of freeze and pin, interrupted sealing, competing publishers, restoring a pin and concurrent versions on two walls. Paired database and object-store disaster recovery remains a separate staging exercise.
 4. Ask an independent author to exercise the documented SDK on a project of their choice. Record any required host changes. Registry publication, integration into main and production deployment are separate decisions.
+
+## Independent application checks
+
+The two application repositories each have a local source-only `feat/vizzy-port` branch. Starter carries its city presets, route data, controls and tiled display. Bitcoin carries historical transaction samples, its own input parser and wall-specific controls. Both were exercised through disposable Vizzy Git origins. Neither port replaces its original website. No external branch or remote was updated. Full website rendering parity, a live data-provider check and the production network are outside this evidence.
 
 ## Cluster validation order
 
@@ -56,10 +60,12 @@ Use small, independent fixtures to check platform behaviour. The [application pr
 
 ## Local validation
 
+- Two Linux gateway processes on one host passed eight Chromium cases covering editing, undo, mixed slides, dry runs, release retries, runtime controls and rollback. Both external ports also passed their own disposable application run. Separate replica-set tests forced task contention, ownership loss, an interrupted pin and competing publications. These checks used simulated walls and no public provider.
+
 - Phase 15 recorded 440 passing web unit tests, three Chromium release checks, a production build and a local Linux process-loss drill with recovery in about 15.5 seconds. This is a local observation. The release test left the live feed disabled and the recovery drill used simulated transactions.
 - Earlier runs recorded 415 passing web unit tests and six Linux agent tests. All 30 selected Chromium checks passed on a fresh disposable database. The Code tab HTTP fixture separately verified Git access, feed controls, schedules and two-client editing.
 - Two gateway processes and three SeaweedFS volume servers exercised storage failover locally. The 768-request burst intermittently produced transport refusals. See [the recorded limits](SHARED_STORAGE.md#local-burst-test-limits) before interpreting a clean run.
-- A live opt-in subscription yielded 24 validated transaction summaries. Competing ownership, recovery and revocation were tested separately with controlled sockets and a MongoDB replica set.
+- Before the provider-specific integration was retired, a live opt-in subscription yielded 24 validated transaction summaries. Competing ownership, recovery and revocation were tested separately with controlled sockets and a MongoDB replica set.
 - Ubuntu 26.04.1 under WSL ran all three rootless images with a local replica set and SeaweedFS. The test upgraded the DEB, activated the revised image, rolled back to the previous image set and reactivated. HTTP, worker health, guest invocation and object storage passed after a supervisor restart.
 - The SDK tarball installed in fresh Windows and Linux consumers. The packaged playground served its example on Linux. CI is configured to produce the tarball. No registry publication has taken place.
 
