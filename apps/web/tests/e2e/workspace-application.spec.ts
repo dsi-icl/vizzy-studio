@@ -146,6 +146,36 @@ if (app)
                 device: manifest.devices.dev_gallery_active,
                 wallId: wall
             });
+            // Trigger only the long Gallery renewal timer. Keep runner, sockets and device clocks real.
+            await gallery.addInitScript(() => {
+                if (window !== window.top) return;
+                const schedule = window.setTimeout.bind(window);
+                window.setTimeout = ((
+                    callback: TimerHandler,
+                    delay?: number,
+                    ...args: unknown[]
+                ) => {
+                    if (
+                        typeof callback === 'function' &&
+                        delay &&
+                        delay > 11 * 3600000 &&
+                        delay < 12 * 3600000
+                    ) {
+                        window.addEventListener('test-renew', () => callback(...args), {
+                            once: true
+                        });
+                        return 0;
+                    }
+                    return schedule(callback, delay, ...args);
+                }) as typeof window.setTimeout;
+            });
+            let authenticated = 0;
+            gallery.on('websocket', (socket) =>
+                socket.on('framereceived', ({ payload }) => {
+                    if (typeof payload === 'string' && payload.includes('"hello_authenticated"'))
+                        authenticated++;
+                })
+            );
             await gallery.goto('/gallery?w=' + wall + '&c=0&r=0&enroll');
             await gallery
                 .locator('button[aria-haspopup="dialog"]')
@@ -161,6 +191,15 @@ if (app)
                 .frameLocator('iframe[title="Controller for Harness Workspace Release"]')
                 .frameLocator('iframe[title="controller/Project"]');
             await expect(embedded.locator('button').first()).toBeVisible({ timeout: 20000 });
+            const initialConnections = authenticated;
+            const marker = embedded.locator('body');
+            await marker.evaluate((node) => node.setAttribute('data-mounted', 'yes'));
+            await gallery.evaluate(() => window.dispatchEvent(new Event('test-renew')));
+            await expect
+                .poll(() => authenticated, { timeout: 15000 })
+                .toBeGreaterThan(initialConnections);
+            await expect(marker).toHaveAttribute('data-mounted', 'yes');
+            const afterRenewal = authenticated;
             const portalAudit = (action: string) =>
                 client
                     .db()
@@ -291,10 +330,32 @@ if (app)
                     .toBe(true);
                 await control.p.waitForTimeout(2200);
                 await capture('-changed');
+                // Joins and reconnects repeat the current binding. A real slide
+                // navigation advances it and must obtain a new scoped grant.
+                expect(authenticated).toBe(afterRenewal);
+                const beforeNavigation = await walls.findOne({ wallId: wall });
+                await control.p.evaluate(
+                    ({ project, release, slide }) =>
+                        (
+                            window as unknown as {
+                                __CONTROLLER_ENGINE__: {
+                                    bindSlide(project: string, commit: string, slide: string): void;
+                                };
+                            }
+                        ).__CONTROLLER_ENGINE__.bindSlide(project, release, slide),
+                    { project, release, slide: f.slide }
+                );
+                await expect
+                    .poll(async () => (await walls.findOne({ wallId: wall }))?.bindingRevision)
+                    .toBeGreaterThan(beforeNavigation!.bindingRevision);
+                await expect
+                    .poll(() => authenticated, { timeout: 15000 })
+                    .toBeGreaterThan(afterRenewal);
+                await expect(embedded.locator('button').first()).toBeVisible({ timeout: 15000 });
                 const prior = await portalAudit('workspace.dispatch');
                 await embedded
                     .getByRole('button', { name: new RegExp('^' + button + '$', 'i') })
-                    .click();
+                    .click({ timeout: 12000 });
                 await expect.poll(() => portalAudit('workspace.dispatch')).toBeGreaterThan(prior);
                 console.log('Gallery controller loaded and dispatched through the Portal grant');
             }

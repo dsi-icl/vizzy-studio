@@ -115,44 +115,69 @@ export function GalleryProjectCard({
         }
     }, []);
 
-    const handleControllerTokenRequest = useCallback(async (wallId: string) => {
-        const isWallNotBoundError = (error: unknown) => {
-            const message =
-                typeof error === 'object' && error !== null && 'message' in error
-                    ? String((error as { message?: unknown }).message ?? '')
-                    : '';
-            return message.includes('Wall is not currently bound');
-        };
+    const handleControllerTokenRequest = useCallback(
+        async (wallId: string, launchId?: string) => {
+            const isWallNotBoundError = (error: unknown) => {
+                const message =
+                    typeof error === 'object' && error !== null && 'message' in error
+                        ? String((error as { message?: unknown }).message ?? '')
+                        : '';
+                return message.includes('Wall is not currently bound');
+            };
 
-        const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+            const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-        const maxAttempts = 8;
-        for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-            try {
-                const result = await $issueControllerPortalToken({
-                    data: { wallId },
-                    fetch: createSignedServerFnFetch({
-                        deviceKind: 'gallery',
-                        wallId
-                    })
-                });
-                return result.token;
-            } catch (e: unknown) {
-                if (isWallNotBoundError(e) && attempt < maxAttempts) {
-                    await sleep(200);
-                    continue;
+            const maxAttempts = 8;
+            for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+                try {
+                    const result = await $issueControllerPortalToken({
+                        data: {
+                            wallId,
+                            expected: project.publishedCommitId
+                                ? {
+                                      project: project.id,
+                                      commit: project.publishedCommitId,
+                                      launchId
+                                  }
+                                : undefined
+                        },
+                        fetch: createSignedServerFnFetch({
+                            deviceKind: 'gallery',
+                            wallId
+                        })
+                    });
+                    return {
+                        ...result,
+                        watch: (refresh: (revision: number) => void) =>
+                            GalleryEngine.getInstance().onWallBindingChanged((event) => {
+                                if (
+                                    event.wallId === wallId &&
+                                    event.bound &&
+                                    event.projectId === project.id &&
+                                    event.commitId === project.publishedCommitId &&
+                                    event.revision !== undefined
+                                )
+                                    refresh(event.revision);
+                            })
+                    };
+                } catch (e: unknown) {
+                    if (isWallNotBoundError(e) && attempt < maxAttempts) {
+                        await sleep(200);
+                        continue;
+                    }
+                    toast.error(
+                        (typeof e === 'object' && e !== null && 'message' in e
+                            ? String((e as { message?: unknown }).message ?? '')
+                            : '') || 'Could not initialize controller API token'
+                    );
+                    return null;
                 }
-                toast.error(
-                    (typeof e === 'object' && e !== null && 'message' in e
-                        ? String((e as { message?: unknown }).message ?? '')
-                        : '') || 'Could not initialize controller API token'
-                );
-                return null;
             }
-        }
 
-        return null;
-    }, []);
+            return null;
+        },
+        [project.id, project.publishedCommitId]
+    );
 
     const hasCustomRenderUrl =
         typeof project.customRenderUrl === 'string' && project.customRenderUrl.trim().length > 0;

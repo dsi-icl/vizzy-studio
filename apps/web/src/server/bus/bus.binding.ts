@@ -192,6 +192,7 @@ export function broadcastWallBindingToGalleries(wallId: string) {
     const scope = boundScope !== undefined ? scopedState.get(boundScope) : null;
     const payload = JSON.stringify({
         type: 'wall_binding_changed',
+        revision: wallRevisions.get(wallId),
         wallId,
         bound: boundScope !== undefined,
         ...(scope

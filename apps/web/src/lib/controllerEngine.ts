@@ -50,6 +50,7 @@ const TEMP_BOUND_SLIDE_ID = '__bound-current__';
 
 export class ControllerEngine {
     private bus: BusClient;
+    private pending?: BusClient;
     public wallId: string;
     public portalToken: string | null;
     private bindingCallbacks = new Set<BindingCallback>();
@@ -73,11 +74,14 @@ export class ControllerEngine {
     private constructor(wallId: string, portalToken: string | null = null) {
         this.wallId = wallId;
         this.portalToken = portalToken;
-        this.bus = new BusClient({
+        this.bus = this.connect(portalToken);
+    }
+    private connect(portalToken: string | null) {
+        const bus = new BusClient({
             auth: {
                 kind: 'controller',
                 wallId: this.wallId,
-                portalToken: this.portalToken
+                portalToken
             },
             onOpen: () => {
                 console.log('Controller Engine: Connected to Server');
@@ -92,15 +96,30 @@ export class ControllerEngine {
         });
 
         // On disconnect: notify UI that binding state is unknown
-        this.bus.onSocketStateChange((status) => {
+        bus.onSocketStateChange((status) => {
+            if (bus !== this.bus) return;
             if (status === 'reconnecting' || status === 'disconnected') {
                 this.reconciledBinding = { bound: false };
                 this.bindingCallbacks.forEach((cb) => cb({ bound: false }));
                 this.scheduleEmit();
             }
         });
+        return bus;
     }
-
+    public renew(token: string) {
+        this.pending?.destroy();
+        const next = this.connect(token);
+        this.pending = next;
+        const done = next.onReady(() => {
+            if (this.pending !== next) return;
+            done();
+            const old = this.bus;
+            this.bus = next;
+            this.portalToken = token;
+            this.pending = undefined;
+            old.destroy();
+        });
+    }
     public static getInstance(wallId: string, portalToken: string | null = null): ControllerEngine {
         if (typeof window === 'undefined') {
             throw new Error('ControllerEngine can only be used in the browser');
@@ -118,6 +137,7 @@ export class ControllerEngine {
 
     public destroy() {
         console.log('Controller Engine: Assassinating ghost instance...');
+        this.pending?.destroy();
         this.bus.destroy();
         this.bindingCallbacks.clear();
         this.hydrateCallbacks.clear();
@@ -195,15 +215,17 @@ export class ControllerEngine {
                 customRenderUrl: data.customRenderUrl ?? undefined,
                 boundSource: data.boundSource ?? this.reconciledBinding.boundSource
             };
-            this.latestCommitId = data.commitId ?? this.latestCommitId;
-
-            if (!data.bound) {
+            // Clear stale slides before emitting the first snapshot for a different
+            // commit. Reconnecting to the same release may replay identical metadata.
+            if (!data.bound || (data.commitId && this.latestCommitId !== data.commitId)) {
                 this.hydratedSlideId = null;
                 this.hasHydration = false;
                 this.layersBySlideId.clear();
                 this.slideMetaById.clear();
                 this.orderedSlideIds = [];
-            } else if (data.slideId) {
+            }
+            this.latestCommitId = data.commitId ?? this.latestCommitId;
+            if (data.bound && data.slideId) {
                 if (this.layersBySlideId.has(TEMP_BOUND_SLIDE_ID)) {
                     const tempLayers = this.layersBySlideId.get(TEMP_BOUND_SLIDE_ID) ?? [];
                     this.layersBySlideId.delete(TEMP_BOUND_SLIDE_ID);

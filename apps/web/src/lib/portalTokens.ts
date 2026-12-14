@@ -1,5 +1,7 @@
-import '@tanstack/react-start/server-only';
 import { createHash, randomBytes } from 'node:crypto';
+
+import '@tanstack/react-start/server-only';
+import type { ClientSession } from 'mongodb';
 
 import { collections, dbCol } from '~/server/collections';
 
@@ -33,16 +35,31 @@ async function resolve(wallId: string, revision: number, record?: string) {
         scope.slideId !== wall.boundSlideId
     )
         return null;
-    return { scopeId, wallRecord: wall.id };
+    return {
+        scopeId,
+        wallRecord: wall.id,
+        launchId: wall.launchId ?? undefined,
+        project: scope.projectId,
+        commit: scope.commitId
+    };
 }
 
 export async function createPortalToken(
     wallId: string,
     scopeId: number,
-    revision = wallRevisions.get(wallId)
+    revision = wallRevisions.get(wallId),
+    record?: (session: ClientSession) => Promise<void>,
+    expected?: { project: string; commit: string; launchId?: string }
 ) {
     const binding = revision && (await resolve(wallId, revision));
     if (!binding || binding.scopeId !== scopeId || !revision) throw Error('Wall binding changed');
+    if (
+        expected &&
+        (expected.project !== binding.project ||
+            expected.commit !== binding.commit ||
+            (expected.launchId && expected.launchId !== binding.launchId))
+    )
+        throw Error('Wall binding changed');
     const grants = collections.portalGrants;
     await (index ??= grants
         .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
@@ -51,22 +68,35 @@ export async function createPortalToken(
             throw error;
         }));
     const token = 'viz_ctrl_' + randomBytes(24).toString('hex');
-    const grant = await grants.findOneAndUpdate(
-        { _id: digest(token) },
-        [
-            {
-                $set: {
-                    wallId: { $literal: wallId },
-                    wallRecord: binding.wallRecord,
+    return collections.workspace.client.withSession((session) =>
+        session.withTransaction(
+            async () => {
+                const grant = await grants.findOneAndUpdate(
+                    { _id: digest(token) },
+                    [
+                        {
+                            $set: {
+                                wallId: { $literal: wallId },
+                                wallRecord: binding.wallRecord,
+                                revision,
+                                expiresAt: { $add: ['$$NOW', 12 * 60 * 60 * 1000] }
+                            }
+                        }
+                    ],
+                    { upsert: true, returnDocument: 'after', session }
+                );
+                if (!grant) throw Error('Unable to issue Portal grant');
+                await record?.(session);
+                return {
+                    token,
                     revision,
-                    expiresAt: { $add: ['$$NOW', 12 * 60 * 60 * 1000] }
-                }
-            }
-        ],
-        { upsert: true, returnDocument: 'after', writeConcern: { w: 'majority' } }
+                    launchId: binding.launchId,
+                    expiresAt: grant.expiresAt.getTime()
+                };
+            },
+            { writeConcern: { w: 'majority' } }
+        )
     );
-    if (!grant) throw Error('Unable to issue Portal grant');
-    return { token, expiresAt: grant.expiresAt.getTime() };
 }
 export async function validatePortalToken(token: string) {
     if (!/^viz_ctrl_[a-f0-9]{48}$/.test(token)) return null;
