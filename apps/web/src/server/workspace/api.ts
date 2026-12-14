@@ -246,6 +246,10 @@ export async function workspaceRequest(
                 })
                 .parse(JSON.parse(raw));
             if (body.version !== base.version) throw conflict();
+            if (path === 'starters/bitcoin' && method === 'POST') {
+                const { addBitcoin } = await import('./starter');
+                return json(summary(await addBitcoin(repo, base)));
+            }
             if (path === 'review' && method === 'POST' && body.stageCommit)
                 return json(await review(repo, base, body.stageCommit));
             if (

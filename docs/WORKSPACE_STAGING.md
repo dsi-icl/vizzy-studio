@@ -162,6 +162,8 @@ On first authorized workspace or Git access, Studio imports a valid legacy root 
 
 ## Read-only Bitcoin example
 
+See [element settings, the built-in Bitcoin starter and restoring releases](PHASE_15.md).
+
 The [SDK and local playground](../packages/sdk/README.md) share Studio's browser SDK implementation. A project editor can read the feed setting at `feeds/bitcoin`. Only an administrator editing the project without impersonation can PUT `{"enabled":true}` or disable it. The setting is live and independent of pinned builds.
 
 While a backend is launched, one gateway per enabled project claims the MongoDB feed lease. Allow that gateway outbound TLS to `ws.blockchain.info` on port 443. The gateway subscribes to unconfirmed transactions at a fixed endpoint. Guests receive summaries in `event.feeds.bitcoin` and have no direct network access. Failover resumes from up to 64 recent hash-deduplicated summaries. Disconnects can leave gaps and a handover can briefly overlap upstream connections. Treat this as a visual sample. Revocation stops new samples on the next configuration check and leaves existing checkpoints intact.
