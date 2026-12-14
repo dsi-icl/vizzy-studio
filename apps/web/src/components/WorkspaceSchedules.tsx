@@ -48,7 +48,7 @@ export function WorkspaceSchedules({
             await workspace(project, 'settings', 'PUT', {
                 version: data.version,
                 value: {
-                    sdk: data.value.sdk,
+                    ...data.value,
                     schedules,
                     boundTasks: Object.keys(schedules).filter((n) => values.has('bound:' + n))
                 }

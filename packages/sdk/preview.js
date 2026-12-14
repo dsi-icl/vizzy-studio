@@ -56,6 +56,16 @@ async function asset(root, params) {
             (index > 0 && start >= info.size)
         )
             return missing();
+        const version = info.size + '-' + info.mtimeMs;
+        if (params.has('info'))
+            return Response.json({
+                source: 'git',
+                name: name.split('/').pop(),
+                size: info.size,
+                version
+            });
+        if (params.has('version') && params.get('version') !== version)
+            return new Response(null, { status: 409 });
         if (part === null)
             return info.size > 256000
                 ? new Response(null, { status: 413 })

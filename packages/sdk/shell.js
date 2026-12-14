@@ -9,6 +9,63 @@ const previewId = () =>
         v.toString(16).padStart(2, '0')
     ).join('');
 const query = new URLSearchParams(location.search);
+// Studio opens the shell on explicit request and shares only its selected
+// media. No Vizzy session, Git password or file-system path enters the frame.
+const studio = query.get('vizzyStudio');
+const libraryPort = new Promise((resolve) => {
+    if (!studio || !window.opener || !/^https?:$/.test(new URL(studio).protocol)) return;
+    const openedBy = window.opener;
+    function connect(event) {
+        if (
+            event.origin !== studio ||
+            event.source !== openedBy ||
+            event.data !== 'vizzy-library' ||
+            !event.ports[0]
+        )
+            return;
+        window.removeEventListener('message', connect);
+        const port = event.ports[0];
+        port.start();
+        resolve(port);
+        log('Studio library connected');
+    }
+    window.addEventListener('message', connect);
+    openedBy.postMessage('vizzy-library-ready', studio);
+});
+const mediaCache = new Map();
+async function libraryRequest(name, input) {
+    if (!studio)
+        throw Error('Open the local preview from Studio → Code → Assets to use library media');
+    const key = JSON.stringify([name, input]);
+    if (mediaCache.has(key)) return mediaCache.get(key);
+    const request = new Promise((resolve, reject) => {
+        const id = previewId();
+        let channel;
+        function close() {
+            clearTimeout(timer);
+            channel?.removeEventListener('message', receive);
+        }
+        function receive({ data }) {
+            if (data?.id !== id) return;
+            close();
+            if (data.error) reject(Error(data.error));
+            else resolve(data.result);
+        }
+        const timer = setTimeout(() => {
+            close();
+            reject(Error('Reconnect to the Studio library'));
+        }, 9000);
+        libraryPort.then((port) => {
+            channel = port;
+            port.addEventListener('message', receive);
+            port.postMessage({ id, name, input });
+        });
+    });
+    if (mediaCache.size >= 24) mediaCache.delete(mediaCache.keys().next().value);
+    mediaCache.set(key, request);
+    request.catch(() => mediaCache.delete(key));
+    return request;
+}
 const wallId = query.get('w')?.trim() || 'preview';
 const device = location.pathname.replace(/\/$/, '').split('/').pop();
 const wallOnly = device === 'wall',
@@ -378,17 +435,19 @@ async function rebuild() {
                             await tick([{ entry: originEntry, input: data.input }], false, receipt);
                         }
                         result = { queued: true };
-                    } else if (data.name === '#assetPart') {
-                        const response = await fetch(
-                            url(
-                                './asset?path=' +
-                                    encodeURIComponent(data.input.path) +
-                                    '&part=' +
-                                    encodeURIComponent(data.input.index)
-                            )
-                        );
-                        if (!response.ok) throw Error('Unknown preview asset');
-                        result = await response.json();
+                    } else if (data.name === '#assetPart' || data.name === '#assetInfo') {
+                        const { path, version, index } = data.input;
+                        if (path.startsWith('library/')) {
+                            result = await libraryRequest(data.name, data.input);
+                        } else {
+                            const query = new URLSearchParams({ path });
+                            if (data.name === '#assetInfo') query.set('info', '1');
+                            else query.set('part', String(index));
+                            if (version) query.set('version', version);
+                            const response = await fetch(url('./asset?' + query));
+                            if (!response.ok) throw Error('Unknown or changed preview asset');
+                            result = await response.json();
+                        }
                     } else if (data.name === '#public')
                         result = simulate
                             ? ((await state()).checkpoint?.state?.public ?? null)

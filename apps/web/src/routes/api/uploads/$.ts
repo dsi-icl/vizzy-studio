@@ -349,6 +349,9 @@ const tusServer = new Server({
                         name: originalName,
                         url: assetFilename,
                         size: fileSize,
+                        ...(isVideo && Number.isFinite(duration) && duration > 0
+                            ? { duration }
+                            : {}),
                         mimeType,
                         blurhash,
                         previewUrl: previewFilename ?? undefined,

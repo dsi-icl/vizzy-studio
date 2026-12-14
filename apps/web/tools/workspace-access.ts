@@ -16,9 +16,32 @@ export async function checkWorkspaceAccess(
     const project = repo.id,
         commit = new ObjectId().toString(),
         wall = 'access-fixture';
+    const { dbCol } = await import('../src/server/collections');
+    const { ASSET_DIR } = await import('../src/lib/serverVariables');
+    const { indexLibrary } = await import('../src/server/workspace/library');
+    const path = 'library/clip';
+    const filename = commit + '.mp4';
+    const bytes = Buffer.alloc(1024 * 1024 + 7, 42);
+    const file = ASSET_DIR + '/' + filename;
+    await Bun.write(file, bytes);
+    const upload = await dbCol.assets.insert({
+        projectId: project,
+        name: 'Clip',
+        url: filename,
+        size: bytes.length,
+        createdBy: 'workspace@example.test',
+        duration: 12
+    });
+    const bindings = { [path]: upload.id };
+    const media = await indexLibrary(repo, bindings);
+    await assert.rejects(
+        indexLibrary(repo, { 'library/missing': new ObjectId().toString() }),
+        /Choose a project upload/
+    );
     const artifact = await repo.put(
         Buffer.from(
             JSON.stringify({
+                media,
                 programs: [
                     { kind: 'application', name: 'Project', code: 'screen' },
                     { kind: 'controller', name: 'Project', code: 'general' },
@@ -87,7 +110,31 @@ export async function checkWorkspaceAccess(
         const live = 'program' + query + 'controller/Map';
         assert.equal((await fetch(base + live)).status, 403);
         assert.equal((await (await fetch(base + live, { headers })).json()).code, 'specific');
+        const mediaCall = (ctx: AuthContext, name: string, input: unknown) =>
+            contextRequest(ctx, 'call' + query + 'controller/Map', { name, input });
         for (const ctx of [portal, device('controller'), device('wall')]) {
+            const info = (await (await mediaCall(ctx, '#assetInfo', { path })).json()).result;
+            assert.equal(info.duration, 12);
+            assert.equal(info.size, bytes.length);
+            assert.equal(info.file, undefined);
+            const part = { path, version: info.version, index: 1 };
+            const last = await mediaCall(ctx, '#assetPart', part);
+            assert.deepEqual((await last.json()).result, {
+                data: bytes.subarray(-7).toString('base64'),
+                more: false
+            });
+            assert.equal(
+                (await mediaCall(ctx, '#assetPart', { ...part, version: 'stale' })).status,
+                409
+            );
+            assert.equal(
+                (await mediaCall(ctx, '#assetPart', { ...part, variant: 800 })).status,
+                404
+            );
+            assert.equal(
+                (await mediaCall(ctx, '#assetInfo', { path: 'library/unlinked' })).status,
+                404
+            );
             assert.equal((await contextRequest(ctx, live)).status, 200);
             assert.equal((await contextRequest(ctx, preview)).status, 403);
             assert.equal((await contextRequest(ctx, 'tree')).status, 403);
@@ -96,6 +143,18 @@ export async function checkWorkspaceAccess(
                 403
             );
         }
+        // Same filename and size, different contents. Old releases must fail closed.
+        await Bun.write(file, Buffer.alloc(bytes.length, 7));
+        assert.equal(
+            (
+                await mediaCall(portal, '#assetPart', {
+                    path,
+                    version: media[path].version,
+                    index: 1
+                })
+            ).status,
+            409
+        );
         for (const ctx of [
             device('gallery'),
             device('controller', 'other'),
@@ -104,6 +163,7 @@ export async function checkWorkspaceAccess(
             { portal: { ...portal.portal, expiresAt: Date.now() - 1 } },
             { user: { role: 'user' as const, email: 'other@example.test' } }
         ]) {
+            assert.equal((await mediaCall(ctx, '#assetInfo', { path })).status, 403);
             assert.equal((await contextRequest(ctx, live)).status, 403);
             assert.equal(
                 (

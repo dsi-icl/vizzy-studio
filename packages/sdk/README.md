@@ -26,7 +26,7 @@ Use only the entries you need. Named entries start with a letter and may contain
 
 ### Existing Vite application
 
-Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.4.0.tgz` from the Vite project. Keep host tooling outside the branch pushed to Vizzy. Add the plugin to the existing Vite configuration.
+Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.5.0.tgz` from the Vite project. Keep host tooling outside the branch pushed to Vizzy. Add the plugin to the existing Vite configuration.
 
 ```ts
 import { defineConfig } from 'vite';
@@ -166,8 +166,47 @@ In your developer checkout install the exact third-party dependency versions you
 
 Studio's **Assets** tab manages uploaded media separately from Git. Project editors can move an upload to a virtual folder such as `Season/Summer`. Select a parent folder to include its subfolders. Clear the destination to return an item to Unfiled. Folders exist while they contain items. Moving an upload leaves its ID and file URL unchanged. Shared public assets are outside project folders.
 
-Uploads do not appear in Git. Committing a file under `assets/` does not create a library item. Nested paths here belong to the source revision. See the [proposed library integration](../../docs/WORKSPACE_MEDIA.md) for the distinction between the two sources.
+Uploads do not appear in Git. Committing a file under `assets/` does not create a library item. Nested paths here belong to the source revision. See the [media and release guide](../../docs/WORKSPACE_MEDIA.md) for the distinction between the two sources.
 
-Use `await asset('assets/region.geojson')` in a screen, slide, element or controller to read UTF-8 from the reviewed or published revision. Use JSON.parse for structured data. The preview serves the same path from your local project. Every screen in the release can read these files. Keep secrets outside assets. Split data by region or time for on-demand reads and cache the parsed result. Up to 200 regular UTF-8 files are allowed. Ordinary source files and edits in Studio are capped at 256,000 bytes per file. Git accepts up to 1,500,000 bytes for a vendor/<name>.js bundle and 8,000,000 bytes per file under assets/. All non-asset files together must fit in 2,000,000 bytes. The entire tree must fit in 9,000,000 bytes. Use assetChunks(path) as an async iterator of Uint8Array values for incremental processing. A UTF-8 character can span two chunks. Use a streaming TextDecoder or let asset(path) assemble the text. New SDK clients need a gateway with chunk support. Existing published bundles retain their original asset API. WebGL shaders can use the same API. A large remotely streamed dataset or an external map tile service needs separate integration.
+### One asset API (SDK 0.5)
+
+Use **Code → Code assets** to link a project upload to a stable name on the selected branch. Enter `branding/logo` to expose `library/branding/logo`. Click a path to copy its SDK reference. The same panel lists repository files under `assets/`. Only project uploads you explicitly link are available. All browser programs in the release can read them.
+
+```tsx
+import { asset, Asset, defineElement, h } from '@vizzy/sdk';
+
+export default defineElement(async () => {
+    const logo = await asset('library/branding/logo');
+    const stats = await (await asset('assets/stats.json')).json<{ count: number }>();
+    return (
+        <main>
+            <Asset src={logo.path} alt="Logo" style="width:240px" />
+            <strong>{stats.count}</strong>
+        </main>
+    );
+});
+```
+
+`await asset(path)` requests metadata only. It returns an immutable descriptor with `source`, `path`, `name`, `version`, `mimeType`, byte `size` and read-only `variants`. When available it includes `id`, `width`, `height`, `aspectRatio`, `blurhash`, video `duration` (seconds), `poster` and deep-zoom `tiles` metadata. Video poster sizes live under `poster.variants`. Git assets have no generated variants.
+
+```ts
+const logo = await asset('library/branding/logo');
+for (const v of logo.variants) console.log(v.width, v.height, v.mimeType, v.size);
+const automatic = await logo.url();
+const preferred = await logo.url({ width: 1200 });
+const original = await logo.url({ original: true });
+const exact = logo.variants.find((v) => v.width === 800);
+if (exact) image.src = await exact.url();
+```
+
+Width is in physical pixels. The selector takes the first size meeting the request or the largest available. With no variants it returns the original. The default target uses the frame viewport and device pixel ratio. The JSX image helper measures its own rendered size. For a custom canvas or transformed wall, pass the effective width explicitly.
+
+URL methods are asynchronous. They return frame-local Blob URLs cached by path, version and rendition. Call `logo.revoke()` after all uses of its URLs have finished. Use `text()`, `json<T>()`, `arrayBuffer()` or `chunks()` on the descriptor for the original bytes. `assetChunks(path)` is also available. Blob URLs need the complete selected file in the browser. Use incremental reads for large data. Native video seeking over the network and interactive tile playback are outside this helper.
+
+**Local preview.** Git files work immediately. For uploads, start the local preview, open **Code → Code assets → Prepare preview** in Studio, enter the loopback URL printed by Bun and choose **Open local preview**. Keep Studio open. Only connect a trusted local project. Reconnect after changing bindings. A fresh clone in a different project needs its own library links.
+
+**Migration.** Replace `await asset(path)` in text consumers with `await (await asset(path)).text()`, or use `json()` for structured data. Update the SDK dependency and lockfile to 0.5.0 and rebuild. Existing published releases keep the embedded SDK they were built with.
+
+**Workspace limits.** Up to 200 regular UTF-8 files are allowed. Ordinary source files and Studio edits are capped at 256,000 bytes per file. Git accepts up to 1,500,000 bytes per vendor bundle and 8,000,000 bytes per file under `assets/`. All non-asset files together must fit in 2,000,000 bytes. The tree must fit in 9,000,000 bytes. Library media remains outside Git.
 
 In simulation mode, enter `{"sensor":[{"value":3},{"value":5}]}` under Recorded feeds and choose Replay feeds. Put oldest messages first. The backend sees the newest first with sequence numbers starting at one. Tick reuses the same snapshot. Replay repeats those numbers with a new update time, so test your app's deduplication. The simulator caps snapshots at 64 messages and 24576 encoded bytes per input. The preview does not open an upstream connection. Live input approval remains operator controlled.

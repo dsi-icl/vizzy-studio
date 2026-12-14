@@ -222,6 +222,43 @@ async function handleRequest(
             return json({ error: 'Publisher access required' }, 403);
         if (branch && !(await repo.head()).version)
             return json({ error: 'Unknown source branch' }, 404);
+        if (method === 'POST' && path === 'library-snapshot') {
+            const current = await settings(repo);
+            const { indexLibrary } = await import('./library');
+            const media = await indexLibrary(repo, current.value.library ?? {});
+            const hash = await repo.put(
+                Buffer.from(JSON.stringify({ media, configVersion: current.version }))
+            );
+            return json({ hash });
+        }
+        if (method === 'POST' && path === 'library-preview') {
+            const { name, input, hash } = z
+                .object({
+                    name: z.enum(['#assetInfo', '#assetPart']),
+                    input: z.object({
+                        path: z.string().startsWith('library/'),
+                        index: z.number().int().nonnegative().optional(),
+                        version: z.string().optional(),
+                        variant: z
+                            .union([z.literal('poster'), z.number().int().positive()])
+                            .optional()
+                    }),
+                    hash: z.string().regex(/^[a-f0-9]{64}$/)
+                })
+                .parse(JSON.parse((await limitedBody(request, 2048)).toString()));
+            audit.readOnly = true;
+            const { readBundle } = await import('./runs');
+            const { libraryCall } = await import('./library');
+            const bundle = await readBundle(repo, hash);
+            const current = await settings(repo);
+            if (
+                bundle.configVersion !== current.version ||
+                !current.value.library?.[input.path] ||
+                bundle.media?.[input.path]?.id !== current.value.library[input.path]
+            )
+                throw new WorkspaceError('Rebuild to use current library bindings', 409);
+            return json(await libraryCall(repo, bundle.media, name, input));
+        }
         if (method === 'GET' && path === 'branches') {
             const rows = (await repo.refs()).map(({ key, name, commit, dirty }) => ({
                 key: key ?? '',

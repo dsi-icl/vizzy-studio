@@ -27,6 +27,7 @@ function configCollection() {
 export type WorkspaceSettings = {
     sdk: 1;
     boundTasks?: string[];
+    library?: Record<string, string>;
     schedules: Record<string, number>;
 };
 const workspaceFilter = (projectId: string) => ({

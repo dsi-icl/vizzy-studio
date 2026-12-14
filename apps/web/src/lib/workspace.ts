@@ -5,6 +5,16 @@ export { discover, kinds, type Kind } from '../../../../packages/sdk/discovery';
 export const workspaceSettings = z
     .object({
         sdk: z.literal(1),
+        library: z
+            .record(
+                z
+                    .string()
+                    .max(160)
+                    .regex(/^library\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/),
+                z.string().regex(/^[a-f0-9]{24}$/)
+            )
+            .refine((value) => Object.keys(value).length <= 100, 'Up to 100 library bindings')
+            .optional(),
         boundTasks: z.array(z.string()).max(200).optional(),
         schedules: z.record(
             z.string().regex(/^[A-Za-z][A-Za-z0-9_-]*$/),

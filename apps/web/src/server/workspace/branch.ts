@@ -23,7 +23,12 @@ export async function branchWorkspace(
         : (await settings(source)).value;
     await saveWorkspaceSettings(
         project + ':' + to,
-        { sdk: config.sdk, boundTasks: config.boundTasks, schedules: config.schedules },
+        {
+            sdk: config.sdk,
+            ...(config.library ? { library: config.library } : {}),
+            boundTasks: config.boundTasks,
+            schedules: config.schedules
+        },
         0,
         'presentation-fork'
     );

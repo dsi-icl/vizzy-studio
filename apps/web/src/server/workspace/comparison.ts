@@ -17,6 +17,10 @@ function inventory({ content, bundle }: Snapshot) {
         const key = program.kind + '/' + program.name;
         record('program:' + key, key, [program.code, program.parameters, program.storage]);
     }
+    for (const [path, media] of Object.entries(bundle?.media ?? {}))
+        record('media:' + path, path + ' · ' + media.name, [media.id, media.version]);
+    for (const [path, hash] of Object.entries({ ...bundle?.assets, ...bundle?.assetParts }))
+        record('asset:' + path, path, hash);
     for (const [name, seconds] of Object.entries(bundle?.schedules ?? {}))
         record(
             'schedule:' + name,
