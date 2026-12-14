@@ -15,7 +15,7 @@ bun install --frozen-lockfile
 bun run dev:local
 ```
 
-Open [Studio](http://localhost:3670) after Vite starts. On the first visit Vite may optimize dependencies and reload the page. Wait for that reload to finish before requesting your setup code. The first run downloads container images. [Compose](../compose.dev.yaml) manages the three supporting services. Vite and the standalone image worker run from your checkout with live source access. The web process starts the regular media worker, cluster gateway and workspace scheduler. This development profile uses one MongoDB member and one SeaweedFS Mini process. It cannot establish failover or replication performance.
+Open the [development dashboard](http://localhost:3670/dev) after Vite starts. Wait for Vite to finish optimising dependencies on the first visit. The first run downloads container images. [Compose](../compose.dev.yaml) manages the three supporting services. Vite and the standalone image worker run from your checkout with live source access. The web process starts the regular media worker, cluster gateway and workspace scheduler. This development profile uses one MongoDB member and one SeaweedFS Mini process. It cannot establish failover or replication performance.
 
 | Service   | Local address          | Purpose                                              |
 | --------- | ---------------------- | ---------------------------------------------------- |
@@ -27,7 +27,39 @@ Open [Studio](http://localhost:3670) after Vite starts. On the first visit Vite 
 
 The [setup script](../tooling/development/setup.ts) creates ignored local credentials under `.vizzy-dev/`, waits for a writable replica set, verifies a signed S3 write and read, and provisions the encrypted `storage.s3` record through the same resolver as the deployment agent. It writes matching resolved settings for web and worker to `apps/web/.env`. Keep both local files private. Preserve them alongside the volumes. The script refuses to replace an unrelated environment file. If you already have a configured checkout, keep it and use a second worktree or follow [Manual setup](#manual-setup).
 
+### Seeded development sandbox
+
+On a new Compose installation, `dev:local` configures local mail, creates the first administrator, and inserts missing examples before starting Studio and the worker. Visit [/dev](http://localhost:3670/dev), choose an email and request a code. Read it in [Mailpit](http://localhost:38025). There is no shared password. Existing installations keep their original administrator and SMTP configuration. Sign out before switching users.
+
+| Identity                  | Example access                        |
+| ------------------------- | ------------------------------------- |
+| admin@example.test        | Administrator on a fresh installation |
+| editor@example.test       | Owner of the examples                 |
+| collaborator@example.test | Editor                                |
+| viewer@example.test       | Viewer                                |
+
+Choose **Launch wall** on Dual display. Open **Wall gallery**, wait for the 2 × 1 layout, choose **Dual panorama**, then **Load project**. The two independent screens and the controller share the same wall. Laboratory has four screens. Data Observatory launches eight screens at a time, with column selection. Each screen uses a browser-generated identity. The development middleware registers the public key against the selected example wall on first launch. Keep this trusted, loopback-only setup separate from production. Clearing browser storage creates new identities. The dashboard is a Vite serve plugin, excluded from production builds.
+
+Seven published examples have separate editable drafts. They include a media folder with an image and video, a two-location atlas and layout-specific calibration stages. The atlas needs Martin. Empty Project, Programmable Dashboard and Background Tasks start as drafts. The latter two have Git-backed source in Code. Review and publish them with a Linux execution runner. Schedule Summary in Studio to exercise the task. The local SDK can simulate these without the production runner.
+
+| Command                         | Behaviour                                                                                                                             |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `bun run dev:seed`              | Add missing records to the running local stack, preserving existing accounts, settings, edits, bindings and source                    |
+| `bun run dev:status`            | Report the Compose stack, document counts and database and object store readiness                                                     |
+| `bun run dev:stop`              | Stop the active Compose project and retain volumes                                                                                    |
+| `bun run dev:reset`             | Switch to fresh Compose volumes and start with examples                                                                               |
+| `bun run dev:clean`             | Switch to fresh volumes and start the ordinary onboarding flow without examples                                                       |
+| `bun run dev:restore vizzy-dev` | Select the initial volumes again. Then run `bun run dev:local`                                                                        |
+| `bun run test:dev`              | Exercise a random temporary database and in-memory object store, then remove only that test database                                  |
+| `bun run test:dev:browser`      | With Studio running and Dual display idle, launch the example via Gallery and check both peers and controller. Leaves the demo bound. |
+
+Stop Studio and the worker before switching stacks. Each switch prints the previous stack name. Save it to restore that stack. The selection lives in `.vizzy-dev/stack`. Stacks share local service credentials but have independent database and SeaweedFS volumes. Mailpit messages are ephemeral. Use the stack name with `docker compose -p NAME -f compose.dev.yaml ps` when inspecting an alternate stack.
+
+**Optional Git imports.** From this checkout run `bun run dev:import bitcoin`, `bun run dev:import starter` or `bun run dev:import microlod`. These read sibling repositories do-bitcoin-vizzy and do-starter-vizzy at feat/vizzy-port, and do-micrlod-playground at vizzy. They send the committed Git pack through the workspace receive-pack implementation. The first import creates a private project. Existing projects are skipped. Subsequent changes use the Git URL in Code. No remote is modified. External media, feed approvals and runtime settings remain separate. MicroLOD needs its two library bindings. Use `bun run test:dev --imports` when all three checkouts are present.
+
 ### First administrator
+
+For manual onboarding use `bun run dev:clean`. If setup was interrupted, use `bun run dev:setup` then `bun run dev:studio` to finish before seeding.
 
 1. Open [bootstrap](http://localhost:3670/bootstrap) and request the setup code. Copy the code from the Studio server terminal into the wizard.
 2. Use a development address such as `admin@example.test`. Set the SMTP host to `127.0.0.1`, port to `31025`, and sender to `vizzy@example.test`. Mailpit accepts any non-empty development username and password. Use `local` for each. Leave Secure and Require TLS off and select Ignore TLS for the loopback capture service.
