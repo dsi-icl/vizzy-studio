@@ -92,6 +92,14 @@ export function actorStorageState(
     return resolve(process.cwd(), `apps/web/tests/.auth/${actor}.json`);
 }
 
+// SSR includes the cards. The Gallery sets this layout variable in its mount
+// effect, once the card's keyboard and pointer handlers have been attached.
+export async function waitForGalleryReady(page: Page): Promise<void> {
+    await page.waitForFunction(
+        () => !!document.documentElement.style.getPropertyValue('--gallery-minimized-left')
+    );
+}
+
 export async function waitForFonts(page: Page): Promise<void> {
     await page.evaluate(async () => {
         await document.fonts.ready;

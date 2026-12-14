@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 
 import { test, expect } from 'playwright/test';
 
-import { actorStorageState, waitForFonts } from '../support/harness';
+import { waitForGalleryReady, actorStorageState, waitForFonts } from '../support/harness';
 
 const stylePath = ['visual', 'project-surfaces'].map((name) =>
     resolve(process.cwd(), 'apps/web/tests/' + name + '.css')
@@ -10,11 +10,9 @@ const stylePath = ['visual', 'project-surfaces'].map((name) =>
 
 test('Gallery project details @visual', async ({ page }) => {
     await page.goto('/gallery');
+    await waitForGalleryReady(page);
     const trigger = page.getByRole('button', { name: /Harness Public Project/ }).first();
-    await expect(async () => {
-        if (!(await page.getByRole('dialog').isVisible())) await trigger.click();
-        await expect(page.getByRole('dialog')).toBeVisible({ timeout: 1500 });
-    }).toPass({ timeout: 12000 });
+    await trigger.click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByText('Harness Public Project', { exact: true }).first()).toBeVisible();
     await waitForFonts(page);
