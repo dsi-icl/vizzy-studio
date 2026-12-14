@@ -1,6 +1,8 @@
 # Vizzy SDK
 
-From the repository root run `bun packages/sdk/playground.ts packages/sdk/example/project/screen.tsx` with Bun 1.4.4. Open the printed loopback URL. Choose one screen, a 2×2 wall or a 3×3 wall. Edit the JSON for public state and function responses, then reload. Dispatches appear in the log.
+From the repository root run `bun packages/sdk/playground.ts packages/sdk/example/project/screen.tsx` with Bun 1.4.4. Open the printed loopback URL. Choose one screen, a 2×2, 3×2 or 3×3 wall. For a 16×4 wall, choose one tile at a time to avoid starting 64 frames. Edit the JSON for public state and function responses, then reload. Dispatches appear in the log. A sibling project/controller.tsx opens next to the screens and shares the simulated service. Saving a source file in project, shared, elements, slides, server or tasks restarts the preview, including local backend state. This is a clean rebuild, so use manual Tick and commands to replay an interaction.
+
+Install a packed SDK with `bun add -d ./vizzy-sdk-0.1.0.tgz` in your application, then run `bunx vizzy-playground project/screen.tsx --simulate`. Keep dependencies and tooling outside your Vizzy source tree. Use relative source imports and @vizzy/sdk for deployable code. Local npm resolution alone cannot establish release compatibility. Use the Code tab Git URL as a separate remote, push the source branch, then check the linked stage and source hash in release review.
 
 Pass a trusted local TSX entry to preview your own code. The default preview uses a local Bun build and mock responses. The optional simulation below runs project logic inside a separate sandboxed browser frame. Use trusted code locally. Neither mode claims leases, connects to live inputs or enforces the Studio compiler’s import rules.
 
