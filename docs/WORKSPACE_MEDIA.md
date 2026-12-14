@@ -1,54 +1,32 @@
-# Library uploads and Git assets
+# Workspace media
 
-## Current behaviour
+## Authoring
 
-Studio stores each upload as an asset record with a stable ID. Its file lives in the configured media storage, which can be local or S3-compatible storage such as SeaweedFS. A virtual folder is optional metadata on that record. Moving an upload does not rename the stored file, change the asset ID or write to Git.
+Use [the SDK asset API](../packages/sdk/README.md#one-asset-api-sdk-05) in elements, slides, application screens and controllers. Studio's **Code → Code assets** panel lists both sources for the selected branch.
 
-The workspace already accepts UTF-8 files under `assets/` and pins them in the build. The SDK reads them with `asset(path)` or `assetChunks(path)`. These are useful for GeoJSON, CSV, SVG source or shader text. See [workspace limits](../packages/sdk/README.md). The current Git tree check alone does not establish what is in older Git history.
+| Source          | Reference in code       | Stored identity              | Published content                                  |
+| --------------- | ----------------------- | ---------------------------- | -------------------------------------------------- |
+| Project upload  | `library/branding/logo` | Upload ID in branch settings | Reviewed media index, including available variants |
+| Repository file | `assets/coast.geojson`  | Git path                     | UTF-8 bytes from the reviewed revision             |
 
-## Proposed asset browser
+Create and organise uploads in **Assets**. A virtual folder is optional metadata. Moving an item leaves its ID and storage key unchanged. Only uploads owned by this project can be linked. Public catalogue items are excluded. In **Code assets**, link, replace or unlink uploads. The name after `library/` can contain letters, digits, underscores, hyphens and slash-separated segments. A branch supports 100 links. These links are stored alongside schedules in versioned MongoDB settings. They are never inferred from filenames or committed as a configuration file.
 
-Show two sources in the project Assets tab. Leave each item in its original system.
+Every browser entry in the build can read all linked items. Review that list before publication. An application copied to another project can reuse its paths and link them to different uploads. Git files stay in Git. Push never imports them into the library or generates variants. Workspace validation applies to the imported Git tree. Existing pack limits are not a check of every historical file.
 
-| Source  | Identity                               | Editing                       | Release                                      |
-| ------- | -------------------------------------- | ----------------------------- | -------------------------------------------- |
-| Library | Stable project asset ID                | Upload and organise in Studio | Resolve the ID to an immutable media version |
-| Git     | Source branch and path under `assets/` | Edit in Code or a checkout    | Use the reviewed commit and file digest      |
+## Review and playback
 
-Read the Git listing from the selected source tree. Show the branch, commit and draft status. Keep Git entries read-only in Assets and offer **Open in Code**. A branch switch changes only the Git listing. Do not add rows to the uploads collection on push. Identical names, folders and even identical file contents do not imply the same logical asset. Never automatically replace a library item from a Git push or export uploads on clone.
+A build looks up each linked ID in the project. Missing, hidden, deleted or unready tiled uploads block a new build. For ordinary images the build uses the sizes recorded by the media processor at review time. Wait for processing to finish to include all widths. A WebP upload may itself be the full-size representation. A video's image sizes describe its poster. Deep-zoom metadata includes tile size, maximum zoom and format. The existing tiled renderer remains separate.
 
-## Proposed library lookup
+The gateway streams each selected file and records SHA-256 hashes per 1 MiB part. This adds storage reads to review and pinning, proportional to the total linked bytes. It stores the small index by digest and includes its identity in the build. File contents stay in the configured media storage. Multiple aliases for the same upload share an index. Pinning rebuilds and checks the artifact. Changes in the media or bindings require fresh review. Restoring a presentation branch copies the pinned bindings. A new build resolves those IDs again.
 
-1. In Studio, choose an upload and use **Copy SDK reference**. For reusable elements, use an asset picker parameter so the designer can supply a different upload per instance. Persist the selected ID in the presentation. A direct reference in source is also possible.
-2. Use a separate SDK operation such as `await mediaUrl(assetId)` for uploaded media. Keep `asset('assets/coast.geojson')` for Git text. Display paths such as `Films/Intro.mp4` are labels. Renaming or moving them must never require a source edit.
-3. Record explicit dependencies in Studio for code-only references. Include picker values in the review. Arbitrary dynamic IDs cannot be discovered reliably by scanning TypeScript. Only declared and reviewed assets should resolve during playback.
-4. For another project, show unmatched IDs and let an editor map them to local uploads in Studio. Store this mapping in project configuration. Do not infer access to the original project from possession of its ID. Local Vite preview can use developer-supplied sample media.
+At playback the host checks the existing preview or wall and controller authorisation before resolving metadata or content. The SDK receives metadata without internal storage names. The host reads the selected byte ranges and verifies hashes before delivery. An unknown path, undeclared width, changed version or mismatched content fails. Moving an upload or soft-deleting it does not remove the pinned files. Pins do not back up the bytes. Preserve upload records, files, derivatives, workspace objects and release records together. Physical deletion or overwriting files can make an old version unavailable.
 
-## Release and playback contract
+The local shell uses an explicit browser message channel to Studio. Studio opens a trusted loopback URL and shares reads of the selected branch snapshot. The local workspace receives no Studio session or Git password. Disconnect closes future reads. Files already delivered can remain cached until the preview closes. The same SDK runs in local and production sandbox frames.
 
-Review should resolve each dependency against project permissions and readiness. Capture the selected ID, immutable object version or digest, MIME type, size and any required derivatives in the reviewed artifact. Replacing a file creates a new version. A change between review and publication requires fresh review. Bind the media manifest to the same release as the code and slide revision.
+## Limits and follow-up
 
-The SDK should resolve through the host for the active release. The current sandbox permits data images only and has no video source. Playback needs a narrowly scoped delivery mechanism that supports video range requests, caching and wall or controller authorisation. Avoid returning raw storage paths, permanent public links or embedding video bytes in the workspace RPC. Validate the binding on the server. A media ID alone grants no access.
-
-Retain versions needed by published and restorable releases. Removing a library entry should hide it from new selections and preserve existing pins. A forced administrative revocation should fail explicitly. Never silently substitute another upload with the same filename.
-
-## Choosing image sizes
-
-**Current implementation.** The [image processor](../apps/web/src/lib/serverAssetUtils.ts) generates WebP widths of 50, 200, 800, 1600, 2400 and 3200 pixels below the source width and records the full width. A WebP source can itself be the full-size file. [ProjectImage](../packages/ui/components/project-image.tsx) measures physical display width but currently omits its supplied sizes when calling the selector. [KonvaStaticImage](../apps/web/src/components/KonvaStaticImage.tsx) estimates display width from layer width and horizontal scale. The existing file endpoint can fall back to a smaller available file. These paths do not yet provide a common release-aware selection policy.
-
-**Proposed contract.** Give each image one logical asset ID. Pin the complete set of available renditions in its immutable version. Record actual width, height, MIME type and immutable storage identity for each rendition. Store this once per version, shared by releases. Include the original and any preview, and a versioned tile source descriptor for deep zoom. Do not create one library item per width. Never synthesize filenames in developer code.
-
-- For a standard image, the SDK image component should resolve the ID using the rendered image size, crop and effective device scale. Pick the smallest available width meeting the physical pixel requirement, capped at the largest available. For example a 600 CSS pixel image at 2× needs 1200 pixels, so use 1600 when 800 and 1600 are available. Do not multiply by device scale again when the renderer already reports physical pixels.
-- For a rotated layer, measure the transformed image axes before viewport clipping. The width of the axis-aligned bounding box or the sliver visible on one screen gives the wrong sampling density. Keep the previous image visible while loading an upgrade and delay downgrades during gestures. Use the same selector in Studio, preview and playback.
-- For a wall-spanning deep-zoom image, reuse the existing visible-tile scheduler at the appropriate zoom level. Each screen requests only its visible area plus bounded prefetch. Pin the pyramid revision and geometry, without enumerating every tile in the release. A plain image URL can provide a preview, but cannot replace the tiled renderer.
-- For SVGs use the vector resource. Keep video playback separate from poster selection. A poster can have image variants. The video needs a stream with range support. Fonts use their own files.
-- Allow explicit width in physical pixels for custom renderers, for example `await mediaUrl(id, { width: 1200 })`. An explicit original request should be distinct from automatic display sizing. Resolve only within the pinned set. If a rendition is unavailable, use another pinned rendition and report the problem. Never switch to a later upload.
-
-## Acceptance checks before enabling playback
-
-- Move an upload after review, then publish and restore without changing the selected bytes.
-- Replace an upload, review the change, and verify that two releases play their respective versions.
-- Reject missing, unready, unauthorised and undeclared references. Confirm that another project must explicitly rebind an unmatched ID.
-- Switch branches with conflicting filenames and verify that neither upload records nor unrelated slide references change.
-- Validate Git size and content policy across incoming history, including a file added then deleted before push.
-- Exercise seek, reconnect, cache reuse and access expiry on a multi-screen wall.
+- URL resolution assembles the chosen file as a Blob inside a frame. This supports images, fonts and modest video files. Large videos need a separately scoped streaming transport with seek support and shared caching before wall-scale use.
+- The SDK exposes deep-zoom metadata and the preview when present. A dedicated tile renderer would need to reuse the existing visible-tile scheduling, zoom selection and rotation-aware clipping. Avoid requesting the original as a substitute for a tile pyramid.
+- The JSX helper upgrades images when their measured display width grows. Animated transforms alone do not necessarily trigger resize events. Custom renderers should calculate physical width using the transformed image axis before clipping, and retain the current image until an upgrade is ready.
+- Original dimensions depend on available image headers. No font analysis or video probing runs during build. Video duration is optional upload metadata. The SDK does not invent missing fields.
+- Current checks cover an upload, folder moves, local connection, Git text and JSON, resolution selection, release review, restoration and soft deletion. Physical-wall throughput and media retention under storage maintenance need staging validation.

@@ -31,6 +31,7 @@ type Plan = {
         source: string | null;
         changes: { action: string; label: string; from: string | null }[];
     };
+    media?: { path: string; name: string; id: string; version: string }[];
     schedules: Record<string, number>;
     boundTasks?: string[];
 };
@@ -491,6 +492,25 @@ export function ReleaseReview({
                                 Source {plan.source.slice(0, 10)} · Build{' '}
                                 {plan.artifact.slice(0, 12)} · {pinned ? 'Pinned' : 'New release'}
                             </p>
+                            {!!plan.media?.length && (
+                                <section aria-label="Linked media" className="mt-3">
+                                    <h3 className="font-medium">Linked media</h3>
+                                    <p className="text-xs">
+                                        All programs can read these versions, including available
+                                        image sizes.
+                                    </p>
+                                    <ul>
+                                        {plan.media.map((item) => (
+                                            <li className="border-b py-1 break-all" key={item.path}>
+                                                <code>{item.path}</code> · {item.name} ·{' '}
+                                                <span title={item.version}>
+                                                    Version {item.version.slice(0, 12)}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </section>
+                            )}
                             <h3 className="mt-3 font-medium">Programs and dependencies</h3>
                             {plan.programs.map((p) => (
                                 <details key={p.kind + '/' + p.name} className="border-b py-1">
