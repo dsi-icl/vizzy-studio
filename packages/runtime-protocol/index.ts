@@ -5,7 +5,7 @@ export const hello = 'vizzy/1';
 export const maxPacket = 12_000_000;
 export const idleMs = 12_000;
 export const budgetMs = 5000;
-export type GuestRequest = { code: string } | { args: unknown[] };
+export type GuestRequest = { code: string; trace?: boolean } | { args: unknown[] };
 export type PoolStatus = { capacity: number; warm: number; active: number; starting: number };
 export function readStatus(line: string): PoolStatus {
     const { capacity, warm, active, starting } = JSON.parse(line);

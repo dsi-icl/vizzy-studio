@@ -73,8 +73,13 @@ test('socket sessions preserve state only within a lease, refill and reject over
         await ready();
         const b = client();
         expect(await b.exchange(hello)).toBe('ready');
-        expect(await b.exchange(load)).toBe('loaded');
-        expect(await b.exchange(invoke)).toBe('{"result":1}');
+        const traced = JSON.stringify({
+            trace: true,
+            code: "globalThis.invoke=()=>{console.log('guest');return globalThis.counter=(globalThis.counter??0)+1}"
+        });
+        expect(await b.exchange(traced)).toBe('loaded');
+        expect(JSON.parse(await b.exchange(invoke))).toEqual({ result: 1, logs: ['log guest'] });
+        expect(JSON.parse(await b.exchange(invoke))).toEqual({ result: 2, logs: ['log guest'] });
         await assert.rejects(probe(path));
         a.close();
         await ready();
