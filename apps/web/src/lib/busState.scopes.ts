@@ -2,6 +2,7 @@ import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
 
 import { dbCol } from '~/server/collections';
 import { releaseCanvasHistory } from '~/server/yjs/canvas';
+import { canvasFor } from '~/server/yjs/canvasBridge';
 
 import { cancelScopeCleanup, scheduleScopeCleanup } from './busState.persistence';
 import {
@@ -97,6 +98,7 @@ export function getEditorHydratePayload(scopeId: ScopeId): string {
     if (!scope) return EMPTY_HYDRATE;
     if (!scope.hydrateCache) {
         scope.hydrateCache = JSON.stringify({
+            ...canvasFor(scope)?.addresses(),
             type: 'hydrate',
             program: scope.program,
             layers: Array.from(scope.layers.values()),

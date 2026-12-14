@@ -984,6 +984,7 @@ export const $copySlideInCommit = createServerFn({ method: 'POST' })
             commitId: z.string(),
             sourceSlideId: z.string(),
             newSlideId: z.string(),
+            historyId: z.string().uuid().optional(),
             newSlideName: z.string()
         })
     )
@@ -1021,12 +1022,19 @@ export const $copySlideInCommit = createServerFn({ method: 'POST' })
             data.newSlideId,
             data.newSlideName,
             context.user.email,
-            buildProjectFnAuditContext(context, '$copySlideInCommit')
+            buildProjectFnAuditContext(context, '$copySlideInCommit'),
+            data.historyId
         );
     });
 
 export const $deleteSlideFromCommit = createServerFn({ method: 'POST' })
-    .validator(z.object({ commitId: z.string(), slideId: z.string() }))
+    .validator(
+        z.object({
+            historyId: z.string().uuid().optional(),
+            commitId: z.string(),
+            slideId: z.string()
+        })
+    )
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const projectId = await resolveProjectIdForCommit(data.commitId);
@@ -1059,7 +1067,8 @@ export const $deleteSlideFromCommit = createServerFn({ method: 'POST' })
             data.commitId,
             data.slideId,
             context.user.email,
-            buildProjectFnAuditContext(context, '$deleteSlideFromCommit')
+            buildProjectFnAuditContext(context, '$deleteSlideFromCommit'),
+            data.historyId
         );
     });
 

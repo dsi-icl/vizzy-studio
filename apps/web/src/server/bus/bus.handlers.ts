@@ -43,6 +43,7 @@ import {
     wallBindingSources,
     type PeerEntry
 } from '~/lib/busState';
+import { replaySlideHistory } from '~/lib/busState.persistence';
 import {
     broadcastProjectContext,
     getOrLoadProjectContext,
@@ -65,11 +66,12 @@ import {
 } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
 import { getCluster } from '~/server/cluster/access';
+import { dbCol } from '~/server/collections';
 import { ensureDeviceByPublicKey } from '~/server/devices';
 import { resolveAuthContextFromRequest } from '~/server/requestAuthContext';
 
 import { canvasFor, storeLayer, projectCanvas } from '../yjs/canvasBridge';
-import { flushPeers } from '../yjs/canvasSave';
+import { flushLocal, flushPeers } from '../yjs/canvasSave';
 import { editorProjectPermissions, enforceWsRateLimit } from './bus.authz';
 import {
     clearPendingBindOverride,
@@ -113,6 +115,59 @@ export interface HandlerCtx {
 
 export type Handler = (ctx: HandlerCtx) => void;
 
+const historyTabs = new WeakMap<PeerEntry, string>();
+function historyActor(entry: PeerEntry) {
+    const email = entry.meta.authContext?.user?.email;
+    return email ? email + '#' + (historyTabs.get(entry) ?? 'legacy') : undefined;
+}
+// Queue only while a new address is being claimed. A following property edit, save
+// or undo from this tab must not outrun creation while Mongo acknowledges it.
+const admissions = new WeakMap<PeerEntry, Promise<void>>();
+export function dispatchOrdered(handler: Handler, ctx: HandlerCtx) {
+    const { entry, data, scopeId } = ctx;
+    const scope = entry.meta.specimen === 'editor' ? entry.meta.scope : undefined;
+    if (!scope || scopeId !== scope.scopeId) return handler(ctx);
+    const previous = admissions.get(entry);
+    const request =
+        data.type === 'upsert_layer' && typeof data.createRequestId === 'string'
+            ? data.createRequestId
+            : undefined;
+    if (!previous && !request) return handler(ctx);
+    const current = Promise.resolve(previous)
+        .then(async () => {
+            if (entry.meta.specimen !== 'editor' || entry.meta.scope !== scope) return;
+            if (request) {
+                let ok = false;
+                try {
+                    ok = await dbCol.commits.reserveLayerAddress(
+                        scope.commitId,
+                        scope.slideId,
+                        data.layer?.numericId,
+                        request
+                    );
+                } catch {
+                    console.warn('[Bus] Layer address reservation unavailable');
+                }
+                if (entry.meta.specimen !== 'editor' || entry.meta.scope !== scope) return;
+                if (!ok) {
+                    sendJSON(entry.peer, {
+                        type: 'layer_create_response',
+                        createRequestId: request,
+                        numericId: data.layer?.numericId,
+                        success: false,
+                        error: 'Could not reserve a layer address. Please retry the addition.'
+                    });
+                    return;
+                }
+            }
+            handler(ctx);
+        })
+        .catch(() => console.error('[Bus] Queued editor command failed'))
+        .finally(() => {
+            if (admissions.get(entry) === current) admissions.delete(entry);
+        });
+    admissions.set(entry, current);
+}
 export const handlers = new Map<string, Handler>();
 
 /**
@@ -216,8 +271,28 @@ handlers.set('transform_history', ({ entry, data, scopeId }) => {
         return;
     const scope = scopedState.get(editor.scopeId);
     if (!scope) return;
-    const layer = canvasFor(scope)?.replay(editor, data.direction) ?? 'empty';
+    if (data.target === 'slides') {
+        const email = historyActor(entry);
+        const commitId = editor.commitId;
+        const notice = (reason: 'empty' | 'conflict') =>
+            sendJSON(entry.peer, { type: 'transform_history_notice', reason });
+        void (async () => {
+            if (!email || !(await flushPeers(commitId)) || !(await flushLocal(commitId)))
+                return notice('conflict');
+            const result = await replaySlideHistory(commitId, email, data.direction);
+            if (typeof result === 'string') return notice(result);
+            const payload = JSON.stringify({ type: 'slides_updated', commitId, ...result });
+            broadcastToEditorsByCommit(commitId, payload);
+            notifyControllersByCommit(commitId, payload);
+            getCluster()?.relay({ kind: 'slides', commitId, payload });
+        })().catch(() => notice('conflict'));
+        return;
+    }
+    if (scope.retired) return;
+    const layer =
+        canvasFor(scope)?.replay(historyActor(entry) ?? editor, data.direction) ?? 'empty';
     if (typeof layer === 'string') {
+        if (layer === 'conflict') markScopeDirty(scope);
         sendJSON(entry.peer, { type: 'transform_history_notice', reason: layer });
         return;
     }
@@ -252,8 +327,20 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                 const createRequestId =
                     typeof data.createRequestId === 'string' ? data.createRequestId : null;
                 const numericId = layer.numericId;
+                if (
+                    scope.retired ||
+                    (data.entityId && canvasFor(scope)?.identity(numericId) !== data.entityId)
+                ) {
+                    entry.peer.send(getEditorHydratePayload(scopeId));
+                    return;
+                }
                 if (createRequestId) {
-                    const action = classifyCreation(scope.layers, numericId, createRequestId);
+                    const action =
+                        canvasFor(scope)?.identity(numericId) === createRequestId
+                            ? 'retry'
+                            : !scope.layers.has(numericId) && canvasFor(scope)?.reserved(numericId)
+                              ? 'conflict'
+                              : classifyCreation(scope.layers, numericId, createRequestId);
                     if (action === 'conflict') {
                         sendJSON(entry.peer, {
                             type: 'layer_create_response',
@@ -271,6 +358,7 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                                 type: 'layer_create_response',
                                 createRequestId,
                                 numericId,
+                                entityId: canvasFor(scope)?.identity(numericId),
                                 success: result.success,
                                 error: result.error
                             });
@@ -279,6 +367,10 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                     }
                 }
                 const current = scope.layers.get(numericId);
+                if (!current && canvasFor(scope) && !createRequestId) {
+                    entry.peer.send(getEditorHydratePayload(scopeId));
+                    return;
+                }
                 if (!createRequestId && Array.isArray(data.fields)) {
                     if (!current || current.type !== layer.type) {
                         entry.peer.send(getEditorHydratePayload(scopeId));
@@ -334,10 +426,22 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                 storeLayer(
                     scope,
                     layer,
-                    entry.meta.specimen === 'editor' ? entry.meta.scope : undefined
+                    entry.meta.specimen === 'editor'
+                        ? (historyActor(entry) ?? entry.meta.scope)
+                        : undefined,
+                    typeof data.gesture === 'string' && data.gesture.length <= 36
+                        ? data.gesture
+                        : undefined,
+                    createRequestId ?? undefined
                 );
                 markScopeDirty(scope);
                 invalidateHydrateCache(scopeId);
+                if (isNewLayer)
+                    relayPayload = JSON.stringify({
+                        ...data,
+                        layer,
+                        entityId: canvasFor(scope)?.identity(numericId)
+                    });
                 // Persist additions immediately so rich text can open before the next checkpoint.
 
                 if (isNewLayer) {
@@ -360,6 +464,7 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                             type: 'layer_create_response',
                             createRequestId,
                             numericId,
+                            entityId: canvasFor(scope)?.identity(numericId),
                             success: result.success,
                             error: result.error
                         });
@@ -402,9 +507,21 @@ handlers.set('delete_layer', ({ entry, data, scopeId, rawText }) => {
                 data.numericId
             );
         } else {
+            if (
+                scope.retired ||
+                (data.entityId && canvasFor(scope)?.identity(data.numericId) !== data.entityId)
+            ) {
+                entry.peer.send(getEditorHydratePayload(scopeId));
+                return;
+            }
             canvasFor(scope)?.remove(
                 data.numericId,
-                entry.meta.specimen === 'editor' ? entry.meta.scope : undefined
+                entry.meta.specimen === 'editor'
+                    ? (historyActor(entry) ?? entry.meta.scope)
+                    : undefined,
+                typeof data.gesture === 'string' && data.gesture.length <= 36
+                    ? data.gesture
+                    : undefined
             );
             deletedPersistentLayer = scope.layers.delete(data.numericId);
             if (deletedPersistentLayer) {
@@ -495,7 +612,8 @@ handlers.set('update_slides', ({ entry, data }) => {
         (list, r) => {
             canonical = list;
             revision = r;
-        }
+        },
+        historyActor(entry)
     ).then((ok) => {
         if (data.requestId)
             sendJSON(entry.peer, {
@@ -1175,6 +1293,7 @@ export async function handleSwitchScope(peer: Peer, data: Record<string, any>) {
         return;
     }
 
+    if (parsed.historyId) historyTabs.set(existing, parsed.historyId);
     const registered = await registerEditorPeer(peer, {
         projectId: parsed.projectId,
         commitId: parsed.commitId,

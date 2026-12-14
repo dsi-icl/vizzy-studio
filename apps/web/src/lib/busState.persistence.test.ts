@@ -399,3 +399,48 @@ test('slide programs round trip through metadata, canvas snapshots and cold hydr
     await seedScopeFromDb(SCOPE_ID);
     expect(cold.program).toEqual(program);
 });
+
+test('slide history survives cold reads, keeps peer names and stays off published snapshots', async () => {
+    const { persistSlideMetadata, replaySlideHistory } = await import('./busState.persistence');
+    const current = (await commits.findById(headId))!.content.slides;
+    const added = { id: 'new', name: 'New', order: current.length };
+    const rows = [...current, added];
+    expect(await persistSlideMetadata(headId, rows, 'new', undefined, undefined, 'a@test')).toBe(
+        true
+    );
+    expect((await commits.readCanvasHead(headId))?.history).toBeTruthy();
+    expect(await commits.findById(headId)).not.toHaveProperty('canvasHistory');
+    expect(await replaySlideHistory(headId, 'none', 'undo')).toBe('empty');
+    expect(
+        await persistSlideMetadata(
+            headId,
+            rows.map((s, i) => (i ? s : { ...s, name: 'Peer' })),
+            undefined,
+            { names: [current[0].id], order: false },
+            undefined,
+            'b@test'
+        )
+    ).toBe(true);
+    expect(await replaySlideHistory(headId, 'a@test', 'undo')).toMatchObject({
+        slides: [{ name: 'Peer' }, { name: 'Other' }]
+    });
+    expect(await replaySlideHistory(headId, 'a@test', 'redo')).toMatchObject({
+        slides: [{ name: 'Peer' }, { name: 'Other' }, added]
+    });
+    expect(
+        await persistSlideMetadata(
+            headId,
+            [added, ...current].map((s, order) => ({ ...s, order })),
+            undefined,
+            { names: [], order: true },
+            undefined,
+            'a@test'
+        )
+    ).toBe(true);
+    expect(await replaySlideHistory(headId, 'a@test', 'undo')).toMatchObject({
+        slides: [{ name: 'Peer' }, { name: 'Other' }, added]
+    });
+    const saved = await saveScope(SCOPE_ID, 'Snapshot', false);
+    expect(saved.success).toBe(true);
+    expect((await commits.readCanvasHead(saved.commitId!))?.history).toBeUndefined();
+});

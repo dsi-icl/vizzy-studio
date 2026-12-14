@@ -23,6 +23,7 @@ import {
     wallsByWallId,
     canSendNonCritical
 } from '~/lib/busState';
+import { applySlideList } from '~/lib/busState.persistence';
 import { controllersByWallId, wallRevisions } from '~/lib/busState.state';
 import { GSMessageSchema } from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
@@ -174,6 +175,8 @@ async function receive(event: Relay, from: string) {
         case 'slides': {
             const data = GSMessageSchema.parse(JSON.parse(event.payload));
             if (data.type === 'slides_updated' && data.commitId === event.commitId) {
+                if (data.revision !== undefined)
+                    applySlideList(event.commitId, data.slides, data.revision);
                 notifyControllersByCommit(event.commitId, event.payload);
                 broadcastToEditorsByCommit(event.commitId, event.payload);
             }

@@ -55,6 +55,7 @@ import {
 import { clearPendingHelloAuth } from '~/server/bus/bus.crypto';
 import { pendingHelloAuthByPeer } from '~/server/bus/bus.crypto';
 import {
+    dispatchOrdered,
     handlers,
     handleHello,
     handleHelloAuth,
@@ -200,6 +201,16 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
             return;
         }
 
+        if (senderEntry.meta.specimen === 'editor') {
+            // Motion has only compact addresses. Retired or uncommitted addresses
+            // must never move a different entity on a remote screen.
+            const scope = scopedState.get(senderScopeId);
+            if (!scope || scope.retired || view.byteLength < 3) return;
+            const count = view.getUint16(1, true);
+            if (view.byteLength !== 3 + 30 * count) return;
+            for (let i = 0; i < count; i++)
+                if (!scope.layers.has(view.getUint16(3 + 30 * i, true))) return;
+        }
         const editorEntries = editorsByScope.get(senderScopeId);
         if (editorEntries) {
             for (const entry of editorEntries) {
@@ -279,7 +290,7 @@ function dispatchJsonMessage(
         void enforceWsRateLimit(peer, data.type, { entry }).then((allowed) => {
             if (!allowed) return;
             try {
-                handler({ entry, data, scopeId, rawText });
+                dispatchOrdered(handler, { entry, data, scopeId, rawText });
             } catch (handlerError) {
                 console.error('[WS] Handler error after rate-limit check:', handlerError);
             }

@@ -42,6 +42,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         if (!base.workspaceBranch) Reflect.deleteProperty(base, 'workspaceBranch');
         Reflect.deleteProperty(base, 'releaseArtifact');
         Reflect.deleteProperty(base, 'canvasIndex');
+        Reflect.deleteProperty(base, 'canvasHistory');
         return {
             ...base,
             projectId: String(base.projectId),
@@ -133,12 +134,43 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             .toArray();
         return new Map(rows.map((row) => [String(row._id), Number(row.contentRevision ?? 0)]));
     }
+    // A compact motion address is assigned once per working slide, even across gateways.
+    async reserveLayerAddress(commit: string, slide: string, address: number, request: string) {
+        if (
+            !Number.isInteger(address) ||
+            address < 1 ||
+            address > 65535 ||
+            !request ||
+            request.length > 128
+        )
+            return false;
+        const addresses = this.database.collection<{ _id: string; request: string }>(
+            'canvasAddresses'
+        );
+        const id = JSON.stringify([commit, slide, address]);
+        try {
+            const row = await addresses.findOneAndUpdate(
+                { _id: id },
+                { $setOnInsert: { request } },
+                { upsert: true, returnDocument: 'after', writeConcern: { w: 'majority' } }
+            );
+            return row?.request === request;
+        } catch (error) {
+            if ((error as { code?: number }).code === 11000) return false;
+            throw error;
+        }
+    }
     async readCanvasHead(id: string) {
         const row = await this.raw.findOne({ _id: new OID(id) });
         if (!row) return null;
         const checkpoints: CanvasCheckpoint[] = row.canvasCheckpoints ?? [];
         const indexUpdate: string | undefined = row.canvasIndex;
-        return { ...this.expose(this.fromDB(row)), checkpoints, indexUpdate };
+        return {
+            ...this.expose(this.fromDB(row)),
+            checkpoints,
+            indexUpdate,
+            history: row.canvasHistory as string | undefined
+        };
     }
     async saveHeadSnapshot(
         commitId: string,
@@ -187,7 +219,8 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         expected: number,
         message?: string,
         canvasCheckpoints?: CanvasCheckpoint[],
-        canvasIndex?: string
+        canvasIndex?: string,
+        canvasHistory?: string
     ): Promise<void> {
         const result = await this.raw.updateOne(
             this.head(id, expected),
@@ -195,6 +228,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
                 $set: {
                     'content.slides': slides,
                     ...(canvasIndex ? { canvasIndex } : {}),
+                    ...(canvasHistory !== undefined ? { canvasHistory } : {}),
                     ...(canvasCheckpoints ? { canvasCheckpoints } : {}),
                     contentRevision: expected + 1,
                     updatedAt: Date.now(),

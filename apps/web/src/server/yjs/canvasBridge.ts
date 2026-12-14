@@ -87,12 +87,23 @@ export function projectCanvas(scope: ScopeState, id: number, origin = 'editor:ca
         if (layer.type === 'video' && layer.playback.status === 'playing')
             registerActiveVideo(layer.numericId, id, layer);
         else unregisterActiveVideo(layer.numericId, id);
-        publish({ type: 'upsert_layer', origin, layer });
+        publish({
+            type: 'upsert_layer',
+            origin,
+            layer,
+            entityId: canvas.identity(layer.numericId)
+        });
     }
     return changed;
 }
-export function storeLayer(scope: ScopeState, layer: Layer, editor?: object) {
+export function storeLayer(
+    scope: ScopeState,
+    layer: Layer,
+    editor?: object | string,
+    gesture?: string,
+    identity?: string
+) {
     const doc = docs.get(scope);
-    doc?.upsert(layer, editor);
+    doc?.upsert(layer, editor, gesture, identity);
     scope.layers.set(layer.numericId, doc?.get(layer.numericId, layer) ?? layer);
 }
