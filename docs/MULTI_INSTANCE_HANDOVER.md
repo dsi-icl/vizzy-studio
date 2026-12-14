@@ -22,32 +22,32 @@ git diff --stat 6e7e43ba review/vizzy-library
 
 In the shared repository the source ref already exists. Use `codex/project-library` directly and skip the bundle import.
 
-| Change group | Commits in order |
-| --- | --- |
-| Pilot, shell and staff-only organisation | `aedbcfb0`, `1fe4d109` |
-| Project content, multi-select and OCR | `3020943d`, `e66667fb`, `dc442d7f`, `7bc48050` |
-| Pool recovery, search maintenance and operational views | `9d0c2514` |
-| Phase 4.5 storage boundary and reports | `5f3b5906`, `b8b80d70` |
+| Change group                                              | Commits in order                               |
+| --------------------------------------------------------- | ---------------------------------------------- |
+| Pilot, shell and staff-only organisation                  | `aedbcfb0`, `1fe4d109`                         |
+| Project content, multi-select and OCR                     | `3020943d`, `e66667fb`, `dc442d7f`, `7bc48050` |
+| Pool recovery, search maintenance and operational views   | `9d0c2514`                                     |
+| Phase 4.5 storage boundary and reports                    | `5f3b5906`, `b8b80d70`                         |
 | Staff navigation, accessibility, roles and audit feedback | `8528597b`, `f1e53933`, `6ec19b41`, `98a1de7d` |
-| Visual review | `e747db9d` and this handover |
+| Visual review                                             | `e747db9d` and this handover                   |
 
 ## Overlapping files
 
 Paths starting at `src/` are under `apps/web`. The table covers shared paths, including edits that may merge automatically.
 
-| Path | Integration decision |
-| --- | --- |
-| `apps/web/package.json` | Keep the Pacer, English model and Tesseract dependencies with the cluster's AWS and editor packages. Carry the root catalog and DB subpath export. |
-| `bun.lock` | Regenerate with the repository's Bun version after combining manifests. Check the frozen install. |
-| `turbo.json` | Preserve cluster and storage inputs. Keep `LIBRARY_TEST_MONGO` scoped to disposable tests. |
-| `src/routeTree.gen.ts` | Keep both sets of route source files and regenerate with the router plugin through the web build. |
-| `src/routes/admin/stats.tsx` | Place cluster members and stale telemetry in the shared shell. Keep Processing and Audit links, query error feedback and the distinction between local and cluster metrics. |
-| `src/server/admin.ts` | Retain cluster status, binding release and snapshot broadcasts. Keep `String(_id)` as the fallback for mixed user IDs. |
-| `src/routes/api/uploads/$.ts` | Publish originals durably, including the object-store path. Preserve Tus source retention, pooled video input, image policy and tile routing. Enqueue optional OCR only after asset creation. |
-| `src/lib/jobs/repo.ts` | Prefer the cluster's MongoDB `$$NOW` lease predicates for claims, renewal, recovery and completion. Retain fresh claim IDs, type and pool filters, `sourceVersion`, indexes, tile transactions and guarded completion results. |
+| Path                          | Integration decision                                                                                                                                                                                                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/package.json`       | Keep the Pacer, English model and Tesseract dependencies with the cluster's AWS and editor packages. Carry the root catalog and DB subpath export.                                                                                                                     |
+| `bun.lock`                    | Regenerate with the repository's Bun version after combining manifests. Check the frozen install.                                                                                                                                                                      |
+| `turbo.json`                  | Preserve cluster and storage inputs. Keep `LIBRARY_TEST_MONGO` scoped to disposable tests.                                                                                                                                                                             |
+| `src/routeTree.gen.ts`        | Keep both sets of route source files and regenerate with the router plugin through the web build.                                                                                                                                                                      |
+| `src/routes/admin/stats.tsx`  | Place cluster members and stale telemetry in the shared shell. Keep Processing and Audit links, query error feedback and the distinction between local and cluster metrics.                                                                                            |
+| `src/server/admin.ts`         | Retain cluster status, binding release and snapshot broadcasts. Keep `String(_id)` as the fallback for mixed user IDs.                                                                                                                                                 |
+| `src/routes/api/uploads/$.ts` | Publish originals durably, including the object-store path. Preserve Tus source retention, pooled video input, image policy and tile routing. Enqueue optional OCR only after asset creation.                                                                          |
+| `src/lib/jobs/repo.ts`        | Prefer the cluster's MongoDB `$$NOW` lease predicates for claims, renewal, recovery and completion. Retain fresh claim IDs, type and pool filters, `sourceVersion`, indexes, tile transactions and guarded completion results.                                         |
 | `src/lib/jobs/mediaWorker.ts` | Preserve staged writes and the cluster's publication calls. Publish complete variants before acknowledging the job. Check lease ownership and unlink video inputs only after accepted completion. Keep OCR draining, presence, reconciliation and elected maintenance. |
-| `src/lib/serverAssetUtils.ts` | Keep the tile response reader and the optional staging directory for `generateVariants`. Propagate failed staged writes. |
-| `src/workers/imageTiles.ts` | Keep object downloads, tile publication and root verification, fresh claim ownership, heartbeats and worker presence. Preserve Martin's tile contract. Never run OCR on tile sources or their derivatives. |
+| `src/lib/serverAssetUtils.ts` | Keep the tile response reader and the optional staging directory for `generateVariants`. Propagate failed staged writes.                                                                                                                                               |
+| `src/workers/imageTiles.ts`   | Keep object downloads, tile publication and root verification, fresh claim ownership, heartbeats and worker presence. Preserve Martin's tile contract. Never run OCR on tile sources or their derivatives.                                                             |
 
 ## UI and access contract
 
@@ -55,18 +55,18 @@ The persistent `routes/admin/route.tsx` shell owns navigation, title and `subHea
 
 `components/library/ProjectLibrary.tsx` receives rows, controls and callbacks. `routes/admin/projects.tsx` owns the staff queries and actions. Keep `StaffTools`, `LabelManager`, `BulkActions`, `Collaborators`, `ImageScan` and the staff data source behind staff permissions. Any future Quarry use needs its own authorised data source. The ordinary user flow remains in Quarry.
 
-| Capability | Administrator | Operator | Signage-only user | Standard user |
-| --- | --- | --- | --- | --- |
-| Overview, Projects, Users, Public Assets | Yes | Yes | No | No |
-| Staff notes, multiple labels, shared collections, smart collections | Yes | Yes | No | No |
-| Search current slides and OCR, inspect project media and recent activity | All | Creator or collaborator | No staff access | No staff access |
-| Bulk labels or collections | Yes | Yes | No | No |
-| Bulk add editor or viewer | Yes | Yes | No | No |
-| Bulk project metadata | Yes | Owner or editor | No | No |
-| Archive or restore | Yes | Owner | No | No |
-| Processing history and coverage | Yes | Limited worker identity and sanitised details | No | No |
-| Retry a job, request full check, global audits, statistics, configuration, walls and devices | Yes | No | No | No |
-| Signage | Yes | Yes | Yes | No |
+| Capability                                                                                   | Administrator | Operator                                      | Signage-only user | Standard user   |
+| -------------------------------------------------------------------------------------------- | ------------- | --------------------------------------------- | ----------------- | --------------- |
+| Overview, Projects, Users, Public Assets                                                     | Yes           | Yes                                           | No                | No              |
+| Staff notes, multiple labels, shared collections, smart collections                          | Yes           | Yes                                           | No                | No              |
+| Search current slides and OCR, inspect project media and recent activity                     | All           | Creator or collaborator                       | No staff access   | No staff access |
+| Bulk labels or collections                                                                   | Yes           | Yes                                           | No                | No              |
+| Bulk add editor or viewer                                                                    | Yes           | Yes                                           | No                | No              |
+| Bulk project metadata                                                                        | Yes           | Owner or editor                               | No                | No              |
+| Archive or restore                                                                           | Yes           | Owner                                         | No                | No              |
+| Processing history and coverage                                                              | Yes           | Limited worker identity and sanitised details | No                | No              |
+| Retry a job, request full check, global audits, statistics, configuration, walls and devices | Yes           | No                                            | No                | No              |
+| Signage                                                                                      | Yes           | Yes                                           | Yes               | No              |
 
 Operator collaborator management is an existing staff power. Adding a collaborator changes subsequent project access. Archive skips projects used by signage. Saved private views belong to their creator. Shared smart collections store filter criteria and resolve results for the current actor. CSV omits staff fields and slide text. `projectLibrary.fns.ts` and `operations.fns.ts` enforce middleware independently of tab visibility. Keep actor and role scoping on cached results.
 
@@ -86,13 +86,13 @@ Overview links to project filters and individual failed jobs. Processing shows m
 
 Use a replica set with transactions, change streams and index creation enabled. See `packages/db/src/collections/projectLibrary.collection.ts` for the collection contract. The pilot adds collections and indexes lazily. No destructive migration is required.
 
-| Collection | Lifetime and purpose |
-| --- | --- |
-| `projectLibraryDefinitions`, `projectAdminMetadata` | Durable staff-only definitions, assignments, notes and latest undo receipt. Back up with the projects. Undo is actor-specific and expires after ten minutes. |
-| `projectSlideIndex`, `projectImageText` | Derived slide projections and asset OCR. The slide index has a seven-day TTL on `indexedAt`. OCR is versioned by asset and has no equivalent TTL. Include derived text in retention and permanent-deletion procedures. |
-| `libraryProjectChecks`, `libraryAssetChecks` | Derived checks keyed by project or asset ID. Regenerate after moving storage. |
-| `libraryMaintenance`, `processingWorkers` | Maintenance ownership and coverage by pool, worker heartbeat by ID. The worker TTL on `seen` is one day. |
-| `jobs`, `audits` | Existing work queue and audit history. Keep queued payloads, attempt metadata, results and audit records through rollout. |
+| Collection                                          | Lifetime and purpose                                                                                                                                                                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `projectLibraryDefinitions`, `projectAdminMetadata` | Durable staff-only definitions, assignments, notes and latest undo receipt. Back up with the projects. Undo is actor-specific and expires after ten minutes.                                                           |
+| `projectSlideIndex`, `projectImageText`             | Derived slide projections and asset OCR. The slide index has a seven-day TTL on `indexedAt`. OCR is versioned by asset and has no equivalent TTL. Include derived text in retention and permanent-deletion procedures. |
+| `libraryProjectChecks`, `libraryAssetChecks`        | Derived checks keyed by project or asset ID. Regenerate after moving storage.                                                                                                                                          |
+| `libraryMaintenance`, `processingWorkers`           | Maintenance ownership and coverage by pool, worker heartbeat by ID. The worker TTL on `seen` is one day.                                                                                                               |
+| `jobs`, `audits`                                    | Existing work queue and audit history. Keep queued payloads, attempt metadata, results and audit records through rollout.                                                                                              |
 
 Run `ensureJobIndexes` from `lib/jobs/repo.ts` at worker startup. Preserve the claim index on `nodeId/status/runAfter/createdAt`, lease and update indexes, descending history indexes with status and type variants, `type/payload.assetId`, reconciliation by pool and status, and `status/completedAt/type` for incremental counts. Verify deployed indexes with MongoDB's `getIndexes()` before traffic.
 

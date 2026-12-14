@@ -1,43 +1,456 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vizzy Studio · Administration review</title>
-<style>
-*{box-sizing:border-box}html{color-scheme:light dark;background:light-dark(#f8f8f7,#151515);color:light-dark(#171717,#eee);font:15px/1.5 system-ui,sans-serif}body{margin:0 auto;max-width:1690px;padding:3vw}header{border-bottom:1px solid #8886;padding-bottom:22px}h1,h2{letter-spacing:-.04em;line-height:1.15}h1{font-size:clamp(32px,4vw,54px);margin:14px 0}p{max-width:72ch}nav{display:flex;gap:7px;flex-wrap:wrap}a{color:inherit;text-underline-offset:4px}nav a{font-size:13px;text-decoration:none;border:1px solid #8887;padding:4px 11px;border-radius:40px}a:hover{color:light-dark(#1439af,#9eb6ff)}article{padding:24px 0 36px;border-bottom:1px dashed #8886}h2{margin:0;font-size:24px}code,small{font:12px ui-monospace,monospace;color:light-dark(#555,#bbb)}small{letter-spacing:.08em}section{display:grid;grid-template-columns:1fr 1fr;gap:18px}figure{margin:15px 0 0;max-width:768px}figcaption{font-size:13px;margin:0 0 8px}img{display:block;width:100%;height:auto;border:1px solid #8885;border-radius:9px}article>a{float:right;font-size:13px}@media(max-width:750px){section{grid-template-columns:1fr}}
-</style></head><body id="top">
-<header><small>VIZZY STUDIO &nbsp; / &nbsp; PHASE 4.5</small><h1>Administration review</h1>
-<p>Admin and operator pilot · 13 December 2026</p><p>Open any screenshot at full resolution. These Chromium captures show the administrator view with test accounts and simulated jobs. Worker names are anonymised. Desktop views measure 1440 × 960 and tablet views measure 768 × 1024.</p>
-<nav aria-label="Screens"><a href="#overview">Overview</a><a href="#projects">Project library</a><a href="#drawer">Project details</a><a href="#labels">Labels</a><a href="#processing">Processing</a><a href="#stats">Statistics</a><a href="#audits">Audit Explorer</a><a href="#users">Users</a><a href="#signage">Digital signage</a><a href="#slideshow">Slideshow editor</a><a href="#walls">Walls</a><a href="#wall">Wall details</a><a href="#screens">Wall devices</a><a href="#devices">Devices</a><a href="#assets">Public assets</a><a href="#config">Configuration</a><a href="#tablet">Tablet projects</a></nav></header>
-<main><article id="overview"><a href="#top">Back to top ↑</a><h2>Overview</h2><code>/admin</code>
-<section><figure><figcaption>Light</figcaption><a href="overview-light.png"><img src="overview-light.png" alt="Overview in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="overview-dark.png"><img src="overview-dark.png" alt="Overview in dark mode"></a></figure></section></article>
-<article id="projects"><a href="#top">Back to top ↑</a><h2>Project library</h2><code>/admin/projects</code>
-<section><figure><figcaption>Light</figcaption><a href="projects-light.png"><img src="projects-light.png" alt="Project library in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="projects-dark.png"><img src="projects-dark.png" alt="Project library in dark mode"></a></figure></section></article>
-<article id="drawer"><a href="#top">Back to top ↑</a><h2>Project details</h2><code>/admin/projects</code>
-<section><figure><figcaption>Light</figcaption><a href="drawer-light.png"><img src="drawer-light.png" alt="Project details in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="drawer-dark.png"><img src="drawer-dark.png" alt="Project details in dark mode"></a></figure></section></article>
-<article id="labels"><a href="#top">Back to top ↑</a><h2>Labels</h2><code>/admin/projects</code>
-<section><figure><figcaption>Light</figcaption><a href="labels-light.png"><img src="labels-light.png" alt="Labels in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="labels-dark.png"><img src="labels-dark.png" alt="Labels in dark mode"></a></figure></section></article>
-<article id="processing"><a href="#top">Back to top ↑</a><h2>Processing</h2><code>/admin/processing</code>
-<section><figure><figcaption>Light</figcaption><a href="processing-light.png"><img src="processing-light.png" alt="Processing in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="processing-dark.png"><img src="processing-dark.png" alt="Processing in dark mode"></a></figure></section></article>
-<article id="stats"><a href="#top">Back to top ↑</a><h2>Statistics</h2><code>/admin/stats</code>
-<section><figure><figcaption>Light</figcaption><a href="stats-light.png"><img src="stats-light.png" alt="Statistics in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="stats-dark.png"><img src="stats-dark.png" alt="Statistics in dark mode"></a></figure></section></article>
-<article id="audits"><a href="#top">Back to top ↑</a><h2>Audit Explorer</h2><code>/admin/audits</code>
-<section><figure><figcaption>Light</figcaption><a href="audits-light.png"><img src="audits-light.png" alt="Audit Explorer in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="audits-dark.png"><img src="audits-dark.png" alt="Audit Explorer in dark mode"></a></figure></section></article>
-<article id="users"><a href="#top">Back to top ↑</a><h2>Users</h2><code>/admin/users</code>
-<section><figure><figcaption>Light</figcaption><a href="users-light.png"><img src="users-light.png" alt="Users in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="users-dark.png"><img src="users-dark.png" alt="Users in dark mode"></a></figure></section></article>
-<article id="signage"><a href="#top">Back to top ↑</a><h2>Digital signage</h2><code>/admin/signage</code>
-<section><figure><figcaption>Light</figcaption><a href="signage-light.png"><img src="signage-light.png" alt="Digital signage in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="signage-dark.png"><img src="signage-dark.png" alt="Digital signage in dark mode"></a></figure></section></article>
-<article id="slideshow"><a href="#top">Back to top ↑</a><h2>Slideshow editor</h2><code>/admin/signage/:slideshowId</code>
-<section><figure><figcaption>Light</figcaption><a href="slideshow-light.png"><img src="slideshow-light.png" alt="Slideshow editor in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="slideshow-dark.png"><img src="slideshow-dark.png" alt="Slideshow editor in dark mode"></a></figure></section></article>
-<article id="walls"><a href="#top">Back to top ↑</a><h2>Walls</h2><code>/admin/walls</code>
-<section><figure><figcaption>Light</figcaption><a href="walls-light.png"><img src="walls-light.png" alt="Walls in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="walls-dark.png"><img src="walls-dark.png" alt="Walls in dark mode"></a></figure></section></article>
-<article id="wall"><a href="#top">Back to top ↑</a><h2>Wall details</h2><code>/admin/walls/:wallId</code>
-<section><figure><figcaption>Light</figcaption><a href="wall-light.png"><img src="wall-light.png" alt="Wall details in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="wall-dark.png"><img src="wall-dark.png" alt="Wall details in dark mode"></a></figure></section></article>
-<article id="screens"><a href="#top">Back to top ↑</a><h2>Wall devices</h2><code>/admin/walls/:wallId/devices</code>
-<section><figure><figcaption>Light</figcaption><a href="screens-light.png"><img src="screens-light.png" alt="Wall devices in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="screens-dark.png"><img src="screens-dark.png" alt="Wall devices in dark mode"></a></figure></section></article>
-<article id="devices"><a href="#top">Back to top ↑</a><h2>Devices</h2><code>/admin/devices</code>
-<section><figure><figcaption>Light</figcaption><a href="devices-light.png"><img src="devices-light.png" alt="Devices in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="devices-dark.png"><img src="devices-dark.png" alt="Devices in dark mode"></a></figure></section></article>
-<article id="assets"><a href="#top">Back to top ↑</a><h2>Public assets</h2><code>/admin/assets</code>
-<section><figure><figcaption>Light</figcaption><a href="assets-light.png"><img src="assets-light.png" alt="Public assets in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="assets-dark.png"><img src="assets-dark.png" alt="Public assets in dark mode"></a></figure></section></article>
-<article id="config"><a href="#top">Back to top ↑</a><h2>Configuration</h2><code>/admin/config</code>
-<section><figure><figcaption>Light</figcaption><a href="config-light.png"><img src="config-light.png" alt="Configuration in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="config-dark.png"><img src="config-dark.png" alt="Configuration in dark mode"></a></figure></section></article>
-<article id="tablet"><a href="#top">Back to top ↑</a><h2>Tablet projects</h2><code>/admin/projects</code>
-<section><figure><figcaption>Light</figcaption><a href="tablet-light.png"><img src="tablet-light.png" alt="Tablet projects in light mode"></a></figure><figure><figcaption>Dark</figcaption><a href="tablet-dark.png"><img src="tablet-dark.png" alt="Tablet projects in dark mode"></a></figure></section></article></main></body></html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>Vizzy Studio · Administration review</title>
+        <style>
+            * {
+                box-sizing: border-box;
+            }
+            html {
+                color-scheme: light dark;
+                background: light-dark(#f8f8f7, #151515);
+                color: light-dark(#171717, #eee);
+                font:
+                    15px/1.5 system-ui,
+                    sans-serif;
+            }
+            body {
+                margin: 0 auto;
+                max-width: 1690px;
+                padding: 3vw;
+            }
+            header {
+                border-bottom: 1px solid #8886;
+                padding-bottom: 22px;
+            }
+            h1,
+            h2 {
+                letter-spacing: -0.04em;
+                line-height: 1.15;
+            }
+            h1 {
+                font-size: clamp(32px, 4vw, 54px);
+                margin: 14px 0;
+            }
+            p {
+                max-width: 72ch;
+            }
+            nav {
+                display: flex;
+                gap: 7px;
+                flex-wrap: wrap;
+            }
+            a {
+                color: inherit;
+                text-underline-offset: 4px;
+            }
+            nav a {
+                font-size: 13px;
+                text-decoration: none;
+                border: 1px solid #8887;
+                padding: 4px 11px;
+                border-radius: 40px;
+            }
+            a:hover {
+                color: light-dark(#1439af, #9eb6ff);
+            }
+            article {
+                padding: 24px 0 36px;
+                border-bottom: 1px dashed #8886;
+            }
+            h2 {
+                margin: 0;
+                font-size: 24px;
+            }
+            code,
+            small {
+                font:
+                    12px ui-monospace,
+                    monospace;
+                color: light-dark(#555, #bbb);
+            }
+            small {
+                letter-spacing: 0.08em;
+            }
+            section {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 18px;
+            }
+            figure {
+                margin: 15px 0 0;
+                max-width: 768px;
+            }
+            figcaption {
+                font-size: 13px;
+                margin: 0 0 8px;
+            }
+            img {
+                display: block;
+                width: 100%;
+                height: auto;
+                border: 1px solid #8885;
+                border-radius: 9px;
+            }
+            article > a {
+                float: right;
+                font-size: 13px;
+            }
+            @media (max-width: 750px) {
+                section {
+                    grid-template-columns: 1fr;
+                }
+            }
+        </style>
+    </head>
+    <body id="top">
+        <header>
+            <small>VIZZY STUDIO &nbsp; / &nbsp; PHASE 4.5</small>
+            <h1>Administration review</h1>
+            <p>Admin and operator pilot · 13 December 2026</p>
+            <p>
+                Open any screenshot at full resolution. These Chromium captures show the
+                administrator view with test accounts and simulated jobs. Worker names are
+                anonymised. Desktop views measure 1440 × 960 and tablet views measure 768 × 1024.
+            </p>
+            <nav aria-label="Screens">
+                <a href="#overview">Overview</a><a href="#projects">Project library</a
+                ><a href="#drawer">Project details</a><a href="#labels">Labels</a
+                ><a href="#processing">Processing</a><a href="#stats">Statistics</a
+                ><a href="#audits">Audit Explorer</a><a href="#users">Users</a
+                ><a href="#signage">Digital signage</a><a href="#slideshow">Slideshow editor</a
+                ><a href="#walls">Walls</a><a href="#wall">Wall details</a
+                ><a href="#screens">Wall devices</a><a href="#devices">Devices</a
+                ><a href="#assets">Public assets</a><a href="#config">Configuration</a
+                ><a href="#tablet">Tablet projects</a>
+            </nav>
+        </header>
+        <main>
+            <article id="overview">
+                <a href="#top">Back to top ↑</a>
+                <h2>Overview</h2>
+                <code>/admin</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="overview-light.png"
+                            ><img src="overview-light.png" alt="Overview in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="overview-dark.png"
+                            ><img src="overview-dark.png" alt="Overview in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="projects">
+                <a href="#top">Back to top ↑</a>
+                <h2>Project library</h2>
+                <code>/admin/projects</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="projects-light.png"
+                            ><img src="projects-light.png" alt="Project library in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="projects-dark.png"
+                            ><img src="projects-dark.png" alt="Project library in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="drawer">
+                <a href="#top">Back to top ↑</a>
+                <h2>Project details</h2>
+                <code>/admin/projects</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="drawer-light.png"
+                            ><img src="drawer-light.png" alt="Project details in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="drawer-dark.png"
+                            ><img src="drawer-dark.png" alt="Project details in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="labels">
+                <a href="#top">Back to top ↑</a>
+                <h2>Labels</h2>
+                <code>/admin/projects</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="labels-light.png"
+                            ><img src="labels-light.png" alt="Labels in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="labels-dark.png"
+                            ><img src="labels-dark.png" alt="Labels in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="processing">
+                <a href="#top">Back to top ↑</a>
+                <h2>Processing</h2>
+                <code>/admin/processing</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="processing-light.png"
+                            ><img src="processing-light.png" alt="Processing in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="processing-dark.png"
+                            ><img src="processing-dark.png" alt="Processing in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="stats">
+                <a href="#top">Back to top ↑</a>
+                <h2>Statistics</h2>
+                <code>/admin/stats</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="stats-light.png"
+                            ><img src="stats-light.png" alt="Statistics in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="stats-dark.png"
+                            ><img src="stats-dark.png" alt="Statistics in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="audits">
+                <a href="#top">Back to top ↑</a>
+                <h2>Audit Explorer</h2>
+                <code>/admin/audits</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="audits-light.png"
+                            ><img src="audits-light.png" alt="Audit Explorer in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="audits-dark.png"
+                            ><img src="audits-dark.png" alt="Audit Explorer in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="users">
+                <a href="#top">Back to top ↑</a>
+                <h2>Users</h2>
+                <code>/admin/users</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="users-light.png"
+                            ><img src="users-light.png" alt="Users in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="users-dark.png"
+                            ><img src="users-dark.png" alt="Users in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="signage">
+                <a href="#top">Back to top ↑</a>
+                <h2>Digital signage</h2>
+                <code>/admin/signage</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="signage-light.png"
+                            ><img src="signage-light.png" alt="Digital signage in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="signage-dark.png"
+                            ><img src="signage-dark.png" alt="Digital signage in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="slideshow">
+                <a href="#top">Back to top ↑</a>
+                <h2>Slideshow editor</h2>
+                <code>/admin/signage/:slideshowId</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="slideshow-light.png"
+                            ><img src="slideshow-light.png" alt="Slideshow editor in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="slideshow-dark.png"
+                            ><img src="slideshow-dark.png" alt="Slideshow editor in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="walls">
+                <a href="#top">Back to top ↑</a>
+                <h2>Walls</h2>
+                <code>/admin/walls</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="walls-light.png"
+                            ><img src="walls-light.png" alt="Walls in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="walls-dark.png"
+                            ><img src="walls-dark.png" alt="Walls in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="wall">
+                <a href="#top">Back to top ↑</a>
+                <h2>Wall details</h2>
+                <code>/admin/walls/:wallId</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="wall-light.png"
+                            ><img src="wall-light.png" alt="Wall details in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="wall-dark.png"
+                            ><img src="wall-dark.png" alt="Wall details in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="screens">
+                <a href="#top">Back to top ↑</a>
+                <h2>Wall devices</h2>
+                <code>/admin/walls/:wallId/devices</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="screens-light.png"
+                            ><img src="screens-light.png" alt="Wall devices in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="screens-dark.png"
+                            ><img src="screens-dark.png" alt="Wall devices in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="devices">
+                <a href="#top">Back to top ↑</a>
+                <h2>Devices</h2>
+                <code>/admin/devices</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="devices-light.png"
+                            ><img src="devices-light.png" alt="Devices in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="devices-dark.png"
+                            ><img src="devices-dark.png" alt="Devices in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="assets">
+                <a href="#top">Back to top ↑</a>
+                <h2>Public assets</h2>
+                <code>/admin/assets</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="assets-light.png"
+                            ><img src="assets-light.png" alt="Public assets in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="assets-dark.png"
+                            ><img src="assets-dark.png" alt="Public assets in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="config">
+                <a href="#top">Back to top ↑</a>
+                <h2>Configuration</h2>
+                <code>/admin/config</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="config-light.png"
+                            ><img src="config-light.png" alt="Configuration in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="config-dark.png"
+                            ><img src="config-dark.png" alt="Configuration in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+            <article id="tablet">
+                <a href="#top">Back to top ↑</a>
+                <h2>Tablet projects</h2>
+                <code>/admin/projects</code>
+                <section>
+                    <figure>
+                        <figcaption>Light</figcaption>
+                        <a href="tablet-light.png"
+                            ><img src="tablet-light.png" alt="Tablet projects in light mode"
+                        /></a>
+                    </figure>
+                    <figure>
+                        <figcaption>Dark</figcaption>
+                        <a href="tablet-dark.png"
+                            ><img src="tablet-dark.png" alt="Tablet projects in dark mode"
+                        /></a>
+                    </figure>
+                </section>
+            </article>
+        </main>
+    </body>
+</html>
