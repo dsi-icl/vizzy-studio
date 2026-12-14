@@ -47,7 +47,7 @@ async function setNumberField(locator: Locator, value: string) {
 }
 
 test('two editors converge bidirectionally on authoritative layer updates', async ({ browser }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(90_000);
     const manifest = readHarnessManifest();
     const contexts: BrowserContext[] = [];
     const path = `/quarry/editor/${manifest.fixtures.convergenceProjectId}/${manifest.fixtures.convergenceCommitId}/${manifest.fixtures.convergenceSlideId}`;
@@ -193,9 +193,8 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await expect(second.y).toHaveValue('270', { timeout: 15_000 });
         await forceRuntimeReconnect(firstPage, '__EDITOR_ENGINE__');
         await firstPage.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
-        await expect(
-            firstPage.getByText('No more canvas edits in this slide session.')
-        ).toBeVisible();
+        await expect(second.x).toHaveValue('770');
+        await firstPage.getByRole('button', { name: 'Redo canvas edit', exact: true }).click();
         await expect(second.x).toHaveValue('550');
         // Close the socket and submit synchronously, before the reconnect timer can fire.
         const delivered = await firstPage.evaluate(() => {
@@ -217,7 +216,219 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await expect(second.x).toHaveValue('560', { timeout: 15000 });
         await setNumberField(second.x, '550');
         await expect(first.x).toHaveValue('550');
+
+        await secondPage.getByRole('button', { name: 'Parameters' }).focus();
+        await setNumberField(first.x, '600');
+        await expect(second.x).toHaveValue('600');
+        await secondPage.getByRole('button', { name: 'Toggle slides' }).click();
+        await firstPage.getByRole('button', { name: 'Add slide', exact: true }).click();
+        await expect(secondPage.getByText('New Slide', { exact: true })).toBeVisible();
+        // A load balancer preserves origin. The local harness uses different ports, so carry
+        // the same tab identifier across origins for this reload only.
+        const tab = await firstPage.evaluate(() => sessionStorage.getItem('vizzy.editor.history'));
+        expect(tab).toBeTruthy();
+        await firstPage.addInitScript(
+            (id) => sessionStorage.setItem('vizzy.editor.history', id!),
+            tab
+        );
+        const reassigned = await prepareEditor(
+            firstPage,
+            new URL(path, process.env.TEST_SECOND_GATEWAY ?? manifest.baseUrl).href
+        );
+        await expect(reassigned.x).toHaveValue('600');
+        await firstPage.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
+        await expect(reassigned.x).toHaveValue('550');
+        await firstPage.getByRole('button', { name: 'Undo slide change' }).click();
+        await expect(secondPage.getByText('New Slide', { exact: true })).toHaveCount(0);
+        await firstPage.getByRole('button', { name: 'Redo slide change' }).click();
+        await expect(secondPage.getByText('New Slide', { exact: true })).toBeVisible();
+        await firstPage.getByRole('button', { name: 'Undo slide change' }).click();
+        await expect(secondPage.getByText('New Slide', { exact: true })).toHaveCount(0);
     } finally {
         await Promise.all(contexts.map((context) => context.close()));
+    }
+});
+
+test('competing editors cannot claim the same address or reuse a deleted address', async ({
+    browser
+}) => {
+    test.setTimeout(60_000);
+    const { baseUrl, fixtures } = readHarnessManifest();
+    const path =
+        '/quarry/editor/' +
+        fixtures.convergenceProjectId +
+        '/' +
+        fixtures.convergenceCommitId +
+        '/' +
+        fixtures.convergenceSlideId;
+    const contexts = await Promise.all(
+        [baseUrl, process.env.TEST_SECOND_GATEWAY ?? baseUrl].map((baseURL) =>
+            browser.newContext({
+                baseURL,
+                storageState: actorStorageState('user_editor'),
+                viewport: { width: 1440, height: 900 }
+            })
+        )
+    );
+    try {
+        const pages = await Promise.all(contexts.map((c) => c.newPage()));
+        await Promise.all(pages.map((p) => prepareEditor(p, path)));
+        const address = 30000 + Math.floor(Math.random() * 30000);
+        const create = (page: Page) =>
+            page.evaluate(
+                (numericId) =>
+                    new Promise<boolean>((resolve, reject) => {
+                        const engine = (
+                            window as unknown as {
+                                __EDITOR_ENGINE__: {
+                                    ws: WebSocket;
+                                    sendJSON: (m: unknown) => void;
+                                    projected: Map<number, object>;
+                                };
+                            }
+                        ).__EDITOR_ENGINE__;
+                        const createRequestId = crypto.randomUUID();
+                        const timer = setTimeout(
+                            () => reject(Error('No create acknowledgement')),
+                            15000
+                        );
+                        function receive(e: MessageEvent) {
+                            if (typeof e.data !== 'string') return;
+                            const m = JSON.parse(e.data);
+                            if (
+                                m.type === 'layer_create_response' &&
+                                m.createRequestId === createRequestId
+                            ) {
+                                clearTimeout(timer);
+                                engine.ws.removeEventListener('message', receive);
+                                resolve(m.success);
+                            }
+                        }
+                        engine.ws.addEventListener('message', receive);
+                        engine.sendJSON({
+                            type: 'upsert_layer',
+                            origin: 'editor:paste_layers',
+                            createRequestId,
+                            layer: { ...structuredClone(engine.projected.get(3)), numericId }
+                        });
+                    }),
+                address
+            );
+        const results = await Promise.all(pages.map(create));
+        expect(results.filter(Boolean)).toHaveLength(1);
+        const winner = pages[results.indexOf(true)];
+        const present = (p: Page) =>
+            p.evaluate(
+                (id) =>
+                    (
+                        window as unknown as {
+                            __EDITOR_ENGINE__: { projected: Map<number, object> };
+                        }
+                    ).__EDITOR_ENGINE__.projected.has(id),
+                address
+            );
+        const peer = pages[results.indexOf(false)];
+        await expect.poll(() => present(peer)).toBe(true);
+        await winner.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
+        await expect.poll(() => present(peer)).toBe(false);
+        expect(await create(peer)).toBe(false);
+    } finally {
+        await Promise.all(contexts.map((c) => c.close()));
+    }
+});
+
+test('slide copy and deletion can be replayed from another connection', async ({ browser }) => {
+    test.setTimeout(60000);
+    const { baseUrl, fixtures } = readHarnessManifest();
+    const context = await browser.newContext({
+        baseURL: baseUrl,
+        storageState: actorStorageState('user_editor'),
+        viewport: { width: 1440, height: 900 }
+    });
+    try {
+        const page = await context.newPage();
+        const path =
+            '/quarry/editor/' +
+            fixtures.convergenceProjectId +
+            '/' +
+            fixtures.convergenceCommitId +
+            '/' +
+            fixtures.convergenceSlideId;
+        await prepareEditor(page, path);
+        const expand = async () => {
+            const button = page.getByRole('button', { name: 'Toggle slides' });
+            if ((await button.getAttribute('aria-expanded')) === 'false') await button.click();
+        };
+        await expand();
+        const source = page.getByText('Convergence workflow', { exact: true });
+        const duplicate = page.getByText('Convergence workflow (Copy)', { exact: true });
+        const undo = page.getByRole('button', { name: 'Undo slide change' });
+        const redo = page.getByRole('button', { name: 'Redo slide change' });
+        // Row controls are rename, copy, then delete when the slide can be removed.
+        await source.hover();
+        await source.locator('..').getByRole('button').nth(1).click();
+        await expect(duplicate).toBeVisible();
+        await duplicate.hover();
+        await duplicate.locator('..').getByRole('button').nth(2).click();
+        await expect(duplicate).toHaveCount(0);
+        await prepareEditor(page, path);
+        await expand();
+        await undo.click();
+        await expect(duplicate).toBeVisible();
+        await undo.click();
+        await expect(duplicate).toHaveCount(0);
+        await redo.click();
+        await expect(duplicate).toBeVisible();
+        await redo.click();
+        await expect(duplicate).toHaveCount(0);
+    } finally {
+        await context.close();
+    }
+});
+
+test('one keyboard gesture moves two selected layers and one undo restores both', async ({
+    browser
+}) => {
+    const { baseUrl, fixtures } = readHarnessManifest();
+    const context = await browser.newContext({
+        baseURL: baseUrl,
+        storageState: actorStorageState('user_editor'),
+        viewport: { width: 1440, height: 900 }
+    });
+    try {
+        const page = await context.newPage();
+        await prepareEditor(
+            page,
+            '/quarry/editor/' +
+                fixtures.convergenceProjectId +
+                '/' +
+                fixtures.convergenceCommitId +
+                '/' +
+                fixtures.convergenceSlideId
+        );
+        await page.evaluate(() =>
+            (
+                window as unknown as {
+                    __EDITOR_STORE__: { setState: (state: { selectedLayerIds: string[] }) => void };
+                }
+            ).__EDITOR_STORE__.setState({ selectedLayerIds: ['2', '3'] })
+        );
+        const positions = () =>
+            page.evaluate(() => {
+                const layers = (
+                    window as unknown as {
+                        __EDITOR_ENGINE__: { projected: Map<number, { config: { cx: number } }> };
+                    }
+                ).__EDITOR_ENGINE__.projected;
+                return [2, 3].map((id) => layers.get(id)!.config.cx);
+            });
+        const before = await positions();
+        await page.getByRole('button', { name: 'Parameters' }).focus();
+        await page.keyboard.press('ArrowRight');
+        await expect.poll(positions).toEqual(before.map((n) => n + 10));
+        await page.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
+        await expect.poll(positions).toEqual(before);
+    } finally {
+        await context.close();
     }
 });
