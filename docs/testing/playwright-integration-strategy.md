@@ -148,3 +148,13 @@ and the CI Linux Chromium target.
 Useful follow-ups are a reviewed contrast/theme-token correction, a small supported-codec matrix,
 role-specific sharing and restore behaviour, and targeted mobile interaction checks. Exact video
 synchronisation and multi-server behaviour remain outside the current deployment contract.
+
+## General UI regressions
+
+Run `bun run test:ui` against a running disposable seeded harness using the same base URL, fixture manifest and storage states as `test:e2e`. Install the Chromium, Firefox and WebKit Playwright browsers first. The project library tests modify fixtures. Start with fresh fixtures and keep one worker.
+
+The test compose stack sets `VIZZY_TEST_LOOPBACK_HTTP=1` for the HTTP-only localhost fixture. WebKit otherwise upgrades asset requests to HTTPS and never hydrates the page. The exception requires the configured localhost origin and preserves the remaining CSP directives. Leave this variable unset outside the test stack.
+
+The shortcut selects application posture and accessibility checks, public and authenticated route smoke checks, project library and administration workflows and `ui-regression.spec.ts`. The last spec exercises keyboard opening, dismissal and focus restoration in Gallery at 390 and 1280 pixels, then dashboard filtering, reset, keyboard navigation, form layout and Back at 1024 pixels. These checks use accessible names and viewport geometry. Gallery runs under Chromium, Firefox and WebKit. WebKit needs HTTPS for the authenticated dashboard because the seeded session uses a Secure cookie. That single case skips on HTTP. To run it, serve the test stack over HTTPS and set `TEST_BASE_URL` to its HTTPS origin before seeding and running Playwright. The existing onboarding hydration and color contrast limitations in the posture checks still apply. The full CI suite discovers them automatically.
+
+Existing editor, visual wall/controller, publishing and optional two-gateway application tests remain in the broader suite. The two-gateway test advances the Gallery renewal callback, observes a fresh authenticated connection and checks the same program document remains mounted. It needs a separate application checkout and isolated runner. Browser checks do not establish physical screen synchronization, load capacity or coverage of every visual layout.
