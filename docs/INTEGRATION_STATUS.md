@@ -68,7 +68,7 @@ The two application repositories each have a local source-only `feat/vizzy-port`
 ## Local validation
 
 - The two-wall telemetry drill recovered the shared input and backend in approximately 16 seconds after killing the owner. The restored project fixture read its Git history and indexed media from fresh MongoDB and SeaweedFS destinations. These are single-host checks.
-- The local development configuration passed Compose validation. Native services exercised the bootstrap script twice, signed S3 operations, the administration form and local delivery of the verification email. A full Docker Compose startup still needs verification on a responsive engine.
+- The local development configuration passed Compose validation. Native services exercised the bootstrap script twice, signed S3 operations, the administration form and local delivery of the verification email. On Windows, `bun run dev:setup` started MongoDB, SeaweedFS and Mailpit with Docker Compose and verified a writable primary and signed storage access. `bun run dev:local` started Studio and the image worker. The Studio bootstrap page returned HTTP 200.
 
 - Two Linux gateway processes on one host passed eight Chromium cases covering editing, undo, mixed slides, dry runs, release retries, runtime controls and rollback. Both external ports also passed their own disposable application run. Separate replica-set tests forced task contention, ownership loss, an interrupted pin and competing publications. These checks used simulated walls and no public provider.
 
