@@ -48,7 +48,7 @@ export async function updateSettings(
         throw new WorkspaceError('Select an existing task');
     if (!(await saveWorkspaceSettings(scope(repo), value, version, email, session)))
         throw new WorkspaceError(
-            'Schedules changed elsewhere. Reopen schedules before saving.',
+            'Workspace settings changed elsewhere. Reopen the panel before saving.',
             409
         );
     return { version: version + 1, value };

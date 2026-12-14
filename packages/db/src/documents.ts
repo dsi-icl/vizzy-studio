@@ -112,6 +112,8 @@ export interface CommitDocument {
 export interface AssetDocument {
     /** Virtual path in the owning project. Missing for unfiled uploads. */
     folder?: string;
+    /** Video duration in seconds, when supplied by the uploader. */
+    duration?: number;
     _id: ObjectId;
     id: string;
     projectId: string;

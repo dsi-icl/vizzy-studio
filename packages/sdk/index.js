@@ -112,18 +112,157 @@ export function bindStorage(run, wall) {
     };
 }
 
-export async function* assetChunks(path) {
+// Keep the metadata request independent of payload delivery. A frame is
+// pinned to one artifact, so concurrent consumers can share a Blob URL.
+const urls = new Map();
+async function* parts(path, version, variant) {
     for (let index = 0; ; index++) {
-        const part = await call('#assetPart', { path, index });
+        const part = await call('#assetPart', { path, index, version, variant });
         yield Uint8Array.from(atob(part.data), (c) => c.charCodeAt(0));
         if (!part.more) return;
     }
 }
+function representation(path, version, meta, variant) {
+    const key = JSON.stringify([path, version, variant]);
+    const chunks = () => parts(path, version, variant);
+    async function blob() {
+        const data = [];
+        for await (const chunk of chunks()) data.push(chunk);
+        const file = new Blob(data, { type: meta.mimeType });
+        if (file.size !== meta.size) throw Error('Incomplete asset ' + path);
+        return file;
+    }
+    function url() {
+        if (!urls.has(key)) {
+            const pending = blob().then((file) => URL.createObjectURL(file));
+            urls.set(key, pending);
+            pending.catch(() => {
+                if (urls.get(key) === pending) urls.delete(key);
+            });
+        }
+        return urls.get(key);
+    }
+    function revoke() {
+        const pending = urls.get(key);
+        urls.delete(key);
+        pending?.then(
+            (value) => URL.revokeObjectURL(value),
+            () => {}
+        );
+    }
+    return Object.freeze({
+        ...meta,
+        url,
+        revoke,
+        chunks,
+        arrayBuffer: async () => (await blob()).arrayBuffer()
+    });
+}
 export async function asset(path) {
-    const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-    let text = '';
-    for await (const chunk of assetChunks(path)) text += decoder.decode(chunk, { stream: true });
-    return text + decoder.decode();
+    if (typeof path !== 'string' || !/^(assets|library)\//.test(path))
+        throw Error('Use assets/ or library/');
+    const { variants: available = [], poster, ...meta } = await call('#assetInfo', { path });
+    if (meta.source === 'git') {
+        const ext = path.split('.').pop().toLowerCase();
+        meta.mimeType =
+            {
+                json: 'application/json',
+                geojson: 'application/geo+json',
+                csv: 'text/csv',
+                svg: 'image/svg+xml',
+                xml: 'application/xml',
+                css: 'text/css',
+                html: 'text/html'
+            }[ext] || 'text/plain';
+        if (typeof meta.mimeType !== 'string') meta.mimeType = 'text/plain';
+    }
+    function displayResource(info, choices, key) {
+        const original = representation(path, meta.version, info, key);
+        const variants = Object.freeze(
+            choices
+                .map((v) => representation(path, meta.version, v, v.width))
+                .sort((a, b) => a.width - b.width)
+        );
+        function select(options = {}) {
+            if (options.original || !variants.length) return original;
+            const width =
+                options.width ?? (globalThis.innerWidth || 1) * (globalThis.devicePixelRatio || 1);
+            if (!Number.isFinite(width) || width <= 0)
+                throw Error('Expected a positive image width');
+            return variants.find((v) => v.width >= Math.ceil(width)) ?? variants.at(-1);
+        }
+
+        return Object.freeze({
+            ...original,
+            variants,
+            url: async (options) => select(options).url(),
+            revoke: () => {
+                original.revoke();
+                for (const variant of variants) variant.revoke();
+            }
+        });
+    }
+    const original = displayResource(meta, available);
+    const preview = poster && displayResource(poster, poster.variants ?? [], 'poster');
+    async function text() {
+        const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+        let output = '';
+        for await (const chunk of original.chunks())
+            output += decoder.decode(chunk, { stream: true });
+        return output + decoder.decode();
+    }
+    return Object.freeze({
+        ...original,
+        path,
+        poster: preview,
+        ...(meta.tiles ? { tiles: Object.freeze(meta.tiles) } : {}),
+        ...(meta.width && meta.height ? { aspectRatio: meta.width / meta.height } : {}),
+        text,
+        json: async () => JSON.parse(await text()),
+        revoke: () => {
+            original.revoke();
+            preview?.revoke();
+        }
+    });
+}
+export async function* assetChunks(path) {
+    yield* (await asset(path)).chunks();
+}
+
+// JSX image helper. Keep the displayed image while a higher resolution loads.
+export function Asset({ src, children: _children, ...props }) {
+    const img = h('img', props);
+    let generation = 0,
+        lastWidth = 0;
+    const resource = asset(src).then((file) => file.poster ?? file);
+    const failed = () => img.dispatchEvent(new Event('error'));
+    const observer = new ResizeObserver((entries) => {
+        const rect = entries[0].contentRect;
+        const transform = new DOMMatrixReadOnly(
+            getComputedStyle(img).transform === 'none' ? undefined : getComputedStyle(img).transform
+        );
+        const width = Math.ceil(
+            rect.width * Math.hypot(transform.a, transform.b) * (globalThis.devicePixelRatio || 1)
+        );
+        if (width <= lastWidth) return;
+        lastWidth = width;
+        const current = ++generation;
+        resource
+            .then((file) => file.url({ width }))
+            .then((url) => {
+                if (current === generation && img.src !== url) img.src = url;
+            })
+            .catch(failed);
+    });
+    resource
+        .then((file) => {
+            if (file.width && file.height && !img.style.aspectRatio)
+                img.style.aspectRatio = file.width + ' / ' + file.height;
+            if (!img.hasAttribute('width') && !img.style.width) img.style.width = '100%';
+            observer.observe(img);
+        })
+        .catch(failed);
+    return img;
 }
 
 export function subscribe(field, listener) {

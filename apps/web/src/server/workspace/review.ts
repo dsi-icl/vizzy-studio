@@ -93,6 +93,12 @@ export async function review(repo: Repository, base: Head, id: string) {
         mutable: !!commit.isMutableHead,
         source: release?.source ?? base.commit,
         artifact,
+        media: Object.entries(bundle.media ?? {}).map(([path, { name, id, version }]) => ({
+            path,
+            name,
+            id,
+            version
+        })),
         programs: describePrograms(candidate),
         schedules: build.schedules,
         boundTasks: bundle.boundTasks

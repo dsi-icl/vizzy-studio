@@ -83,11 +83,13 @@ try {
                     `import {asset} from '@vizzy/sdk';
 import {vec2} from '../vendor/geometry.js';
 export default async ()=>{
-if(!(await asset('assets/large.txt')).endsWith('🌐end'))throw Error('Chunk boundary');
+const large=await asset('assets/large.txt');
+if(large.variants.length||large.size!==256006||!Object.isFrozen(large))throw Error('Bad asset metadata');
+if(!(await large.text()).endsWith('🌐end'))throw Error('Chunk boundary');
 const canvas=document.createElement('canvas');
 const gl=canvas.getContext('webgl');
 const fragment=gl.createShader(gl.FRAGMENT_SHADER);
-gl.shaderSource(fragment,await asset('assets/fragment.glsl'));
+gl.shaderSource(fragment,await (await asset('assets/fragment.glsl')).text());
 gl.compileShader(fragment);
 if(!gl.getShaderParameter(fragment,gl.COMPILE_STATUS))throw Error('shader');
 const v=vec2.fromValues(3,4);

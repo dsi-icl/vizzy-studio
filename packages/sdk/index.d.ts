@@ -68,10 +68,43 @@ export interface BackendEvent {
     feeds: Readonly<Record<string, InputSnapshot | undefined>>;
 }
 
-/** Read a UTF-8 file from the assets/ directory pinned to the current release. */
-export function asset(path: string): Promise<string>;
-
-/** Iterate immutable UTF-8 bytes in parts of up to 256000 bytes. */
+export interface Representation {
+    readonly mimeType: string;
+    readonly size: number;
+    readonly width?: number;
+    readonly height?: number;
+    url(): Promise<string>;
+    chunks(): AsyncGenerator<Uint8Array>;
+    arrayBuffer(): Promise<ArrayBuffer>;
+    revoke(): void;
+}
+export interface DisplayResource extends Representation {
+    readonly variants: readonly (Representation & {
+        readonly width: number;
+        readonly height: number;
+    })[];
+    url(options?: { width?: number; original?: boolean }): Promise<string>;
+}
+export interface ResolvedAsset extends DisplayResource {
+    readonly path: string;
+    readonly source: 'library' | 'git';
+    readonly name: string;
+    readonly id?: string;
+    readonly version: string;
+    readonly aspectRatio?: number;
+    readonly blurhash?: string;
+    readonly duration?: number;
+    readonly poster?: DisplayResource;
+    readonly tiles?: Readonly<{ tileSize: number; maxZoom: number; format: string }>;
+    text(): Promise<string>;
+    json<T = unknown>(): Promise<T>;
+}
+export function asset(path: string): Promise<ResolvedAsset>;
+export function Asset(props: {
+    src: string;
+    alt?: string;
+    [key: string]: unknown;
+}): HTMLImageElement;
 export function assetChunks(path: string): AsyncGenerator<Uint8Array>;
 
 export interface SnapshotInfo {

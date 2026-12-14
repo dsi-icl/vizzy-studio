@@ -3,6 +3,7 @@ import { manifest, type Settings } from '~/lib/workspace';
 import compiler from '../../../../../packages/sdk/compiler.js?raw';
 import sdk from '../../../../../packages/sdk/index.js?raw';
 import { compileGuest } from './isolate';
+import { indexLibrary, type LibraryIndex } from './library';
 import { parameters } from './parameters';
 import { editorLimit, digest, WorkspaceError, type Head, type Repository } from './store';
 
@@ -68,7 +69,13 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
 // Older immutable releases predate the optional asset index.
 type Compiled = Awaited<ReturnType<typeof compile>>;
 export type Bundle = Omit<Compiled, 'assets'> &
-    Partial<Pick<Compiled, 'assets'>> & { assetParts?: Record<string, string[]> };
+    Partial<Pick<Compiled, 'assets'>> & {
+        assetParts?: Record<string, string[]>;
+        configVersion?: number;
+        assetSizes?: Record<string, number>;
+        library?: Settings['library'];
+        media?: LibraryIndex;
+    };
 export async function indexLargeAssets(
     repo: Pick<Repository, 'read' | 'put'>,
     entries: Head['files']
@@ -108,10 +115,17 @@ export async function buildRevision(
             422
         );
     }
+    const assetSizes = Object.fromEntries(
+        base.files.filter((f) => f.path.startsWith('assets/')).map((f) => [f.path, f.size])
+    );
+    const media = config.value.library ? await indexLibrary(repo, config.value.library) : undefined;
     const hash = await repo.put(
         Buffer.from(
             JSON.stringify({
                 ...bundle,
+                assetSizes,
+                library: config.value.library,
+                media,
                 ...(Object.keys(assetParts).length ? { assetParts } : {}),
                 configVersion: config.version,
                 commit: base.commit

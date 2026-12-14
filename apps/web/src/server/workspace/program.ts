@@ -8,6 +8,7 @@ import { actorFromAuthContext, canEditProject, canPublishProject } from '~/serve
 import { buildRevision } from './build';
 import { limitedBody } from './git';
 import { invokeForProject } from './isolate';
+import { libraryCall } from './library';
 import { persistRelease } from './pin';
 import { publicSnapshot, readBundle, type Release } from './runs';
 import { settings } from './settings';
@@ -166,10 +167,35 @@ export async function program(
         };
     if (!screen) throw forbidden();
     const { name, input } = JSON.parse((await limitedBody(request, 65536)).toString());
-    audit.readOnly = ['#assetPart', '#asset', '#public'].includes(name);
+    audit.readOnly = ['#assetInfo', '#assetPart', '#asset', '#public'].includes(name);
     if (!audit.readOnly)
         audit.action = name === '#dispatch' || name === '#dispatchOnce' ? 'dispatch' : 'function';
+    if (
+        (name === '#assetInfo' || name === '#assetPart') &&
+        typeof input?.path === 'string' &&
+        input.path.startsWith('library/')
+    )
+        return { result: await libraryCall(repo, bundle.media, name, input) };
+    if (name === '#assetInfo') {
+        const path = input?.path;
+        if (
+            typeof path !== 'string' ||
+            !path.startsWith('assets/') ||
+            bundle.assetSizes?.[path] === undefined
+        )
+            throw new WorkspaceError('Unknown release asset', 404);
+        return {
+            result: {
+                source: 'git',
+                name: path.split('/').pop(),
+                size: bundle.assetSizes[path],
+                version: hash
+            }
+        };
+    }
     if (name === '#assetPart') {
+        if (input?.version !== undefined && input.version !== hash)
+            throw new WorkspaceError('Asset changed', 409);
         const path = input?.path,
             index = input?.index;
         if (
