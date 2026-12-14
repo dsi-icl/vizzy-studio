@@ -22,14 +22,16 @@ export default defineElement(({ parameters: values }) => (
 
 Studio reads the static literal without running the source. Only text, finite numbers and booleans are supported. The element receives resolved settings in its screen context. Background settings stay on the slide event. Each element stores its overrides as one field on the existing canvas layer. **Reset to defaults** clears overrides when applied. The editor reads the current workspace definitions. Review checks the actual build, including missing entries, changed types, removed fields and numeric limits. Existing layers without overrides inherit the defaults of their pinned build. Update all editing gateways and clients before saving new settings, since earlier schemas can discard unknown layer fields.
 
-## Try Bitcoin
+## Optional Bitcoin example
+
+DO Bitcoin and DO Starter are separate applications. The sample below illustrates Vizzy’s integration contract. Neither application is being merged into Vizzy. Its feature set does not define Vizzy’s roadmap.
 
 1. Choose **Code → Bitcoin starter → Add Bitcoin starter**. This creates three drafts in one version-checked write. Existing paths and conflicting program names block the operation. No release or network access is enabled.
 2. Commit the source. Insert **Bitcoin** on a slide, adjust the heading, chart length and transaction ID visibility, then review the stage. Review can show the layout and controller without subscribing to a feed.
 3. For a live test, a project administrator can opt in under **Tasks and feeds**. This permission is project-wide and remains independent of release selection. Publish and launch the release from the gallery.
 4. Use the controller to switch between output count and total BTC outputs per transaction. **Pause** retains the displayed sample on that wall while the project broker continues receiving data. **Resume** displays the latest available sample. State is checkpointed per wall and release.
 
-The starter uses the existing leased read-only Bitcoin broker and the SDK sample backend. It uses a bounded recent sample, with no direct guest network access. Totals include change outputs. Samples can be stale, duplicated or missed. This implementation covers the live chart workflow. Historical block exploration, address labels, graph layouts and 3D modes from the original playground remain separate work. The native element runs inside Vizzy’s sandboxed rendering frame.
+The starter uses the existing leased read-only Bitcoin broker and the SDK sample backend. It uses a bounded recent sample, with no direct guest network access. Totals include change outputs. Samples can be stale, duplicated or missed. This implementation covers the live chart workflow. Historical block exploration, address labels, graph layouts and 3D modes belong to the independent Bitcoin application. The native element runs inside Vizzy’s sandboxed rendering frame.
 
 ## Compare and restore
 
