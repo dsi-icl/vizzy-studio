@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import * as Y from 'yjs';
 
+import { WorkspaceAssets } from '~/components/WorkspaceAssets';
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
@@ -333,6 +334,7 @@ function Code() {
             '/quarry/projects/' + projectId + '/code' + (key ? '?branch=' + key : '')
         );
     }
+    const [showAssets, setShowAssets] = useState(false);
     const [git, setGit] = useState<boolean>();
     const showGit =
         git ?? (!!tree && new URLSearchParams(window.location.search).get('git') === '1');
@@ -503,6 +505,13 @@ function Code() {
                 </Button>
                 <Button
                     variant="outline"
+                    aria-expanded={showAssets}
+                    onClick={() => setShowAssets(!showAssets)}
+                >
+                    Code assets
+                </Button>
+                <Button
+                    variant="outline"
                     onClick={() =>
                         action(async () =>
                             setHistory(
@@ -521,6 +530,14 @@ function Code() {
                     Runtime
                 </Button>
             </div>
+            {showAssets && tree && (
+                <WorkspaceAssets
+                    key={'assets:' + id}
+                    id={id}
+                    tree={tree}
+                    changed={() => setArtifact('')}
+                />
+            )}
             {runtime && <RuntimePanel key={'runtime:' + id} id={id} />}
             {showGit && tree && (
                 <WorkspaceGit

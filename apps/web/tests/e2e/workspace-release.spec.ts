@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -65,6 +65,31 @@ test('link an external Git branch, compare builds and restore a pin without movi
         JSON.parse((await runs.findOne({ _id: release + ':backend:' + wall }))?.state ?? '{}')
             .public?.count ?? 0;
     try {
+        const filename = 'Chart-' + project + '.png';
+        await page.goto('/quarry/projects/' + project + '/assets');
+        await page
+            .locator('button')
+            .filter({ hasText: /^Upload assets$/ })
+            .click();
+        await expect(page.getByAltText('Upload QR Code')).toBeVisible();
+        await page
+            .getByRole('dialog')
+            .locator('input[type=file]')
+            .setInputFiles({
+                name: filename,
+                mimeType: 'image/png',
+                buffer: await readFile(join(process.cwd(), 'apps/web/public/favicon-96x96.png'))
+            });
+        await expect(page.getByText('Upload complete', { exact: true }).first()).toBeVisible({
+            timeout: 30000
+        });
+        const uploads = db.db().collection('assets');
+        const lookup = { projectId: new ObjectId(project), name: filename };
+        await expect
+            .poll(async () => (await uploads.findOne(lookup))?.sizes, { timeout: 20000 })
+            .toContain(50);
+        const upload = await uploads.findOne(lookup);
+        if (!upload) throw Error('Missing release media');
         await page.goto('/quarry/projects/' + project + '/code');
         await git('init', '-b', 'feat/chart');
         await git(
@@ -76,7 +101,8 @@ test('link an external Git branch, compare builds and restore a pin without movi
                 process.env.TEST_SECOND_GATEWAY ?? page.url()
             ).href
         );
-        for (const dir of ['project', 'elements', 'server', 'tasks']) await mkdir(join(root, dir));
+        for (const dir of ['project', 'elements', 'server', 'tasks', 'assets'])
+            await mkdir(join(root, dir));
         await writeFile(
             join(root, 'elements', 'Chart.tsx'),
             `import {defineElement,h} from '@vizzy/sdk';
@@ -93,6 +119,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         );
         await writeFile(join(root, 'tasks', 'Probe.ts'), 'export default ()=>42');
         await writeFile(join(root, 'tasks', 'Bound.ts'), 'export default (job,n=0)=>(n??0)+1');
+        await writeFile(join(root, 'assets', 'chart.json'), '{"points":3}');
         await git('add', '.');
         await git(
             '-c',
@@ -115,7 +142,12 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             headers,
             data: {
                 version: 0,
-                value: { sdk: 1, schedules: { Probe: 60, Bound: 60 }, boundTasks: ['Bound'] }
+                value: {
+                    sdk: 1,
+                    library: { 'library/charts/logo': String(upload._id) },
+                    schedules: { Probe: 60, Bound: 60 },
+                    boundTasks: ['Bound']
+                }
             }
         });
         expect(settings.ok(), await settings.text()).toBe(true);
@@ -191,6 +223,9 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                     .frameLocator('iframe[title="controller/Project"]')
                     .getByRole('button', { name: 'Pause' })
             ).toBeVisible();
+            await expect(dialog.getByRole('region', { name: 'Linked media' })).toContainText(
+                'library/charts/logo'
+            );
             await dialog.locator('summary').filter({ hasText: 'element/Chart' }).click();
             await expect(dialog).toContainText('elements/Chart.tsx');
             await dialog.getByRole('button', { name: 'Pin and publish' }).click();
@@ -200,6 +235,24 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         expect([...replayed]).toEqual(['freeze', 'releases']);
         const live = await review(first.version);
         expect(live.comparison.changes).toEqual([]);
+        const media = async (name: string, input: unknown) =>
+            (await post('call?entry=element/Chart&preview=' + live.artifact, { name, input }))
+                .result;
+        const path = 'library/charts/logo';
+        const info = await media('#assetInfo', { path });
+        expect(info.id).toBe(String(upload._id));
+        expect(info.variants.map((v: { width: number }) => v.width)).toEqual([50, 96]);
+        const part = { path, version: info.version, index: 0, variant: 50 };
+        const original = await media('#assetPart', part);
+        expect(Buffer.from(original.data, 'base64').length).toBe(info.variants[0].size);
+        expect((await media('#assetInfo', { path: 'assets/chart.json' })).size).toBe(12);
+        // Folder changes and removal from the live library must not invalidate this release.
+        await uploads.updateOne(lookup, { $set: { folder: 'Moved', deletedAt: Date.now() } });
+        try {
+            expect(await media('#assetPart', part)).toEqual(original);
+        } finally {
+            await uploads.updateOne(lookup, { $unset: { folder: '', deletedAt: '' } });
+        }
         const wallNames = wallIds.map((id) => 'fixture-' + String(id));
         await walls.insertMany(
             wallIds.map((_id, i) => ({

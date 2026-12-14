@@ -1,5 +1,9 @@
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import { expect, test } from 'playwright/test';
@@ -94,6 +98,95 @@ test.describe('media asset persistence', () => {
         await expect(row.locator('img').first()).toHaveAttribute('src', src!);
         await move('');
         await expect(button).toBeVisible();
+    });
+    test('local SDK reads a linked upload and Git data in the same sandbox', async ({ page }) => {
+        const { privateProjectId } = readManifest().fixtures;
+        const project = '/quarry/projects/' + privateProjectId;
+        const name = 'Preview-' + randomUUID() + '.png';
+        await page.goto(project + '/assets');
+        await page
+            .locator('button')
+            .filter({ hasText: /^Upload assets$/ })
+            .click();
+        await expect(page.getByAltText('Upload QR Code')).toBeVisible();
+        await page
+            .getByRole('dialog')
+            .locator('input[type=file]')
+            .setInputFiles({
+                name,
+                mimeType: 'image/png',
+                buffer: readFileSync(resolve(process.cwd(), 'apps/web/public/favicon-96x96.png'))
+            });
+        await expect(page.getByText('Upload complete', { exact: true }).first()).toBeVisible({
+            timeout: 30000
+        });
+        await page.keyboard.press('Escape');
+        await page.goto(project + '/code');
+        await page.getByRole('button', { name: 'Code assets' }).click();
+        const field = page.getByLabel('Project upload');
+        const path = 'test/' + randomUUID();
+        await page.getByLabel('Library path').fill(path);
+        const option = field.locator('option').filter({ hasText: name });
+        await expect(option).toHaveCount(1);
+        await field.selectOption((await option.getAttribute('value'))!);
+        await page.getByRole('button', { name: 'Link asset' }).click();
+        const prepare = page.getByRole('button', { name: 'Prepare preview' });
+        await expect(prepare).toBeVisible();
+        const dir = await mkdtemp(resolve(tmpdir(), 'vizzy-library-'));
+        const file = resolve(dir, 'project/screen.tsx');
+        await mkdir(resolve(dir, 'project'));
+        await mkdir(resolve(dir, 'assets'));
+        await writeFile(resolve(dir, 'assets/data.json'), '{"ok":true}');
+        await writeFile(
+            file,
+            `import {asset,Asset,h} from '@vizzy/sdk';
+            export default async()=>{
+                const file=await asset('library/${path}');
+                const data=await asset('assets/data.json');
+                if(file.name!=='${name}'||file.width!==96||!(await data.json()).ok||data.variants.length)throw Error('metadata');
+                if(!Object.isFrozen(file.variants)||file.mimeType!=='image/png')throw Error('metadata');
+                if(file.variants.length){
+                    const small=file.variants[0];
+                    if(small.width!==50||small.height!==50||small.mimeType!=='image/webp')throw Error('variant metadata');
+                    if(await file.url({width:40})!==await small.url())throw Error('variant choice');
+                    const thumb=new Image();thumb.src=await small.url();await thumb.decode();
+                    if(thumb.naturalWidth!==50||small.size!==(await small.arrayBuffer()).byteLength)throw Error('variant content');
+                }
+                const img=new Image(); img.src=await file.url({original:true});await img.decode();
+                if(img.naturalWidth!==96)throw Error('decode');
+                return <main>Linked {file.width} <Asset src="library/${path}" alt="Resolved" /></main>;
+            }`
+        );
+        const child = spawn('bun', ['packages/sdk/playground.ts', file], { windowsHide: true });
+        try {
+            const [chunk] = await once(child.stdout, 'data');
+            const url = String(chunk).match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
+            expect(url).toBeTruthy();
+            await prepare.click();
+            await page.getByLabel('Local preview URL').fill(url!);
+            const pending = page.waitForEvent('popup');
+            await page.getByRole('button', { name: 'Open local preview' }).click();
+            const local = await pending;
+            try {
+                const frame = local.locator('#wall iframe').first().contentFrame();
+                await expect(frame.getByText('Linked 96')).toBeVisible();
+                await expect
+                    .poll(() =>
+                        frame
+                            .getByAltText('Resolved')
+                            .evaluate((img: HTMLImageElement) => img.naturalWidth)
+                    )
+                    .toBeGreaterThan(0);
+            } finally {
+                await local.close();
+            }
+        } finally {
+            child.kill();
+            await rm(dir, { force: true, recursive: true });
+            const row = page.getByRole('button', { name: 'library/' + path }).locator('..');
+            await row.getByRole('button', { name: 'Unlink' }).click();
+            await expect(row).toHaveCount(0);
+        }
     });
     test('media filename label survives upload, save, and reload', async ({ page }) => {
         const { privateProjectId, privateCommitId, privateSlideId } = readManifest().fixtures;
