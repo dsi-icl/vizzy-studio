@@ -47,3 +47,29 @@ test('a second failed connection is reported', async () => {
     );
     expect(requests).toBe(2);
 });
+
+test('tile delivery handles transient balancer responses once and respects Retry-After', async () => {
+    const reasons: string[] = [];
+    let requests = 0;
+    const response = await visibleTile(
+        '/tile',
+        new AbortController().signal,
+        (r) => reasons.push(r),
+        async () =>
+            ++requests === 1 ? new Response('unavailable', { status: 502 }) : new Response('ok')
+    );
+    expect(await response.text()).toBe('ok');
+    expect(requests).toBe(2);
+    expect(reasons).toEqual(['HTTP 502']);
+    const limited = await visibleTile(
+        '/tile',
+        new AbortController().signal,
+        undefined,
+        async () => {
+            requests++;
+            return new Response(null, { status: 503, headers: { 'Retry-After': '10' } });
+        }
+    );
+    expect(limited.status).toBe(503);
+    expect(requests).toBe(3);
+});

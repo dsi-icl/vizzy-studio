@@ -8,7 +8,13 @@ export async function visibleTile(
     const read = () => request(url, { signal, credentials: 'same-origin', priority: 'high' });
     signal.throwIfAborted();
     try {
-        return await read();
+        const first = await read();
+        // A balancer can still route to a departing gateway during a health-check interval.
+        if (![502, 503, 504].includes(first.status) || first.headers.has('Retry-After'))
+            return first;
+        await first.body?.cancel().catch(() => {});
+        signal.throwIfAborted();
+        onRetry?.('HTTP ' + first.status);
     } catch (error) {
         signal.throwIfAborted();
         if (!(error instanceof TypeError)) throw error;
