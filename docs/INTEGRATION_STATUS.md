@@ -2,6 +2,8 @@
 
 **The seven requested workstreams have implementations on `feat/studio-integration`. Acceptance is still open.** The goal is to let projects combine designed slides, versioned code, on-demand backends and scheduled work. Vizzy still renders browser code in sandboxed frames.
 
+Start with [local setup](DEVELOPMENT.md), the [SDK](../packages/sdk/README.md) and [linked media](WORKSPACE_MEDIA.md). Studio serves a versioned SDK archive for new clones, so registry publication is optional.
+
 See the [application boundary and Git workflow audit](WORKSPACE_BOUNDARY_AUDIT.md) for reproduced branch behaviour, test coverage and acceptance criteria.
 
 ## Product boundary
@@ -19,15 +21,15 @@ The operator catalogue and per-project approvals supply named JSON snapshots. Ap
 
 ## Original workstreams
 
-| Workstream | Available for staging                                                                                 | Remaining acceptance                                                                      |
-| ---------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Workspace  | Implicit project repository, immutable revisions, MongoDB coordination, SeaweedFS objects             | Verify backup and restore of both stores, define retention and reclamation                |
-| Discovery  | Conventions for elements, slides, controllers, applications, functions and tasks. Settings in MongoDB | Confirm ordering, renaming and mixed slides with an author                                |
-| HTTP       | File operations, history and optimistic concurrency                                                   | Replay conflicts against independent gateways                                             |
-| Git        | Project Git remote, named branches, explicit presentation links and revocation                        | Deferred pending a concrete project need or measured performance issue                    |
-| Studio     | Code explorer and collaborative editor, staff library, OCR and search                                 | Staff acceptance on real projects, storage migration and recovery drills                  |
-| SDK        | Shared runtime, installed SDK tarball and standalone preview                                          | Verify the publishing scope, publish an approved version and run an external author pilot |
-| Execution  | Rootless guests, functions, leased backend ticks, checkpointed scheduled work, read-only feed         | Test host loss, capacity and task recovery during a database election                     |
+| Workstream | Available for staging                                                                                 | Remaining acceptance                                                        |
+| ---------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Workspace  | Implicit project repository, immutable revisions, MongoDB coordination, SeaweedFS objects             | Rehearse full installation recovery and define storage retention            |
+| Discovery  | Conventions for elements, slides, controllers, applications, functions and tasks. Settings in MongoDB | Confirm ordering, renaming and mixed slides with an author                  |
+| HTTP       | File operations, history and optimistic concurrency                                                   | Replay conflicts against independent gateways                               |
+| Git        | Project Git remote, named branches, explicit presentation links and revocation                        | Deferred pending a concrete project need or measured performance issue      |
+| Studio     | Code explorer and collaborative editor, staff library, OCR and search                                 | Staff acceptance on real projects, storage migration and recovery drills    |
+| SDK        | Shared runtime, installed SDK tarball and standalone preview                                          | Independent author pilot and compatibility policy for future SDK archives   |
+| Execution  | Rootless guests, functions, leased backend ticks, checkpointed scheduled work, read-only feed         | Measure independent host loss, capacity and task recovery through elections |
 
 Use the [workspace guide](WORKSPACE_STAGING.md) for supported paths and limits. A long task works in bounded steps. Guest memory is disposable. The checkpoint, command queue and current lease are the durable state. External inputs may have gaps or duplicates.
 
@@ -41,14 +43,19 @@ Keep the 10 MB push and pack limits and the 128 named branches per project for n
 
 Use small, independent fixtures to check platform behaviour. The [application proposal](APPLICATION_ARCHITECTURE_PROPOSAL.md#proposed-validation-before-wider-adoption) gives example scenarios. The [cluster proposal](CLUSTER_ARCHITECTURE_PROPOSAL.md#delivery-sequence-and-acceptance-tests) has separate infrastructure checks.
 
-1. The Linux continuity fixture now exercises continuation, cancellation, restart, a conflicting write, owner loss and one committed result. Rehearse larger workloads with real project data before setting capacity targets.
-2. Test two simulated walls sharing an input while keeping independent controls. Reconnect a screen mid-update and stop one wall. Verify state recovery and continued operation on the other. Test the SDK without relying on a named provider.
-3. The publication and release fixtures cover retries of freeze and pin, interrupted sealing, competing publishers, restoring a pin and concurrent versions on two walls. Paired database and object-store disaster recovery remains a separate staging exercise.
-4. Ask an independent author to exercise the documented SDK on a project of their choice. Record any required host changes. Registry publication, integration into main and production deployment are separate decisions.
+| Scenario                  | Automated evidence                                                                                                                                                                                                                                                                                          | Remaining acceptance                                                                                                        |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Shared inputs and owners  | The Linux [continuity fixture](../apps/web/tools/workspace-continuity.ts) uses two wall backends, one loopback WebSocket subscription and two schedulers. It kills the input owner, checks the surviving wall's independent command and verifies a single summary increment and one replacement connection. | Repeat on separate machines, measure recovery and test live provider gaps.                                                  |
+| Publication and lifecycle | [Two-gateway release test](../apps/web/tests/e2e/workspace-release.spec.ts) checks replay within each wall, identical keys across walls, overlapping releases, stopping one wall, task policy, soft-deleted media, pin restoration and continuing commands on the remaining wall.                           | Combine a real network partition and an election under ongoing traffic.                                                     |
+| Recovery                  | [Offline archive drill](SHARED_STORAGE.md#restoring-a-programmable-project-in-a-disposable-fixture) restores a branch, pack, release pointer, media index, tile and checkpoint to separate targets.                                                                                                         | Restore a complete production-like installation, start gateways and verify actual Gallery playback and task reconciliation. |
+| Onboarding                | The optional HTTP onboarding test installs from an actual first clone, launches Vite and verifies the Welcome element. The packed SDK test covers hot reload, multiple screens and two controllers.                                                                                                         | Independent author review and future version migration.                                                                     |
+| Operations                | Runtime activity reports node labels, lease deadlines, command backlog, checkpoint timing, failures and media processing counts.                                                                                                                                                                            | Historical metrics, capacity planning and storage reclamation remain open.                                                  |
+
+These fixtures cover distinct failure modes. No single test simulates every failure at once. The test database and object storage are disposable. Keep production restore, rollout and physical testing separate.
 
 ## Independent application checks
 
-The two application repositories each have a local source-only `feat/vizzy-port` branch. Starter carries its city presets, route data, controls and tiled display. Bitcoin carries historical transaction samples, its own input parser and wall-specific controls. Both were exercised through disposable Vizzy Git origins. Neither port replaces its original website. No external branch or remote was updated. Full website rendering parity, a live data-provider check and the production network are outside this evidence.
+The two application repositories each have a local source-only `feat/vizzy-port` branch. Starter carries its city presets, route data, controls and tiled display. Bitcoin carries historical transaction samples, its own input parser and wall-specific controls. Both were exercised through disposable Vizzy Git origins. The [independent contract](WORKSPACE_STAGING.md#independent-application-acceptance) checked Gallery grants, controller actions, command replay and a screen reconnect on both ports. The Starter run changed city and the Bitcoin run paged through historical transactions. A separate Bitcoin run stepped down the primary of a disposable three-member MongoDB replica set. The published state was readable on the new primary and retrying the same controller action left one receipt. Changing a live metric alone did not produce a visible change on the selected Bitcoin tile without a live input. Neither port replaces its original website. No external branch or remote was updated. Full website rendering parity, a live data-provider check and the production network are outside this evidence.
 
 ## Cluster validation order
 
@@ -59,6 +66,9 @@ The two application repositories each have a local source-only `feat/vizzy-port`
 5. **Capacity and rollout.** Exercise the [wall harness](WALL_LOAD.md) from separate machines with 64 screens × 12 tiles on the largest wall and simultaneous traffic on the other two. Collect raw cold, warm and failover results with the harness. Compare against on-screen recovery with the client retry enabled. Drill storage slowdown, replica election, restart, drain, upgrade and rollback. Decide on movement-aware subscriptions from the measurements.
 
 ## Local validation
+
+- The two-wall telemetry drill recovered the shared input and backend in approximately 16 seconds after killing the owner. The restored project fixture read its Git history and indexed media from fresh MongoDB and SeaweedFS destinations. These are single-host checks.
+- The local development configuration passed Compose validation. Native services exercised the bootstrap script twice, signed S3 operations, the administration form and local delivery of the verification email. A full Docker Compose startup still needs verification on a responsive engine.
 
 - Two Linux gateway processes on one host passed eight Chromium cases covering editing, undo, mixed slides, dry runs, release retries, runtime controls and rollback. Both external ports also passed their own disposable application run. Separate replica-set tests forced task contention, ownership loss, an interrupted pin and competing publications. These checks used simulated walls and no public provider.
 
