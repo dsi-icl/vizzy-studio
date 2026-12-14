@@ -176,6 +176,36 @@ try {
         409
     );
 
+    assert.deepEqual((await request('inputs')).inputs, []);
+    const { setConfigValue } = await import('@repo/db/config');
+    const configure = (url: string) =>
+        setConfigValue({
+            key: 'workspace-inputs.catalog',
+            updatedBy: email,
+            value: [{ name: 'ticker', url }]
+        });
+    await configure('https://example.invalid/bad');
+    assert.equal((await fetch(base + 'inputs', { headers })).status, 503);
+    assert.equal((await request('settings')).value.schedules.refresh, 60);
+    await configure('wss://example.invalid/stream');
+    assert.equal(
+        (
+            await fetch(base + 'inputs', {
+                headers,
+                method: 'PUT',
+                body: JSON.stringify({ name: 'unlisted', enabled: true })
+            })
+        ).status,
+        404
+    );
+
+    assert.deepEqual((await request('inputs')).inputs, [{ name: 'ticker', enabled: false }]);
+    assert.equal(
+        (await request('inputs', 'PUT', { name: 'ticker', enabled: true })).inputs[0].enabled,
+        true
+    );
+    await configure('wss://example.invalid/changed');
+    assert.equal((await request('inputs')).inputs[0].enabled, false);
     const access = await request('token', 'POST');
     const gitEnv = {
         ...process.env,
@@ -193,6 +223,36 @@ try {
         stderr: 'pipe'
     });
     assert.equal(await clone.exited, 0, 'Scoped Git clone failed');
+    const command = async (...args: string[]) => {
+        const child = Bun.spawn(['git', ...args], {
+            cwd: join(root, 'repo'),
+            env: gitEnv,
+            stdout: 'pipe',
+            stderr: 'pipe'
+        });
+        assert.equal(await child.exited, 0, 'Failed Git ' + args[0]);
+        return (await new Response(child.stdout).text()).trim();
+    };
+    await command('switch', '-c', 'feat/chart');
+    await command('push', '-u', 'origin', 'feat/chart');
+    const named = (await request('branches')).find(
+        (r: { name: string }) => r.name === 'feat/chart'
+    );
+    const prefix = 'branches/' + named.key + '/';
+    const v = await request(prefix + 'tree');
+    assert.equal(v.commit, await command('rev-parse', 'HEAD'));
+    assert.deepEqual((await request(prefix + 'settings')).value.schedules, {});
+    const draft = await request(prefix + 'files/extra.ts', 'PUT', {
+        version: v.version,
+        text: 'export const n=1;'
+    });
+    const saved = await request(prefix + 'commits', 'POST', {
+        version: draft.version,
+        message: 'Studio change'
+    });
+    await command('pull', '--ff-only');
+    assert.equal(await command('rev-parse', 'HEAD'), saved.commit);
+    assert.equal((await request('settings')).value.schedules.refresh, 60);
     const branch = randomUUID().replaceAll('-', '');
     const fork = repository(fixtures, null, String(project), branch);
     const original = await repo.head();
@@ -233,6 +293,8 @@ try {
     assert.notEqual(await revoked.exited, 0);
     console.log('Authenticated Git clone and revocation passed');
     const eligible = await executionAvailable();
+    if (!eligible && process.env.TEST_WORKSPACE_RUNNER === '1')
+        throw Error('Required Linux execution unavailable');
     if (!eligible) {
         assert.equal(
             (
@@ -312,7 +374,7 @@ try {
                     .waitFor({ timeout: 10000 });
             }
             await page.getByRole('button', { name: 'Tasks and feeds' }).click();
-            const feed = page.getByRole('checkbox', { name: /Bitcoin transactions/ });
+            const feed = page.getByRole('checkbox', { name: /Project input · ticker/ });
             await feed.waitFor();
             assert.ok(await feed.isEnabled());
             assert.ok(!(await feed.isChecked()));
@@ -320,7 +382,7 @@ try {
                 const [saved] = await Promise.all([
                     page.waitForResponse(
                         (r) =>
-                            decodeURIComponent(r.url()).includes('feeds/bitcoin') &&
+                            decodeURIComponent(r.url()).includes('inputs') &&
                             r.request().method() === 'PUT'
                     ),
                     feed.click()
@@ -328,12 +390,15 @@ try {
                 assert.ok(saved.ok());
                 await page
                     .locator(
-                        'label:has-text("Bitcoin transactions") input:enabled' +
+                        'label:has-text("Project input · ticker") input:enabled' +
                             (enabled ? ':checked' : ':not(:checked)')
                     )
                     .waitFor();
-                assert.equal((await request('feeds/bitcoin')).enabled, enabled);
+                assert.equal((await request('inputs')).inputs[0].enabled, enabled);
             }
+            await page.getByRole('button', { name: 'Tasks and feeds' }).click();
+            await setConfigValue({ key: 'workspace-inputs.catalog', updatedBy: email, value: [] });
+            await page.getByRole('button', { name: 'Tasks and feeds' }).click();
             const interval = page.getByRole('spinbutton', { name: /refresh/ });
             assert.equal(await interval.inputValue(), '60');
             await interval.fill('90');
@@ -345,6 +410,19 @@ try {
                 .findOne({ project: String(project) });
             if (eligible) assert.equal(pinned?.configVersion, 2);
             console.log('Schedule editor passed');
+            const branchPage = await ctx.newPage();
+            await branchPage.goto(page.url());
+            await branchPage.getByLabel('New source branch').fill('feat/studio');
+            await branchPage
+                .getByRole('button', { name: 'Branch from commit' })
+                .click({ timeout: 10000 });
+            await branchPage.waitForURL('**/code?branch=*', { timeout: 10000 });
+            const select = branchPage.getByRole('combobox', { name: 'Source branch', exact: true });
+            await select.focus();
+            await select.selectOption({ label: 'feat/chart' }, { timeout: 10000 });
+            await branchPage.waitForURL('**/code?branch=' + named.key, { timeout: 10000 });
+            await branchPage.close();
+            console.log('Studio branch creation and switching passed');
             const peer = await page.context().newPage();
             await peer.goto(page.url());
             await peer.getByText('elements/Clock.tsx', { exact: true }).click({ timeout: 10000 });

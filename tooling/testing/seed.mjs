@@ -1152,6 +1152,28 @@ async function seed() {
         configuredBy: actors.user_admin.email
     };
 
+    // Release tests import an independent source tree. Reusing the editor fixture
+    // would make their builds depend on prior mixed-slide and convergence edits.
+    let workspaceRelease;
+    if (db.databaseName.startsWith('vizzy_ui_disposable_')) {
+        const projectId = new ObjectId(),
+            commitId = new ObjectId();
+        const project = await db.collection('projects').findOne({ _id: convergenceProjectId });
+        const head = await db.collection('commits').findOne({ _id: convergenceCommitId });
+        if (!project || !head) throw Error('Missing editor seed');
+        await db.collection('projects').insertOne({
+            ...project,
+            _id: projectId,
+            name: 'Harness Workspace Release',
+            stages: [createMainStage(commitId)]
+        });
+        await db.collection('commits').insertOne({ ...head, _id: commitId, projectId });
+        workspaceRelease = {
+            project: projectId.toHexString(),
+            commit: commitId.toHexString(),
+            slide: head.content.slides[0].id
+        };
+    }
     await db.collection('walls').insertMany([
         {
             _id: new ObjectId('000000000000000000000301'),
@@ -1413,6 +1435,7 @@ async function seed() {
             editorProjectId: editorProjectId.toHexString(),
             editorCommitId: editorCommitId.toHexString(),
             editorSlideId: 'slide-editor-1',
+            workspaceRelease,
             convergenceProjectId: convergenceProjectId.toHexString(),
             convergenceCommitId: convergenceCommitId.toHexString(),
             convergenceSlideId: 'slide-convergence-1',

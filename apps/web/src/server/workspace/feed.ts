@@ -4,47 +4,35 @@ import type { Collection } from 'mongodb';
 
 import { claim, type Run } from './runs';
 
-export const feedKey = (project: string) => 'workspace-feed.bitcoin.' + project;
-const endpoint = 'wss://ws.blockchain.info/inv';
-type Transaction = { hash: string; time: number; outputs: number; satoshis: number };
-export type BitcoinSnapshot = { transactions: Transaction[]; updated: number };
-
-export function transaction(raw: unknown): Transaction | undefined {
-    if (typeof raw !== 'string' || raw.length > 256000) return;
+export type Binding = { name: string; url: string; subscribe?: string; digest: string };
+type Snapshot = { messages: Array<{ sequence: number; data: unknown }>; updated: number };
+export type FeedSamples = Record<string, Snapshot | undefined>;
+function append(data: Snapshot, raw: unknown) {
+    if (typeof raw !== 'string' || raw.length > 16384 || Buffer.byteLength(raw) > 16384) return;
     try {
-        const { op, x } = JSON.parse(raw);
-        if (
-            op !== 'utx' ||
-            typeof x.hash !== 'string' ||
-            !/^[a-f0-9]{64}$/.test(x.hash) ||
-            !Number.isSafeInteger(x.time) ||
-            !Array.isArray(x.out)
-        )
-            return;
-        let satoshis = 0;
-        for (const out of x.out) {
-            if (!Number.isSafeInteger(out.value) || out.value < 0) return;
-            satoshis += out.value;
-        }
-        if (!Number.isSafeInteger(satoshis)) return;
-        return { hash: x.hash, time: x.time, outputs: x.out.length, satoshis };
+        const value = JSON.parse(raw);
+        const message = { sequence: (data.messages[0]?.sequence ?? 0) + 1, data: value };
+        if (Buffer.byteLength(JSON.stringify(message)) > 16384) return;
+        const messages = [message, ...data.messages.slice(0, 63)];
+        while (Buffer.byteLength(JSON.stringify(messages)) > 24576) messages.pop();
+        data.messages = messages;
+        data.updated = Date.now();
     } catch {
         return;
     }
 }
-
 type Session = {
     opened: number;
     socket: WebSocket;
     attempt: string;
-    data: BitcoinSnapshot;
+    data: Snapshot;
     timer: ReturnType<typeof setTimeout>;
 };
 // The destination and subscription are host constants. Projects can only read snapshots.
 export function feedBroker(
     runs: Collection<Run>,
-    allowed: (project: string) => Promise<boolean>,
-    open = () => new WebSocket(endpoint)
+    allowed: (project: string) => Promise<Binding[]>,
+    open = (binding: Binding) => new WebSocket(binding.url)
 ) {
     const owner = randomUUID();
     const sessions = new Map<string, Session>();
@@ -56,62 +44,57 @@ export function feedBroker(
         clearTimeout(s.timer);
         s.socket.close();
     }
-    async function sample(project: string) {
+    async function read(project: string, binding: Binding, id: string) {
         try {
-            if (stopped || !(await allowed(project))) {
-                close(project);
-                return;
-            }
-            const id = 'bitcoin:' + project;
-            let s = sessions.get(project);
+            let s = sessions.get(id);
             const start = performance.now();
             const run = await claim(runs, id, owner, s?.attempt, project);
             if (!run) {
-                close(project);
+                close(id);
                 const row = await runs.findOne(
                     { _id: id, $expr: { $gt: ['$until', '$$NOW'] } },
                     { readConcern: { level: 'majority' } }
                 );
-                return row?.state ? (JSON.parse(row.state) as BitcoinSnapshot) : undefined;
+                return row?.state ? (JSON.parse(row.state) as Snapshot) : undefined;
             }
             if (stopped || performance.now() - start >= 12000) {
-                close(project);
+                close(id);
                 return;
             }
             if (s && !run.continued) {
-                close(project);
+                close(id);
                 s = undefined;
             }
-            if (s && sessions.get(project) !== s) s = undefined;
+            if (s && sessions.get(id) !== s) s = undefined;
             if (s && s.socket.readyState >= 2 && performance.now() - s.opened >= 10000) {
-                close(project);
+                close(id);
                 s = undefined;
             }
             if (!s) {
-                const socket = open();
-                const data: BitcoinSnapshot = run.state
+                const socket = open(binding);
+                const data: Snapshot = run.state
                     ? JSON.parse(run.state)
-                    : { transactions: [], updated: 0 };
-                socket.onopen = () => socket.send(JSON.stringify({ op: 'unconfirmed_sub' }));
+                    : { messages: [], updated: 0 };
+                socket.onopen = () => {
+                    if (binding.subscribe && sessions.get(id)?.socket === socket)
+                        socket.send(binding.subscribe);
+                };
                 socket.onerror = () => socket.close();
                 socket.onmessage = ({ data: raw }) => {
-                    if (sessions.get(project)?.socket !== socket) return;
-                    const item = transaction(raw);
-                    if (!item || data.transactions.some((t) => t.hash === item.hash)) return;
-                    data.transactions = [item, ...data.transactions].slice(0, 64);
-                    data.updated = Date.now();
+                    if (sessions.get(id)?.socket !== socket) return;
+                    append(data, raw);
                 };
                 s = {
                     opened: performance.now(),
                     socket,
                     attempt: run.attempt,
                     data,
-                    timer: setTimeout(() => close(project), 12000)
+                    timer: setTimeout(() => close(id), 12000)
                 };
-                sessions.set(project, s);
+                sessions.set(id, s);
             }
             clearTimeout(s.timer);
-            s.timer = setTimeout(() => close(project), 12000 - (performance.now() - start));
+            s.timer = setTimeout(() => close(id), 12000 - (performance.now() - start));
             s.attempt = run.attempt;
             const state = JSON.stringify(s.data);
             const saved = await runs.updateOne(
@@ -120,18 +103,33 @@ export function feedBroker(
                 { writeConcern: { w: 'majority' } }
             );
             if (!saved.matchedCount) {
-                close(project);
+                close(id);
                 return;
             }
-            return JSON.parse(state) as BitcoinSnapshot;
+            return JSON.parse(state) as Snapshot;
         } catch {
-            close(project);
-            console.warn('[Workspace] Bitcoin feed unavailable for', project);
+            close(id);
+            console.warn('[Workspace] Input unavailable for', project);
             return;
         }
     }
+    async function sample(project: string): Promise<FeedSamples> {
+        const prefix = 'input:' + project + ':';
+        let inputs: Binding[] = [];
+        try {
+            if (!stopped) inputs = await allowed(project);
+        } catch {
+            console.warn('[Workspace] Cannot load inputs', project);
+        }
+        const keys = inputs.map((b) => prefix + b.name + ':' + b.digest);
+        for (const id of sessions.keys())
+            if (id.startsWith(prefix) && !keys.includes(id)) close(id);
+        if (stopped) return {};
+        const values = await Promise.all(inputs.map((b, i) => read(project, b, keys[i])));
+        return Object.fromEntries(inputs.map((b, i) => [b.name, values[i]]));
+    }
     function prune(active: Set<string>) {
-        for (const project of sessions.keys()) if (!active.has(project)) close(project);
+        for (const id of sessions.keys()) if (!active.has(id.split(':')[1])) close(id);
     }
     return {
         sample,

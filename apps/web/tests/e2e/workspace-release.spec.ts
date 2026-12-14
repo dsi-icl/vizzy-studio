@@ -1,12 +1,20 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+import { MongoClient, ObjectId } from 'mongodb';
 import { test, expect } from 'playwright/test';
 
 import { actorStorageState, readHarnessManifest } from '../support/harness';
 
 test.use({ storageState: actorStorageState('user_admin') });
-test('configure Bitcoin, compare builds and restore a pin without moving source', async ({
+test('link an external Git branch, compare builds and restore a pin without moving source', async ({
     page
 }) => {
     test.setTimeout(100000);
+    page.setDefaultTimeout(15000);
     const uri = new URL(process.env.SERVER_DATABASE_URL ?? 'mongodb://localhost/test');
     test.skip(
         process.env.TEST_WORKSPACE_RUNNER !== '1' ||
@@ -14,9 +22,10 @@ test('configure Bitcoin, compare builds and restore a pin without moving source'
             !uri.pathname.startsWith('/vizzy_ui_disposable_'),
         'Requires isolated Linux runner and a freshly seeded workspace'
     );
-    const f = readHarnessManifest().fixtures;
-    const project = f.convergenceProjectId;
-    const base = '/api/projects/' + project + '/workspace/';
+    const f = readHarnessManifest().fixtures.workspaceRelease;
+    if (!f) throw Error('Seed a disposable release project');
+    const project = f.project;
+    let base = '/api/projects/' + project + '/workspace/';
     const headers = { 'x-vizzy-workspace': '1' };
     const tree = async () => (await page.request.get(base + 'tree')).json();
     const post = async (path: string, data: Record<string, unknown>) => {
@@ -24,86 +33,230 @@ test('configure Bitcoin, compare builds and restore a pin without moving source'
         expect(result.ok(), await result.text()).toBe(true);
         return result.json();
     };
+
+    const main = base;
     const starting = await tree();
-    expect(starting.dirty).toBe(false);
-    await page.goto('/quarry/projects/' + project + '/code');
-    await page.locator('summary').filter({ hasText: 'Bitcoin starter' }).click();
-    await page.getByRole('button', { name: 'Add Bitcoin starter' }).click();
-    await expect(page.getByText('elements/Bitcoin.tsx', { exact: true }).first()).toBeVisible();
-    const draft = await tree();
-    expect(draft.version).toBe(starting.version + 1);
-    const duplicate = await page.request.post(base + 'starters/bitcoin', {
-        headers,
-        data: { version: draft.version }
-    });
-    expect(duplicate.status()).toBe(409);
-    expect((await tree()).version).toBe(draft.version);
-    expect((await (await page.request.get(base + 'feeds/bitcoin')).json()).enabled).toBe(false);
-    const first = await post('commits', { version: draft.version, message: 'Bitcoin starter' });
-    const editor =
-        '/quarry/editor/' + project + '/' + f.convergenceCommitId + '/' + f.convergenceSlideId;
-    await page.goto(editor);
-    await expect(page.getByText('Editable harness layer', { exact: true })).toBeVisible();
-    const insert = page.getByLabel('Insert programmable element');
-    await insert.focus();
-    await insert.selectOption('vizzy:element/Bitcoin');
-    await page.getByRole('button', { name: 'Bitcoin · Settings' }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Heading').fill('London tally');
-    await dialog.getByLabel('Recent transactions').fill('80');
-    await dialog.getByRole('button', { name: 'Apply settings' }).click();
-    await expect(dialog.getByRole('alert')).toContainText('Invalid value');
-    await dialog.getByLabel('Recent transactions').fill('12');
-    await dialog.getByRole('button', { name: 'Apply settings' }).click();
-    await expect(dialog).toBeHidden();
-    const review = async (version: number) =>
-        post('review', { version, stageCommit: f.convergenceCommitId });
-    await expect
-        .poll(async () => JSON.stringify((await review(first.version)).content), { timeout: 15000 })
-        .toContain('London tally');
-    const stages = '/quarry/projects/' + project + '/commits';
-    async function publish() {
-        await page.goto(stages);
-        await page.getByRole('button', { name: 'Review and publish' }).first().click();
-        await expect(
-            page.frameLocator('iframe[title="element/Bitcoin"]').locator('body')
-        ).toContainText('London tally', { timeout: 20000 });
-        await expect(
-            page
-                .frameLocator('iframe[title="controller/Project"]')
-                .getByRole('button', { name: 'Pause' })
-        ).toBeVisible();
-        await dialog.locator('summary').filter({ hasText: 'element/Bitcoin' }).click();
-        await expect(dialog).toContainText('elements/Bitcoin.tsx');
-        await dialog.getByRole('button', { name: 'Pin and publish' }).click();
-        await expect(dialog).toBeHidden({ timeout: 20000 });
-    }
-    await publish();
-    const live = await review(first.version);
-    expect(live.comparison.changes).toEqual([]);
-    const file = 'files/elements/Bitcoin.tsx';
-    const old = await (await page.request.get(base + file)).json();
-    const edit = await page.request.put(base + file, {
-        headers,
-        data: {
-            version: first.version,
-            text: old.text.replace('Outputs per transaction', 'Outputs by transaction')
+    const { token } = await post('token', {});
+    const root = await mkdtemp(join(tmpdir(), 'vizzy-release-'));
+    const git = async (...args: string[]) =>
+        (
+            await promisify(execFile)('git', args, {
+                cwd: root,
+                env: {
+                    ...process.env,
+                    GIT_TERMINAL_PROMPT: '0',
+                    GIT_CONFIG_COUNT: '2',
+                    GIT_CONFIG_KEY_0: 'http.extraHeader',
+                    GIT_CONFIG_VALUE_0:
+                        'Authorization: Basic ' +
+                        Buffer.from(
+                            readHarnessManifest().actors.user_admin.email + ':' + token
+                        ).toString('base64'),
+                    GIT_CONFIG_KEY_1: 'credential.helper',
+                    GIT_CONFIG_VALUE_1: ''
+                }
+            })
+        ).stdout.trim();
+    const db = await MongoClient.connect(uri.href);
+    const walls = db.db().collection('walls');
+    const wallIds = ['a', 'b'].map(() => new ObjectId());
+    const runs = db.db().collection<{ _id: string; state?: string }>('workspaceRuns');
+    const count = async (release: string, wall: string) =>
+        JSON.parse((await runs.findOne({ _id: release + ':backend:' + wall }))?.state ?? '{}')
+            .public?.count ?? 0;
+    try {
+        await page.goto('/quarry/projects/' + project + '/code');
+        await git('init', '-b', 'feat/chart');
+        await git(
+            'remote',
+            'add',
+            'origin',
+            new URL(main + 'git', process.env.TEST_SECOND_GATEWAY ?? page.url()).href
+        );
+        for (const dir of ['project', 'elements', 'server', 'tasks']) await mkdir(join(root, dir));
+        await writeFile(
+            join(root, 'elements', 'Chart.tsx'),
+            `import {defineElement,h} from '@vizzy/sdk';
+export const parameters={title:{label:'Heading',default:'Chart'},bars:{label:'Recent samples',default:32,min:4,max:64}} as const;
+export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sample count</strong>);`
+        );
+        await writeFile(
+            join(root, 'project', 'controller.tsx'),
+            `import {defineElement,h} from '@vizzy/sdk';export default defineElement(()=><button>Pause</button>);`
+        );
+        await writeFile(
+            join(root, 'server', 'index.ts'),
+            'export default (prev)=>({public:{count:(prev.public?.count??0)+1}})'
+        );
+        await writeFile(join(root, 'tasks', 'Probe.ts'), 'export default ()=>42');
+        await git('add', '.');
+        await git(
+            '-c',
+            'user.email=fixture@example.test',
+            '-c',
+            'user.name=Fixture',
+            'commit',
+            '-m',
+            'Chart'
+        );
+        await git('push', '-u', 'origin', 'feat/chart');
+        const sha = await git('rev-parse', 'HEAD');
+        expect((await tree()).commit).toBe(starting.commit);
+        const branches = await (await page.request.get(main + 'branches')).json();
+        const key = branches.find((r: { name: string }) => r.name === 'feat/chart').key;
+        base += 'branches/' + key + '/';
+        const first = await tree();
+        expect(first.commit).toBe(sha);
+        const settings = await page.request.put(base + 'settings', {
+            headers,
+            data: { version: 0, value: { sdk: 1, schedules: { Probe: 60 } } }
+        });
+        expect(settings.ok(), await settings.text()).toBe(true);
+        await page.goto('/quarry/view/' + project + '/' + f.commit);
+        const select = page.getByLabel('Source for new presentation branch');
+        await select.focus();
+        await select.selectOption(key);
+        await page.getByRole('button', { name: 'Edit from this version' }).click();
+        await page.waitForURL('**/editor/**');
+        const head = page.url().split('/editor/')[1].split('/')[1];
+        const fork = await db
+            .db()
+            .collection('commits')
+            .findOne({ _id: new ObjectId(head) });
+        expect(fork?.workspaceBranch).toBe(key);
+        expect(String(fork?.parentId)).toBe(f.commit);
+        expect(head).not.toBe(f.commit);
+        const currentStage = async () =>
+            (
+                await db
+                    .db()
+                    .collection('projects')
+                    .findOne({ _id: new ObjectId(project) })
+            )?.stages[0];
+        expect(String((await currentStage()).headCommitId)).toBe(f.commit);
+
+        await expect(page.getByText('Editable harness layer', { exact: true })).toBeVisible();
+        const insert = page.getByLabel('Insert programmable element');
+        await insert.focus();
+        await insert.selectOption('vizzy:element/Chart');
+        await page.getByRole('button', { name: 'Chart · Settings' }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByLabel('Heading').fill('London tally');
+        await dialog.getByLabel('Recent samples').fill('80');
+        await dialog.getByRole('button', { name: 'Apply settings' }).click();
+        await expect(dialog.getByRole('alert')).toContainText('Invalid value');
+        await dialog.getByLabel('Recent samples').fill('12');
+        await dialog.getByRole('button', { name: 'Apply settings' }).click();
+        await expect(dialog).toBeHidden();
+        const review = async (version: number) => post('review', { version, stageCommit: head });
+        await expect
+            .poll(async () => JSON.stringify((await review(first.version)).content), {
+                timeout: 15000
+            })
+            .toContain('London tally');
+        const stages = '/quarry/projects/' + project + '/commits';
+        async function publish() {
+            await page.goto(stages);
+            await page
+                .getByRole('row')
+                .filter({ hasText: 'Code · feat/chart' })
+                .getByRole('button', { name: 'Review and publish' })
+                .first()
+                .click();
+            await expect(
+                page.frameLocator('iframe[title="element/Chart"]').locator('body')
+            ).toContainText('London tally', { timeout: 20000 });
+            await expect(
+                page
+                    .frameLocator('iframe[title="controller/Project"]')
+                    .getByRole('button', { name: 'Pause' })
+            ).toBeVisible();
+            await dialog.locator('summary').filter({ hasText: 'element/Chart' }).click();
+            await expect(dialog).toContainText('elements/Chart.tsx');
+            await dialog.getByRole('button', { name: 'Pin and publish' }).click();
+            await expect(dialog).toBeHidden({ timeout: 20000 });
         }
-    });
-    expect(edit.ok(), await edit.text()).toBe(true);
-    const second = await post('commits', {
-        version: (await edit.json()).version,
-        message: 'Change chart label'
-    });
-    const comparison = await review(second.version);
-    expect(comparison.comparison.changes).toContainEqual(
-        expect.objectContaining({ action: 'Changed', label: 'element/Bitcoin' })
-    );
-    await publish();
-    await page.getByRole('button', { name: 'Compare and restore' }).first().click();
-    await expect(dialog).toContainText('Changes from published revision');
-    await dialog.getByRole('button', { name: 'Restore pinned release' }).click();
-    await expect(dialog).toBeHidden();
-    expect((await review(second.version)).published).toBe(live.published);
-    expect((await tree()).commit).toBe(second.commit);
+        await publish();
+        const live = await review(first.version);
+        expect(live.comparison.changes).toEqual([]);
+        const wallNames = wallIds.map((id) => 'fixture-' + String(id));
+        await walls.insertMany(
+            wallIds.map((_id, i) => ({
+                _id,
+                _version: 2,
+                wallId: wallNames[i],
+                boundSource: 'gallery',
+                boundCommitId: live.published,
+                boundProjectId: project,
+                boundSlideId: f.slide
+            }))
+        );
+        for (const wall of wallNames)
+            await expect
+                .poll(() => count(live.published, wall), { timeout: 20000 })
+                .toBeGreaterThan(0);
+        await expect
+            .poll(
+                async () => (await runs.findOne({ _id: live.published + ':task:Probe' }))?.state,
+                { timeout: 20000 }
+            )
+            .toBe('42');
+        await git(
+            '-c',
+            'user.email=fixture@example.test',
+            '-c',
+            'user.name=Fixture',
+            'commit',
+            '--allow-empty',
+            '-m',
+            'Advance after publish'
+        );
+        await git('push', 'origin', 'feat/chart');
+        const advanced = await tree();
+        expect(advanced.commit).not.toBe(sha);
+        const file = 'files/elements/Chart.tsx';
+        const old = await (await page.request.get(base + file)).json();
+        const edit = await page.request.put(base + file, {
+            headers,
+            data: {
+                version: advanced.version,
+                text: old.text.replace('Sample count', 'Sample total')
+            }
+        });
+        expect(edit.ok(), await edit.text()).toBe(true);
+        const second = await post('commits', {
+            version: (await edit.json()).version,
+            message: 'Change chart label'
+        });
+        await git('pull', '--ff-only');
+        expect(await git('rev-parse', 'HEAD')).toBe(second.commit);
+        expect(
+            (await post('review', { version: second.version, stageCommit: live.published })).source
+        ).toBe(sha);
+        const comparison = await review(second.version);
+        expect(comparison.comparison.changes).toContainEqual(
+            expect.objectContaining({ action: 'Changed', label: 'element/Chart' })
+        );
+        await publish();
+        const next = (await review(second.version)).published;
+        expect(next).not.toBe(live.published);
+        await walls.updateOne({ _id: wallIds[0] }, { $set: { boundCommitId: next } });
+        await expect.poll(() => count(next, wallNames[0]), { timeout: 20000 }).toBeGreaterThan(0);
+        const before = await count(live.published, wallNames[1]);
+        await page.getByRole('button', { name: 'Compare and restore' }).first().click();
+        await expect(dialog).toContainText('Changes from published revision');
+        await dialog.getByRole('button', { name: 'Restore pinned release' }).click();
+        await expect(dialog).toBeHidden();
+        expect((await review(second.version)).published).toBe(live.published);
+        await expect
+            .poll(() => count(live.published, wallNames[1]), { timeout: 20000 })
+            .toBeGreaterThan(before);
+        expect(String((await currentStage()).headCommitId)).toBe(f.commit);
+        expect((await tree()).commit).toBe(second.commit);
+        expect((await (await page.request.get(main + 'tree')).json()).commit).toBe(starting.commit);
+    } finally {
+        await walls.deleteMany({ _id: { $in: wallIds } });
+        await db.close();
+        await rm(root, { recursive: true, force: true });
+    }
 });

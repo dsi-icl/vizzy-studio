@@ -13,11 +13,12 @@ export default function backend(
         if (command.input === 'outputs' || command.input === 'value') metric = command.input;
     }
     if (paused && previous.public) return { public: { ...previous.public, paused, metric } };
-    const latest = event.feeds.bitcoin;
+    const latest = event.feeds.ticker;
     // Each wall sees the same leased feed. Persist one summary per new head across releases.
-    const summaries = event.store.collection<{ hash: string; updates: number }>('bitcoin');
+    const summaries = event.store.collection<{ hash: string; updates: number }>('samples');
     const saved = summaries.get('summary');
-    const hash = latest?.transactions[0]?.hash;
+    const message = latest?.messages[0]?.data;
+    const hash = typeof message === 'string' ? message : undefined;
     let updates = saved?.value.updates ?? 0;
     if (hash && hash !== saved?.value.hash) {
         updates++;
@@ -28,11 +29,7 @@ export default function backend(
             updates,
             paused,
             metric,
-            amounts: latest?.transactions.map((t) => t.satoshis) ?? [],
-            updated: latest?.updated ?? 0,
-            outputs: latest?.transactions.map((t) => t.outputs) ?? [],
-            count: latest?.transactions.length ?? 0,
-            latest: latest?.transactions[0]?.hash ?? null
+            latest: hash ?? null
         }
     };
 }

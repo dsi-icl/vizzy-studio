@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-import { getConfigValue } from '@repo/db/config';
-
 import { objectStore } from '~/lib/assetStorage';
 import { navigateSlide, type Placement, type SlideEvent } from '~/lib/slideNavigation';
 import { getCluster } from '~/server/cluster/access';
 import { collections, dbCol } from '~/server/collections';
 
-import { feedBroker, feedKey, type BitcoinSnapshot } from './feed';
+import { feedBroker, type FeedSamples } from './feed';
+import { approvedInputs } from './inputs';
 import { executionAvailable } from './isolate';
 import { scheduler } from './runs';
 import { repository } from './store';
@@ -21,7 +20,7 @@ export function startWorkspaceRuntime() {
         .createIndex({ expires: 1 }, { expireAfterSeconds: 0 })
         .catch(() => console.warn('[Workspace] Log expiry index unavailable'));
     const runner = scheduler(db.runs, randomUUID(), db, db.journal);
-    const feeds = feedBroker(db.runs, async (id) => (await getConfigValue(feedKey(id))) === true);
+    const feeds = feedBroker(db.runs, approvedInputs);
     let checkedUntil = 0;
     let eligible = false;
     let stopped = false;
@@ -37,7 +36,7 @@ export function startWorkspaceRuntime() {
     const available = () => !stopped && getCluster()?.readiness() === 'ready';
     async function tick() {
         const active = new Set<string>();
-        const samples = new Map<string, BitcoinSnapshot | undefined>();
+        const samples = new Map<string, FeedSamples | undefined>();
         try {
             if (!available()) return;
             await (
