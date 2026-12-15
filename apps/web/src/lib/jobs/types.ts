@@ -97,5 +97,6 @@ export interface JobDocument {
     createdAt: Date;
     updatedAt: Date;
     assetStateReconciled?: boolean;
+    assetStateRetryAt?: Date;
     sourceVersion?: string;
 }

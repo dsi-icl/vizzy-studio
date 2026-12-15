@@ -372,7 +372,7 @@ const tusServer = new Server({
                         blurhash,
                         previewUrl: previewFilename ?? undefined,
                         sizes: sizes.length > 0 ? sizes : undefined,
-                        ...(!STRICT_BLOCKING && (isImage || isVideo) && !isPublicAsset
+                        ...(!STRICT_BLOCKING && (isImage || isVideo)
                             ? { mediaProcessing: true }
                             : {}),
                         public: isPublicAsset,
@@ -433,6 +433,12 @@ const tusServer = new Server({
                 console.log(
                     `[Tus] Asset created: ${assetFilename} (blurhash: ${blurhash ? 'yes' : 'no'}, sizes: [${sizes.join(', ')}])`
                 );
+                const state =
+                    created.mediaProcessing ||
+                    (created.deepZoom && created.deepZoom.status !== 'ready')
+                        ? 'processing'
+                        : 'ready';
+                return { headers: { 'X-Vizzy-Media-State': state } };
             }
 
             return {};

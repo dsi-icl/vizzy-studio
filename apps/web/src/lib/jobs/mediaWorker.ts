@@ -5,6 +5,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 
 import { db } from '@repo/db';
+import { projectLibraryCollections } from '@repo/db/project-library';
 
 import { computeBlurhash, generateVariants } from '~/lib/serverAssetUtils';
 import { ASSET_DIR, TMP_DIR } from '~/lib/serverVariables';
@@ -198,6 +199,7 @@ async function processVideoJob(job: JobDocument, dir: string) {
         throw new Error(`Video source file not found: ${sourcePath}`);
     }
 
+    let lastProgressAt = 0;
     const result = await runFFmpegWithProgress(
         [
             '-y',
@@ -223,14 +225,24 @@ async function processVideoJob(job: JobDocument, dir: string) {
             outputPath
         ],
         (progress) => {
-            if (process.__BROADCAST_EDITORS__) {
-                process.__BROADCAST_EDITORS__({
-                    type: 'processing_progress',
-                    numericId: payload.numericId,
-                    progress
-                });
-            }
-            void heartbeatJob(job._id, workerId, progress).catch(() => {});
+            // Numeric layer IDs are scoped to a slide. Only the upload ID identifies
+            // this transcode across gateways. Unknown duration has no percentage.
+            const now = Date.now();
+            const report = payload.pooled && payload.duration > 0 && now - lastProgressAt >= 1000;
+            if (report) lastProgressAt = now;
+            void heartbeatJob(job._id, workerId, progress)
+                .then(async (owned) => {
+                    if (owned && report)
+                        await projectLibraryCollections(db).assets.updateOne(
+                            {
+                                url: payload.uploadId + '.mp4',
+                                mediaProcessing: true,
+                                deletedAt: null
+                            },
+                            { $max: { mediaProgress: Math.max(0, Math.min(99, progress)) } }
+                        );
+                })
+                .catch(() => {});
         },
         payload.duration
     );

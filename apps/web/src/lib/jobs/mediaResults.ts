@@ -60,8 +60,12 @@ export async function reconcileMedia(db: Db, pools: string[], directory: string)
         {
             nodeId: { $in: pools },
             type: { $in: ['process_image_asset', 'process_video_asset'] },
-            status: 'completed',
-            assetStateReconciled: { $ne: true }
+            status: { $in: ['completed', 'failed', 'stalled'] },
+            assetStateReconciled: { $ne: true },
+            $or: [
+                { assetStateRetryAt: { $exists: false } },
+                { assetStateRetryAt: { $lte: new Date() } }
+            ]
         },
         { sort: { completedAt: 1 }, limit: 100 }
     );
@@ -70,8 +74,34 @@ export async function reconcileMedia(db: Db, pools: string[], directory: string)
         if (!('uploadId' in p)) continue;
         const video = job.type === 'process_video_asset';
         const url = video ? p.uploadId + '.mp4' : p.sourceFilename;
+        const assets = projectLibraryCollections(db).assets;
+        const filter = { url, deletedAt: null };
+        // Failed blocking uploads have no asset row. Back off so these cannot
+        // occupy the entire sweep and starve later successful uploads.
+        const acknowledge = (matched: boolean) =>
+            jobs.updateOne(
+                { _id: job._id, status: job.status },
+                matched || Number(job.completedAt) < Date.now() - 86400000
+                    ? { $set: { assetStateReconciled: true }, $unset: { assetStateRetryAt: '' } }
+                    : { $set: { assetStateRetryAt: new Date(Date.now() + 30000) } }
+            );
+        if (job.status !== 'completed') {
+            // Only a terminal attempt can fail an asynchronous upload. The job can
+            // finish before the upload handler inserts the corresponding row.
+            const result = await assets.updateOne(
+                { ...filter, mediaProcessing: true },
+                { $set: { mediaFailed: true }, $unset: { mediaProgress: '', mediaProcessing: '' } }
+            );
+            await acknowledge(result.matchedCount > 0);
+            continue;
+        }
         const result = job.result;
         const size = video ? await assetReader(directory).size(url) : undefined;
+        if (video && !size) {
+            // Completion alone cannot expose a missing or empty output.
+            await acknowledge(false);
+            continue;
+        }
         const fields = {
             ...(result && 'blurhash' in result && result.blurhash
                 ? { blurhash: result.blurhash }
@@ -83,20 +113,21 @@ export async function reconcileMedia(db: Db, pools: string[], directory: string)
             ...(size != null ? { size } : {})
         };
         // A late result may also complete an upload from before the indexer existed.
-        const assets = projectLibraryCollections(db).assets;
-        const filter = { url, deletedAt: null };
         const updated = await assets.updateOne(
             {
                 ...filter,
                 $or: [
                     { mediaProcessing: true },
+                    { mediaFailed: true },
                     ...Object.entries(fields).map(([key, value]) => ({ [key]: { $ne: value } }))
                 ]
             },
             {
                 ...(Object.keys(fields).length ? { $set: fields } : {}),
                 $unset: {
+                    mediaProgress: '',
                     mediaProcessing: '',
+                    mediaFailed: '',
                     mediaIndex: '',
                     mediaIndexOwner: '',
                     mediaRetryAt: ''
@@ -105,10 +136,6 @@ export async function reconcileMedia(db: Db, pools: string[], directory: string)
         );
         const matched =
             updated.matchedCount || (await assets.findOne(filter, { projection: { _id: 1 } }));
-        if (matched || Number(job.completedAt) < Date.now() - 86400000)
-            await jobs.updateOne(
-                { _id: job._id, status: 'completed' },
-                { $set: { assetStateReconciled: true } }
-            );
+        await acknowledge(Boolean(matched));
     }
 }

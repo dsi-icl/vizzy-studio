@@ -113,6 +113,8 @@ export interface AssetDocument {
     /** Immutable workspace manifest for this upload and its completed renditions. */
     mediaIndex?: { version: string; index: string };
     mediaProcessing?: boolean;
+    mediaFailed?: boolean;
+    mediaProgress?: number;
     /** Virtual path in the owning project. Missing for unfiled uploads. */
     folder?: string;
     /** Video duration in seconds, when supplied by the uploader. */

@@ -122,6 +122,7 @@ export async function projectReport(db: Db, actor: Actor, archived = false) {
         const name = String(asset.name || asset.url);
         const jobId = failed.get(String(asset._id)) ?? failed.get(asset.url);
         if (
+            asset.mediaFailed ||
             asset.deepZoom?.status === 'failed' ||
             failed.has(String(asset._id)) ||
             failed.has(asset.url)

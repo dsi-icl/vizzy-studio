@@ -125,7 +125,7 @@ export async function indexLibrary(repo: Repository, bindings: Record<string, st
             const row = await dbCol.assets.findById(id);
             if (!row || row.projectId !== repo.id || row.deletedAt || row.public || row.hidden)
                 throw new WorkspaceError('Choose a project upload for ' + path, 409);
-            if (!row.mediaIndex || row.mediaProcessing)
+            if (!row.mediaIndex || row.mediaProcessing || row.mediaFailed)
                 throw new WorkspaceError(
                     'Media indexing is incomplete for ' +
                         path +

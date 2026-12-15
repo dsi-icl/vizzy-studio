@@ -43,7 +43,12 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
                             $switch: {
                                 branches: [
                                     {
-                                        case: { $eq: ['$deepZoom.status', 'failed'] },
+                                        case: {
+                                            $or: [
+                                                { $eq: ['$deepZoom.status', 'failed'] },
+                                                { $eq: ['$mediaFailed', true] }
+                                            ]
+                                        },
                                         then: 'failed'
                                     },
                                     {
@@ -92,6 +97,7 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
                 ...(id ? { _id: new OID(id) } : {}),
                 'mediaIndex.version': null,
                 mediaProcessing: { $ne: true },
+                mediaFailed: { $ne: true },
                 hidden: { $ne: true },
                 public: { $ne: true },
                 deletedAt: null,
