@@ -64,6 +64,11 @@ async function parent() {
                 }))
             }
         });
+        const saved = await testDb.collection('commits').findOne({ _id: commit });
+        assert(saved);
+        await testDb
+            .collection('commits')
+            .insertOne({ ...saved, _id: new ObjectId(), parentId: commit, isMutableHead: true });
         await walls.insertOne({ wallId, _version: 2, name: wallId });
         await shows.insertOne({
             _id: showId,
@@ -137,12 +142,12 @@ async function parent() {
 async function jobs() {
     const repo = await import('../src/lib/jobs/repo');
     const { collections, dbCol } = await import('../src/server/collections');
-    const head = await dbCol.commits.findOne({ stageId: 'main' });
+    const head = await dbCol.commits.findOne({ stageId: 'main', isMutableHead: true });
     assert.ok(head);
     const draft = {
         projectId: head.projectId,
         stageId: 'main',
-        parentId: null,
+        parentId: head.parentId,
         authorEmail: null,
         message: 'checkpoint',
         isAutoSave: false,
@@ -155,7 +160,7 @@ async function jobs() {
         )
     );
     assert.equal(saves.filter((s) => s.status === 'fulfilled').length, 1);
-    assert.equal(await dbCol.commits.count({}), 2);
+    assert.equal(await dbCol.commits.count({}), 3);
     await assert.rejects(dbCol.commits.updateSlides(head.id, [], 0));
     console.log(
         'One checkpoint committed, the conflicting snapshot rolled back and stale metadata was rejected'

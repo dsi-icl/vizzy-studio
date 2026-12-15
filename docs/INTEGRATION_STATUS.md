@@ -6,6 +6,12 @@ Start with [local setup](DEVELOPMENT.md), the [SDK](../packages/sdk/README.md) a
 
 See the [application boundary and Git workflow audit](WORKSPACE_BOUNDARY_AUDIT.md) for reproduced branch behaviour, test coverage and acceptance criteria.
 
+## Local acceptance additions
+
+- [Runtime](PROJECT_RUNTIME_PROPOSAL.md) joins published and bound revisions with the project service owner and archived source. The two-worker rehearsal covers a paused service across owner loss, stale control versions, replay, restart, an older wall binding and more than 50 unrelated leases.
+- [Screen Sync Lab](DEVELOPMENT.md#screen-sync-lab) checks GIF, APNG, WebM and programmable background joins with four Chromium processes. Its controlled clock tests complement the live timing probe.
+- The [archive rehearsal](SHARED_STORAGE.md#restoring-a-programmable-project-in-a-disposable-fixture) includes a read-only retirement inventory, mixed MongoDB ID representations, local storage and a disposable replicated SeaweedFS installation.
+
 ## Product boundary
 
 Vizzy owns the workspace, Studio, SDK, build and release lifecycle, execution, coordination and platform operations. [DO Starter](https://github.com/dsi-icl/do-starter-playground) and [DO Bitcoin](https://github.com/dsi-icl/do-bitcoin-playground) are independent applications. A port can demonstrate the SDK as a separate example project. Neither application is a Vizzy deliverable, a merge target or an acceptance dependency. Their visualisations, domain data and feature backlogs stay with those applications.

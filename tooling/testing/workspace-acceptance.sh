@@ -23,6 +23,8 @@ cleanup(){
         for pid in "${pids[@]}"; do kill -CONT "$pid" 2>/dev/null || true; done
     fi
     for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+    # Let gateways finish draining before dropping their database.
+    for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
     bun --no-env-file -e '
     import {MongoClient} from "mongodb";
     const c=await MongoClient.connect(process.env.SERVER_DATABASE_URL);

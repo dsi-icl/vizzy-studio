@@ -68,6 +68,9 @@ export async function checkSeamBrowser(
             assert.notEqual(await sample(), start);
         }
         assert.deepEqual(errors, []);
+        const background = programs.find((p) => p.kind === 'slide');
+        assert(background);
+        await (await import('./seamPixels')).seamPixels(background.code, files, src);
         console.log(
             'Chromium decoded both 32-frame timelines and rendered both moving SDK programs'
         );
