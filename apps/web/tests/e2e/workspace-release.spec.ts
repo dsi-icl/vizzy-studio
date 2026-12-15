@@ -140,6 +140,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             '-c',
             'user.name=Fixture',
             'commit',
+            '--no-gpg-sign',
             '-m',
             'Chart'
         );
@@ -346,6 +347,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             '-c',
             'user.name=Fixture',
             'commit',
+            '--no-gpg-sign',
             '--allow-empty',
             '-m',
             'Advance after publish'
