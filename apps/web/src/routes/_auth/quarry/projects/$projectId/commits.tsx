@@ -35,6 +35,7 @@ import { toast } from 'sonner';
 import { ReleaseReview } from '~/components/ReleaseReview';
 import { WallPresetPicker } from '~/components/WallPresetPicker';
 import { canPublishProject } from '~/lib/authz';
+import { confirmPublication } from '~/lib/publicationImpact';
 import { requiresPrograms } from '~/lib/releaseChecks';
 import {
     $archiveStage,
@@ -482,20 +483,21 @@ function StageDetail({
                             <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => {
-                                    if (
-                                        window.confirm(
-                                            'Use ' +
-                                                stage.name +
-                                                ' as the service source for every wall? ' +
-                                                (stage.publishedCommitId
-                                                    ? 'Its published project services will take over.'
-                                                    : 'This stage is unpublished. Project services will stop.') +
-                                                ' Current wall presentations stay pinned.'
-                                        )
+                                onClick={() =>
+                                    void confirmPublication(
+                                        projectId,
+                                        stage.id,
+                                        'default',
+                                        'Make ' + stage.name + ' the default?',
+                                        stage.publishedCommitId ?? null,
+                                        true,
+                                        defaultId
                                     )
-                                        defaultMutation.mutate();
-                                }}
+                                        .then((ok) => {
+                                            if (ok) defaultMutation.mutate();
+                                        })
+                                        .catch((e) => toast.error(e.message))
+                                }
                             >
                                 <StarIcon /> Make default
                             </Button>
@@ -677,15 +679,21 @@ function StageDetail({
                                                 <Button
                                                     variant="outline"
                                                     size="xs"
-                                                    onClick={() => {
-                                                        if (
-                                                            !isDefault ||
-                                                            window.confirm(
-                                                                'Unpublishing the default stage stops its project services. Bound walls keep their presentations. Continue?'
-                                                            )
+                                                    onClick={() =>
+                                                        void confirmPublication(
+                                                            projectId,
+                                                            stage.id,
+                                                            'unpublish',
+                                                            'Unpublish ' + stage.name + '?',
+                                                            stage.publishedCommitId ?? null,
+                                                            isDefault
                                                         )
-                                                            publishMutation.mutate(null);
-                                                    }}
+                                                            .then((ok) => {
+                                                                if (ok)
+                                                                    publishMutation.mutate(null);
+                                                            })
+                                                            .catch((e) => toast.error(e.message))
+                                                    }
                                                 >
                                                     <GlobeXIcon /> Unpublish
                                                 </Button>
@@ -697,17 +705,23 @@ function StageDetail({
                                                         commit.pinnedBuild ||
                                                         requiresPrograms(commit.content)
                                                             ? setReview(commit.id)
-                                                            : (!isDefault ||
-                                                                  !commits.some(
-                                                                      (c) =>
-                                                                          c.id ===
-                                                                              stage.publishedCommitId &&
-                                                                          c.pinnedBuild
-                                                                  ) ||
-                                                                  window.confirm(
-                                                                      'Publishing without code replaces the default code release and stops its project services. Continue?'
-                                                                  )) &&
-                                                              publishMutation.mutate(commit.id)
+                                                            : void confirmPublication(
+                                                                  projectId,
+                                                                  stage.id,
+                                                                  'publish',
+                                                                  'Publish this presentation without code?',
+                                                                  stage.publishedCommitId ?? null,
+                                                                  isDefault
+                                                              )
+                                                                  .then((ok) => {
+                                                                      if (ok)
+                                                                          publishMutation.mutate(
+                                                                              commit.id
+                                                                          );
+                                                                  })
+                                                                  .catch((e) =>
+                                                                      toast.error(e.message)
+                                                                  )
                                                     }
                                                 >
                                                     <GlobeIcon />{' '}

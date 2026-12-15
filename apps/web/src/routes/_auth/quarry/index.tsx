@@ -11,7 +11,7 @@ import {
 import type { ProjectDocument } from '@repo/db/documents';
 
 type Project = Omit<ProjectDocument, '_id' | '_version'>;
-import { authSessionQueryOptions } from '@repo/auth/tanstack/queries';
+import { authQueryOptions, authSessionQueryOptions } from '@repo/auth/tanstack/queries';
 import { Badge } from '@repo/ui/components/badge';
 import AnimatedBlurPattern from '@repo/ui/components/blur-pattern';
 import { Button } from '@repo/ui/components/button';
@@ -39,6 +39,8 @@ import {
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { canPublishProject } from '~/lib/authz';
+import { confirmPublication } from '~/lib/publicationImpact';
 import { $archiveProject, $publishCommit, $restoreProject } from '~/server/projects.fns';
 import { projectsQueryOptions } from '~/server/projects.queries';
 
@@ -66,6 +68,7 @@ function QuarryIndex() {
         enabled: showArchived
     });
     const projects = showArchived ? (archivedProjects ?? defaultProjects) : defaultProjects;
+    const { data: user } = useSuspenseQuery(authQueryOptions());
     const { data: sessionData } = useQuery(authSessionQueryOptions());
     const impersonatedBy =
         sessionData?.session && typeof sessionData.session === 'object'
@@ -95,8 +98,24 @@ function QuarryIndex() {
     });
 
     const unpublishMutation = useMutation({
-        mutationFn: ({ projectId, stageId }: { projectId: string; stageId: string }) =>
-            $publishCommit({ data: { projectId, stageId, commitId: null } }),
+        mutationFn: ({
+            projectId,
+            stageId,
+            expectedPublished
+        }: {
+            projectId: string;
+            stageId: string;
+            expectedPublished: string;
+        }) =>
+            $publishCommit({
+                data: {
+                    projectId,
+                    stageId,
+                    commitId: null,
+                    expectedPrimary: true,
+                    expectedPublished
+                }
+            }),
         onSuccess: () => {
             toast.success('Project unpublished');
             invalidate();
@@ -215,12 +234,33 @@ function QuarryIndex() {
                         <DropdownMenuContent align="end">
                             {defaultStage?.publishedCommitId ? (
                                 <DropdownMenuItem
-                                    onClick={(e) => {
+                                    disabled={
+                                        isImpersonating ||
+                                        !canPublishProject(user) ||
+                                        unpublishMutation.isPending
+                                    }
+                                    onClick={async (e) => {
                                         e.stopPropagation();
-                                        unpublishMutation.mutate({
-                                            projectId: project.id,
-                                            stageId: defaultStage.id
-                                        });
+                                        const expectedPublished = defaultStage.publishedCommitId!;
+                                        try {
+                                            if (
+                                                await confirmPublication(
+                                                    project.id,
+                                                    defaultStage.id,
+                                                    'unpublish',
+                                                    'Unpublish default stage?',
+                                                    expectedPublished,
+                                                    true
+                                                )
+                                            )
+                                                unpublishMutation.mutate({
+                                                    projectId: project.id,
+                                                    stageId: defaultStage.id,
+                                                    expectedPublished
+                                                });
+                                        } catch (error) {
+                                            toast.error((error as Error).message);
+                                        }
                                     }}
                                 >
                                     <GlobeXIcon /> Unpublish default stage

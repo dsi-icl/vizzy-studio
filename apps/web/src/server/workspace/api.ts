@@ -16,6 +16,7 @@ import { buildRevision } from './build';
 import { deployment, serviceControl } from './deployment';
 import { document, editFile, merge } from './drafts';
 import { pinnedFiles, createSourceBranch, commitFiles, gitHttp, history, limitedBody } from './git';
+import { publicationImpact } from './impact';
 import { initializeWorkspace } from './initialize';
 import { inputSettings } from './inputs';
 import { parameters } from './parameters';
@@ -287,6 +288,12 @@ async function handleRequest(
             const pin = await collections.workspace.releases.findOne({ _id: commit, project: id });
             if (!pin) throw new WorkspaceError('Unknown project release', 404);
             return json(await pinnedFiles(repo, pin, url.searchParams.get('path')));
+        }
+        if (method === 'GET' && path === 'impact') {
+            const params = new URL(request.url).searchParams;
+            const stage = z.string().min(1).max(128).parse(params.get('stage'));
+            const action = z.enum(['publish', 'unpublish', 'default']).parse(params.get('action'));
+            return json(await publicationImpact(id, stage, action));
         }
         if (method === 'GET' && path === 'runtime')
             return json(

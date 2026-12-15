@@ -279,6 +279,20 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                 boundSlideId: f.slide
             }))
         );
+        for (const action of ['publish', 'unpublish', 'default']) {
+            const response = await page.request.get(main + 'impact?stage=main&action=' + action);
+            expect(response.ok(), await response.text()).toBeTruthy();
+            const impact = await response.json();
+            expect(impact.published).toBe(live.published);
+            expect(impact.wallNames.sort()).toEqual([...wallNames].sort());
+            expect(impact.before).toBeTruthy();
+            if (action === 'default') expect(impact.after).toBe(impact.before);
+            else {
+                expect(impact.after).toBeNull();
+                expect(impact.tasksBefore.sort()).toEqual(['Bound (bound)', 'Probe']);
+                expect(impact.tasksAfter).toEqual([]);
+            }
+        }
         for (const wall of wallNames)
             await expect
                 .poll(() => count(live.published, wall), { timeout: 20000 })

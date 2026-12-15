@@ -758,6 +758,7 @@ export async function publishCommit(
  */
 export async function publishCustomRenderProject(
     projectId: string,
+    expectedStage: string,
     userEmail: string,
     auditContext?: ProjectAuditContext
 ) {
@@ -767,6 +768,8 @@ export async function publishCustomRenderProject(
     const stage = getDefaultStage(existing);
     if (!stage) throw new Error('Default stage not found');
 
+    if (stage.id !== expectedStage)
+        throw new Error('Default stage changed. Refresh before publishing.');
     // If already published, no-op
     if (stage.publishedCommitId) return true;
 
@@ -781,7 +784,7 @@ export async function publishCustomRenderProject(
         isMutableHead: false
     });
 
-    return publishCommit(projectId, stage.id, sentinel.id, userEmail, auditContext);
+    return publishCommit(projectId, stage.id, sentinel.id, userEmail, auditContext, null, true);
 }
 
 /**

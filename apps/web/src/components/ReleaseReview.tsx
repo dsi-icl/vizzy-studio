@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@repo/ui/
 import { useState, useRef, useEffect } from 'react';
 
 import { toCssFilterString } from '~/lib/layerFilters';
+import { impactLines, type Impact } from '~/lib/publicationImpact';
 import { type ProgramInfo, type StageContent } from '~/lib/releaseChecks';
 import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import { TEXT_BASE_STYLE } from '~/lib/textRenderConfig';
@@ -25,13 +26,7 @@ type Plan = {
     source: string;
     artifact: string;
     programs: (ProgramInfo & { path?: string; dependencies?: string[]; uses: string[] })[];
-    impact?: {
-        primary: boolean;
-        walls: number;
-        paused: string[];
-        incompatible: string[];
-        stopped: string[];
-    };
+    impact?: Impact;
     published: string | null;
     comparison?: {
         artifact: string | null;
@@ -433,25 +428,9 @@ export function ReleaseReview({
                         {plan.impact && (
                             <section className="rounded-md border p-3 text-sm">
                                 <h3 className="font-medium">Publication impact</h3>
-                                <p>
-                                    {plan.impact.walls} bound walls keep their presentation
-                                    revisions.{' '}
-                                    {plan.impact.primary
-                                        ? 'This default stage determines project services for all walls, including older releases. Services omitted here will stop.'
-                                        : 'Project services continue to use the default stage.'}
-                                </p>
-                                {plan.impact.primary && plan.impact.stopped.length > 0 && (
-                                    <p>Stop · {plan.impact.stopped.join(', ')}</p>
-                                )}
-                                {plan.impact.primary && plan.impact.incompatible.length > 0 && (
-                                    <p>
-                                        Incompatible checkpoints ·{' '}
-                                        {plan.impact.incompatible.join(', ')}
-                                    </p>
-                                )}
-                                {plan.impact.primary && plan.impact.paused.length > 0 && (
-                                    <p>Remain paused · {plan.impact.paused.join(', ')}</p>
-                                )}
+                                {impactLines(plan.impact).map((line) => (
+                                    <p key={line}>{line}</p>
+                                ))}
                             </section>
                         )}
                         {plan.comparison && (

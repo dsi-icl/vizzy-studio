@@ -746,7 +746,7 @@ export const $publishCommit = createServerFn({ method: 'POST' })
     });
 
 export const $publishCustomRenderProject = createServerFn({ method: 'POST' })
-    .validator(z.object({ projectId: z.string() }))
+    .validator(z.object({ projectId: z.string(), stageId: z.string().min(1) }))
     .middleware([freshAuthMiddleware])
     .handler(async ({ context, data }) => {
         const actor = actorFromAuthContext(context);
@@ -786,6 +786,7 @@ export const $publishCustomRenderProject = createServerFn({ method: 'POST' })
         }
         return publishCustomRenderProject(
             data.projectId,
+            data.stageId,
             context.user.email,
             buildProjectFnAuditContext(context, '$publishCustomRenderProject')
         );

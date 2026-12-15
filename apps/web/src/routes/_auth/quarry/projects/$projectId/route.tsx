@@ -26,6 +26,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 
 import { canPublishProject, canViewProjectAudits, isAdmin } from '~/lib/authz';
+import { confirmPublication } from '~/lib/publicationImpact';
 import { SubHeaderSlotOutlet, SubHeaderSlotProvider } from '~/lib/subHeaderSlot';
 import { $publishCommit, $publishCustomRenderProject } from '~/server/projects.fns';
 import { projectQueryOptions } from '~/server/projects.queries';
@@ -165,7 +166,9 @@ function ProjectLayout() {
     const isImpersonating = typeof impersonatedBy === 'string' && impersonatedBy.length > 0;
 
     const publishCustomRender = useMutation({
-        mutationFn: () => $publishCustomRenderProject({ data: { projectId } }),
+        mutationFn: () =>
+            $publishCustomRenderProject({ data: { projectId, stageId: defaultStage.id } }),
+        onError: (e) => toast.error(e.message),
         onSuccess: () => {
             toast.success('Project published');
             queryClient.invalidateQueries({ queryKey: ['projects'] });
@@ -176,9 +179,16 @@ function ProjectLayout() {
         mutationFn: () => {
             if (!defaultStage) throw new Error('Default stage not found');
             return $publishCommit({
-                data: { projectId, stageId: defaultStage.id, commitId: null }
+                data: {
+                    projectId,
+                    stageId: defaultStage.id,
+                    commitId: null,
+                    expectedPublished: defaultStage.publishedCommitId ?? null,
+                    expectedPrimary: true
+                }
             });
         },
+        onError: (e) => toast.error(e.message),
         onSuccess: () => {
             toast.success('Project unpublished');
             queryClient.invalidateQueries({ queryKey: ['projects'] });
@@ -226,6 +236,7 @@ function ProjectLayout() {
                             </Badge>
                         )}
                         {hasCustomRender &&
+                            !isImpersonating &&
                             canPublish &&
                             (defaultStage?.publishedCommitId ? (
                                 <Button
@@ -233,7 +244,20 @@ function ProjectLayout() {
                                     size="sm"
                                     className="ml-auto"
                                     disabled={unpublishCustomRender.isPending}
-                                    onClick={() => unpublishCustomRender.mutate()}
+                                    onClick={() =>
+                                        void confirmPublication(
+                                            projectId,
+                                            defaultStage.id,
+                                            'unpublish',
+                                            'Unpublish this project?',
+                                            defaultStage.publishedCommitId ?? null,
+                                            true
+                                        )
+                                            .then((ok) => {
+                                                if (ok) unpublishCustomRender.mutate();
+                                            })
+                                            .catch((e) => toast.error(e.message))
+                                    }
                                 >
                                     <GlobeIcon weight="bold" /> Unpublish
                                 </Button>
@@ -243,7 +267,20 @@ function ProjectLayout() {
                                     size="sm"
                                     className="ml-auto"
                                     disabled={publishCustomRender.isPending}
-                                    onClick={() => publishCustomRender.mutate()}
+                                    onClick={() =>
+                                        void confirmPublication(
+                                            projectId,
+                                            defaultStage.id,
+                                            'publish',
+                                            'Publish this project?',
+                                            null,
+                                            true
+                                        )
+                                            .then((ok) => {
+                                                if (ok) publishCustomRender.mutate();
+                                            })
+                                            .catch((e) => toast.error(e.message))
+                                    }
                                 >
                                     <GlobeIcon weight="bold" /> Publish
                                 </Button>
