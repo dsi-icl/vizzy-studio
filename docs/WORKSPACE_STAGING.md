@@ -344,7 +344,21 @@ Run `bash tooling/testing/workspace-acceptance.sh` from the repository root with
 
 ## Independent application acceptance
 
-On a freshly seeded, isolated two-gateway harness, set `VIZZY_PORT_PATH` to a local source-only checkout with the port at HEAD. Set `VIZZY_PORT_COMMAND` and `VIZZY_PORT_EXPECT` to JSON for a controller action and the expected change in public state. Run `bun run test:e2e --project=chromium workspace-application.spec.ts`. Reseed before each application. This optional contract expects a canvas screen, controller buttons and a backend. It pushes through a temporary Git origin, checks SHA identity, renders both entry points, publishes, launches from Gallery, opens enrolled wall and phone browser contexts, and tests command replay and payload conflict. It does not modify the application's remote configuration or contact an external provider.
+### Native Git project round trip
+
+Use the same repository root for the SDK Vite plugin and Studio. Commit the local tooling, lockfile, tests and source together. Keep installed dependencies, private settings and large media outside Git. The complete tracked tree and reachable history must fit the limits above. Build tooling runs locally. Vizzy discovers the declared entry paths and uses its own compiler.
+
+For an empty project, copy its Git URL from Studio before cloning would initialise starter code. Add it as a second remote and run `git push vizzy-dev HEAD:main`. Compare `git rev-parse HEAD` with `git ls-remote vizzy-dev refs/heads/main`. Pull Studio commits with `git pull --ff-only vizzy-dev main`. Reconcile any divergence before pushing. A project previously seeded from a filtered tree can have unrelated ancestry.
+
+From the Vizzy repository root, set `VIZZY_TEST_MONGO` to a disposable loopback replica set and run
+
+```sh
+bun --no-env-file apps/web/tools/native-project.ts /path/to/project /path/to/another-project
+```
+
+The test uses a temporary database and loopback Git handler for each project. It pushes HEAD, compares the stored paths and cloned SHA, commits a file through the Studio draft API, then verifies a fast-forward pull and its parent. It leaves the supplied checkouts and configured remotes untouched. Use the browser contracts below to cover authentication, release and playback.
+
+On a freshly seeded, isolated two-gateway harness, set `VIZZY_PORT_PATH` to the native project checkout with the desired commit at HEAD. Set `VIZZY_PORT_COMMAND` and `VIZZY_PORT_EXPECT` to JSON for a controller action and the expected change in public state. Run `bun run test:e2e --project=chromium workspace-application.spec.ts`. Reseed before each application. This optional contract expects a canvas screen, controller buttons and a backend. It pushes through a temporary Git origin, checks SHA identity, renders both entry points, publishes, launches from Gallery, opens enrolled wall and phone browser contexts, and tests command replay and payload conflict. It does not modify the application's remote configuration or contact an external provider.
 
 ### Comparing an independent application
 
@@ -363,7 +377,7 @@ For a rolling change, run the previous and candidate gateway against the same di
 
 ### External background acceptance
 
-For a project with a canvas slide, controller and backend, set `VIZZY_PORT_PATH` to a clean source-only checkout. In the disposable two-gateway environment described above, set `VIZZY_PORT_GRID=1,1,0,0` and supply `VIZZY_PORT_BACKGROUND` as JSON. For example:
+For a project with a canvas slide, controller and backend, set `VIZZY_PORT_PATH` to a clean native project checkout. In the disposable two-gateway environment described above, set `VIZZY_PORT_GRID=1,1,0,0` and supply `VIZZY_PORT_BACKGROUND` as JSON. For example:
 
 ```json
 {
