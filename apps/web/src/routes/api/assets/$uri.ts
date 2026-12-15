@@ -276,6 +276,7 @@ const getResponse = createServerOnlyFn(
                 'Cache-Control': cacheControl,
                 'Accept-Ranges': 'bytes',
                 'X-Content-Type-Options': 'nosniff',
+                ...(ext === '.bin' ? { 'Content-Disposition': 'attachment' } : {}),
                 ...(isSvg
                     ? {
                           'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'"

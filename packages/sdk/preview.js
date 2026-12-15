@@ -60,6 +60,7 @@ async function asset(root, params) {
         if (params.has('info'))
             return Response.json({
                 source: 'git',
+                partSize: 256000,
                 name: name.split('/').pop(),
                 size: info.size,
                 version

@@ -125,6 +125,59 @@ async function* parts(path, version, variant) {
 function representation(path, version, meta, variant) {
     const key = JSON.stringify([path, version, variant]);
     const chunks = () => parts(path, version, variant);
+    // Keep pinned blocks local to this representation. Never expose the cached bytes.
+    const cache = new Map();
+    let stride = meta.partSize;
+    function block(index) {
+        let pending = cache.get(index);
+        if (pending) cache.delete(index);
+        else {
+            pending = call('#assetPart', { path, version, variant, index }).then(
+                ({ data, more }) => {
+                    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+                    const size = stride ?? bytes.length;
+                    const remaining = meta.size - index * size;
+                    if (
+                        !Number.isSafeInteger(size) ||
+                        size <= 0 ||
+                        size > 1048576 ||
+                        bytes.length !== Math.min(size, remaining) ||
+                        more !== remaining > size
+                    )
+                        throw Error('Invalid asset block ' + path);
+                    stride = size;
+                    return bytes;
+                }
+            );
+            pending.catch(() => {
+                if (cache.get(index) === pending) cache.delete(index);
+            });
+        }
+        cache.set(index, pending);
+        if (cache.size > 16) cache.delete(cache.keys().next().value);
+        return pending;
+    }
+    async function range(start, end) {
+        if (
+            !Number.isSafeInteger(start) ||
+            !Number.isSafeInteger(end) ||
+            start < 0 ||
+            start > end ||
+            end > meta.size ||
+            end - start > 16777216
+        )
+            throw RangeError('Invalid asset range');
+        const output = new Uint8Array(end - start);
+        if (start < end && stride === undefined) await block(0);
+        for (let pos = start; pos < end;) {
+            const bytes = await block(Math.floor(pos / stride));
+            const offset = pos % stride;
+            const n = Math.min(bytes.length - offset, end - pos);
+            output.set(bytes.subarray(offset, offset + n), pos - start);
+            pos += n;
+        }
+        return output.buffer;
+    }
     async function blob() {
         const data = [];
         for await (const chunk of chunks()) data.push(chunk);
@@ -143,6 +196,7 @@ function representation(path, version, meta, variant) {
         return urls.get(key);
     }
     function revoke() {
+        cache.clear();
         const pending = urls.get(key);
         urls.delete(key);
         pending?.then(
@@ -155,6 +209,7 @@ function representation(path, version, meta, variant) {
         url,
         revoke,
         chunks,
+        range,
         arrayBuffer: async () => (await blob()).arrayBuffer()
     });
 }

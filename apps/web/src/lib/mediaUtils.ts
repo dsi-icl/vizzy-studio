@@ -98,6 +98,7 @@ export function canPlaceAsset(
     asset: AssetLibraryAsset,
     { allowProcessing = false }: { allowProcessing?: boolean } = {}
 ) {
+    if (asset.mimeType === 'application/octet-stream') return false;
     return (
         !asset.deepZoom ||
         (Boolean(asset.previewUrl) &&

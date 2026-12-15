@@ -74,6 +74,8 @@ export interface Representation {
     readonly width?: number;
     readonly height?: number;
     url(): Promise<string>;
+    /** Byte interval [start, end), at most 16 MiB per call. */
+    range(start: number, end: number): Promise<ArrayBuffer>;
     chunks(): AsyncGenerator<Uint8Array>;
     arrayBuffer(): Promise<ArrayBuffer>;
     revoke(): void;
