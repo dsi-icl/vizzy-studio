@@ -8,7 +8,7 @@ The bus exchanges four timestamps. Wall, controller and editor estimate offset f
 
 Wall and controller hosts send the estimate on the frame's private port independently of public state. The SDK exposes serverNow() in milliseconds and re-evaluates pending timed cues. Studio's procedural background still samples the editor clock at capture. Wall procedural backgrounds continuously sample the wall clock. The static programmable canvas capture does not play animation.
 
-Studio and wall video use one target position. Add nonnegative elapsed server time to the media anchor. Wrap looping video and clamp finite non-looping video. Use the shortest distance around a loop. Ignore less than 40 ms of drift, adjust speed by at most five percent for intermediate errors, and seek in either direction above 500 ms. Avoid overlapping seeks and invalidate callbacks when playback is superseded. These are starting thresholds for measurement. Browser currentTime is a media clock, not a measurement of photons reaching the viewer.
+Studio and wall video use one target position. Add nonnegative elapsed server time to the media anchor. Wrap looping video and clamp finite non-looping video. Use the shortest distance around a loop. Round the absolute drift to milliseconds. Keep normal speed through 20 ms. Adjust speed by 2.5% through 35 ms and 5% beyond that, slowing a screen that is ahead and speeding up one that is behind. Seek in either direction above 500 ms. Avoid overlapping seeks and invalidate callbacks when playback is superseded. These are starting thresholds for measurement. Browser currentTime is a media clock, not a measurement of photons reaching the viewer.
 
 A play command schedules a future anchor using the gateway's local fanout and congestion estimate. Other gateways may have different loads. A scheduled start has no guarantee that every decoder is ready. Today there is no all-screen barrier. Decoding, buffering, compositor delays, different refresh rates, and host clock jumps can still cause discontinuities.
 
@@ -52,6 +52,18 @@ The label shows tile coordinates, a common 60 Hz reference number, recent animat
 
 Run `bun --no-env-file apps/web/tools/playback-drift.ts` at the repository root with Playwright Chromium installed. Two processes decode the seeded looping WebM. Their local clocks differ by 440 ms. One joins 850 ms late, receives jittered clock replies, misses samples and experiences an 800 ms pause. Each browser uses Vizzy's playback clock and correction code.
 
-For each decoded frame the test subtracts its expected display time relative to a common anchor from its media timestamp and wraps at the loop boundary. It reports absolute errors per browser and differences between nearest frames within 100 ms, before the stall and after recovery. The 180 ms p95 limit and minimum frame count are regression checks. Report the actual distribution including the maximum. Common host time, simulated clock messages and local media cannot measure panel scanout, GPU synchronisation or network video buffering.
+Clock observations run independently of the wall-style video frame callback. For each decoded frame the test subtracts its expected display time relative to a common anchor from its media timestamp and wraps at the loop boundary. It reports absolute errors per browser and differences between nearest frames within 100 ms, before the stall and after recovery. The 180 ms p95 limit and minimum frame count are regression checks. The test counts out-of-order display estimates. It also samples the browser playhead on animation frames and compares the nearest observations within 35 ms. The anchor series includes playhead errors from both browsers. Report the actual distribution including the maximum. Common host time, simulated clock messages and local media cannot measure panel scanout, GPU synchronisation or network video buffering.
 
 In the December 2026 single-host rehearsal, Linux Chromium reported pairwise p95 of 20.3 ms before the stall and 133.7 ms after recovery, with a post-recovery peak of 160.7 ms. Windows Chromium reported 16.6 ms p95 in both windows and a post-recovery peak of 121.5 ms. Each result is one sample under different host loads. Passing this coarse check can still leave several frames of visible disagreement. Capture a distribution over repeated runs with real playback and display hardware before choosing a wall tolerance.
+
+### Comparing the correction methods
+
+Five alternating Linux Chromium runs per method used the same fixture and revised harness. The table shows the median of the five post-stall p95 measurements, in milliseconds.
+
+| Measurement                                | Previous correction | Stepped correction |
+| ------------------------------------------ | ------------------: | -----------------: |
+| Difference between playheads               |                11.0 |                3.3 |
+| Absolute playhead error against the anchor |                87.1 |               67.8 |
+| Difference between frame display estimates |                16.7 |               16.7 |
+
+The highest run-level p95 for frame display estimates increased from 50.4 to 122.8 ms. Chromium sometimes returned non-monotonic expected display times. The playhead improvements did not establish an improvement in the worst visible seam. Keep the frame results alongside the playhead figures and verify on real panels. The earlier rehearsal used a different sampling loop and cannot serve as a direct baseline.

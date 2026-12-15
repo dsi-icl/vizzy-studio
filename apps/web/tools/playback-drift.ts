@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 import assert from 'node:assert/strict';
 
 import { chromium } from 'playwright';
@@ -58,11 +59,22 @@ try {
                     }
                     await observe();
                     await delay(start - actual() + (index ? 850 : 0));
+                    const positions: typeof frames = [];
+                    const period = video.duration * 1000;
+                    const phase = (ms: number) => ms - Math.round(ms / period) * period;
+                    let backwards = 0;
+                    const samplePosition = () => {
+                        const at = actual() - start;
+                        positions.push({ at, error: phase(video.currentTime * 1000 - at) });
+                        if (at < 9200) requestAnimationFrame(samplePosition);
+                    };
+                    requestAnimationFrame(samplePosition);
                     const frame: VideoFrameRequestCallback = (_, info) => {
                         const at = performance.timeOrigin + info.expectedDisplayTime - start;
-                        const period = video.duration * 1000;
-                        const delta = info.mediaTime * 1000 - at;
-                        frames.push({ at, error: delta - Math.round(delta / period) * period });
+                        if (at < (frames.at(-1)?.at ?? 0)) backwards++;
+                        frames.push({ at, error: phase(info.mediaTime * 1000 - at) });
+                        if (!video.paused)
+                            syncVideo(video, anchor, clock.now(), video.duration, true);
                         video.requestVideoFrameCallback(frame);
                     };
                     video.requestVideoFrameCallback(frame);
@@ -80,13 +92,15 @@ try {
                             continue;
                         }
                         if (stalled) resumed = true;
-                        if (syncVideo(video, anchor, clock.now(), video.duration, true).seek)
-                            seeks++;
-                        if (video.paused) await video.play();
+                        if (video.paused) {
+                            if (syncVideo(video, anchor, clock.now(), video.duration, true).seek)
+                                seeks++;
+                            await video.play();
+                        }
                         if (!index || at < 2800 || at > 4900) await observe();
                         await delay(80);
                     }
-                    return { frames, seeks, resumed, samples };
+                    return { frames, positions, backwards, seeks, resumed, samples };
                 },
                 { start, index, moduleURL }
             )
@@ -96,20 +110,29 @@ try {
         right.resumed && right.seeks >= 2,
         'late join and stall must exercise resynchronisation'
     );
+    console.log('Non-monotonic frame estimates', left.backwards, right.backwards);
     for (const [from, to] of [
         [1500, 3300],
         [5100, 9100]
     ]) {
         const within = (f: { at: number }) => f.at >= from && f.at < to;
-        const pairs: number[] = [];
-        for (const f of right.frames.filter(within)) {
-            const near = left.frames.reduce((a, b) =>
-                Math.abs(a.at - f.at) < Math.abs(b.at - f.at) ? a : b
-            );
-            if (Math.abs(near.at - f.at) < 100) pairs.push(Math.abs(near.error - f.error));
-        }
+        const compare = (key: 'frames' | 'positions', maximumGap: number) => {
+            const pairs: number[] = [];
+            for (const f of right[key].filter(within)) {
+                const near = left[key].reduce((a, b) =>
+                    Math.abs(a.at - f.at) < Math.abs(b.at - f.at) ? a : b
+                );
+                if (Math.abs(near.at - f.at) < maximumGap)
+                    pairs.push(Math.abs(near.error - f.error));
+            }
+            return pairs;
+        };
         for (const [name, values] of Object.entries({
-            pair: pairs,
+            pair: compare('frames', 100),
+            playhead: compare('positions', 35),
+            anchor: [...left.positions, ...right.positions]
+                .filter(within)
+                .map((f) => Math.abs(f.error)),
             left: left.frames.filter(within).map((f) => Math.abs(f.error)),
             right: right.frames.filter(within).map((f) => Math.abs(f.error))
         })) {

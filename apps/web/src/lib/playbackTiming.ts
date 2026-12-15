@@ -31,12 +31,18 @@ export function videoCorrection(
     const target = bounded ? (loop ? elapsed % duration : Math.min(duration, elapsed)) : elapsed;
     let drift = target - current;
     if (loop && bounded && Math.abs(drift) > duration / 2) drift -= Math.sign(drift) * duration;
-    const seek = Math.abs(drift) > 0.5;
+    const distance = Math.abs(drift);
+    const seek = distance > 0.5;
+    // Small, stable speed steps avoid asking the decoder for a different
+    // playbackRate on every frame. Ignore sub-frame clock noise near the anchor.
+    const milliseconds = Math.round(distance * 1000);
+    const adjustment = milliseconds <= 20 ? 0 : milliseconds <= 35 ? 0.025 : 0.05;
+    const ended = bounded && !loop && elapsed >= duration;
     return {
         target,
         seek,
-        rate: seek || Math.abs(drift) < 0.04 ? 1 : 1 + Math.max(-0.05, Math.min(0.05, drift / 2)),
-        ended: bounded && !loop && elapsed >= duration
+        rate: seek || ended ? 1 : 1 + Math.sign(drift) * adjustment,
+        ended
     };
 }
 

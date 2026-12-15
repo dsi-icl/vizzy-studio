@@ -52,3 +52,29 @@ test('an in-flight seek cannot be restarted on every frame', () => {
     syncVideo(video, anchor, 16000, 0, true);
     expect(video.currentTime).toBe(2);
 });
+
+test('small delays settle without seeking, across loop boundaries and clock noise', () => {
+    for (const offset of [-0.08, 0.08]) {
+        const duration = 2.6;
+        let current = 2.4 + offset;
+        for (let frame = 0; frame < 100; frame++) {
+            const result = videoCorrection(anchor, 3400 + frame * 20, current, duration, true);
+            expect(result.seek).toBe(false);
+            expect(Math.abs(result.rate - 1)).toBeLessThanOrEqual(0.05001);
+            current = (current + result.rate * 0.02) % duration;
+        }
+        expect(Math.abs(current - 1.8)).toBeLessThan(0.021);
+    }
+    for (const noise of [-10, 0, 10])
+        expect(videoCorrection(anchor, 2000 + noise, 1, 10, true).rate).toBe(1);
+});
+test('a loop delay is corrected with stable rates and a large stall seeks once', () => {
+    for (const current of [0.9, 0.91, 0.92])
+        expect(videoCorrection(anchor, 2000, current, 10, true).rate).toBe(1.05);
+    expect(videoCorrection(anchor, 2000, 1.025, 10, true).rate).toBe(0.975);
+    expect(videoCorrection(anchor, 2000, 0.2, 10, true)).toMatchObject({
+        seek: true,
+        target: 1,
+        rate: 1
+    });
+});
