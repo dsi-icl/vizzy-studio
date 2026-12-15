@@ -34,6 +34,7 @@ run workspace-publication
 run test-workspace-inputs
 run workspace-smoke
 run workspace-continuity --crash
+run workspace-services
 run sdk-playground
 run timing-lab
 run animated-media

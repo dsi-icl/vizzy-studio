@@ -92,7 +92,19 @@ try {
     const other = winner === left._id ? right._id : left._id;
     await publish(winner, null);
     await assert.rejects(publish(other, null), /published revision changed/);
+    const current = (id: string) => projects.taskStage(project, stage, id, false, undefined, true);
+    assert.ok(await current(winner));
+    assert.ok(!(await current(other)));
+    await fixtureDb
+        .collection('projects')
+        .updateOne({ _id: p }, { $set: { defaultStageId: 'elsewhere' } });
+    assert.ok(!(await current(winner)));
+    await fixtureDb
+        .collection('projects')
+        .updateOne({ _id: p }, { $set: { defaultStageId: stage } });
     await publish(other, winner);
+    assert.ok(!(await current(winner)));
+    assert.ok(await current(other));
     await publish(winner, other);
     assert.equal((await projects.findById(project))?.stages[0].publishedCommitId, winner);
     assert.equal(await releases.countDocuments(), 2);

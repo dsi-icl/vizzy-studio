@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -10,6 +11,7 @@ import { diagnostics } from '../src/server/workspace/diagnostics';
 import { feedBroker } from '../src/server/workspace/feed';
 import { executionAvailable } from '../src/server/workspace/isolate';
 import { openStorage, StoreConflict, type Partition } from '../src/server/workspace/persistence';
+import { placement, servicePlan, pressureMonitor } from '../src/server/workspace/placement';
 import {
     claim,
     controlTask,
@@ -140,6 +142,10 @@ try {
             new Map([
                 ['server/index.ts', source],
                 [
+                    'server/services/Stream.ts',
+                    'export default (state,event)=>({private:(state.private??0)+1,public:{source:event.source,count:(state.private??0)+1}})'
+                ],
+                [
                     'tasks/Long.ts',
                     `export default ({operation,store},previous)=>{
  if(!previous?.cursor)return {continueWith:{cursor:1,operation},progress:50};
@@ -172,6 +178,82 @@ try {
             approvedBy: 'test',
             created: new Date()
         };
+        const service = {
+            ...release,
+            _id: 'initial',
+            source: 'vfs-a',
+            services: { Stream: { mode: 'always' as const, warm: true, version: 1 } }
+        };
+        const nextService = { ...service, _id: 'second', source: 'vfs-b' };
+        const plan = {
+            defaultStageId: 'stage',
+            stages: [{ id: 'stage', publishedCommitId: 'initial' }]
+        };
+        assert.equal(servicePlan(service, plan, false).length, 1);
+        assert.equal(servicePlan(nextService, plan, true).length, 0);
+        assert.equal(servicePlan(service, { ...plan, defaultStageId: 'other' }, true).length, 0);
+        assert.equal(
+            servicePlan(
+                { ...service, services: { Stream: { mode: 'demand', warm: false, version: 1 } } },
+                plan,
+                false
+            ).length,
+            0
+        );
+        const pressure = pressureMonitor();
+        assert.equal(pressure(1.5, 0.5), true);
+        assert.equal(pressure(1, 0.3), true);
+        assert.equal(pressure(0.5, 0.25), false);
+        assert.equal(pressure(0.5, 0.02), true);
+        const nodes = ['a', 'b', 'c'].map((node, i) => ({
+            node,
+            boot: node,
+            capacity: i + 1,
+            free: 1
+        }));
+        assert.deepEqual(placement('stream', nodes), placement('stream', [...nodes].reverse()));
+        let selected = service._id,
+            changeDuringTick = false;
+        const runner = (owner: string) =>
+            scheduler(runs, owner, storage, undefined, undefined, {
+                published: async (r, tx) => {
+                    if (tx && changeDuringTick) {
+                        selected = nextService._id;
+                        changeDuringTick = false;
+                    }
+                    return selected === r._id;
+                }
+            });
+        const a = runner('primary'),
+            b = runner('standby');
+        const row = async () => (await runs.findOne({ _id: project + ':service:Stream' }))!;
+        const tick = (r: typeof a, version = service) => r.step(repo, version, 'service', 'Stream');
+        await Promise.all([tick(a), tick(b)]);
+        const first = await row();
+        assert.equal(first.source, 'vfs-a');
+        assert.equal(first.sequence, 1);
+        const [leader, backup] = first.owner === 'primary' ? [a, b] : [b, a];
+        changeDuringTick = true;
+        await tick(leader);
+        assert.equal((await row()).sequence, 1, 'late old checkpoint must be discarded');
+        for (let i = 0; i < 20 && (await row()).until.getTime() > Date.now(); i++)
+            await Bun.sleep(50);
+        await tick(backup, nextService);
+        const switched = await row();
+        assert.equal(switched.source, 'vfs-b');
+        assert.equal(JSON.parse(switched.state!).private, 2);
+        assert.equal(await checkpoint(runs, first, {}, 0), false);
+        selected = service._id;
+        backup.prune(new Set());
+        for (let i = 0; i < 20 && (await row()).until.getTime() > Date.now(); i++)
+            await Bun.sleep(50);
+        await tick(leader);
+        assert.equal((await row()).source, 'vfs-a');
+        assert.equal(JSON.parse((await row()).state!).private, 3);
+        leader.prune(new Set());
+        console.log(
+            'PASS single service without walls, fenced source switch, stateful handover and rollback'
+        );
         const long = { ...release, _id: 'long', tasks: ['Long'] };
         const runId = 'long:task:Long';
         const runState = async () => (await runs.findOne({ _id: runId }))!;
