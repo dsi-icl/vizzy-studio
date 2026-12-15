@@ -4,7 +4,9 @@
 
 The Runtime tab now reads stage publications and bound walls separately from recent activity. Stages and Runtime link to archived Git packs. Code review shows service impact and persistent pauses. Stage writes guard against competing publication and default-stage changes. Publisher checks cover unpublishing, switching the default and controlling services. The [operator guide](WORKSPACE_STAGING.md) describes pause, resume and restart.
 
-The rest of this document describes the target design. The project overview summary, full impact comparison for every non-code action, distinction between missing pins and canvas-only releases, historical metrics and standby acknowledgements remain open. A service control response confirms a durable request. Verify the resulting generation or lease after the next refresh.
+Publication reviews compare Git and settings revisions, service changes, pauses, checkpoint compatibility, schedules and the wall bindings that retain their pins. Switching the default changes service authority. Scheduled tasks remain attached to their published or eligible bound release. The Runtime tab includes a rolling hour of checkpoint measurements and recent standby cache acknowledgements. A service control response confirms a durable request. Verify the resulting generation and a fresh successful checkpoint after refresh.
+
+The rest of this document describes the target design. The project overview summary and a distinct diagnosis for a missing pin versus a canvas-only release remain open.
 
 ## Start with the publication decision
 

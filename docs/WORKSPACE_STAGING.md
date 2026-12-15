@@ -414,3 +414,17 @@ For a project with a canvas slide, controller and backend, set `VIZZY_PORT_PATH`
 Run `bun run test:e2e --project=chromium workspace-application.spec.ts`. This optional test uses independent Edge processes on Windows and software WebGPU on Linux. Use a hardware-capable browser to verify actual pixels if the software compositor only supplies blank frames. Select panels with visible content at the first and last stop. The test checks the 1920 × 1080 viewport and image variation on those panels. Selected screens alternate between the gateways. It uploads project data through Studio, sets the branch bindings via the workspace API and supplies the ordered slide placements through a disposable fixture. It reviews and publishes through Studio, loads the release via Gallery, navigates with the controller engine and checks that the wall canvas survives. Use distinct filenames and provide one readiness selector per cue to check application state. Wait for both the requested pose and the end of geometry streaming. A matching camera position alone can still show coarse geometry.
 
 Stop all writers, archive Mongo and object storage, restore to empty destinations and restart the gateways with the restored settings. Retain the fixture manifest and session files. Repeat with `VIZZY_PORT_RESTORED=1` to require an existing matching Git tip and launch the existing published commit without uploading or publishing.
+
+## Ownership and readiness
+
+A service with a current lease can still be starting. Running requires a successful checkpoint within five seconds for the current release and generation. Check pause, demand mode and retry status first. A recent standby acknowledgement identifies the worker and sequence that it cached. Acknowledgements expire after three seconds and may differ briefly between gateways. Compare the sequence with the owner before treating a standby as current. Only a fenced MongoDB claim authorises work after takeover.
+
+Expand the service or wall backend history to see one-minute buckets for the last hour. The checkpoint update records writes, failures, elapsed time from claim to checkpoint, peak backlog and the latest generation. Missing minutes mean no recorded checkpoint. Free slots are the latest advertised capacity and may already have been claimed. These readings do not measure CPU usage or visible frame timing.
+
+Run the normal Linux acceptance script with `VIZZY_COLD_CYCLES=10` to repeat worker replacement. The default is one cycle and the maximum is 50. Compare the elapsed milliseconds for membership, capacity, claim and successful checkpoint in each `Cold recovery` line. These are observed milestones on one host. Record machine load and repeat on independent hosts before setting service targets.
+
+## Reviewing a publication
+
+Check the current and proposed code and settings revisions, task list, service changes, pauses and incompatible state before confirming. A bound task can continue on an older revision while a qualifying wall remains bound. Publishing or withdrawing a stage does not move those walls. Changing the default stage changes the project-wide service source. The comparison reflects a snapshot. A conflicting stage change requires a fresh review.
+
+The isolated Linux browser suite also checks that a project owner on a second gateway can edit, reload and commit a draft, then another actor can build and test that commit. It compares the diagnostic panel and a narrow Runtime view against Chromium baselines. A staff pilot on a real project remains a separate acceptance step.
