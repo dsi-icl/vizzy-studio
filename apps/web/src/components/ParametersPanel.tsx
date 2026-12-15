@@ -21,6 +21,8 @@ import {
     type MapStyleId
 } from '~/lib/types';
 
+import { MotionEditor } from './MotionEditor';
+
 type MapViewField = keyof Extract<LayerWithEditorState, { type: 'map' }>['view'];
 
 interface ParametersPanelProps {
@@ -102,7 +104,10 @@ export function ParametersPanel({
     );
 
     const updateConfig = useCallback(
-        (field: keyof LayerWithEditorState['config'], value: number) => {
+        (
+            field: keyof LayerWithEditorState['config'],
+            value: number | boolean | LayerWithEditorState['config']['motion']
+        ) => {
             if (!selectedLayer || selectedLayer.config.locked) return;
             let updatedLayer: LayerWithEditorState | null = null;
             useEditorStore.setState((s) => {
@@ -202,6 +207,32 @@ export function ParametersPanel({
                                 gesture.current = undefined;
                             }}
                         >
+                            {selectedLayer.type === 'image' &&
+                                !selectedLayer.deepZoom &&
+                                /\.(gif|apng|png)(?:$|[?#])/i.test(selectedLayer.url) && (
+                                    <label className="flex gap-2 text-xs">
+                                        <input
+                                            type="checkbox"
+                                            disabled={!!selectedLayer.config.locked}
+                                            checked={
+                                                selectedLayer.config.timedImage ??
+                                                /\.(gif|apng)(?:$|[?#])/i.test(selectedLayer.url)
+                                            }
+                                            onChange={(e) =>
+                                                updateConfig('timedImage', e.target.checked)
+                                            }
+                                        />
+                                        Synchronise GIF or animated PNG
+                                    </label>
+                                )}
+                            {(selectedLayer.type === 'text' || selectedLayer.type === 'shape') && (
+                                <MotionEditor
+                                    key={selectedLayer.numericId}
+                                    track={selectedLayer.config.motion}
+                                    disabled={!!selectedLayer.config.locked}
+                                    change={(value) => updateConfig('motion', value)}
+                                />
+                            )}
                             <fieldset className="space-y-1.5">
                                 {/* <legend className="text-xs font-semibold">Position</legend> */}
                                 <div className="grid grid-cols-2 gap-2">

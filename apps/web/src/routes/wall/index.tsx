@@ -8,6 +8,7 @@ import { useEffect, useState, useMemo, useRef, type CSSProperties } from 'react'
 
 import { MapWrapper, type WallMapRenderer } from '~/components/MapWrapper';
 import { TiledImage } from '~/components/TiledImage';
+import { TimedImage } from '~/components/TimedImage';
 import { TimingOverlay } from '~/components/TimingOverlay';
 import { WallBackgroundCanvas } from '~/components/WallBackgroundCanvas';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
@@ -16,6 +17,7 @@ import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { resolveIframeSandbox } from '~/lib/iframeSandbox';
 import { toCssFilterString } from '~/lib/layerFilters';
 import { imagePreviewUrl } from '~/lib/mediaUtils';
+import { poseAt } from '~/lib/motion';
 import { signedFetch } from '~/lib/signedFetch';
 import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import { getCullingPadding, getLineBounds } from '~/lib/stageGeometry';
@@ -71,6 +73,8 @@ function WallApp() {
         physicalViewport.height / Math.max(1, screenHeight)
     );
     const [blackOverlayOpacity, setBlackOverlayOpacity] = useState(1);
+    const motionEpoch = useRef<number | null>(null);
+    const [imageEpoch, setImageEpoch] = useState<number | null>(null);
     const [iframeGateCycle, setIframeGateCycle] = useState(0);
     const [boundProjectId, setBoundProjectId] = useState<string | null>(null);
 
@@ -189,6 +193,8 @@ function WallApp() {
 
     const applyHydrateContent = (next: HydrateStagePayload) => {
         engine?.layers.clear();
+        motionEpoch.current = next.navigation?.effectiveAt ?? null;
+        setImageEpoch(motionEpoch.current);
         setLayers(next.layers);
         setProjectId(next.projectId);
         setPlacement((last) => navigateSlide(last, next));
@@ -388,7 +394,22 @@ function WallApp() {
                     return;
                 }
 
-                const pos = engine.calculateCurrentPosition(layer);
+                const base = engine.calculateCurrentPosition(layer);
+                const track = layer.config.motion;
+                const pose =
+                    track &&
+                    motionEpoch.current !== null &&
+                    (layer.type === 'text' || layer.type === 'shape')
+                        ? poseAt(track, engine.getServerTime() - motionEpoch.current)
+                        : null;
+                const pos = pose
+                    ? {
+                          ...base,
+                          cx: base.cx + pose.dx,
+                          cy: base.cy + pose.dy,
+                          rotation: base.rotation + pose.turn
+                      }
+                    : base;
                 const effectivePos =
                     layer.type === 'line'
                         ? (() => {
@@ -441,7 +462,7 @@ function WallApp() {
                     layer.el.style.width = `${effectivePos.width}px`;
                     layer.el.style.height = `${effectivePos.height}px`;
                     layer.el.style.transform = `translate3d(${localX}px, ${localY}px, 0) rotate(${effectivePos.rotation}deg) scale(${effectivePos.scaleX}, ${effectivePos.scaleY})`;
-                    layer.el.style.opacity = '1';
+                    layer.el.style.opacity = String(pose?.opacity ?? 1);
                     if (layer.type === 'map') {
                         mapRenderers.get(layer.numericId)?.({
                             ...layer.config,
@@ -629,6 +650,18 @@ function WallApp() {
                             <TiledImage
                                 image={layer.deepZoom}
                                 onReady={() =>
+                                    markIframeReady(`img:${layer.numericId}`, iframeGateCycle)
+                                }
+                            />
+                        ) : engine &&
+                          imageEpoch !== null &&
+                          (layer.config.timedImage ?? /\.(gif|apng)(?:$|[?#])/i.test(layer.url)) ? (
+                            <TimedImage
+                                key={layer.url + ':' + imageEpoch}
+                                src={layer.url}
+                                engine={engine}
+                                epoch={imageEpoch}
+                                ready={() =>
                                     markIframeReady(`img:${layer.numericId}`, iframeGateCycle)
                                 }
                             />

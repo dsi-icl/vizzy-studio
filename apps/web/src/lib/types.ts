@@ -7,6 +7,8 @@ import {
 
 import { z } from '~/lib/zod';
 
+import { motionSchema } from './motion';
+
 /**
  * Version stamped on a text layer whose `textState` is written alongside
  * `textHtml`. A layer without `textFormat` predates structured state and is
@@ -64,6 +66,8 @@ const LayerConfigStateSchema = z
         zIndex: z.number(),
         visible: z.boolean().default(true),
         locked: z.boolean().optional(),
+        timedImage: z.boolean().optional(),
+        motion: motionSchema.optional(),
         filters: LayerFilterStateSchema.optional()
     })
     .extend(LayerPositionStateSchema.shape);
