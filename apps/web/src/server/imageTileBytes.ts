@@ -1,7 +1,8 @@
-import { env } from '@repo/env';
+import { join } from 'node:path';
 
 import { objectStore, tileKey } from '~/lib/assetStorage';
-import { fetchImageTile, readImageTile } from '~/lib/serverAssetUtils';
+import { readImageTile } from '~/lib/serverAssetUtils';
+import { APP_DATA_DIR } from '~/lib/serverVariables';
 import { createTileCache } from '~/lib/tileCache';
 import { getCluster } from '~/server/cluster/access';
 const cachedTile = createTileCache();
@@ -21,13 +22,8 @@ export function imageTileBytes(
             const signal = AbortSignal.timeout(remaining);
             const store = objectStore();
             if (store) return readImageTile(await store.read(key, undefined, signal), signal);
-            if (!env.IMAGE_MARTIN_URL) throw Error('Missing tile backend');
-            const base = new URL(env.IMAGE_MARTIN_URL);
-            if (!['http:', 'https:'].includes(base.protocol)) throw Error('Invalid Martin URL');
-            base.pathname = `${base.pathname.replace(/\/$/, '')}/${tile.sourceId}/${tile.z}/${tile.x}/${tile.y}`;
-            base.search = '';
-            base.hash = '';
-            return fetchImageTile(base, signal);
+            const { readArchiveTile } = await import('./tileArchive');
+            return readArchiveTile(join(APP_DATA_DIR, 'image-tiles'), tile, signal);
         },
         priority
     );

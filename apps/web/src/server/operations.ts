@@ -28,7 +28,7 @@ function detail(j: JobDocument) {
     if (/timeout|timed out/i.test(j.error)) return 'Processing timed out';
     if (/lease|heartbeat/i.test(j.error)) return 'Worker interrupted';
     if (/ffmpeg/i.test(j.error)) return 'Video conversion failed';
-    if (/martin|tile/i.test(j.error)) return 'Tile generation or publication failed';
+    if (/tile/i.test(j.error)) return 'Tile generation or publication failed';
     return 'Processing failed. Check server logs with the job ID.';
 }
 export async function processingPage(db: Db, pool: string, options: Options, admin: boolean) {

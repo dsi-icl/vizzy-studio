@@ -1,6 +1,7 @@
+import { Database } from 'bun:sqlite';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -17,17 +18,14 @@ if (!process.env.VIZZY_TEST_MONGO) throw Error('Set a disposable replica set URI
 const uri = new URL(process.env.VIZZY_TEST_MONGO);
 uri.pathname = '/vizzy_test_' + randomUUID().replaceAll('-', '');
 const root = await mkdtemp(join(tmpdir(), 'workspace-http-'));
-const tileServer = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    fetch(request) {
-        return new URL(request.url).pathname === '/fixture/1/1/0'
-            ? new Response('RIFF0000WEBP', { headers: { 'Content-Type': 'image/webp' } })
-            : new Response(null, { status: 404 });
-    }
-});
+await mkdir(join(root, 'image-tiles'));
+const archive = new Database(join(root, 'image-tiles', 'fixture.mbtiles'), { create: true });
+archive.run(
+    'CREATE TABLE tiles (zoom_level INTEGER,tile_column INTEGER,tile_row INTEGER,tile_data BLOB)'
+);
+archive.query('INSERT INTO tiles VALUES(1,1,1,?)').run(Buffer.from('RIFF0000WEBP'));
+archive.close();
 Object.assign(process.env, {
-    IMAGE_MARTIN_URL: tileServer.url.href,
     NODE_ENV: 'test',
     SERVER_DATABASE_URL: uri.href,
     SERVER_CONFIG_ENCRYPTION_KEY: randomUUID(),
@@ -618,7 +616,6 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
         }
     }
 } finally {
-    await tileServer.stop(true);
     web.kill();
     const deadline = setTimeout(() => web.kill('SIGKILL'), 10000);
     await web.exited;

@@ -28,6 +28,7 @@ function storage(values: Record<string, string>) {
         if (typeof v !== 'string' || /[\r\n\0]/.test(v)) throw Error('Invalid ' + k);
         config[k] = v;
     }
+    if (!config.VIZZY_S3_ENDPOINT) throw Error('Missing VIZZY_S3_ENDPOINT');
     checkStorage(config);
     return config;
 }
@@ -88,7 +89,10 @@ export async function resolveStorage(text: string, create = false) {
         for (const k of ['VIZZY_S3_ENDPOINT', 'VIZZY_S3_BUCKET'])
             if (env[k] && env[k] !== resolved[k])
                 throw Error('Storage destination mismatch. Migrate storage before activating.');
-        if (env.IMAGE_MARTIN_URL && !env.VIZZY_S3_ENDPOINT)
+        if (
+            (env.VIZZY_STORAGE_CONFIG === 'local' || env.IMAGE_MARTIN_URL) &&
+            !env.VIZZY_S3_ENDPOINT
+        )
             throw Error('Migrate local media before switching to shared storage');
         await verifyDestination(
             client.db(),

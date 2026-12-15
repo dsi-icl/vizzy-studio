@@ -207,17 +207,14 @@ for coverage, determinism rules, product-intent triage, and planned increments.
 
 Web accepts image uploads. A separate worker consumes image tile jobs from MongoDB.
 In [shared storage mode](./docs/SHARED_STORAGE.md) the worker publishes WebP tiles to a private S3 bucket
-and Vizzy serves them directly. The filesystem setup below uses Martin and MBTiles.
+and Vizzy serves them directly. In filesystem mode the gateway reads the worker’s MBTiles archives directly.
 Ordinary image/video jobs continue to run in Web.
 
 For manual filesystem development, configure `apps/web/.env` with
-`IMAGE_DEEP_ZOOM_UPLOADS_ENABLED=true`, a stable `IMAGE_DEEP_ZOOM_NODE_ID`, and
-`IMAGE_MARTIN_URL=http://127.0.0.1:3300`. Install Martin once with `bun run martin:install`,
-then use three terminals:
+`IMAGE_DEEP_ZOOM_UPLOADS_ENABLED=true` and a stable `IMAGE_DEEP_ZOOM_NODE_ID`. Start these in separate terminals:
 
 ```sh
 bun run dev:studio
-bun run martin:dev
 bun run image-worker:dev
 ```
 
@@ -226,8 +223,7 @@ worker code. It rebuilds the bundle before starting.
 
 The Dockerfile builds Web with target `production` and the worker with target `image-worker`.
 In filesystem mode Web and worker need
-the same database, data mount and stable `IMAGE_DEEP_ZOOM_NODE_ID`. Set `IMAGE_MARTIN_URL`
-to the image Martin service. Martin reads `image-tiles/`; keep that directory, `previews/`
+the same database, data mount and stable `IMAGE_DEEP_ZOOM_NODE_ID`. Keep `image-tiles/`, `previews/`
 and `image-tile-work/` on one filesystem for hard-link publication.
 
 ### Container Source Maps (Debug Builds)

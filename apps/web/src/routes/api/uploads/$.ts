@@ -275,7 +275,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 const policy = readImageUploadPolicy(env);
                 const plan = await inspectNewImageUpload(tusFilePath, policy);
                 if (plan.kind === 'deep-zoom' && policy.enabled) {
-                    const settings = readImageTileUploadSettings(env, !!objectStore());
+                    const settings = readImageTileUploadSettings(env);
                     retainTusSource = true;
                     tiledAsset = await finalizeImageTileUpload({
                         uploadId: upload.id,

@@ -70,14 +70,11 @@ export const storageKeys = [
 ];
 export function checkStorage(env: Record<string, string>) {
     const shared = [...storageKeys, 'VIZZY_S3_REGION'].some((key) => env[key]);
-    if (shared) {
-        for (const key of storageKeys) if (!env[key]?.trim()) throw Error('Missing ' + key);
-        if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(env.VIZZY_S3_BUCKET))
-            throw Error('Invalid VIZZY_S3_BUCKET');
-    }
-    const key = shared ? 'VIZZY_S3_ENDPOINT' : 'IMAGE_MARTIN_URL';
-    if (!env[key])
-        throw Error('Configure shared S3 storage or provide IMAGE_MARTIN_URL for local tiles');
+    if (!shared) return;
+    for (const key of storageKeys) if (!env[key]?.trim()) throw Error('Missing ' + key);
+    if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(env.VIZZY_S3_BUCKET))
+        throw Error('Invalid VIZZY_S3_BUCKET');
+    const key = 'VIZZY_S3_ENDPOINT';
     let url: URL;
     try {
         url = new URL(env[key]);
@@ -86,7 +83,11 @@ export function checkStorage(env: Record<string, string>) {
     }
     if (
         !['http:', 'https:'].includes(url.protocol) ||
-        (shared && (url.pathname !== '/' || url.username || url.password || url.search || url.hash))
+        url.pathname !== '/' ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash
     )
         throw Error('Invalid ' + key);
 }
@@ -96,6 +97,7 @@ export function configure(dir: string, address: string, text: string) {
     const env = parse(text);
     for (const key of required) if (!env[key]?.trim()) throw Error('Missing ' + key);
     checkStorage(env);
+    if (!env.VIZZY_S3_ENDPOINT) env.VIZZY_STORAGE_CONFIG = 'local';
     Object.assign(env, {
         VIZZY_CLUSTER_HOST: address,
         VIZZY_CLUSTER_PORT: '43100',

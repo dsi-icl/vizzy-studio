@@ -33,7 +33,7 @@ New image uploads are scanned in the background. **Search everything** and **Ima
 
 To cover earlier uploads or retry missed scans, choose **Image text (OCR) → Scan existing images → Start scan**. A manual selection limits scanning to those projects. Without a selection, the scan respects project filters and ignores the search phrase and scope so you can discover new matches. **Select all matching** uses the complete filtered search. Keep the dialog open while scanning. Stop after a batch and run again to resume.
 
-All project editors use the same upload endpoint. When Deep Zoom is enabled, the site's image policy routes large images and TIFFs to the tile worker. OCR never reads tiled assets, their previews or Martin tiles. The OCR limits below apply even when Deep Zoom is disabled. They do not change upload eligibility or wall rendering.
+All project editors use the same upload endpoint. When Deep Zoom is enabled, the site's image policy routes large images and TIFFs to the tile worker. OCR never reads tiled assets, their previews or derived tiles. The OCR limits below apply even when Deep Zoom is disabled. They do not change upload eligibility or wall rendering.
 
 - The scanner accepts single-frame local PNG, JPEG, WebP, AVIF and TIFF originals up to 10 MiB, 12 million pixels and 5,120 pixels on either edge. It checks the file size and image header before decoding.
 - English Tesseract runs locally in a WebAssembly worker. Input is scaled to fit within 2,000 × 2,000 pixels. Words below 60% confidence are discarded. A result needs at least two letters or digits in total. Up to 16,000 characters are retained.

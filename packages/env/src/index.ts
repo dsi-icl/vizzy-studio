@@ -14,8 +14,12 @@ const RawEnvSchema = z.object({
     SERVER_DATABASE_URL: z.string().min(1).optional(),
     SERVER_AUTH_SECRET: z.string().min(1).optional(),
     SERVER_CONFIG_ENCRYPTION_KEY: z.string().min(1).optional(),
+    // Preserve existing vector map settings during upgrades.
     MARTIN_BASE_URL: z.string().optional(),
     MARTIN_TILE_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
+    MAP_TILE_ARCHIVE: z.string().optional(),
+    MAP_TILE_BASE_URL: z.string().optional(),
+    MAP_TILE_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
 
     ALLOWED_HOSTS: z.string().optional(),
     TRUSTED_ORIGINS: z.string().optional(),
@@ -36,7 +40,6 @@ const RawEnvSchema = z.object({
     IMAGE_DEEP_ZOOM_TIMEOUT_MS: z.string().optional(),
     IMAGE_TILE_WORKER_NODE: z.string().optional(),
     IMAGE_TILE_WORKER_PATH: z.string().optional(),
-    IMAGE_MARTIN_URL: z.string().optional(),
 
     PLAYWRIGHT_BROWSERS_PATH: z.string().optional(),
     FFMPEG_PATH: z.string().optional(),
@@ -84,8 +87,9 @@ export const env = {
     SERVER_DATABASE_URL: raw.SERVER_DATABASE_URL ?? '',
     SERVER_AUTH_SECRET: raw.SERVER_AUTH_SECRET ?? '',
     SERVER_CONFIG_ENCRYPTION_KEY: raw.SERVER_CONFIG_ENCRYPTION_KEY ?? '',
-    MARTIN_BASE_URL: raw.MARTIN_BASE_URL ?? '',
-    MARTIN_TILE_TIMEOUT_MS: raw.MARTIN_TILE_TIMEOUT_MS ?? 8000,
+    MAP_TILE_ARCHIVE: raw.MAP_TILE_ARCHIVE ?? '',
+    MAP_TILE_BASE_URL: raw.MAP_TILE_BASE_URL ?? raw.MARTIN_BASE_URL ?? '',
+    MAP_TILE_TIMEOUT_MS: raw.MAP_TILE_TIMEOUT_MS ?? raw.MARTIN_TILE_TIMEOUT_MS ?? 8000,
 
     ALLOWED_HOSTS: raw.ALLOWED_HOSTS ?? raw.VITE_BASE_URL ?? 'http://localhost:3000',
     TRUSTED_ORIGINS: raw.TRUSTED_ORIGINS ?? raw.VITE_BASE_URL ?? 'http://localhost:3000',
@@ -107,7 +111,6 @@ export const env = {
     IMAGE_DEEP_ZOOM_TIMEOUT_MS: raw.IMAGE_DEEP_ZOOM_TIMEOUT_MS ?? '3600000',
     IMAGE_TILE_WORKER_NODE: raw.IMAGE_TILE_WORKER_NODE ?? '',
     IMAGE_TILE_WORKER_PATH: raw.IMAGE_TILE_WORKER_PATH ?? '',
-    IMAGE_MARTIN_URL: raw.IMAGE_MARTIN_URL ?? '',
 
     PLAYWRIGHT_BROWSERS_PATH: raw.PLAYWRIGHT_BROWSERS_PATH ?? '',
     FFMPEG_PATH: raw.FFMPEG_PATH ?? '',

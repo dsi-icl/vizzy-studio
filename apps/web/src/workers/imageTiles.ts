@@ -15,8 +15,8 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { pipeline } from 'node:stream/promises';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -30,7 +30,6 @@ import { verifyDestination } from '../../../../packages/db/src/storageDestinatio
 import { objectStore, publishAsset, assetKey, tileKey } from '../lib/assetStorage';
 import {
     type ImageTileSettings,
-    type ImageTileManifest,
     runImageTileWorker,
     createConcurrentJobDrain,
     cleanImageTileScratch,
@@ -88,16 +87,13 @@ if (process.argv.includes('--healthcheck')) {
     async function start() {
         await clearHealth();
         if (!env.SERVER_DATABASE_URL) throw new Error('SERVER_DATABASE_URL is required.');
-        const settings = readImageTileSettings(
-            {
-                ...env,
-                IMAGE_TILE_WORKER_NODE: env.IMAGE_TILE_WORKER_NODE || process.execPath,
-                IMAGE_TILE_WORKER_PATH:
-                    env.IMAGE_TILE_WORKER_PATH ||
-                    fileURLToPath(new URL('./worker.mjs', import.meta.url))
-            },
-            !!objectStore()
-        );
+        const settings = readImageTileSettings({
+            ...env,
+            IMAGE_TILE_WORKER_NODE: env.IMAGE_TILE_WORKER_NODE || process.execPath,
+            IMAGE_TILE_WORKER_PATH:
+                env.IMAGE_TILE_WORKER_PATH ||
+                fileURLToPath(new URL('./worker.mjs', import.meta.url))
+        });
         const { stdout } = await promisify(execFile)(settings.node, ['--version']);
         if (!/^v(\d+)/.test(stdout) || Number(stdout.match(/^v(\d+)/)?.[1]) < 26)
             throw new Error('The image worker requires Node.js 26 or newer.');
@@ -131,26 +127,7 @@ if (process.argv.includes('--healthcheck')) {
                 rm(previewTarget, { force: true })
             ]);
         }
-        const deadline = Date.now() + 30_000;
-        let martinReady = !settings.martinUrl;
-        while (!martinReady && !stopping && Date.now() < deadline) {
-            try {
-                const response = await fetch(`${settings.martinUrl}/health`, {
-                    signal: AbortSignal.timeout(2000),
-                    redirect: 'error'
-                });
-                await response.body?.cancel();
-                if (response.ok) {
-                    martinReady = true;
-                    break;
-                }
-            } catch {
-                /* Allow local development services to start together. */
-            }
-            await sleep(250);
-        }
         if (stopping) return;
-        if (!martinReady) throw new Error('Image Martin did not become healthy within 30 seconds.');
         const queue = await startImageTileQueue(settings, writeHealth, clearHealth);
         console.log(
             `[ImageTiles] Worker started: node=${settings.nodeId}, concurrency=${settings.workers}, data=${APP_DATA_DIR}`
@@ -312,32 +289,6 @@ async function publishPreview(source: string, filename: string) {
     }
 }
 
-async function waitForImageTile(
-    manifest: ImageTileManifest,
-    settings: ImageTileSettings,
-    signal: AbortSignal
-) {
-    const deadline = Date.now() + settings.readinessTimeoutMs;
-    while (Date.now() < deadline) {
-        signal.throwIfAborted();
-        try {
-            const response = await fetch(`${settings.martinUrl}/${manifest.sourceId}/0/0/0`, {
-                signal: AbortSignal.any([signal, AbortSignal.timeout(2000)])
-            });
-            if (response.ok && response.headers.get('content-type')?.startsWith('image/webp')) {
-                const { info } = await sharp(Buffer.from(await response.arrayBuffer()))
-                    .raw()
-                    .toBuffer({ resolveWithObject: true });
-                if (info.width === manifest.tileSize && info.height === manifest.tileSize) return;
-            } else await response.body?.cancel();
-        } catch {
-            signal.throwIfAborted();
-        }
-        await sleep(250, undefined, { signal });
-    }
-    throw new Error('Published image tiles are not yet available from Martin.');
-}
-
 async function processImageTileJob(
     job: JobDocument,
     owner: string,
@@ -427,7 +378,26 @@ async function processImageTileJob(
                 meta.format !== 'webp'
             )
                 throw Error('Invalid published root tile');
-        } else await waitForImageTile(manifest, settings, signal);
+        } else {
+            const archive = new DatabaseSync(manifest.output, { readOnly: true });
+            try {
+                const row = archive
+                    .prepare(
+                        'SELECT tile_data FROM tiles WHERE zoom_level=0 AND tile_column=0 AND tile_row=0 AND length(tile_data) BETWEEN 12 AND 2097152'
+                    )
+                    .get();
+                if (!(row?.tile_data instanceof Uint8Array))
+                    throw Error('Missing archive root tile');
+                const image = sharp(row.tile_data, { limitInputPixels: manifest.tileSize ** 2 });
+                if ((await image.metadata()).format !== 'webp')
+                    throw Error('Invalid root tile format');
+                const { info } = await image.raw().toBuffer({ resolveWithObject: true });
+                if (info.width !== manifest.tileSize || info.height !== manifest.tileSize)
+                    throw Error('Invalid archive root tile');
+            } finally {
+                archive.close();
+            }
+        }
         signal.throwIfAborted();
         const ready = ImageDeepZoomAsset.parse({
             ...dimensions,

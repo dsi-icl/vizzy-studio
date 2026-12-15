@@ -27,8 +27,9 @@ test('activation restores the previous pair, supports legacy releases and keeps 
         configure(
             dir,
             '192.0.2.5',
-            'SERVER_DATABASE_URL=test\nSERVER_AUTH_SECRET=auth\nSERVER_CONFIG_ENCRYPTION_KEY=config\nVIZZY_CLUSTER_SECRET=secret\nVITE_BASE_URL=https://example.org\nIMAGE_MARTIN_URL=http://martin:3000'
+            'SERVER_DATABASE_URL=test\nSERVER_AUTH_SECRET=auth\nSERVER_CONFIG_ENCRYPTION_KEY=config\nVIZZY_CLUSTER_SECRET=secret\nVITE_BASE_URL=https://example.org'
         );
+        expect(read(dir + '/studio.env')).toContain('VIZZY_STORAGE_CONFIG=local');
         expect(read(dir + '/worker.env')).not.toContain('SECRET');
         expect(statSync(dir + '/studio.env').mode & 0o777).toBe(0o600);
         const unit = dir + '/.config/containers/systemd/vizzy-studio.container';
@@ -68,7 +69,6 @@ test('setup validates the tile backend before saving either environment', () => 
     const base =
         'SERVER_DATABASE_URL=test\nSERVER_AUTH_SECRET=auth\nSERVER_CONFIG_ENCRYPTION_KEY=config\nVIZZY_CLUSTER_SECRET=secret\nVITE_BASE_URL=https://example.org\n';
     try {
-        expect(() => configure(dir, '192.0.2.1', base)).toThrow('IMAGE_MARTIN_URL');
         expect(() =>
             configure(dir, '192.0.2.1', base + 'VIZZY_S3_ENDPOINT=http://weed:8333')
         ).toThrow('VIZZY_S3_BUCKET');

@@ -96,7 +96,7 @@ Use the [staging wall load harness](./WALL_LOAD.md) to compare per-screen HTTP c
 
 ## Shared storage
 
-See [Shared media and SeaweedFS](./SHARED_STORAGE.md) for production placement, local testing, migration, and the 64-screen burst test. S3 mode removes the shared filesystem and image Martin requirement for deep zoom. Shared storage also enables a Tus transfer to continue on another gateway before finalisation. File-only installations still require gateway affinity.
+See [Shared media and SeaweedFS](./SHARED_STORAGE.md) for production placement, local testing, migration, and the 64-screen burst test. S3 mode removes the shared filesystem requirement for deep zoom. Shared storage also enables a Tus transfer to continue on another gateway before finalisation. File-only installations still require gateway affinity.
 
 ## Playback and recovery checks
 

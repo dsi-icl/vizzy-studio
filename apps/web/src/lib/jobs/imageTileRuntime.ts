@@ -6,26 +6,12 @@ import { z } from '../zod';
 import type { ProcessImageTilesPayload } from './types';
 
 const UploadSettings = z.object({
-    IMAGE_DEEP_ZOOM_NODE_ID: z.string().trim().min(1).max(120),
-    IMAGE_MARTIN_URL: z
-        .url()
-        .refine((value) => ['http:', 'https:'].includes(new URL(value).protocol))
+    IMAGE_DEEP_ZOOM_NODE_ID: z.string().trim().min(1).max(120)
 });
 
 /** The web process only needs the destination, not the worker's executable paths. */
-export function readImageTileUploadSettings(settings: Record<string, unknown>, shared = false) {
-    if (shared)
-        return {
-            nodeId: UploadSettings.shape.IMAGE_DEEP_ZOOM_NODE_ID.parse(
-                settings.IMAGE_DEEP_ZOOM_NODE_ID
-            ),
-            martinUrl: ''
-        };
-    const parsed = UploadSettings.parse(settings);
-    return {
-        nodeId: parsed.IMAGE_DEEP_ZOOM_NODE_ID,
-        martinUrl: parsed.IMAGE_MARTIN_URL.replace(/\/$/, '')
-    };
+export function readImageTileUploadSettings(settings: Record<string, unknown>) {
+    return { nodeId: UploadSettings.parse(settings).IMAGE_DEEP_ZOOM_NODE_ID };
 }
 
 export type ImageTileUploadSettings = ReturnType<typeof readImageTileUploadSettings>;
@@ -38,22 +24,15 @@ const Settings = UploadSettings.extend({
     IMAGE_TILE_WORKER_PATH: z.string().refine(isAbsolute, 'Use an absolute worker entry path.')
 });
 
-export function readImageTileSettings(settings: Record<string, unknown>, shared = false) {
-    const parsed = shared
-        ? Settings.extend({ IMAGE_MARTIN_URL: z.literal('') }).parse({
-              ...settings,
-              IMAGE_MARTIN_URL: ''
-          })
-        : Settings.parse(settings);
+export function readImageTileSettings(settings: Record<string, unknown>) {
+    const parsed = Settings.parse(settings);
     return {
         nodeId: parsed.IMAGE_DEEP_ZOOM_NODE_ID,
         workers: parsed.IMAGE_DEEP_ZOOM_WORKERS,
         threads: parsed.IMAGE_DEEP_ZOOM_THREADS,
         timeoutMs: parsed.IMAGE_DEEP_ZOOM_TIMEOUT_MS,
         node: parsed.IMAGE_TILE_WORKER_NODE,
-        workerPath: parsed.IMAGE_TILE_WORKER_PATH,
-        martinUrl: parsed.IMAGE_MARTIN_URL.replace(/\/$/, ''),
-        readinessTimeoutMs: 30_000
+        workerPath: parsed.IMAGE_TILE_WORKER_PATH
     };
 }
 

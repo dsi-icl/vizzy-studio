@@ -47,7 +47,7 @@ Paths starting at `src/` are under `apps/web`. The table covers shared paths, in
 | `src/lib/jobs/repo.ts`        | Prefer the cluster's MongoDB `$$NOW` lease predicates for claims, renewal, recovery and completion. Retain fresh claim IDs, type and pool filters, `sourceVersion`, indexes, tile transactions and guarded completion results.                                         |
 | `src/lib/jobs/mediaWorker.ts` | Preserve staged writes and the cluster's publication calls. Publish complete variants before acknowledging the job. Check lease ownership and unlink video inputs only after accepted completion. Keep OCR draining, presence, reconciliation and elected maintenance. |
 | `src/lib/serverAssetUtils.ts` | Keep the tile response reader and the optional staging directory for `generateVariants`. Propagate failed staged writes.                                                                                                                                               |
-| `src/workers/imageTiles.ts`   | Keep object downloads, tile publication and root verification, fresh claim ownership, heartbeats and worker presence. Preserve Martin's tile contract. Never run OCR on tile sources or their derivatives.                                                             |
+| `src/workers/imageTiles.ts`   | Keep object downloads, tile publication and root verification, fresh claim ownership, heartbeats and worker presence. Preserve XYZ tile routing. Never run OCR on tile sources or their derivatives.                                                                   |
 
 ## UI and access contract
 
@@ -125,7 +125,7 @@ bunx playwright test --config apps/web/tests/playwright.config.ts --project chro
 
 - [ ] Back up MongoDB, originals, pending video inputs, tile data and the pool marker. Record active transfers and job counts by type and state. Drain incompatible legacy workers before switching queue semantics.
 - [ ] Verify the same original is readable from two gateways. Check object-store outage, recovery, permanent absence and repeated reads without a local copy. Confirm an outage does not generate false missing-file reports.
-- [ ] Upload from A. Stop A after queueing and again during processing on a separate run. Confirm B takes over, publishes complete variants once and repairs metadata. Repeat for video, optional OCR and the separate tile worker. Confirm Martin serves the new tiles.
+- [ ] Upload from A. Stop A after queueing and again during processing on a separate run. Confirm B takes over, publishes complete variants once and repairs metadata. Repeat for video, optional OCR and the separate tile worker. Confirm Vizzy serves new tiles from MBTiles and S3.
 - [ ] Exercise a blank raster, an oversized original and a tiled image. Confirm OCR never blocks publication. Check search after a head change, archive, restored access and revoked membership.
 - [ ] Check all four roles against the integrated server, including direct navigation, server permissions, shared smart collections and private notes. Verify bulk edits propagate to another gateway and Quarry stays unchanged.
 - [ ] Compare both themes against the catalogue. Confirm cluster member metrics, worker status, per-job links, audit feedback, expired lease recovery and manual retry. Monitor queue age, DB load, inspection duration and storage reads during a staff-only canary.

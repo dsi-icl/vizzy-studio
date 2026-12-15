@@ -364,7 +364,6 @@ fixture: try {
                         ASSET_DIR: '',
                         UPLOAD_DIR: '',
                         TMP_DIR: '',
-                        IMAGE_MARTIN_URL: '',
                         HOST: '127.0.0.1',
                         PORT: String(port),
                         SERVER_AUTH_SECRET: auth,
@@ -418,7 +417,6 @@ fixture: try {
                         IMAGE_DEEP_ZOOM_NODE_ID: 'shared',
                         IMAGE_TILE_WORKER_NODE: '',
                         IMAGE_TILE_WORKER_PATH: '',
-                        IMAGE_MARTIN_URL: '',
                         SERVER_DATABASE_URL: uri.href
                     }
                 }
@@ -507,7 +505,7 @@ fixture: try {
                     512
                 );
                 console.log(
-                    'Separate Node worker fetched an original, generated the pyramid and served its root through Vizzy without Martin'
+                    'Separate Node worker fetched an original, generated the pyramid and served its root through Vizzy'
                 );
             } finally {
                 await stop(queue);

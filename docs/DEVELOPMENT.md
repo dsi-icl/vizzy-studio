@@ -40,7 +40,7 @@ On a new Compose installation, `dev:local` configures local mail, creates the fi
 
 Choose **Launch wall** on Dual display. Open **Wall gallery**, wait for the 2 × 1 layout, choose **Dual panorama**, then **Load project**. The two independent screens and the controller share the same wall. Laboratory has four screens. Data Observatory launches eight screens at a time, with column selection. Each screen uses a browser-generated identity. The development middleware registers the public key against the selected example wall on first launch. Keep this trusted, loopback-only setup separate from production. Clearing browser storage creates new identities. The dashboard is a Vite serve plugin, excluded from production builds.
 
-Seven published examples have separate editable drafts. They include a media folder with an image and video, a two-location atlas and layout-specific calibration stages. The atlas needs Martin. Empty Project, Programmable Dashboard and Background Tasks start as drafts. The latter two have Git-backed source in Code. Review and publish them with a Linux execution runner. Schedule Summary in Studio to exercise the task. The local SDK can simulate these without the production runner.
+Seven published examples have separate editable drafts. They include a media folder with an image and video, a two-location atlas and layout-specific calibration stages. The atlas needs a vector basemap. Empty Project, Programmable Dashboard and Background Tasks start as drafts. The latter two have Git-backed source in Code. Review and publish them with a Linux execution runner. Schedule Summary in Studio to exercise the task. The local SDK can simulate these without the production runner.
 
 | Command                         | Behaviour                                                                                                                             |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -69,7 +69,7 @@ For manual onboarding use `bun run dev:clean`. If setup was interrupted, use `bu
 
 Stop the terminal processes with Ctrl+C. Run `bun run dev:stop` to stop the containers while preserving volumes. Run `bun run dev:local` to resume. Avoid deleting volumes or regenerating keys independently.
 
-For separate logs run `bun run dev:setup` once, then run `bun run dev:studio` and `bun run image-worker:dev` in separate terminals. Restart the worker after changing worker code or settings. The shared bucket serves deep-zoom images directly through Vizzy. Geographic maps still need a configured Martin endpoint.
+For separate logs run `bun run dev:setup` once, then run `bun run dev:studio` and `bun run image-worker:dev` in separate terminals. Restart the worker after changing worker code or settings. The shared bucket serves deep-zoom images directly through Vizzy. For geographic maps set MAP_TILE_ARCHIVE to the absolute path of a trusted MVT MBTiles archive on each gateway. Plain and gzip-compressed tiles are supported. Alternatively set MAP_TILE_BASE_URL to an XYZ service serving /protomaps/{z}/{x}/{y}. The archive takes precedence.
 
 ### Troubleshooting
 
@@ -108,7 +108,7 @@ HOST=127.0.0.1 PORT=3670 bun --env-file=.env .output/server/index.mjs
 
 ## Manual setup
 
-Copy [the sample](../apps/web/.env.sample) to `apps/web/.env` only in an unconfigured checkout. Supply your own replica-set URL, independent random auth and configuration secrets, origin and local data directory. Without shared storage use local files and keep deep zoom disabled until you have configured the [image worker and Martin](../README.md#image-deep-zoom-worker). For shared installations follow [shared storage](SHARED_STORAGE.md). Start with `bun run dev:studio`.
+Copy [the sample](../apps/web/.env.sample) to `apps/web/.env` only in an unconfigured checkout. Supply your own replica-set URL, independent random auth and configuration secrets, origin and local data directory. Without shared storage use local files and keep deep zoom disabled until you have configured the [image worker](../README.md#image-deep-zoom-worker). For shared installations follow [shared storage](SHARED_STORAGE.md). Start with `bun run dev:studio`.
 
 ## Validation
 
