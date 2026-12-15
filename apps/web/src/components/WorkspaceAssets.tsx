@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { librarySuggestions } from '~/lib/librarySuggestions';
+import { isAssetProcessing } from '~/lib/mediaUtils';
 import type { Settings } from '~/lib/workspace';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 import { projectAssetsQueryOptions } from '~/server/projects.queries';
@@ -178,6 +180,9 @@ export function WorkspaceAssets({
             .catch((e) => setError(e.message));
     }, [id]);
     const library = config?.value.library ?? {};
+    const suggestions = librarySuggestions(options, library).filter(([, id]) =>
+        options.some((a) => a.id === id && !isAssetProcessing(a) && !a.mediaFailed)
+    );
     const files = tree.files.filter((f) => f.path.startsWith('assets/'));
     async function save(next: Record<string, string>) {
         if (!config) return;
@@ -209,6 +214,31 @@ export function WorkspaceAssets({
                     read linked files. Click a path to copy its SDK reference.
                 </p>
                 {(error || uploads.error) && <p role="alert">{error || uploads.error?.message}</p>}
+                {config && suggestions.length > 0 && (
+                    <details>
+                        <summary>Review {suggestions.length} suggested links</summary>
+                        <p>
+                            Double underscores in upload names separate path segments. Duplicate
+                            names and existing links are skipped.
+                        </p>
+                        {suggestions.map(([path, id]) => (
+                            <div key={path}>
+                                {options.find((a) => a.id === id)?.name} → <code>{path}</code>
+                            </div>
+                        ))}
+                        <Button
+                            type="button"
+                            disabled={
+                                busy || Object.keys(library).length + suggestions.length > 100
+                            }
+                            onClick={() =>
+                                void save({ ...library, ...Object.fromEntries(suggestions) })
+                            }
+                        >
+                            Link listed uploads
+                        </Button>
+                    </details>
+                )}
                 {Object.entries(library).map(([key, value]) => (
                     <div key={key} className="flex flex-wrap items-center gap-3">
                         <CopyPath path={key} />

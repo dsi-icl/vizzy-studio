@@ -40,3 +40,13 @@ Set `rounds` to 20 and `pauseMs` to 1000. After several successful rounds record
 ## Local checks
 
 Run `bun test apps/web/tests/unit/wallLoad.test.ts` for layout, recovery and accounting checks. The [SeaweedFS fixture](SHARED_STORAGE.md#repeatable-test) with a disposable MongoDB replica set also exercises two built gateways and checks cache, peer and origin totals against the client request count.
+
+## Physical wall acceptance
+
+Keep any diagnostics off the audience output. Use a maintenance session with an administrator and record the release, gateway versions, GPU and driver, panel refresh rates, geometry, eye position and capture frame rate. Agree acceptable skew and recovery time with the site before the run.
+
+1. Verify that each of the 64 devices reports a unique 16 × 4 coordinate. Check gateway distribution. Capture cold launch and warm relaunch separately, including the slowest ready screen and any GPU errors. Save the storage report alongside these measurements.
+2. From the reference eye, photograph a static grid crossing all horizontal and vertical joins. Repeat with a measured lateral shift and changed eye height. Check for doubled or missing geometry outside the expected bezel masks. Compare against the same pose in the sequential rehearsal.
+3. Record adjacent panels with one high-frame-rate camera during a time-coded video, procedural motion and an interrupted camera transition. Include seams across gateway assignments. Count the largest frame offset and divide by the capture rate for a time bound. Repeat after ten minutes. Browser timestamps alone cannot measure panel scanout.
+4. With site approval on staging, remove one gateway during motion. Check that controller actions apply once, the surviving owner continues the timeline and returning screens catch up. Record the recovery interval, missing frames and any repeated events. Restore the gateway before the next trial.
+5. Keep unresolved timing or geometry defects open until the same physical test passes. Repeat at the three-wall load once available. A successful single-machine HTTP rehearsal only establishes request handling.

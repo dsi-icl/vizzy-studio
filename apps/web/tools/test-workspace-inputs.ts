@@ -4,9 +4,25 @@ import { randomUUID } from 'node:crypto';
 
 import { MongoClient } from 'mongodb';
 
+import { librarySuggestions } from '../src/lib/librarySuggestions';
 import { feedBroker } from '../src/server/workspace/feed';
 import { type Run } from '../src/server/workspace/runs';
 
+assert.deepEqual(
+    librarySuggestions(
+        [
+            'scene__meta.bin',
+            'scene__geometry.bin',
+            'scene__geometry.png',
+            'scene__existing.dat',
+            'unrelated.jpg',
+            '__bad.bin',
+            'foo____bar.bin'
+        ].map((name, i) => ({ name, id: String(i) })),
+        { 'library/scene/existing': '123' }
+    ),
+    [['library/scene/meta', '0']]
+);
 const uri = process.env.VIZZY_TEST_MONGO;
 if (!uri) throw Error('Set VIZZY_TEST_MONGO to a disposable replica set');
 const client = await MongoClient.connect(uri);
