@@ -36,32 +36,34 @@ export async function debugInvocation(repo: Repository, request: unknown) {
     const { artifact, path, sample } = schema.parse(request);
     const bundle = await readBundle(repo, artifact);
     const entry = bundle.programs?.find(
-        (p) => p.path === path && ['backend', 'task', 'function'].includes(p.kind)
+        (p) => p.path === path && ['backend', 'service', 'task', 'function'].includes(p.kind)
     );
     if (!entry) throw new WorkspaceError('Build the selected server entry first', 404);
     const event = sample.input && typeof sample.input === 'object' ? sample.input : {};
     const args =
-        entry.kind === 'backend'
-            ? [
-                  sample.state ?? {},
-                  {
-                      type: 'start',
-                      wall: 'preview',
-                      commands: [],
-                      now: Date.now(),
-                      transitions: [],
-                      feeds: {},
-                      ...event
-                  },
-                  sample.records
-              ]
-            : entry.kind === 'task'
+        entry.kind === 'service'
+            ? [sample.state ?? {}, { type: 'start', now: Date.now(), feeds: {}, ...event }]
+            : entry.kind === 'backend'
               ? [
-                    { task: entry.name, run: 'preview', operation: 'preview', ...event },
-                    sample.state,
-                    sample.records.filter((r) => r.scope === 'project')
+                    sample.state ?? {},
+                    {
+                        type: 'start',
+                        wall: 'preview',
+                        commands: [],
+                        now: Date.now(),
+                        transitions: [],
+                        feeds: {},
+                        ...event
+                    },
+                    sample.records
                 ]
-              : [sample.input, sample.state, sample.tasks];
+              : entry.kind === 'task'
+                ? [
+                      { task: entry.name, run: 'preview', operation: 'preview', ...event },
+                      sample.state,
+                      sample.records.filter((r) => r.scope === 'project')
+                  ]
+                : [sample.input, sample.state, sample.tasks];
     let trace: Trace = { logs: [] };
     const start = performance.now();
     try {

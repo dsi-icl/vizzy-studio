@@ -26,6 +26,7 @@ function configCollection() {
 // own namespace. The key index makes competing first writes mutually exclusive.
 export type WorkspaceSettings = {
     sdk: 1;
+    services?: Record<string, { mode: 'always' | 'demand'; warm: boolean; version: number }>;
     boundTasks?: string[];
     library?: Record<string, string>;
     schedules: Record<string, number>;

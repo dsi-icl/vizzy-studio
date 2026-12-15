@@ -13,6 +13,9 @@ export async function diagnostics(
     const recent = await runs
         .aggregate<{
             id: string;
+            source?: string;
+            release?: string;
+            generation?: number;
             controlVersion?: string;
             status?: string;
             progress?: number;
@@ -38,6 +41,9 @@ export async function diagnostics(
                     $project: {
                         _id: 0,
                         id: '$_id',
+                        source: 1,
+                        release: 1,
+                        generation: 1,
                         status: 1,
                         progress: 1,
                         controlVersion: 1,

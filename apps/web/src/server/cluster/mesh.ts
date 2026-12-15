@@ -9,7 +9,9 @@ import type { Member } from './registry';
 import { createPeerTiles } from './tiles';
 
 const id = z.uuid();
+const runtimeFrame = z.object({ type: z.literal('workspace'), body: z.string().max(512000) });
 const frame = z.discriminatedUnion('type', [
+    runtimeFrame,
     z.object({
         type: z.literal('tiles'),
         ids: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(128)
@@ -19,6 +21,7 @@ const frame = z.discriminatedUnion('type', [
     z.object({ type: z.literal('proof'), mac: z.string().length(64) }),
     z.object({
         type: z.literal('ping'),
+        workspace: z.boolean().optional(),
         stamp: z.number(),
         editors: z.array(z.string()),
         galleries: z.array(z.string()),
@@ -30,6 +33,7 @@ const frame = z.discriminatedUnion('type', [
 
 type Socket = Pick<Peer, 'close' | 'send'> | WebSocket;
 type Link = {
+    workspace?: boolean;
     socket: Socket;
     nonce: string;
     boot?: string;
@@ -52,6 +56,7 @@ export async function openMesh(options: {
 }) {
     const { boot, secret, timeout } = options;
     const connections = new Map<Socket, Link>();
+    let receiver: ((body: string, remote: string) => void) | undefined;
     const peers = new Map<string, Link>();
     const dialing = new Map<string, WebSocket>();
     let members = new Set<string>();
@@ -160,6 +165,7 @@ export async function openMesh(options: {
         if (peers.get(remote) !== link) return drop(socket);
         link.lastSeen = performance.now();
         if (message.type === 'ping') {
+            link.workspace = message.workspace;
             const initial = !link.presence;
             link.walls = new Map(message.walls);
             link.presence = { editors: message.editors, galleries: message.galleries };
@@ -171,6 +177,7 @@ export async function openMesh(options: {
         } else if (message.type === 'pong') {
             link.rtt = Math.round(performance.now() - message.stamp);
         } else if (message.type === 'tiles') tiles?.learn(remote, message.ids);
+        else if (message.type === 'workspace') receiver?.(message.body, remote);
         else if (message.type === 'relay') options.bus?.receive(message.event, remote);
         else options.changed(message.projectId);
     }
@@ -242,7 +249,33 @@ export async function openMesh(options: {
             }
             const presence = options.bus?.presence() ?? { editors: [], galleries: [] };
             for (const link of peers.values())
-                send(link.socket, { type: 'ping', stamp: now, walls: [...walls], ...presence });
+                send(link.socket, {
+                    type: 'ping',
+                    workspace: true,
+                    stamp: now,
+                    walls: [...walls],
+                    ...presence
+                });
+        },
+        workspace: {
+            listen(fn?: typeof receiver) {
+                receiver = fn;
+            },
+            send(body: string, to?: string) {
+                if (body.length > 512000) return false;
+                let sent = false;
+                for (const [key, link] of peers) {
+                    if (!link.workspace || (to && key !== to)) continue;
+                    const socket =
+                        'bufferedAmount' in link.socket
+                            ? link.socket
+                            : (link.socket as Peer).websocket;
+                    if ((socket?.bufferedAmount ?? 0) > 1024 * 1024) continue;
+                    send(link.socket, { type: 'workspace', body });
+                    sent = true;
+                }
+                return sent;
+            }
         },
         relay(event: Relay, to?: string) {
             for (const [key, link] of peers) {

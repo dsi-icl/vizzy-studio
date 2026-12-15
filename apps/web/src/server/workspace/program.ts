@@ -10,6 +10,7 @@ import { limitedBody } from './git';
 import { invokeForProject } from './isolate';
 import { libraryCall } from './library';
 import { persistRelease } from './pin';
+import { routing } from './routing';
 import { publicSnapshot, readBundle, type Release } from './runs';
 import { settings } from './settings';
 import { editorLimit, digest, WorkspaceError, type Head, type Repository } from './store';
@@ -75,7 +76,8 @@ export async function pin(
         approvedBy: actor.email,
         created: new Date(),
         tasks: Object.keys(built.schedules),
-        boundTasks: config.value.boundTasks,
+        ...(config.value.services ? { services: config.value.services } : {}),
+        ...(config.value.boundTasks ? { boundTasks: config.value.boundTasks } : {}),
         backend: built.programs.some((p) => p.kind === 'backend')
     };
     return persistRelease(collections.workspace, dbCol.commits, release, record);
@@ -281,6 +283,7 @@ export async function program(
             if (receipt) return { result: { queued: true } };
         }
         if (!queued.matchedCount) throw new WorkspaceError('Backend busy or starting', 503);
+        routing.send({ type: 'wake', id: commit + ':backend:' + wall });
         return { result: { queued: true } };
     }
     const fn = bundle.programs.find((p) => p.kind === 'function' && p.name === name);
@@ -298,13 +301,23 @@ export async function program(
             }
     }
     return {
-        result: await invokeForProject(
-            repo.id,
-            fn.code,
-            observe(db.journal, repo.id, fn, hash, preview ? 'preview' : wall),
-            input,
-            JSON.parse(state?.state ?? 'null'),
-            tasks
+        result: await routing.route(
+            {
+                project: repo.id,
+                artifact: hash,
+                name,
+                wall: preview ? 'preview' : wall,
+                args: [input, JSON.parse(state?.state ?? 'null'), tasks]
+            },
+            () =>
+                invokeForProject(
+                    repo.id,
+                    fn.code,
+                    observe(db.journal, repo.id, fn, hash, preview ? 'preview' : wall),
+                    input,
+                    JSON.parse(state?.state ?? 'null'),
+                    tasks
+                )
         )
     };
 }

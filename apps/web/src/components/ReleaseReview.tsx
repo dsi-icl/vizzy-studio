@@ -33,6 +33,7 @@ type Plan = {
     };
     media?: { path: string; name: string; id: string; version: string }[];
     schedules: Record<string, number>;
+    services?: import('~/lib/workspace').Settings['services'];
     boundTasks?: string[];
 };
 function ComposedPreview({
@@ -540,6 +541,14 @@ export function ReleaseReview({
                                     </div>
                                 </details>
                             ))}
+                            {Object.entries(plan.services ?? {}).map(([name, s]) => (
+                                <p key={name}>
+                                    Service {name} ·{' '}
+                                    {s.mode === 'always' ? 'Always running' : 'On demand'} · v
+                                    {s.version}
+                                    {s.warm ? ' · Warm standby' : ''} · default stage only
+                                </p>
+                            ))}{' '}
                             {Object.keys(plan.schedules).length > 0 && (
                                 <p className="mt-2 font-medium">
                                     Publishing enables{' '}

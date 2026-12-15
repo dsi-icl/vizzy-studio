@@ -109,6 +109,10 @@ function command() {
 const pool = projectPool();
 let running = 0;
 let supervisor: { path: string; capacity: number } | undefined;
+export function runtimeSlots() {
+    const capacity = supervisor?.capacity ?? 16;
+    return { capacity, free: Math.max(0, capacity - running) };
+}
 export function hasRuntimeCapacity(project?: string, kind: 'backend' | 'request' = 'request') {
     if (project && !pool.available(project, kind)) return false;
     return (

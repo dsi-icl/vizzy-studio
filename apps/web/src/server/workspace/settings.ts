@@ -36,6 +36,13 @@ export async function updateSettings(
     email: string,
     session?: ClientSession
 ) {
+    const services = new Set(
+        discover(base.files.map((f) => f.path))
+            .filter((e) => e.kind === 'service')
+            .map((e) => e.name)
+    );
+    if (Object.keys(value.services ?? {}).some((n) => !services.has(n)))
+        throw new WorkspaceError('Select an existing service');
     const tasks = new Set(
         discover(base.files.map((f) => f.path))
             .filter((e) => e.kind === 'task')

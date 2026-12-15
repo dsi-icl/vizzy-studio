@@ -9,10 +9,12 @@ type Inputs = { admin: boolean; inputs: Array<{ name: string; enabled: boolean }
 type RecordVersion = { version: number; value: Settings };
 export function WorkspaceSchedules({
     project,
+    services,
     tasks,
     changed
 }: {
     project: string;
+    services: string[];
     tasks: string[];
     changed: () => void;
 }) {
@@ -49,6 +51,18 @@ export function WorkspaceSchedules({
                 version: data.version,
                 value: {
                     ...data.value,
+                    services: Object.fromEntries(
+                        services
+                            .filter((n) => values.get('mode:' + n))
+                            .map((n) => [
+                                n,
+                                {
+                                    mode: values.get('mode:' + n),
+                                    warm: values.has('warm:' + n),
+                                    version: Number(values.get('version:' + n))
+                                }
+                            ])
+                    ),
                     schedules,
                     boundTasks: Object.keys(schedules).filter((n) => values.has('bound:' + n))
                 }
@@ -110,6 +124,53 @@ export function WorkspaceSchedules({
                         void save(e.currentTarget);
                     }}
                 >
+                    {services.length > 0 && (
+                        <fieldset className="space-y-3">
+                            <legend>Persistent services</legend>
+                            <p>
+                                Only the published default stage supplies service code for all
+                                walls. Changing the contract version starts with empty state. Older
+                                walls only receive matching versions.
+                            </p>
+                            {services.map((n) => (
+                                <div key={n} className="flex flex-wrap gap-3">
+                                    <label>
+                                        {n}{' '}
+                                        <select
+                                            name={'mode:' + n}
+                                            defaultValue={data.value.services?.[n]?.mode ?? ''}
+                                        >
+                                            <option value="">Disabled</option>
+                                            <option value="demand">
+                                                While project is on a wall
+                                            </option>
+                                            <option value="always">Always running</option>
+                                        </select>
+                                    </label>
+                                    <label>
+                                        Contract version{' '}
+                                        <input
+                                            className="w-20"
+                                            type="number"
+                                            min={1}
+                                            max={65535}
+                                            required
+                                            name={'version:' + n}
+                                            defaultValue={data.value.services?.[n]?.version ?? 1}
+                                        />
+                                    </label>
+                                    <label>
+                                        <input
+                                            type="checkbox"
+                                            name={'warm:' + n}
+                                            defaultChecked={data.value.services?.[n]?.warm}
+                                        />{' '}
+                                        Warm standby
+                                    </label>
+                                </div>
+                            ))}
+                        </fieldset>
+                    )}
                     <p>
                         Enter an interval in seconds. Leave it blank to disable a task. Changes
                         apply when you build, pin and publish a new release. Keep shared jobs on the

@@ -10,6 +10,7 @@ import { openStorage, StoreConflict, type StorageDB } from './persistence';
 import type { Repository } from './store';
 import { observe, type Journal } from './trace';
 
+export const leaseMs = 2400;
 export type Release = {
     _id: string;
     project: string;
@@ -20,12 +21,17 @@ export type Release = {
     stage: string;
     approvedBy: string;
     created: Date;
+    services?: import('~/lib/workspace').Settings['services'];
     boundTasks?: string[];
     tasks: string[];
     backend: boolean;
 };
 export type Run = {
     _id: string;
+    generation?: number;
+    source?: string;
+    release?: string;
+    contract?: number;
     operation?: string;
     status?: 'running' | 'pending' | 'retry' | 'complete' | 'cancelled' | 'ready';
     progress?: number;
@@ -149,11 +155,19 @@ export async function claim(
                                         owner,
                                         workerNode: { $literal: process.env.VIZZY_NODE_ID || null },
                                         attempt,
-                                        until: { $add: ['$$NOW', 15000] },
+                                        generation: {
+                                            $add: [
+                                                { $ifNull: ['$generation', 0] },
+                                                { $cond: [continued, 0, 1] }
+                                            ]
+                                        },
+                                        until: { $add: ['$$NOW', leaseMs] },
                                         claimed: '$$NOW',
                                         continued,
                                         ...(project ? { project: { $literal: project } } : {}),
-                                        ...(id.includes(':backend:') || id.startsWith('input:')
+                                        ...(id.includes(':backend:') ||
+                                        id.includes(':service:') ||
+                                        id.startsWith('input:')
                                             ? {
                                                   recoveries: {
                                                       $add: [
@@ -295,32 +309,121 @@ export async function readBundle(repo: Repository, hash: string): Promise<Bundle
     pending.set(key, job);
     return job;
 }
+
+export function runKey(release: Release, kind: 'service' | 'backend' | 'task', key: string) {
+    return (kind === 'service' ? release.project : release._id) + ':' + kind + ':' + key;
+}
+export async function yieldLease(
+    runs: Collection<Run>,
+    id: string,
+    owner: string,
+    attempt: string
+) {
+    return runs.updateOne(
+        { _id: id, owner, attempt },
+        { $set: { until: new Date(0), attempt: randomUUID() } },
+        majority
+    );
+}
+export function renewLease(
+    runs: Collection<Run>,
+    run: Run,
+    valid: () => boolean,
+    onLost: () => void
+) {
+    let pending = false,
+        closed = false;
+    const timer = setInterval(async () => {
+        if (pending || closed) return;
+        pending = true;
+        try {
+            if (
+                !valid() ||
+                !(
+                    await runs.updateOne(
+                        {
+                            _id: run._id,
+                            owner: run.owner,
+                            attempt: run.attempt,
+                            $expr: { $gt: ['$until', '$$NOW'] }
+                        },
+                        [{ $set: { until: { $add: ['$$NOW', leaseMs] } } }],
+                        majority
+                    )
+                ).matchedCount
+            ) {
+                if (!closed) {
+                    clearInterval(timer);
+                    onLost();
+                }
+            }
+        } catch {
+            if (!closed) {
+                clearInterval(timer);
+                onLost();
+            }
+        } finally {
+            pending = false;
+        }
+    }, leaseMs / 4).unref();
+    return () => {
+        closed = true;
+        clearInterval(timer);
+    };
+}
 export function scheduler(
     runs: Collection<Run>,
     owner: string,
     storage?: StorageDB,
     journal?: Collection<Journal>,
-    eligible?: (release: Release, task: string, session?: ClientSession) => Promise<boolean>
+    eligible?: (release: Release, task: string, session?: ClientSession) => Promise<boolean>,
+    options: {
+        resume?: (run: Run) => unknown;
+        yielded?: (id: string) => void;
+        valid?: () => boolean;
+        published?: (r: Release, session?: ClientSession) => Promise<boolean>;
+        broadcast?: (run: Run, release: Release) => void;
+    } = {}
 ) {
-    const live = new Map<string, { vm: Awaited<ReturnType<typeof isolate>>; attempt: string }>();
-    function stop(id: string) {
-        live.get(id)?.vm.close();
+    const live = new Map<
+        string,
+        { vm: Awaited<ReturnType<typeof isolate>>; attempt: string; artifact: string }
+    >();
+    const busy = new Set<string>();
+    const cancelled = new Set<string>();
+    function stop(id: string, release = true) {
+        const old = live.get(id);
+        old?.vm.close();
+        if (old && release)
+            void yieldLease(runs, id, owner, old.attempt)
+                .then(({ matchedCount }) => {
+                    if (matchedCount) options.yielded?.(id);
+                })
+                .catch(() => {});
         live.delete(id);
     }
-    async function step(
+    async function executeStep(
         repo: Repository,
         release: Release,
-        kind: 'task' | 'backend',
+        kind: 'task' | 'backend' | 'service',
         key: string,
         slide?: string,
         samples?: FeedSamples,
-        navigation: import('~/lib/slideNavigation').SlideEvent[] = []
+        navigation: import('~/lib/slideNavigation').SlideEvent[] = [],
+        services: Record<string, unknown> = {}
     ) {
-        const id = release._id + ':' + kind + ':' + key;
+        const id = runKey(release, kind, key);
+        const valid = () => !cancelled.has(id) && (options.valid?.() ?? true);
+        const service = kind === 'service';
+        const contract = service ? release.services?.[key]?.version : undefined;
         if (
-            !live.has(id) &&
-            !hasRuntimeCapacity(repo.id, kind === 'backend' ? 'backend' : 'request')
+            service &&
+            (!contract || !storage || !options.published || !(await options.published(release)))
         )
+            return;
+        if (live.has(id) && live.get(id)?.artifact !== release.artifact) stop(id);
+        if (!valid()) return;
+        if (!live.has(id) && !hasRuntimeCapacity(repo.id, kind !== 'task' ? 'backend' : 'request'))
             return;
         const run = await claim(runs, id, owner, live.get(id)?.attempt, repo.id);
         if (!run) {
@@ -328,9 +431,18 @@ export function scheduler(
             return;
         }
         if (!run.continued) stop(id);
-        const state = run.state ? JSON.parse(run.state) : undefined;
+        let lost = false;
+        const end = renewLease(runs, run, valid, () => {
+            lost = true;
+            stop(id);
+        });
+        const state =
+            run.state && (!service || contract === run.contract)
+                ? ((service ? options.resume?.(run) : undefined) ?? JSON.parse(run.state))
+                : undefined;
         try {
             const bundle = await readBundle(repo, release.artifact);
+            if (!valid() || lost) return;
             const program = bundle.programs.find(
                 (p) => p.kind === kind && (kind === 'backend' || p.name === key)
             );
@@ -367,6 +479,7 @@ export function scheduler(
                     )
                         throw Error('Expected progress from 0 to 100');
                     const commitStep = async (session?: ClientSession) => {
+                        if (!valid() || lost) return false;
                         if (eligible && !(await eligible(release, key, session))) return false;
                         return checkpoint(
                             runs,
@@ -397,9 +510,17 @@ export function scheduler(
                     if (live.size >= 12) throw Error('Local runtime capacity reached');
                     session = {
                         vm: await isolate(program.code, repo.id, 'backend', listener),
-                        attempt: run.attempt
+                        attempt: run.attempt,
+                        artifact: release.artifact
                     };
                     live.set(id, session);
+                }
+                const starting = session.attempt === run.attempt;
+                session.attempt = run.attempt;
+                if (lost || !valid()) return;
+                if (service && !(await options.published!(release))) {
+                    stop(id);
+                    return;
                 }
                 const commands = run.commands ?? [];
                 const transitions = navigation.filter(
@@ -414,15 +535,20 @@ export function scheduler(
                 const { result: next, save } = await execute(session.vm, state ?? {}, {
                     transitions,
                     now: Date.now(),
-                    type: session.attempt === run.attempt ? 'start' : 'tick',
+                    type: starting ? 'start' : 'tick',
+                    services,
+                    generation: run.generation,
+                    source: release.source,
                     commands: commands.map((value) => JSON.parse(value)),
                     wall: key,
                     feeds: samples ?? {},
                     slide
                 });
                 // Retain ownership across ticks. Other gateways can take over after expiry.
-                const saved = await save(
-                    async (tx) =>
+                const commit = async (tx?: ClientSession) => {
+                    if (lost || !valid() || (service && !(await options.published!(release, tx))))
+                        return false;
+                    return (
                         (
                             await runs.updateOne(
                                 {
@@ -436,6 +562,13 @@ export function scheduler(
                                         $set: {
                                             sequence: { $add: [{ $ifNull: ['$sequence', 0] }, 1] },
                                             state: { $literal: JSON.stringify(next ?? null) },
+                                            ...(service
+                                                ? {
+                                                      source: release.source,
+                                                      release: release._id,
+                                                      contract
+                                                  }
+                                                : {}),
                                             navigationSequence:
                                                 transitions.at(-1)?.sequence ??
                                                 run.navigationSequence ??
@@ -451,7 +584,7 @@ export function scheduler(
                                             error: false,
                                             durationMs: { $subtract: ['$$NOW', '$claimed'] },
                                             updated: '$$NOW',
-                                            until: { $add: ['$$NOW', 10000] },
+                                            until: { $add: ['$$NOW', leaseMs] },
                                             due: '$$NOW'
                                         }
                                     }
@@ -459,12 +592,31 @@ export function scheduler(
                                 tx ? { session: tx } : majority
                             )
                         ).matchedCount === 1
+                    );
+                };
+                const saved = await save((tx) =>
+                    service && !tx
+                        ? storage!.client.withSession((s) =>
+                              s.withTransaction(() => commit(s), majority)
+                          )
+                        : commit(tx)
                 );
                 if (!saved) stop(id);
-                else session.attempt = run.attempt;
+                else
+                    options.broadcast?.(
+                        {
+                            ...run,
+                            state: JSON.stringify(next ?? null),
+                            sequence: (run.sequence ?? 0) + 1,
+                            updated: new Date(),
+                            contract
+                        },
+                        release
+                    );
             }
         } catch (error) {
-            stop(id);
+            stop(id, false);
+            if (lost || !valid()) return;
             if (error instanceof StoreConflict) {
                 // A conflicting store write did not complete the logical task.
                 await checkpoint(
@@ -479,12 +631,38 @@ export function scheduler(
                 );
                 return;
             }
-            await checkpoint(runs, run, state ?? null, 30000, true, undefined, failure(error));
+            await checkpoint(
+                runs,
+                run,
+                run.state ? JSON.parse(run.state) : null,
+                kind === 'task' ? 30000 : 2000,
+                true,
+                undefined,
+                failure(error)
+            );
+        } finally {
+            end();
+            if (!valid() || lost) {
+                stop(id);
+                await yieldLease(runs, id, owner, run.attempt);
+            }
         }
     }
     return {
-        step,
+        owns: (id: string) => live.has(id),
+        async step(...args: Parameters<typeof executeStep>) {
+            const id = runKey(args[1], args[2], args[3]);
+            if (busy.has(id)) return;
+            busy.add(id);
+            try {
+                await executeStep(...args);
+            } finally {
+                busy.delete(id);
+                cancelled.delete(id);
+            }
+        },
         prune(ids: Set<string>) {
+            for (const id of busy) if (!ids.has(id) && !id.includes(':task:')) cancelled.add(id);
             for (const id of live.keys()) if (!ids.has(id)) stop(id);
         }
     };

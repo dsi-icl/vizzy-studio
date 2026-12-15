@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Collection } from 'mongodb';
 
-import { claim, type Run } from './runs';
+import { claim, leaseMs, yieldLease, type Run } from './runs';
 
 export type Binding = { name: string; url: string; subscribe?: string; digest: string };
 type Snapshot = { messages: Array<{ sequence: number; data: unknown }>; updated: number };
@@ -46,6 +46,7 @@ export function feedBroker(
         sessions.delete(project);
         clearTimeout(s.timer);
         s.socket.close();
+        void yieldLease(runs, project, owner, s.attempt).catch(() => {});
     }
     function schedule(session: Session) {
         if (session.retryAt !== undefined) return;
@@ -65,7 +66,7 @@ export function feedBroker(
                 );
                 return row?.state ? (JSON.parse(row.state) as Snapshot) : undefined;
             }
-            if (stopped || performance.now() - start >= 12000) {
+            if (stopped || performance.now() - start >= leaseMs - 250) {
                 close(id);
                 return;
             }
@@ -110,12 +111,12 @@ export function feedBroker(
                     socket,
                     attempt: run.attempt,
                     data,
-                    timer: setTimeout(() => close(id), 12000)
+                    timer: setTimeout(() => close(id), leaseMs - 250)
                 };
                 sessions.set(id, s);
             }
             clearTimeout(s.timer);
-            s.timer = setTimeout(() => close(id), 12000 - (performance.now() - start));
+            s.timer = setTimeout(() => close(id), leaseMs - 250 - (performance.now() - start));
             s.attempt = run.attempt;
             const state = JSON.stringify(s.data);
             const saved = await runs.updateOne(

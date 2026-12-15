@@ -20,7 +20,7 @@ export async function startCluster(options: {
     bus?: BusHooks;
     tileNamespace?: string;
 }) {
-    const interval = options.interval ?? 2000;
+    const interval = options.interval ?? 1000;
     const ttl = interval * 5;
     const boot = randomUUID();
     const registry = clusterRegistry(options.db, ttl);
@@ -130,12 +130,18 @@ export async function startCluster(options: {
         }
     }
     ticking = tick();
+    let onDrain: (() => void) | undefined;
     return {
+        onDrain(fn?: () => void) {
+            onDrain = fn;
+        },
         boot,
         readiness,
         drain() {
             identity.draining = true;
+            onDrain?.();
         },
+        workspace: mesh.workspace,
         relay: mesh.relay.bind(mesh),
         tiles,
         remotePresence() {

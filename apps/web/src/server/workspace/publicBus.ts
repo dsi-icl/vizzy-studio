@@ -14,11 +14,15 @@ import {
 
 import type { Run } from './runs';
 
+const delivered = new WeakMap<PeerEntry, { id: string; sequence: number }>();
 const sent = new WeakMap<PeerEntry, string>();
 
 // One majority read per gateway reconciliation, independent of screen count.
 // Recheck the binding after the read, including peers which joined during it.
-export async function publishSnapshots(runs: Collection<Run>) {
+export async function publishSnapshots(
+    runs: Collection<Run>,
+    direct?: Pick<Run, '_id' | 'state' | 'project' | 'sequence' | 'updated'>
+) {
     const targets = new Map<
         string,
         { wall: string; commit: string; project: string; revision: number | undefined }
@@ -41,15 +45,17 @@ export async function publishSnapshots(runs: Collection<Run>) {
             });
     }
     if (!targets.size) return;
-    const snapshots = await runs
-        .find(
-            { _id: { $in: [...targets.keys()] }, $expr: { $gt: ['$until', '$$NOW'] } },
-            {
-                projection: { project: 1, state: 1, sequence: 1, updated: 1 },
-                readConcern: { level: 'majority' }
-            }
-        )
-        .toArray();
+    const snapshots = direct
+        ? [direct]
+        : await runs
+              .find(
+                  { _id: { $in: [...targets.keys()] }, $expr: { $gt: ['$until', '$$NOW'] } },
+                  {
+                      projection: { project: 1, state: 1, sequence: 1, updated: 1 },
+                      readConcern: { level: 'majority' }
+                  }
+              )
+              .toArray();
     for (const run of snapshots) {
         const target = targets.get(run._id);
         if (!target || run.project !== target.project || !run.state) continue;
@@ -94,10 +100,17 @@ export async function publishSnapshots(runs: Collection<Run>) {
                         grant.expiresAt <= Date.now())
                 )
                     continue;
-                if (sent.get(entry) === signature) continue;
+                const cursor = delivered.get(entry);
+                const id = JSON.stringify([wall, commit, generation]);
+                if (cursor?.id === id && cursor.sequence > (run.sequence ?? 0)) continue;
+                if (sent.get(entry) === signature) {
+                    delivered.set(entry, { id, sequence: run.sequence ?? 0 });
+                    continue;
+                }
                 try {
                     entry.peer.send(payload);
                     sent.set(entry, signature);
+                    delivered.set(entry, { id, sequence: run.sequence ?? 0 });
                 } catch {
                     sent.delete(entry);
                 }

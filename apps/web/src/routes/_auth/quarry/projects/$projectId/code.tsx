@@ -107,6 +107,12 @@ function RuntimePanel({ id }: { id: string }) {
                             <tr key={r.id} className="border-t">
                                 <td className="p-2 font-mono">
                                     {r.id}
+                                    {r.source && (
+                                        <div>
+                                            VFS {r.source} · Release {r.release} · Generation{' '}
+                                            {r.generation}
+                                        </div>
+                                    )}
                                     {r.controlVersion && (
                                         <div>
                                             {r.status} · {r.progress ?? 0}%{' '}
@@ -198,6 +204,7 @@ const names = {
     slide: 'Slide',
     application: 'Project screen',
     controller: 'Controller',
+    service: 'Persistent service',
     backend: 'Backend',
     function: 'Function',
     task: 'Task',
@@ -584,6 +591,7 @@ function Code() {
                 <WorkspaceSchedules
                     key={'schedule:' + id}
                     project={id}
+                    services={tree.entries.filter((e) => e.kind === 'service').map((e) => e.name)}
                     tasks={tree.entries.filter((e) => e.kind === 'task').map((e) => e.name)}
                     changed={() => setArtifact('')}
                 />
@@ -755,7 +763,9 @@ function Code() {
                         Built revision {tree?.commit.slice(0, 8)} · {artifact.slice(0, 12)}
                     </p>
                     {tree?.entries.some(
-                        (e) => e.path === path && ['backend', 'task', 'function'].includes(e.kind)
+                        (e) =>
+                            e.path === path &&
+                            ['backend', 'service', 'task', 'function'].includes(e.kind)
                     ) && (
                         <WorkspaceDebug
                             key={artifact + path}
@@ -816,7 +826,7 @@ function Code() {
                                 action(async () => {
                                     if (
                                         !confirm(
-                                            'Permanently pin this code to the chosen stage revision? Publishing that revision also enables its scheduled tasks.'
+                                            'Permanently pin this code to the chosen stage revision? Publishing enables scheduled tasks and, on the default stage, replaces the project’s active services.'
                                         )
                                     )
                                         return;

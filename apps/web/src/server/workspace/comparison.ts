@@ -21,6 +21,12 @@ function inventory({ content, bundle }: Snapshot) {
         record('media:' + path, path + ' · ' + media.name, [media.id, media.version]);
     for (const [path, hash] of Object.entries({ ...bundle?.assets, ...bundle?.assetParts }))
         record('asset:' + path, path, hash);
+    for (const [name, config] of Object.entries(bundle?.services ?? {}))
+        record(
+            'service:' + name,
+            'Service · ' + name + ' · ' + config.mode + ' · v' + config.version,
+            config
+        );
     for (const [name, seconds] of Object.entries(bundle?.schedules ?? {}))
         record(
             'schedule:' + name,

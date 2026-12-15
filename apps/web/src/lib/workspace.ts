@@ -15,6 +15,19 @@ export const workspaceSettings = z
             )
             .refine((value) => Object.keys(value).length <= 100, 'Up to 100 library bindings')
             .optional(),
+        services: z
+            .record(
+                z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
+                z
+                    .object({
+                        mode: z.enum(['always', 'demand']),
+                        warm: z.boolean(),
+                        version: z.number().int().min(1).max(65535)
+                    })
+                    .strict()
+            )
+            .refine((v) => Object.keys(v).length <= 4, 'Up to four active services')
+            .optional(),
         boundTasks: z.array(z.string()).max(200).optional(),
         schedules: z.record(
             z.string().regex(/^[A-Za-z][A-Za-z0-9_-]*$/),
@@ -34,6 +47,8 @@ export function manifest(
         if (names.has(key)) throw Error('Duplicate workspace entry ' + key);
         names.add(key);
     }
+    for (const name of Object.keys(settings.services ?? {}))
+        if (!names.has('service/' + name)) throw Error('Unknown service ' + name);
     for (const task of Object.keys(settings.schedules))
         if (!names.has('task/' + task)) throw Error('Unknown scheduled task ' + task);
     return { ...settings, entries };
@@ -45,6 +60,7 @@ export function scaffold(kind: Kind, name: string) {
         slide: 'slides/' + name + '/screen.tsx',
         application: 'project/screen.tsx',
         controller: 'project/controller.tsx',
+        service: 'server/services/' + name + '.ts',
         backend: 'server/index.ts',
         function: 'server/functions/' + name + '.ts',
         task: 'tasks/' + name + '.ts'
@@ -82,14 +98,16 @@ export function scaffold(kind: Kind, name: string) {
                     '))',
                     ''
                 ].join('\n')
-              : kind === 'backend'
-                ? 'export default (state = {}, event) => ({ ...state, lastEvent: event })\n'
-                : kind === 'task'
-                  ? 'export default (job, previous) => ({ runs: (previous?.runs ?? 0) + 1, time: Date.now() })\n'
-                  : kind === 'function'
-                    ? 'export default (input, state) => ({ input, state, time: Date.now() })\n'
-                    : 'import { defineElement, h } from \'@vizzy/sdk\'\n\nexport default defineElement(() => (\n  <main style="display:grid;place-items:center;height:100vh;background:#153349;color:white;font:6vw system-ui">' +
-                      name +
-                      '</main>\n))\n';
+              : kind === 'service'
+                ? "import type { ServiceEvent } from '@vizzy/sdk'\nexport default (state: { count?: number }, event: ServiceEvent) => ({ count: (state.count ?? 0) + 1, public: { updated: event.now } })\n"
+                : kind === 'backend'
+                  ? 'export default (state = {}, event) => ({ ...state, lastEvent: event })\n'
+                  : kind === 'task'
+                    ? 'export default (job, previous) => ({ runs: (previous?.runs ?? 0) + 1, time: Date.now() })\n'
+                    : kind === 'function'
+                      ? 'export default (input, state) => ({ input, state, time: Date.now() })\n'
+                      : 'import { defineElement, h } from \'@vizzy/sdk\'\n\nexport default defineElement(() => (\n  <main style="display:grid;place-items:center;height:100vh;background:#153349;color:white;font:6vw system-ui">' +
+                        name +
+                        '</main>\n))\n';
     return { path, text };
 }

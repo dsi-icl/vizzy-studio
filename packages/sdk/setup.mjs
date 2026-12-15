@@ -2,8 +2,8 @@
 import { mkdir, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const version = '0.6.0';
-const revision = '135afd8dfc5561a2642792ad30b2db058599cbda';
+const version = '0.7.0';
+const revision = '7bc5905321ccf74edbc9d19840fd7b31e920cea2';
 const files = [
     'build-preview.js',
     'compiler.js',
@@ -52,12 +52,12 @@ async function reader() {
 async function checked(read) {
     const { name, version, type, bin, exports } = JSON.parse(await read('package.json'));
     const manifest = { name, version, type, bin, exports };
-    if (hash(manifest) !== '3ac24728a37f3d0c3d7307684d50c49957a8c01b0e1cb024341c6aea7a377dbb')
+    if (hash(manifest) !== '8eb8f85993f9dd7525bb4d7cd7c561030132488d5c500166d1097d8d674d141d')
         throw Error('Unexpected SDK package definition');
     const entries = await Promise.all(
         files.map(async (path) => [path, (await read(path)).replaceAll('\r\n', '\n')])
     );
-    if (hash(entries) !== '9e8148c6a0536ff8c64297d770673fce7592065444ed7a6c1b1462b91dfe1633')
+    if (hash(entries) !== 'c5146aab050042af2adcfdbb5325951e880c4bdb3d548d6d1ddb9ba6e1be77ff')
         throw Error('SDK content differs from the pinned build');
     return [...entries, ['package.json', JSON.stringify(manifest, null, 2)]];
 }

@@ -143,9 +143,11 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         stage: string,
         commit: string,
         bound: boolean,
-        session?: import('mongodb').ClientSession
+        session?: import('mongodb').ClientSession,
+        requireDefault = false
     ) {
         const filter = {
+            ...(requireDefault ? { defaultStageId: stage } : {}),
             _id: new OID(project),
             deletedAt: null,
             stages: {

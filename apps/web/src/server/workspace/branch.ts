@@ -26,7 +26,8 @@ export async function branchWorkspace(
         {
             sdk: config.sdk,
             ...(config.library ? { library: config.library } : {}),
-            boundTasks: config.boundTasks,
+            ...(config.services ? { services: config.services } : {}),
+            ...(config.boundTasks ? { boundTasks: config.boundTasks } : {}),
             schedules: config.schedules
         },
         0,

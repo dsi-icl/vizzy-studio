@@ -1,0 +1,200 @@
+import { randomUUID } from 'node:crypto';
+import { freemem, totalmem, loadavg, availableParallelism } from 'node:os';
+
+import { z } from '~/lib/zod';
+import { getCluster } from '~/server/cluster/access';
+
+import { hasRuntimeCapacity, runtimeSlots } from './isolate';
+import { placement, pressureMonitor } from './placement';
+import { WorkspaceError } from './store';
+
+const call = z.object({
+    project: z.string().regex(/^[a-f0-9]{24}$/),
+    artifact: z.string().regex(/^[a-f0-9]{64}$/),
+    name: z.string().max(256),
+    wall: z.string().max(256),
+    args: z.array(z.unknown()).length(3)
+});
+export type Invocation = z.infer<typeof call>;
+const checkpoint = z.object({
+    type: z.literal('checkpoint'),
+    project: z.string(),
+    id: z.string(),
+    release: z.string(),
+    source: z.string(),
+    sequence: z.number().int(),
+    updated: z.number(),
+    value: z.unknown(),
+    contract: z.number().optional()
+});
+export type Snapshot = z.infer<typeof checkpoint>;
+const frame = z.discriminatedUnion('type', [
+    checkpoint,
+    z.object({
+        type: z.literal('standby'),
+        id: z.string(),
+        release: z.string(),
+        sequence: z.number().int(),
+        state: z.string().max(64012)
+    }),
+    z.object({
+        type: z.literal('slots'),
+        pressure: z.boolean().optional(),
+        capacity: z.number().int().nonnegative(),
+        free: z.number().int().nonnegative()
+    }),
+    z.object({ type: z.literal('wake'), id: z.string().max(512) }),
+    z.object({ type: z.literal('invoke'), id: z.uuid(), call }),
+    z.object({
+        type: z.literal('reply'),
+        id: z.uuid(),
+        error: z.number().optional(),
+        result: z.unknown()
+    })
+]);
+type Message = z.infer<typeof frame>;
+export function createRouter() {
+    const pressure = pressureMonitor();
+    const peers = new Map<
+        string,
+        { pressure?: boolean; capacity: number; free: number; seen: number }
+    >();
+    const pending = new Map<
+        string,
+        { peer: string; finish: (result: unknown, error?: number) => void }
+    >();
+    let available = false;
+    let wake: ((id: string) => void) | undefined;
+    function send(message: Message, to?: string) {
+        if (message.type === 'wake') wake?.(message.id);
+        return getCluster()?.workspace.send(JSON.stringify(message), to);
+    }
+    function advertise(ready: boolean) {
+        available = ready;
+        const cluster = getCluster();
+        if (!cluster) return;
+        for (const [key, member] of peers)
+            if (performance.now() - member.seen > 3000) peers.delete(key);
+        const slots = ready
+            ? {
+                  ...runtimeSlots(),
+                  pressure: pressure(loadavg()[0] / availableParallelism(), freemem() / totalmem())
+              }
+            : { capacity: 0, free: 0 };
+        peers.set(cluster.boot, { ...slots, seen: performance.now() });
+        send({ type: 'slots', ...slots });
+    }
+    function candidates(key: string) {
+        return placement(
+            key,
+            (getCluster()?.status().members ?? []).flatMap((m) => {
+                const p = peers.get(m.boot);
+                return p &&
+                    performance.now() - p.seen < 3000 &&
+                    m.connected &&
+                    !m.draining &&
+                    m.compatible
+                    ? [
+                          {
+                              ...p,
+                              capacity: p.pressure ? Math.max(1, p.capacity / 4) : p.capacity,
+                              boot: m.boot,
+                              node: m.node
+                          }
+                      ]
+                    : [];
+            })
+        );
+    }
+    function receive(
+        body: string,
+        peer: string,
+        hooks: {
+            standby: (id: string, release: string, sequence: number, state: string) => void;
+            snapshot: (s: Snapshot) => void;
+            wake: (id: string) => void;
+            invoke: (call: Invocation) => Promise<unknown>;
+        }
+    ) {
+        let msg: Message;
+        try {
+            msg = frame.parse(JSON.parse(body));
+        } catch {
+            return;
+        }
+        switch (msg.type) {
+            case 'slots':
+                peers.set(peer, { ...msg, seen: performance.now() });
+                return;
+            case 'standby':
+                try {
+                    hooks.standby(msg.id, msg.release, msg.sequence, msg.state);
+                } catch {
+                    /* Reconcile from the durable checkpoint. */
+                }
+                return;
+            case 'checkpoint':
+                hooks.snapshot(msg);
+                return;
+            case 'wake':
+                hooks.wake(msg.id);
+                return;
+            case 'reply': {
+                const entry = pending.get(msg.id);
+                if (entry?.peer === peer) entry.finish(msg.result, msg.error);
+                return;
+            }
+            case 'invoke': {
+                const { id, call } = msg;
+                if (!available || !hasRuntimeCapacity(call.project))
+                    return send({ type: 'reply', id, error: 503, result: null }, peer);
+                void hooks
+                    .invoke(call)
+                    .then((result) => send({ type: 'reply', id, result: result ?? null }, peer))
+                    .catch((e) =>
+                        send(
+                            {
+                                type: 'reply',
+                                id,
+                                error: e instanceof WorkspaceError ? e.status : 503,
+                                result: null
+                            },
+                            peer
+                        )
+                    );
+            }
+        }
+    }
+    async function route(request: Invocation, local: () => Promise<unknown>) {
+        const cluster = getCluster();
+        if (!cluster || (available && hasRuntimeCapacity(request.project))) return local();
+        const target = candidates(request.project).find(
+            (p) => p.boot !== cluster.boot && p.free > 0
+        );
+        if (!target || pending.size >= 64) return local();
+        const id = randomUUID();
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => finish(null, 504), 28000);
+            function finish(value: unknown, error?: number) {
+                clearTimeout(timer);
+                pending.delete(id);
+                if (error)
+                    reject(new WorkspaceError('Remote function unavailable or failed', error));
+                else resolve(value);
+            }
+            pending.set(id, { peer: target.boot, finish });
+            if (!send({ type: 'invoke', call: request, id }, target.boot)) finish(null, 503);
+        });
+    }
+    return {
+        send,
+        receive,
+        route,
+        advertise,
+        candidates,
+        onWake(fn?: (id: string) => void) {
+            wake = fn;
+        }
+    };
+}
+export const routing = createRouter();

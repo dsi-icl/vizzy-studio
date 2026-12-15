@@ -101,6 +101,7 @@ export async function review(repo: Repository, base: Head, id: string) {
         })),
         programs: describePrograms(candidate),
         schedules: build.schedules,
+        services: bundle.services,
         boundTasks: bundle.boundTasks
     };
 }

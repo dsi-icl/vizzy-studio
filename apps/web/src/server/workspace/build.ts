@@ -63,6 +63,7 @@ export async function compile(files: Map<string, string>, settings?: Settings) {
         ),
         programs,
         schedules: config.schedules,
+        ...(config.services ? { services: config.services } : {}),
         ...(config.boundTasks?.length ? { boundTasks: config.boundTasks } : {})
     };
 }
