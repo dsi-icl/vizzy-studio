@@ -23,6 +23,8 @@ function append(data: Snapshot, raw: unknown) {
 }
 type Session = {
     opened: number;
+    failures: number;
+    retryAt?: number;
     socket: WebSocket;
     attempt: string;
     data: Snapshot;
@@ -32,7 +34,8 @@ type Session = {
 export function feedBroker(
     runs: Collection<Run>,
     allowed: (project: string) => Promise<Binding[]>,
-    open = (binding: Binding) => new WebSocket(binding.url)
+    open = (binding: Binding) => new WebSocket(binding.url),
+    now = () => performance.now()
 ) {
     const owner = randomUUID();
     const sessions = new Map<string, Session>();
@@ -43,6 +46,11 @@ export function feedBroker(
         sessions.delete(project);
         clearTimeout(s.timer);
         s.socket.close();
+    }
+    function schedule(session: Session) {
+        if (session.retryAt !== undefined) return;
+        session.retryAt = now() + Math.min(60000, 2000 * 2 ** Math.min(5, session.failures));
+        session.failures++;
     }
     async function read(project: string, binding: Binding, id: string) {
         try {
@@ -66,26 +74,39 @@ export function feedBroker(
                 s = undefined;
             }
             if (s && sessions.get(id) !== s) s = undefined;
-            if (s && s.socket.readyState >= 2 && performance.now() - s.opened >= 10000) {
-                close(id);
-                s = undefined;
+            // Keep renewing the lease and checkpoint while the provider is unavailable.
+            // Base retries on disconnect time, not the age of the old connection.
+            if (s && s.socket.readyState === 0 && now() - s.opened >= 15000 && !s.retryAt) {
+                schedule(s);
+                s.socket.close();
             }
-            if (!s) {
+            if (s && s.socket.readyState >= 2) schedule(s);
+            if (!s || (s.retryAt !== undefined && now() >= s.retryAt)) {
+                const data: Snapshot =
+                    s?.data ?? (run.state ? JSON.parse(run.state) : { messages: [], updated: 0 });
+                const failures = s?.failures ?? 0;
+                if (s) close(id);
                 const socket = open(binding);
-                const data: Snapshot = run.state
-                    ? JSON.parse(run.state)
-                    : { messages: [], updated: 0 };
                 socket.onopen = () => {
                     if (binding.subscribe && sessions.get(id)?.socket === socket)
                         socket.send(binding.subscribe);
                 };
+                socket.onclose = () => {
+                    const current = sessions.get(id);
+                    if (current?.socket === socket) schedule(current);
+                };
                 socket.onerror = () => socket.close();
                 socket.onmessage = ({ data: raw }) => {
                     if (sessions.get(id)?.socket !== socket) return;
+                    const current = sessions.get(id)!;
+                    if (current.retryAt !== undefined) return;
+                    const prior = data.messages;
                     append(data, raw);
+                    if (prior !== data.messages) current.failures = 0;
                 };
                 s = {
-                    opened: performance.now(),
+                    opened: now(),
+                    failures,
                     socket,
                     attempt: run.attempt,
                     data,

@@ -99,8 +99,56 @@ try {
     assert.equal(sockets[2].readyState, 3);
     b.prune(new Set());
     assert.equal(sockets[1].readyState, 3);
+    let clock = 0;
+    const retry = feedBroker(
+        runs,
+        async () => bindings,
+        open,
+        () => clock
+    );
+    try {
+        await retry.sample('retry');
+        const original = sockets.at(-1)!;
+        send(original, '123');
+        original.close();
+        await retry.sample('retry');
+        clock = 1999;
+        await retry.sample('retry');
+        assert.equal(sockets.at(-1), original);
+        clock++;
+        assert.equal((await retry.sample('retry')).ticker?.messages[0].data, 123);
+        const second = sockets.at(-1)!;
+        assert.notEqual(second, original);
+        send(original, '321');
+        second.close();
+        await retry.sample('retry');
+        clock += 3999;
+        await retry.sample('retry');
+        assert.equal(sockets.at(-1), second);
+        clock++;
+        await retry.sample('retry');
+        assert.notEqual(sockets.at(-1), second);
+        const third = sockets.at(-1)!;
+        send(third, '456');
+        assert.equal((await retry.sample('retry')).ticker?.messages[0].sequence, 2);
+        third.close();
+        await retry.sample('retry');
+        clock += 2000;
+        await retry.sample('retry');
+        assert.notEqual(sockets.at(-1), third);
+        const hanging = sockets.at(-1)!;
+        Object.assign(hanging, { readyState: 0 });
+        clock += 15000;
+        await retry.sample('retry');
+        assert.equal(hanging.readyState, 3);
+        clock += 4000;
+        assert.equal((await retry.sample('retry')).ticker?.messages[0].data, 456);
+        assert.notEqual(sockets.at(-1), hanging);
+    } finally {
+        retry.stop();
+    }
     console.log(
-        'PASS named inputs, bounds, competing owners, recovery, stale callbacks, revocation and independent projects'
+        'PASS named inputs, bounds, reconnect backoff, handshake timeout, competing owners, recovery, stale callbacks, revocation and independent projects'
     );
 } finally {
     brokers.forEach((b) => b.stop());
