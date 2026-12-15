@@ -100,6 +100,7 @@ elif [[ "${1:-}" == --handover ]]; then
     printf '%s\n' '#!/bin/sh' 'exec "$VIZZY_DRILL_FFMPEG" -re "$@"' > "$tmp/ffmpeg-paced"
     chmod +x "$tmp/ffmpeg-paced"
     FFMPEG_PATH="$tmp/ffmpeg-paced" run media-drain
+    run worker-takeover
     run workspace-services
 elif [[ "${1:-}" == --restore ]]; then
     specs=(workspace-release)
