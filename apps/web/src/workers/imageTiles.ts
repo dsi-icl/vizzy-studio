@@ -301,6 +301,7 @@ async function processImageTileJob(
     const signal = shutdownSignal
         ? AbortSignal.any([controller.signal, shutdownSignal])
         : controller.signal;
+    let staging: string | undefined;
     let heartbeatPending = false;
     let finished = false;
     let watchdog = setTimeout(() => controller.abort(), 25_000);
@@ -330,30 +331,23 @@ async function processImageTileJob(
         if (store) {
             // The worker can have a completely different local data directory.
             const key = assetKey(payload.sourceFilename);
-            const dest = join(ASSET_DIR, payload.sourceFilename);
-            const staging = await mkdtemp(join(ASSET_DIR, '.tile-input-'));
-            try {
-                const source = join(staging, 'input');
-                const response = await store.read(key, undefined, signal);
-                await pipeline(response.body!, createWriteStream(source, { flags: 'wx' }), {
-                    signal
-                });
-                await link(source, dest).catch((e: NodeJS.ErrnoException) => {
-                    if (e.code !== 'EEXIST') throw e;
-                });
-            } finally {
-                await rm(staging, { recursive: true, force: true });
-            }
+            staging = await mkdtemp(join(APP_DATA_DIR, '.tile-attempt-'));
+            const response = await store.read(key, undefined, signal);
+            await pipeline(
+                response.body!,
+                createWriteStream(join(staging, payload.sourceFilename), { flags: 'wx' }),
+                { signal }
+            );
         }
         const previewFilename = `${payload.sourceId}.webp`;
         const manifest = await runImageTileWorker({
             payload,
-            dataDir: APP_DATA_DIR,
-            assetDir: ASSET_DIR,
+            dataDir: staging ?? APP_DATA_DIR,
+            assetDir: staging ?? ASSET_DIR,
             settings,
             signal,
             onPreview: async (preview) => {
-                await publishPreview(preview, previewFilename);
+                if (!store) await publishPreview(preview, previewFilename);
                 await publishAsset(previewFilename, preview, signal);
                 const blurhash = await computeBlurhash(preview);
                 await updateImageTileAsset(
@@ -428,5 +422,9 @@ async function processImageTileJob(
         clearInterval(heartbeat);
         clearTimeout(watchdog);
         controller.abort();
+        if (staging)
+            await rm(staging, { recursive: true, force: true }).catch((error) =>
+                console.warn('[ImageTiles] Scratch cleanup failed', error)
+            );
     }
 }

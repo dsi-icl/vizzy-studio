@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 import { Database } from 'bun:sqlite';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -18,10 +19,23 @@ import {
     objectStore,
     type ObjectStore
 } from '../src/lib/assetStorage';
-import { inspectRetirement, retireUpload, restoreUpload } from '../src/server/assetRetention';
+import {
+    indexDeletedUpload,
+    inspectRetirement,
+    retireUpload,
+    restoreUpload
+} from '../src/server/assetRetention';
 import type { WorkspaceDocuments } from '../src/server/collections';
 import { digest, repository } from '../src/server/workspace/store';
-
+import { checkArchiveCoverage } from './storage-archive';
+const archivePlan = {
+    files: [['test.bin', 2] as [string, number]],
+    pyramid: { sourceId: 'img_123_v1', levels: [{ columns: 1, rows: 1 }] }
+};
+const original = { kind: 'object' as const, name: 'assets/test.bin', hash: 'test' };
+assert.throws(() => checkArchiveCoverage([], archivePlan), /Archive missing assets/);
+assert.throws(() => checkArchiveCoverage([original], archivePlan), /Archive missing tiles/);
+checkArchiveCoverage([original, { ...original, name: 'tiles/img_123_v1/0/0/0.webp' }], archivePlan);
 const uri = new URL(process.env.VIZZY_TEST_MONGO ?? '');
 if (uri.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(uri.hostname))
     throw Error('Use local Mongo');
@@ -62,6 +76,25 @@ async function verify(store: ObjectStore | null) {
         else await writeFile(join(directory, name), value);
     };
     try {
+        const legacyId = new ObjectId();
+        const legacyUrl = randomUUID().replaceAll('-', '') + '.bin';
+        const legacy = legacyId.toString();
+        await rows.assets.insertOne({
+            _id: legacyId,
+            projectId: project,
+            url: legacyUrl,
+            name: 'archive',
+            deletedAt: 123
+        });
+        await assert.rejects(indexDeletedUpload(db, location, legacy, 'tester'));
+        keys.push(assetKey(legacyUrl));
+        await write(legacyUrl, 'data');
+        const indexed = await indexDeletedUpload(db, location, legacy, 'tester');
+        keys.push('workspaces/' + project + '/objects/' + indexed);
+        await assert.rejects(indexDeletedUpload(db, location, legacy, 'tester'));
+        const check = await inspectRetirement(db, location, legacy);
+        assert.equal(check.deletedAt, 123);
+        await retireUpload(db, location, legacy, check.token, 'tester');
         const index = await put({ ...snapshot, version });
         for (const name of [url, poster, variant]) {
             keys.push(assetKey(name));

@@ -11,7 +11,7 @@ import { BSON, MongoClient, type Db, type Document } from 'mongodb';
 
 import { decryptValue, encryptValue } from '../../../packages/db/src/configEnvelope';
 import { destinationKey, destinationId } from '../../../packages/db/src/storageDestination';
-import { createObjectStore } from '../src/lib/assetStorage';
+import { assetKey, tileKey, createObjectStore } from '../src/lib/assetStorage';
 
 type Env = Record<string, string | undefined>;
 type Entry = {
@@ -166,7 +166,26 @@ async function* documents(path: string) {
         await handle.close();
     }
 }
-export async function restore(db: Db, env: Env, dir: string, expected: string) {
+export function checkArchiveCoverage(
+    entries: Entry[],
+    plan: {
+        files: [string, number][];
+        pyramid?: { sourceId: string; levels: { columns: number; rows: number }[] };
+    }
+) {
+    const keys = new Set(entries.filter((e) => e.kind === 'object').map((e) => e.name));
+    function requireKey(key: string) {
+        if (!keys.has(key)) throw Error('Archive missing ' + key);
+    }
+    for (const [file] of plan.files) requireKey(assetKey(file));
+    const pyramid = plan.pyramid;
+    pyramid?.levels.forEach(({ columns, rows }, z) => {
+        for (let x = 0; x < columns; x++)
+            for (let y = 0; y < rows; y++)
+                requireKey(tileKey({ sourceId: pyramid.sourceId, z, x, y }));
+    });
+}
+export async function verifyArchive(dir: string, expected: string) {
     const raw = await readFile(join(dir, 'manifest.json'));
     if (createHash('sha256').update(raw).digest('hex') !== expected)
         throw Error('Manifest checksum mismatch');
@@ -180,6 +199,10 @@ export async function restore(db: Db, env: Env, dir: string, expected: string) {
         )
             throw Error('Invalid archive file ' + i);
     }
+    return entries;
+}
+export async function restore(db: Db, env: Env, dir: string, expected: string) {
+    const entries = await verifyArchive(dir, expected);
     const config = entries.findIndex((e) => e.kind === 'collection' && e.name === 'config');
     if (config >= 0)
         for await (const item of documents(file(dir, config))) {

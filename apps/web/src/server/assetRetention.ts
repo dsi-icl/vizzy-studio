@@ -1,6 +1,7 @@
 import { unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
+import type { AssetDocument } from '@repo/db/documents';
 import {
     operationsCollections,
     retentionCollections,
@@ -11,11 +12,76 @@ import { BSON, ObjectId, type Db } from 'mongodb';
 import { assetKey, assetReader, type ObjectStore } from '../lib/assetStorage';
 import type { WorkspaceDocuments } from './collections';
 import { pyramidPlan, maintainPyramid } from './tileRetention';
+import { indexUpload } from './workspace/library';
 import { digest, repository } from './workspace/store';
 
 const grace = 30 * 86400000;
 const hash = /^[a-f0-9]{64}$/;
 type Location = { directory: string; dataDir?: string; store: ObjectStore | null };
+
+// Index only a known, finished legacy upload. Its tombstone never leaves Mongo.
+export async function indexDeletedUpload(db: Db, location: Location, id: string, actor: string) {
+    if (!/^[a-f0-9]{24}$/.test(id) || !actor.trim()) throw Error('Invalid indexing request');
+    const rows = retentionCollections(db);
+    const _id = new ObjectId(id);
+    const asset = await rows.assets.findOne<AssetDocument & { mediaIndexOwner?: unknown }>({ _id });
+    const stem = /^([a-f0-9]{32})[.][a-z0-9]+$/.exec(asset?.url ?? '')?.[1];
+    if (
+        !asset ||
+        !stem ||
+        !Number.isSafeInteger(asset.deletedAt) ||
+        (asset.deletedAt ?? 0) <= 0 ||
+        asset.mediaIndex ||
+        asset.mediaIndexOwner ||
+        asset.mediaProcessing ||
+        asset.mediaFailed ||
+        !asset.projectId ||
+        asset.public ||
+        asset.hidden ||
+        (asset.previewUrl &&
+            asset.previewUrl !== asset.url &&
+            asset.previewUrl !== (asset.deepZoom ? 'img_' + id + '_v1.webp' : stem + '.jpg')) ||
+        (await rows.receipts.findOne({ _id }))
+    )
+        throw Error('Requires an unindexed, deleted private upload');
+    pyramidPlan(
+        id,
+        asset.deepZoomJobId,
+        asset.deepZoom,
+        asset.deepZoom,
+        location.store,
+        location.dataDir
+    );
+    const snapshot = await indexUpload(
+        { ...asset, id, deletedAt: undefined },
+        assetReader(location.directory, location.store)
+    );
+    const repo = repository(
+        workspaceCollections<WorkspaceDocuments>(db),
+        location.store,
+        asset.projectId
+    );
+    const index = await repo.put(Buffer.from(JSON.stringify(snapshot)));
+    const result = await rows.assets.updateOne(
+        {
+            _id,
+            deletedAt: asset.deletedAt,
+            url: asset.url,
+            projectId: asset.projectId,
+            mediaIndex: null,
+            mediaIndexOwner: null
+        },
+        {
+            $set: {
+                mediaIndex: { index, version: snapshot.version },
+                retentionIndexedBy: actor,
+                retentionIndexedAt: Date.now()
+            }
+        }
+    );
+    if (!result.modifiedCount) throw Error('Upload changed during indexing');
+    return index;
+}
 
 // Run with gateways, jobs and other writers stopped. Database isolation alone
 // cannot protect a concurrent publication while external storage is changing.
