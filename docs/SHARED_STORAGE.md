@@ -93,6 +93,17 @@ Run `bun apps/web/tools/tile-browser.ts` with Playwright Chromium installed or s
 
 ### Local burst test limits
 
+A separate Ubuntu 26.04 WSL run with Bun 1.4.4, Node 26.15 and SeaweedFS 4.57 served all four 768-request HTTP bursts without a reported rejection. Latencies are milliseconds.
+
+| Gateways and cache state      | Median |  p95 | Maximum |
+| ----------------------------- | -----: | ---: | ------: |
+| Two, 766 cold                 |    972 | 1486 |    2018 |
+| Two, warm                     |    290 |  484 |    1087 |
+| One after peer loss, 382 cold |    275 |  584 |    1018 |
+| One, warm                     |    337 |  493 |     992 |
+
+Exact ranges and full objects survived the loss of a data-bearing volume. This run exercised image tiles on loopback. It cannot establish physical wall capacity or eliminate the Windows transport issue below.
+
 On Windows the SeaweedFS exercise completed 768 logical tile requests per burst with `BUN_CONFIG_MAX_HTTP_REQUESTS=128` on the load generator. Uncapped runs were intermittent. One diagnostic run recorded 112 connection refusals out of 768 immediately after losing a gateway. The surviving process stayed up. The failure occurred before HTTP, so the tile cache counters alone cannot explain it.
 
 By default the test issues raw requests and reports failures without retrying. Set `VIZZY_WARM_BURSTS=5` for five more warm rounds on the survivor. Set `VIZZY_TILE_RETRY=1` to use the foreground client's one jittered retry on transport failure within the original deadline. Initial failures are reported separately. The retry run completed all rounds locally without an initial refusal. Unit tests cover recovery, cancellation, denial and persistent failure. Reproduce that step with separate load generators and real load balancers before choosing production concurrency limits. The capped run does not establish capacity for 768 simultaneous connections.
