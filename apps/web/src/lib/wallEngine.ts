@@ -1,7 +1,7 @@
 'use client';
 
 import { BusClient } from './busClient';
-import { PlaybackClock, syncVideo } from './playbackTiming';
+import { PlaybackClock, syncVideo, presentationTime, DecodedFrameGuard } from './playbackTiming';
 import { probeLease } from './timingProbe';
 import {
     GSMessageSchema,
@@ -58,14 +58,14 @@ export class WallEngine {
             },
             onOpen: () => {
                 console.log('Wall Engine: Connected to Master Server');
-                // Reset clock sync on every (re)connect
-                this.clock.reset();
+                this.clock.reconnect();
                 this.diagnosticUntil = 0;
                 if (this.pingTimer) clearTimeout(this.pingTimer);
-                this.startClockSync();
             },
             onMessage: (event) => this.handleMessage(event)
         });
+
+        this.bus.onReady(() => this.startClockSync());
 
         // On reconnecting: avoid immediate full clear/hydrate churn during short network blips.
         // Only clear if disconnect is sustained.
@@ -179,14 +179,20 @@ export class WallEngine {
         return this.clock.now();
     }
 
+    public frameTime(frame: number) {
+        return presentationTime(this.getServerTime(), frame);
+    }
+
     private startClockSync() {
+        if (this.pingTimer) clearTimeout(this.pingTimer);
+        let burst = 3;
         const sendPing = () => {
             const buffer = new ArrayBuffer(9);
             const view = new DataView(buffer);
             view.setUint8(0, 0x08);
             view.setFloat64(1, Date.now(), true);
             this.bus.sendRaw(buffer);
-            this.pingTimer = setTimeout(sendPing, 2000);
+            this.pingTimer = setTimeout(sendPing, burst-- > 0 ? 250 : 2000);
         };
         sendPing();
     }
@@ -359,6 +365,13 @@ export class WallEngine {
             }
             layer.rvfcActive = false;
         } else if (layer.playback.status === 'playing') {
+            // Seek during the coordinated lead-in so play() doesn't start on an old frame.
+            if (this.getServerTime() < layer.playback.anchorServerTime) {
+                video.pause();
+                video.playbackRate = 1;
+                if (Math.abs(video.currentTime - layer.playback.anchorMediaTime) > 0.001)
+                    video.currentTime = layer.playback.anchorMediaTime;
+            }
             const checkTime = () => {
                 if (!current()) return;
                 const now = this.getServerTime();
@@ -380,9 +393,19 @@ export class WallEngine {
                     // Attach Drift Controller safely
                     if ('requestVideoFrameCallback' in video) {
                         layer.rvfcActive = true;
-                        const checkFrame = () => {
-                            if (!current()) return;
-                            this.driftController(layer);
+                        const guard = new DecodedFrameGuard();
+                        const checkFrame: VideoFrameRequestCallback = (_, frame) => {
+                            if (!current() || layer.playback.status !== 'playing') return;
+                            if (
+                                !guard.observe(
+                                    video,
+                                    layer.playback,
+                                    this.getServerTime(),
+                                    layer.loop ?? true,
+                                    frame
+                                )
+                            )
+                                this.driftController(layer);
                             if (layer.playback.status === 'playing' && current())
                                 video.requestVideoFrameCallback(checkFrame);
                         };
@@ -436,10 +459,10 @@ export class WallEngine {
         return start + (end - start) * t;
     }
 
-    public calculateCurrentPosition(layer: LayerWithWallEngineState) {
+    public calculateCurrentPosition(layer: LayerWithWallEngineState, now = this.getServerTime()) {
         if (!layer.animStartTime || layer.animDuration <= 0) return layer.targetPos;
 
-        let t = (this.getServerTime() - layer.animStartTime) / layer.animDuration;
+        let t = (now - layer.animStartTime) / layer.animDuration;
         t = Math.max(0, Math.min(1, t));
 
         return {

@@ -2,7 +2,14 @@
  * must not keep an old best sample alive indefinitely. Times in ms. */
 export class PlaybackClock {
     private samples: { at: number; delay: number; offset: number }[] = [];
+    private heldOffset = 0;
+    // Keep a running presentation on its last valid offset while the next gateway answers.
+    reconnect() {
+        this.heldOffset = this.samples[0]?.offset ?? this.heldOffset;
+        this.samples = [];
+    }
     reset() {
+        this.heldOffset = 0;
         this.samples = [];
     }
     observe({ t0, t1, t2 }: { t0: number; t1: number; t2: number }, at = Date.now()) {
@@ -13,8 +20,19 @@ export class PlaybackClock {
         this.samples.sort((a, b) => a.delay - b.delay || b.at - a.at);
     }
     now() {
-        return Date.now() + (this.samples[0]?.offset ?? 0);
+        return Date.now() + (this.samples[0]?.offset ?? this.heldOffset);
     }
+    uncertainty() {
+        const best = this.samples[0];
+        return best && Date.now() - best.at < 10000 ? best.delay / 2 : Infinity;
+    }
+}
+
+// A common animation frame timestamp avoids resampling wall time for each layer.
+export { presentationTime } from '@dsi-icl/vizzy-sdk';
+
+export function backgroundSample(now: number, interval: number) {
+    return Math.floor(now / interval) * interval;
 }
 
 type Anchor = { anchorMediaTime: number; anchorServerTime: number };
@@ -67,4 +85,47 @@ export function syncVideo(
             video.currentTime = target;
     }
     return correction;
+}
+
+// currentTime can advance while the decoder is still displaying old frames.
+// Require sustained disagreement, ignore invalid estimates, and bound retries.
+export class DecodedFrameGuard {
+    private previous = -Infinity;
+    private late = 0;
+    private retryAfter = -Infinity;
+    observe(
+        video: HTMLVideoElement,
+        anchor: Anchor,
+        now: number,
+        loop: boolean,
+        frame: VideoFrameCallbackMetadata,
+        sampled = performance.now()
+    ) {
+        const { mediaTime, expectedDisplayTime } = frame;
+        const delta = expectedDisplayTime - sampled;
+        if (
+            video.paused ||
+            video.seeking ||
+            video.readyState < 2 ||
+            !Number.isFinite(mediaTime) ||
+            !Number.isFinite(delta) ||
+            Math.abs(delta) > 100 ||
+            expectedDisplayTime <= this.previous ||
+            sampled < this.retryAfter
+        ) {
+            this.late = 0;
+            return false;
+        }
+        this.previous = expectedDisplayTime;
+        const decoded = videoCorrection(anchor, now + delta, mediaTime, video.duration, loop);
+        if (!decoded.seek || decoded.ended) {
+            this.late = 0;
+            return false;
+        }
+        if (++this.late < 3) return false;
+        this.late = 0;
+        this.retryAfter = sampled + 2000;
+        video.currentTime = decoded.target;
+        return true;
+    }
 }

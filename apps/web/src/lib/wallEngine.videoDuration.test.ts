@@ -74,4 +74,8 @@ test('a legacy video launched on the wall loops using its loaded media duration'
     video.currentTime = 8;
     stale(0, {} as VideoFrameCallbackMetadata);
     expect(video.currentTime).toBe(8);
+    if (layer.type !== 'video') throw Error('Expected video');
+    layer.playback = { status: 'playing', anchorServerTime: 27000, anchorMediaTime: 2 };
+    engine.registerLayer(layer, video);
+    expect(video.currentTime).toBe(2);
 });

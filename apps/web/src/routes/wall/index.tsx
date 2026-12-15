@@ -385,7 +385,8 @@ function WallApp() {
             }
         });
         let frameId: number;
-        const loop = () => {
+        const loop = (frame = performance.now()) => {
+            const now = engine?.frameTime(frame) ?? Date.now();
             engine?.layers.forEach((layer) => {
                 if (!layer.el) return;
                 if (!layer.config.visible) {
@@ -394,13 +395,13 @@ function WallApp() {
                     return;
                 }
 
-                const base = engine.calculateCurrentPosition(layer);
+                const base = engine.calculateCurrentPosition(layer, now);
                 const track = layer.config.motion;
                 const pose =
                     track &&
                     motionEpoch.current !== null &&
                     (layer.type === 'text' || layer.type === 'shape')
-                        ? poseAt(track, engine.getServerTime() - motionEpoch.current)
+                        ? poseAt(track, now - motionEpoch.current)
                         : null;
                 const pos = pose
                     ? {
@@ -995,7 +996,7 @@ function WallApp() {
                         col={col}
                         row={row}
                         layout={stageLayout}
-                        getNow={engine ? () => engine.getServerTime() : Date.now}
+                        getNow={engine ? (frame) => engine.frameTime(frame) : Date.now}
                     />
                 )}
                 {placement?.name && projectId && workspaceCommit && wallId && !customRenderUrl && (

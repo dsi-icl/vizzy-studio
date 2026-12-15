@@ -49,18 +49,16 @@ export function TimedImage({
             target.height = sequence.frames[0].displayHeight;
             const context = target.getContext('2d')!;
             let last = -1;
-            const paint = () => {
-                const index = frameAt(
-                    sequence.ends,
-                    engine.getServerTime() - epoch,
-                    sequence.repeats
-                );
+            const paint = (frame = performance.now()) => {
+                const elapsed = engine.frameTime(frame) - epoch;
+                const index = frameAt(sequence.ends, elapsed, sequence.repeats);
                 if (index !== last) {
                     context.clearRect(0, 0, target.width, target.height);
                     context.drawImage(sequence.frames[index], 0, 0);
                     last = index;
                 }
-                animation = requestAnimationFrame(paint);
+                const end = sequence.ends[sequence.ends.length - 1] * (sequence.repeats + 1);
+                if (elapsed < end) animation = requestAnimationFrame(paint);
             };
             paint();
             notify.current();

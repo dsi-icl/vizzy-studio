@@ -82,10 +82,8 @@ export class EditorEngine {
             auth: { kind: 'editor' },
             onOpen: () => {
                 console.log('Editor Engine: Connected to Server');
-                // Reset clock sync state on every (re)connect
-                this.clock.reset();
+                this.clock.reconnect();
                 if (this.pingTimer) clearTimeout(this.pingTimer);
-                this.startClockSync();
 
                 // Re-join the scope if we were already in one (reconnection case)
                 if (this.currentProjectId && this.currentCommitId && this.currentSlideId) {
@@ -103,6 +101,7 @@ export class EditorEngine {
             this.connectionStatusCallbacks.forEach((cb) => cb(status));
         });
         this.bus.onReady(() => {
+            this.startClockSync();
             if (!this.currentProjectId || !this.currentCommitId || !this.currentSlideId) return;
             this.sendJSON({
                 type: 'switch_scope',
@@ -384,6 +383,7 @@ export class EditorEngine {
     }
 
     private startClockSync() {
+        if (this.pingTimer) clearTimeout(this.pingTimer);
         const sendPing = () => {
             const buffer = new ArrayBuffer(9);
             const view = new DataView(buffer);

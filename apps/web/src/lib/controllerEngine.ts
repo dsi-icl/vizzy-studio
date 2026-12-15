@@ -79,7 +79,7 @@ export class ControllerEngine {
     }
     private syncClock() {
         clearInterval(this.clockTimer);
-        this.clock.reset();
+        this.clock.reconnect();
         const ping = () => {
             const view = new DataView(new ArrayBuffer(9));
             view.setUint8(0, 0x08);
@@ -103,7 +103,6 @@ export class ControllerEngine {
             },
             onOpen: () => {
                 console.log('Controller Engine: Connected to Server');
-                if (this.bus === bus) this.syncClock();
                 this.lastBindSignature = null;
             },
             onMessage: (event) => {
@@ -128,6 +127,9 @@ export class ControllerEngine {
             }
         });
 
+        bus.onReady(() => {
+            if (this.bus === bus) this.syncClock();
+        });
         // On disconnect: notify UI that binding state is unknown
         bus.onSocketStateChange((status) => {
             if (bus !== this.bus) return;

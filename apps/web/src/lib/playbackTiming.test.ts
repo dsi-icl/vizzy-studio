@@ -1,6 +1,13 @@
 import { expect, test, spyOn } from 'bun:test';
 
-import { PlaybackClock, videoCorrection, syncVideo } from './playbackTiming';
+import {
+    backgroundSample,
+    DecodedFrameGuard,
+    presentationTime,
+    PlaybackClock,
+    videoCorrection,
+    syncVideo
+} from './playbackTiming';
 const anchor = { anchorServerTime: 1000, anchorMediaTime: 0 };
 test('continuous pongs age out the fastest sample and ignore invalid responses', () => {
     const clock = new PlaybackClock();
@@ -77,4 +84,56 @@ test('a loop delay is corrected with stable rates and a large stall seeks once',
         target: 1,
         rate: 1
     });
+});
+
+test('reconnecting retains the offset until the first valid new sample', () => {
+    const clock = new PlaybackClock();
+    const now = spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+        clock.observe({ t0: 980, t1: 1290, t2: 1290 }, 1000);
+        expect(clock.uncertainty()).toBe(10);
+        clock.reconnect();
+        expect(clock.now()).toBe(1300);
+        expect(clock.uncertainty()).toBe(Infinity);
+        clock.observe({ t0: 500, t1: 1040, t2: 1040 }, 1000);
+        expect(clock.now()).toBe(1290);
+        expect(presentationTime(1290, 100, 115)).toBe(presentationTime(1300, 100, 125));
+    } finally {
+        now.mockRestore();
+    }
+});
+
+test('one stale callback cannot seek, sustained decoder lag seeks once with a cooldown', () => {
+    const guard = new DecodedFrameGuard();
+    const video = {
+        paused: false,
+        seeking: false,
+        readyState: 4,
+        duration: 10,
+        currentTime: 3
+    } as HTMLVideoElement;
+    const frame = (at: number, mediaTime = 1) =>
+        guard.observe(
+            video,
+            anchor,
+            4000 + at,
+            true,
+            { mediaTime, expectedDisplayTime: at } as VideoFrameCallbackMetadata,
+            at
+        );
+    expect(frame(0)).toBeFalse();
+    expect(frame(10)).toBeFalse();
+    expect(frame(5)).toBeFalse();
+    expect(frame(30)).toBeFalse();
+    expect(frame(40)).toBeFalse();
+    expect(frame(50)).toBeTrue();
+    expect(video.currentTime).toBeCloseTo(3.05);
+    for (const at of [60, 70, 80, 90]) expect(frame(at)).toBeFalse();
+    for (const at of [7010, 7020, 7030]) expect(frame(at, 9.99)).toBeFalse();
+});
+
+test('background phases follow the server epoch across staggered mounts and skipped ticks', () => {
+    expect([900, 942, 989, 990, 1574].map((t) => backgroundSample(t, 90))).toEqual([
+        900, 900, 900, 990, 1530
+    ]);
 });
