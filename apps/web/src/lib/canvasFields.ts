@@ -12,6 +12,7 @@ export function canvasFields(layer: Layer) {
                 'numericId',
                 'isUploading',
                 'progress',
+                'mediaProgress',
                 '__proto__',
                 'constructor',
                 'prototype'

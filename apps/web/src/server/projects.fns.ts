@@ -1160,7 +1160,7 @@ export const $createUploadToken = createServerFn({ method: 'POST' })
             });
             throw new Error('Access denied');
         }
-        const token = createUploadToken(data.projectId, context.user.email);
+        const token = await createUploadToken(data.projectId, context.user.email);
         await logAuditSuccess({
             action: 'UPLOAD_TOKEN_CREATED',
             actorId: context.user.email,
@@ -1176,7 +1176,7 @@ export const $revokeUploadToken = createServerFn({ method: 'POST' })
     .validator(z.object({ token: z.string() }))
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
-        const projectId = resolveProjectIdForUploadToken(data.token);
+        const projectId = await resolveProjectIdForUploadToken(data.token);
         if (!projectId) return;
         const actor = actorFromAuthContext(context);
         if (!actor) {

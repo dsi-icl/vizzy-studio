@@ -237,7 +237,7 @@ export const $adminGetUploadToken = createServerFn({ method: 'POST' })
     .handler(async ({ context }) => {
         const { createUploadToken } = await import('~/lib/uploadTokens');
         const { PUBLIC_ASSET_PROJECT_ID } = await import('~/lib/constants');
-        const token = createUploadToken(PUBLIC_ASSET_PROJECT_ID, context.user.email);
+        const token = await createUploadToken(PUBLIC_ASSET_PROJECT_ID, context.user.email);
         await logAuditSuccess({
             action: 'ADMIN_UPLOAD_TOKEN_CREATED',
             actorId: context.user.email,

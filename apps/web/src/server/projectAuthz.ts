@@ -69,8 +69,8 @@ export async function resolveProjectIdForAsset(assetId: string): Promise<string 
     return String(asset.projectId);
 }
 
-export function resolveProjectIdForUploadToken(token: string): string | null {
-    const data = validateUploadToken(token);
+export async function resolveProjectIdForUploadToken(token: string) {
+    const data = await validateUploadToken(token);
     return data?.projectId ?? null;
 }
 

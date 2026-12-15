@@ -1193,11 +1193,11 @@ export async function revokeUploadTokenForActor(
     actorEmail: string,
     auditContext?: ProjectAuditContext
 ): Promise<void> {
-    const tokenData = validateUploadToken(token);
+    const tokenData = await validateUploadToken(token);
     if (!tokenData) return;
 
     if (tokenData.userEmail === actorEmail) {
-        revokeUploadToken(token);
+        await revokeUploadToken(token);
         await logAuditSuccess({
             action: 'UPLOAD_TOKEN_REVOKED',
             actorId: actorEmail,
@@ -1219,7 +1219,7 @@ export async function revokeUploadTokenForActor(
             (collaborator) => collaborator.email === actorEmail && collaborator.role === 'owner'
         );
         if (isOwner) {
-            revokeUploadToken(token);
+            await revokeUploadToken(token);
             await logAuditSuccess({
                 action: 'UPLOAD_TOKEN_REVOKED',
                 actorId: actorEmail,
@@ -1238,7 +1238,7 @@ export async function revokeUploadTokenForActor(
         { projection: { _id: 1 } }
     );
     if (admin) {
-        revokeUploadToken(token);
+        await revokeUploadToken(token);
         await logAuditSuccess({
             action: 'UPLOAD_TOKEN_REVOKED',
             actorId: actorEmail,

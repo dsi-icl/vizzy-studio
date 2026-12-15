@@ -14,6 +14,7 @@ import { startLibraryMaintenance } from '~/server/libraryMaintenance';
 import { libraryReader } from '~/server/libraryStorage';
 
 import { objectStore, videoKey } from '../assetStorage';
+import { SharedUploads } from '../sharedUploads';
 import { drainImageTextQueue } from './imageTextWorker';
 import { mediaPool, adoptJobs, startWorkerPresence, videoInputs } from './mediaPool';
 import { publishMedia, reconcileMedia, stageSource } from './mediaResults';
@@ -365,6 +366,16 @@ export async function startMediaWorker() {
     startWorkerPresence('media', workerNodeId);
     startLibraryMaintenance(db, workerNodeId, libraryReader(ASSET_DIR));
     const { wakeMediaIndexer } = await import('~/server/workspace/mediaIndexer');
+    const bucket = objectStore();
+    if (bucket) {
+        const uploads = new SharedUploads(db, bucket);
+        const collect = () =>
+            uploads
+                .deleteExpired()
+                .catch(() => console.warn('[MediaWorker] Temporary upload cleanup deferred'));
+        void collect();
+        setInterval(collect, 60000);
+    }
     let sweeping = false;
     const sync = async () => {
         if (sweeping) return;

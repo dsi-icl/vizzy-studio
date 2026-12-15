@@ -1,6 +1,7 @@
-import { copyFile, open, unlink } from 'node:fs/promises';
+import { mkdir, copyFile, open, unlink } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
+import { db } from '@repo/db';
 import { env } from '@repo/env';
 import { createFileRoute } from '@tanstack/react-router';
 import { FileStore } from '@tus/file-store';
@@ -20,7 +21,8 @@ import { finalizeImageTileUpload, findAcceptedImageTileUpload, enqueueJob } from
 import { jobSignalBus } from '~/lib/jobs/signalBus';
 import { readImageUploadPolicy, inspectNewImageUpload } from '~/lib/serverAssetUtils';
 import { UPLOAD_DIR, ASSET_DIR } from '~/lib/serverVariables';
-import { validateUploadToken } from '~/lib/uploadTokens';
+import { SharedUploads } from '~/lib/sharedUploads';
+import { validateUploadToken, grantDigest, validateGrantDigest } from '~/lib/uploadTokens';
 import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
 import { dbCol } from '~/server/collections';
 import { ocrSource } from '~/server/imageTextPolicy';
@@ -111,7 +113,9 @@ async function readHeaderBytes(filePath: string, size = 12): Promise<Uint8Array>
 
 const MAX_UPLOAD_SIZE = 2 * 1024 * 1024 * 1024; // 2 GB
 
-const tusServer = new Server({
+let shared: SharedUploads | undefined;
+let tusServer: Server | undefined;
+const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
     path: '/api/uploads',
     maxSize: MAX_UPLOAD_SIZE,
     // Reverse proxies may terminate TLS before reaching the app process.
@@ -119,7 +123,7 @@ const tusServer = new Server({
     // (https page following an http Location header).
     respectForwardedHeaders: true,
     generateUrl: (_req, { path, id }) => `${path}/${id}`,
-    datastore: new FileStore({ directory: UPLOAD_DIR }),
+
     async onUploadCreate(req, upload) {
         const uploaderIp = getClientIpFromHeaders(req.headers);
         const rate = checkRateLimit({
@@ -134,7 +138,7 @@ const tusServer = new Server({
         if (!uploadToken) {
             throw { status_code: 401, body: 'Missing upload token' };
         }
-        const tokenData = validateUploadToken(uploadToken);
+        const tokenData = await validateUploadToken(uploadToken);
         if (!tokenData) {
             throw { status_code: 401, body: 'Invalid or expired upload token' };
         }
@@ -143,7 +147,12 @@ const tusServer = new Server({
             (tokenData.projectId === PUBLIC_ASSET_PROJECT_ID || !upload.size)
         )
             throw { status_code: 400, body: 'Data files require a project and nonempty content' };
-        return { metadata: upload.metadata };
+        const metadata: Record<string, string | null> = {
+            ...upload.metadata,
+            grantDigest: grantDigest(uploadToken)
+        };
+        delete metadata.uploadToken;
+        return { metadata };
     },
     async onUploadFinish(req, upload) {
         const tusFilePath = join(UPLOAD_DIR, upload.id);
@@ -165,7 +174,7 @@ const tusServer = new Server({
             const duration = parseFloat(upload.metadata?.duration ?? '0') || 0;
 
             // Resolve project identity from the upload token only.
-            const uploadToken = upload.metadata?.uploadToken;
+            const uploadToken = upload.metadata?.grantDigest;
             if (!uploadToken) {
                 await logAuditDenied({
                     action: 'UPLOAD_FINALIZE_DENIED',
@@ -178,7 +187,7 @@ const tusServer = new Server({
                 console.warn('[Tus] Upload rejected: missing upload token');
                 throw new Error('Missing upload token');
             }
-            const tokenData = validateUploadToken(uploadToken);
+            const tokenData = await validateGrantDigest(uploadToken);
             if (!tokenData) {
                 await logAuditDenied({
                     action: 'UPLOAD_FINALIZE_DENIED',
@@ -219,6 +228,10 @@ const tusServer = new Server({
             // source was cleaned or the new-upload gate has since been closed.
             if (await findAcceptedImageTileUpload(projectId, upload.id, userEmail)) return {};
 
+            if (shared) {
+                await mkdir(UPLOAD_DIR, { recursive: true });
+                await shared.materialize(upload.id, tusFilePath);
+            }
             const isData = upload.metadata?.kind === 'data';
             if (isData && (projectId === PUBLIC_ASSET_PROJECT_ID || !upload.size))
                 throw Error('Invalid project data file');
@@ -438,6 +451,7 @@ const tusServer = new Server({
                     (created.deepZoom && created.deepZoom.status !== 'ready')
                         ? 'processing'
                         : 'ready';
+                await shared?.finish(upload.id);
                 return { headers: { 'X-Vizzy-Media-State': state } };
             }
 
@@ -456,12 +470,19 @@ const tusServer = new Server({
             throw err instanceof Error ? err : new Error(String(err));
         } finally {
             // Clean up the raw tus upload (keep .json metadata for reference)
-            if (!retainTusSource) await unlink(tusFilePath).catch(() => {});
+            if (shared || !retainTusSource) await unlink(tusFilePath).catch(() => {});
         }
     }
-});
-
+};
 function handleTus({ request }: { request: Request }) {
+    if (!tusServer) {
+        const store = objectStore();
+        shared = store ? new SharedUploads(db, store) : undefined;
+        tusServer = new Server({
+            ...options,
+            datastore: shared ?? new FileStore({ directory: UPLOAD_DIR })
+        });
+    }
     return tusServer.handleWeb(request);
 }
 

@@ -98,3 +98,12 @@ export function workspaceCollections<
         access: db.collection<T['access']>('workspaceAccess')
     };
 }
+
+export function uploadCollections<Session extends Document = Document>(db: Db) {
+    return {
+        grants: db.collection<{ _id: string; projectId: string; userEmail: string; expires: Date }>(
+            'uploadGrants'
+        ),
+        sessions: db.collection<Session>('sharedUploads')
+    };
+}

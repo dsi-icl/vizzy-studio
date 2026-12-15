@@ -101,7 +101,7 @@ export function createObjectStore(env: Record<string, string | undefined>) {
         });
         if (!response.ok) {
             await response.body?.cancel();
-            if (response.status === 404 && method === 'HEAD') return null;
+            if (response.status === 404 && (method === 'HEAD' || method === 'DELETE')) return null;
             throw Error('Object storage ' + method + ' failed (' + response.status + ')');
         }
         return response;
