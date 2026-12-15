@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { signedFetch } from '~/lib/signedFetch';
 import type { SlideEvent } from '~/lib/slideNavigation';
 import { workspaceUrl } from '~/lib/workspaceClient';
-import { followSnapshot } from '~/lib/workspaceSnapshots';
+import { followSnapshot, workspaceOffset } from '~/lib/workspaceSnapshots';
 
 type Props = {
     project: string;
@@ -46,6 +46,12 @@ export function WorkspaceFrame({
     useEffect(() => {
         if (slide) port.current?.postMessage({ type: 'slide_change', slide });
     }, [slide]);
+    useEffect(() => {
+        if (!wall || preview) return;
+        // A quiet application may never publish a new state snapshot.
+        const timer = setInterval(() => sendClock(port.current, !!controller), 2000);
+        return () => clearInterval(timer);
+    }, [wall, preview, controller]);
     const params = new URLSearchParams({
         entry,
         commit: commit ?? '',
@@ -112,6 +118,10 @@ export function WorkspaceFrame({
                 port.current?.close();
                 port.current = channel.port1;
                 channel.port1.onmessage = async ({ data }) => {
+                    if (data?.type === 'read_clock') {
+                        if (wall && !preview) sendClock(channel.port1, !!controller);
+                        return;
+                    }
                     if (data?.type === 'follow_public') {
                         unsubscribe.current?.();
                         if (wall && commit && !preview)
@@ -119,7 +129,8 @@ export function WorkspaceFrame({
                                 wall,
                                 project,
                                 commit,
-                                channel.port1
+                                channel.port1,
+                                !!controller
                             );
                         else
                             channel.port1.postMessage({
@@ -186,4 +197,8 @@ export function WorkspaceFrame({
             }}
         />
     );
+}
+
+function sendClock(port: MessagePort | null, controller: boolean) {
+    port?.postMessage({ type: 'workspace_clock', clockOffset: workspaceOffset(controller) });
 }

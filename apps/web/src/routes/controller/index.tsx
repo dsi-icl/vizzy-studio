@@ -636,7 +636,7 @@ function Controller() {
     const handleVideoCommand = useCallback(
         (cmd: 'play' | 'pause' | 'rewind') => {
             if (!engine) return;
-            const now = Date.now();
+            const now = engine.getServerTime();
             for (const layer of videoLayers) {
                 if (cmd === 'play') {
                     engine.sendJSON({

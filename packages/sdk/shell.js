@@ -404,6 +404,10 @@ async function rebuild() {
             port1.onmessage = async ({ data }) => {
                 if (data.log) return log(data.log);
                 try {
+                    if (data.type === 'read_clock') {
+                        port1.postMessage({ type: 'workspace_clock', clockOffset: 0 });
+                        return;
+                    }
                     if (data.type === 'follow_public') {
                         following.add(port1);
                         publish(port1, await state());

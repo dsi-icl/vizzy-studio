@@ -1,11 +1,11 @@
-import { editorHistoryId } from './editorHistory';
-('use client');
-
+'use client';
 import { throttle, Throttler } from '@tanstack/pacer';
 import { toast } from 'sonner';
 
 import { BusClient } from './busClient';
 import { changedFields, rebaseDraft } from './canvasFields';
+import { editorHistoryId } from './editorHistory';
+import { PlaybackClock } from './playbackTiming';
 import { type ConnectionStatus } from './reconnectingWs';
 import { SaveTracker } from './saveTracker';
 import { SlideUpdates } from './slideUpdates';
@@ -64,8 +64,7 @@ export class EditorEngine {
     private bufferedHydration: Extract<GSMessage, { type: 'hydrate' }> | null = null;
     private hydrateResolver: ((data: Extract<GSMessage, { type: 'hydrate' }>) => void) | null =
         null;
-    private clockOffset = 0;
-    private bestRTT = Infinity;
+    private clock = new PlaybackClock();
     private pingTimer: ReturnType<typeof setTimeout> | null = null;
     private readonly identities = new Map<number, string>();
     private retired = new Set<number>();
@@ -84,8 +83,7 @@ export class EditorEngine {
             onOpen: () => {
                 console.log('Editor Engine: Connected to Server');
                 // Reset clock sync state on every (re)connect
-                this.clockOffset = 0;
-                this.bestRTT = Infinity;
+                this.clock.reset();
                 if (this.pingTimer) clearTimeout(this.pingTimer);
                 this.startClockSync();
 
@@ -382,7 +380,7 @@ export class EditorEngine {
     }
 
     public getServerTime(): number {
-        return Date.now() + this.clockOffset;
+        return this.clock.now();
     }
 
     private startClockSync() {
@@ -398,11 +396,7 @@ export class EditorEngine {
     }
 
     private handlePong(data: Omit<Extract<GSMessage, { type: 'pong' }>, 'type'>) {
-        const rtt = Date.now() - data.t0 - (data.t2 - data.t1);
-        if (rtt < this.bestRTT) {
-            this.bestRTT = rtt;
-            this.clockOffset = (data.t1 - data.t0 + (data.t2 - Date.now())) / 2;
-        }
+        this.clock.observe(data);
     }
 
     public subscribeToJson(cb: ServerMessageCallback) {

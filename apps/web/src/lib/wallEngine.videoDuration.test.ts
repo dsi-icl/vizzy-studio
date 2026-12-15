@@ -69,4 +69,9 @@ test('a legacy video launched on the wall loops using its loaded media duration'
     video.currentTime = 1;
     videoFrameCallback!(0, {} as VideoFrameCallbackMetadata);
     expect(video.currentTime).toBe(5);
+    const stale = videoFrameCallback!;
+    engine.registerLayer(layer, video);
+    video.currentTime = 8;
+    stale(0, {} as VideoFrameCallbackMetadata);
+    expect(video.currentTime).toBe(8);
 });

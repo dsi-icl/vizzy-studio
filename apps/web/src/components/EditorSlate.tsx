@@ -2132,6 +2132,7 @@ export function EditorSlate() {
                                 ) : null}
                                 {backgroundLayer && still?.key !== stillKey ? (
                                     <KonvaBackgroundLayer
+                                        clock={engine}
                                         key={`bg_${backgroundLayer.numericId}`}
                                         layer={backgroundLayer}
                                         previewScale={stageScaleFactor}

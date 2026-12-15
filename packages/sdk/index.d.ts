@@ -134,3 +134,6 @@ export function subscribeCue<T = unknown>(
     field: string,
     listener: (value: T, info: SnapshotInfo & { effectiveAt: number; lateBy: number }) => void
 ): () => void;
+
+/** Estimated server epoch in ms on walls. Falls back to local time until sampled. */
+export function serverNow(): number;

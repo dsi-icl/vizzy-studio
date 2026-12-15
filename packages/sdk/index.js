@@ -352,8 +352,32 @@ export function Asset({ src, children: _children, ...props }) {
     return img;
 }
 
+const clocks = new WeakMap();
+function clockFor(port) {
+    let clock = clocks.get(port);
+    if (!clock) {
+        clock = { offset: 0 };
+        clocks.set(port, clock);
+        port.addEventListener('message', ({ data }) => {
+            if (
+                (data?.type === 'workspace_clock' || data?.type === 'workspace_public') &&
+                Number.isFinite(data.clockOffset)
+            )
+                clock.offset = data.clockOffset;
+        });
+        port.start();
+        port.postMessage({ type: 'read_clock' });
+    }
+    return clock;
+}
+export function serverNow() {
+    const port = globalThis.vizzyPort;
+    return Date.now() + (port ? clockFor(port).offset : 0);
+}
+
 export function subscribe(field, listener) {
     const port = globalThis.vizzyPort;
+    const clock = clockFor(port);
     let previous,
         generation,
         sequence = -1;
@@ -378,7 +402,7 @@ export function subscribe(field, listener) {
             generation,
             sequence,
             updated: data.updated,
-            clockOffset: data.clockOffset ?? 0
+            clockOffset: clock.offset
         });
     }
     port.addEventListener('message', receive);
@@ -422,8 +446,8 @@ export function subscribeCue(field, listener) {
         clearTimeout(timer);
         if (!Number.isFinite(cue?.effectiveAt)) return;
         const fire = () => {
-            const remaining = cue.effectiveAt - Date.now() - info.clockOffset;
-            if (remaining > 0) timer = setTimeout(fire, Math.min(remaining, 2147483647));
+            const remaining = cue.effectiveAt - serverNow();
+            if (remaining > 0) timer = setTimeout(fire, Math.min(remaining, 250));
             else listener(cue.value, { ...info, effectiveAt: cue.effectiveAt, lateBy: -remaining });
         };
         fire();

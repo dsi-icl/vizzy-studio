@@ -13,6 +13,7 @@ type BackgroundLayer = Extract<Layer, { type: 'background' }>;
 interface KonvaBackgroundLayerProps {
     layer: BackgroundLayer;
     previewScale: number;
+    clock?: { getServerTime(): number } | null;
     layout: StageLayout;
 }
 
@@ -20,7 +21,12 @@ interface KonvaBackgroundLayerProps {
  * Static noise snapshot rendered as a Konva Image covering the full wall.
  * Non-interactive — click/drag pass through to layers below.
  */
-function KonvaBackgroundLayerInner({ layer, previewScale, layout }: KonvaBackgroundLayerProps) {
+function KonvaBackgroundLayerInner({
+    layer,
+    previewScale,
+    layout,
+    clock
+}: KonvaBackgroundLayerProps) {
     const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
     const renderedWidthRef = useRef(0);
     const lastConfigKeyRef = useRef('');
@@ -56,7 +62,10 @@ function KonvaBackgroundLayerInner({ layer, previewScale, layout }: KonvaBackgro
         offscreen.height = previewRasterSize.height;
         // Use current wall-clock t (same formula as WallBackgroundCanvas) so
         // the preview matches what the wall is showing right now.
-        const t = (Date.now() / 1000) * BACKGROUND_T_SPEED * layer.speedFactor;
+        const t =
+            ((clock?.getServerTime() ?? Date.now()) / 1000) *
+            BACKGROUND_T_SPEED *
+            layer.speedFactor;
         if (layer.backgroundType === 'solid') {
             const ctx = offscreen.getContext('2d');
             if (ctx) {
@@ -84,6 +93,7 @@ function KonvaBackgroundLayerInner({ layer, previewScale, layout }: KonvaBackgro
         setCanvas(offscreen);
     }, [
         canvas,
+        clock,
         layer.backgroundType,
         layer.backgroundColor,
         layer.atmosphereColor,

@@ -3,6 +3,7 @@
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
 
 import { BusClient } from './busClient';
+import { PlaybackClock } from './playbackTiming';
 import { GSMessageSchema, type GSMessage } from './types';
 
 type BindingStatus = {
@@ -71,6 +72,23 @@ export class ControllerEngine {
     private emitScheduled = false;
     private lastSnapshotSignature: string | null = null;
 
+    private clock = new PlaybackClock();
+    private clockTimer?: ReturnType<typeof setInterval>;
+    public getServerTime() {
+        return this.clock.now();
+    }
+    private syncClock() {
+        clearInterval(this.clockTimer);
+        this.clock.reset();
+        const ping = () => {
+            const view = new DataView(new ArrayBuffer(9));
+            view.setUint8(0, 0x08);
+            view.setFloat64(1, Date.now(), true);
+            this.bus.sendRaw(view.buffer);
+        };
+        ping();
+        this.clockTimer = setInterval(ping, 3000);
+    }
     private constructor(wallId: string, portalToken: string | null = null) {
         this.wallId = wallId;
         this.portalToken = portalToken;
@@ -85,9 +103,24 @@ export class ControllerEngine {
             },
             onOpen: () => {
                 console.log('Controller Engine: Connected to Server');
+                if (this.bus === bus) this.syncClock();
                 this.lastBindSignature = null;
             },
             onMessage: (event) => {
+                if (
+                    event.data instanceof ArrayBuffer &&
+                    event.data.byteLength === 25 &&
+                    this.bus === bus
+                ) {
+                    const view = new DataView(event.data);
+                    if (view.getUint8(0) === 0x09)
+                        this.clock.observe({
+                            t0: view.getFloat64(1, true),
+                            t1: view.getFloat64(9, true),
+                            t2: view.getFloat64(17, true)
+                        });
+                    return;
+                }
                 if (typeof event.data !== 'string') return;
                 const data = GSMessageSchema.parse(JSON.parse(event.data));
                 this.messageCallbacks.forEach((cb) => cb(data));
@@ -115,6 +148,7 @@ export class ControllerEngine {
             done();
             const old = this.bus;
             this.bus = next;
+            this.syncClock();
             this.portalToken = token;
             this.pending = undefined;
             old.destroy();
@@ -136,6 +170,7 @@ export class ControllerEngine {
     }
 
     public destroy() {
+        clearInterval(this.clockTimer);
         console.log('Controller Engine: Assassinating ghost instance...');
         this.pending?.destroy();
         this.bus.destroy();

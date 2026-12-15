@@ -1,0 +1,37 @@
+# Playback timing and animation
+
+One server epoch gives the wall a common time coordinate. Each renderer needs a different way to use that time. This document distinguishes shipped behaviour from proposed work.
+
+## What ships
+
+The bus exchanges four timestamps. Wall, controller and editor estimate offset from the lowest-delay valid observation of the last ten seconds when each sample arrives. They discard impossible delays and round trips over two seconds. Reconnecting resets the estimate. Gateway host clocks must agree. This protocol cannot compensate for asymmetric network paths or guarantee physical refresh synchronisation.
+
+Wall and controller hosts send the estimate on the frame's private port independently of public state. The SDK exposes serverNow() in milliseconds and re-evaluates pending timed cues. Studio's procedural background still samples the editor clock at capture. Wall procedural backgrounds continuously sample the wall clock. The static programmable canvas capture does not play animation.
+
+Studio and wall video use one target position. Add nonnegative elapsed server time to the media anchor. Wrap looping video and clamp finite non-looping video. Use the shortest distance around a loop. Ignore less than 40 ms of drift, adjust speed by at most five percent for intermediate errors, and seek in either direction above 500 ms. Avoid overlapping seeks and invalidate callbacks when playback is superseded. These are starting thresholds for measurement. Browser currentTime is a media clock, not a measurement of photons reaching the viewer.
+
+A play command schedules a future anchor using the gateway's local fanout and congestion estimate. Other gateways may have different loads. A scheduled start has no guarantee that every decoder is ready. Today there is no all-screen barrier. Decoding, buffering, compositor delays, different refresh rates, and host clock jumps can still cause discontinuities.
+
+## Choosing an animation model
+
+| Content                  | Time authority                                    | What each screen does                                                                | Coverage                                                                       |
+| ------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| Video                    | Server play, pause and seek anchors               | Decode locally and correct drift                                                     | Implemented, physical skew unmeasured                                          |
+| Procedural backgrounds   | Shared epoch and matching parameters              | Evaluate the same function in wall coordinates                                       | Implemented, Studio captures a still                                           |
+| Micro-LOD camera         | Timestamped navigation cues                       | Evaluate the tour path and apply the tile projection and viewer eye transform        | Implemented, late joins during interrupted moves need a full segment           |
+| Bitcoin force layout     | One backend simulation owner per wall             | Buffer neighbouring timestamped snapshots and interpolate positions by stable ID     | Proposed for full parity. The Vizzy port currently draws transaction summaries |
+| Animated text and shapes | Server-scheduled keyframes                        | Evaluate position, opacity and easing at shared time with one wall coordinate system | Proposed                                                                       |
+| Animated GIF and APNG    | Explicit frame durations and a shared start epoch | Decode a timed derivative or choose a composited frame by loop phase                 | Proposed. Native browser image animation is unsynchronised                     |
+
+A server tick is useful when the next state depends on previous state, external input or a simulation. Predictable text fades, camera curves and procedural motion require only a timed description. Store keyframes with the presentation revision, keep play and pause anchors in live state and exclude per-frame values from undo. For interrupted moves, publish the sampled start and target, timestamp, duration, easing and sequence together. A late join can then evaluate the segment without replaying older cues.
+
+For simulation snapshots, retain an ordered buffer for one release and generation. Choose a shared interpolation delay measured from delivery jitter. Drop stale samples, hold on gaps and resume at a known checkpoint. Linear interpolation from the last local frame accumulates differences between screens. Interpolate between the same pair of timestamped samples instead. Keep the original Bitcoin layout implementation in its own repository.
+
+For animated image ingestion, preserve the original and inspect the frames before choosing a derivative. Opaque, long sequences can use the video pipeline. Alpha, variable delays, disposal, partial frames and finite loops require an explicitly timed representation that preserves those properties. Bound decoded memory and frame count before producing derivatives. Test transparent edges and loop seams. Until implemented, use a prepared video for opaque content that must remain in sync.
+
+## Acceptance still required
+
+1. Record each gateway's clock offset, sampled round-trip time, anchor, readiness, presented frame timestamp, buffering events and corrections per screen. Compare simultaneous samples by wall, layer, release and launch.
+2. Use a visible frame counter spanning two adjacent panels. Exercise cold cache, a late join, rapid pause and replay, seek near the loop seam, a slow decoder, and a gateway restart. Record skew percentiles, stalls and seek frequency separately.
+3. Repeat with mixed GPU speeds and independent hosts. Compare observed skew against one display interval. Measure the physical seam with a common high-speed camera before claiming frame lock.
+4. Keep playback running for healthy screens when one is unavailable. Evaluate a bounded readiness window for scheduled starts and resynchronise late screens at the current phase.

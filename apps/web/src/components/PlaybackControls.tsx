@@ -41,7 +41,7 @@ export function PlaybackControls({
                                         type: 'video_seek',
                                         numericId: layer.numericId,
                                         mediaTime: 0,
-                                        issuedAt: Date.now(),
+                                        issuedAt: engine.getServerTime(),
                                         playback
                                     });
                             }}
@@ -64,7 +64,7 @@ export function PlaybackControls({
                                     engine.sendJSON({
                                         type: 'video_play',
                                         numericId: layer.numericId,
-                                        issuedAt: Date.now()
+                                        issuedAt: engine.getServerTime()
                                     })
                                 }
                             />
@@ -85,7 +85,7 @@ export function PlaybackControls({
                                     engine.sendJSON({
                                         type: 'video_pause',
                                         numericId: layer.numericId,
-                                        issuedAt: Date.now()
+                                        issuedAt: engine.getServerTime()
                                     })
                                 }
                             />

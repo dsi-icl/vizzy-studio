@@ -25,18 +25,27 @@ export function acceptSnapshot(bus: object, snapshot: Snapshot) {
 export function clearSnapshot(bus: object) {
     current.delete(bus);
 }
-export function followSnapshot(wall: string, project: string, commit: string, port: MessagePort) {
+export function followSnapshot(
+    wall: string,
+    project: string,
+    commit: string,
+    port: MessagePort,
+    controller = false
+) {
     const send = (snapshot: Snapshot) => {
         if (snapshot.wall === wall && snapshot.project === project && snapshot.commit === commit)
             port.postMessage({
                 ...snapshot,
-                clockOffset:
-                    typeof window !== 'undefined' && window.__WALL_ENGINE__
-                        ? window.__WALL_ENGINE__.getServerTime() - Date.now()
-                        : 0
+                clockOffset: workspaceOffset(controller)
             });
     };
     listeners.add(send);
     current.forEach(send);
     return () => listeners.delete(send);
+}
+
+export function workspaceOffset(controller: boolean) {
+    if (typeof window === 'undefined') return 0;
+    const engine = controller ? window.__CONTROLLER_ENGINE__ : window.__WALL_ENGINE__;
+    return engine ? engine.getServerTime() - Date.now() : 0;
 }

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 
 import type { EditorEngine } from '~/lib/editorEngine';
+import { videoCorrection } from '~/lib/playbackTiming';
 import type { LayerWithEditorState } from '~/lib/types';
 
 export function VideoScrubber({
@@ -15,7 +16,6 @@ export function VideoScrubber({
     const seekInputRef = useRef<HTMLInputElement>(null);
     const spanRef = useRef<HTMLSpanElement>(null);
     const isDragging = useRef(false);
-    const hasTriggeredEnd = useRef(false);
     const pbRef = useRef(engine.getPlayback(layer.numericId) || layer.playback);
 
     useEffect(() => {
@@ -30,24 +30,16 @@ export function VideoScrubber({
         const loop = () => {
             const pb = pbRef.current;
             if (pb && seekInputRef.current && spanRef.current) {
-                let currentTime = pb.anchorMediaTime || 0;
-
-                if (pb.status === 'playing') {
-                    const now = engine.getServerTime();
-                    let expected =
-                        pb.anchorMediaTime + Math.max(0, (now - pb.anchorServerTime) / 1000);
-
-                    if (layer.loop ?? true) {
-                        if (layer.duration) expected = expected % layer.duration;
-                    } else if (expected >= (layer.duration || 0)) {
-                        expected = layer.duration || 0;
-                    }
-                    currentTime = expected;
-                } else {
-                    hasTriggeredEnd.current = false;
-                    if (layer.duration) currentTime = currentTime % layer.duration;
-                }
-
+                const currentTime =
+                    pb.status === 'playing'
+                        ? videoCorrection(
+                              pb,
+                              engine.getServerTime(),
+                              0,
+                              layer.duration,
+                              layer.loop ?? true
+                          ).target
+                        : pb.anchorMediaTime;
                 if (!isDragging.current) {
                     seekInputRef.current.value = currentTime.toString();
                     spanRef.current.innerText = `${currentTime.toFixed(1)}s`;
@@ -73,7 +65,7 @@ export function VideoScrubber({
                     type: 'video_seek',
                     numericId: layer.numericId,
                     mediaTime: parseFloat(seekInputRef.current.value),
-                    issuedAt: Date.now(),
+                    issuedAt: engine.getServerTime(),
                     playback
                 });
         }

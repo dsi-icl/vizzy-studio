@@ -158,3 +158,22 @@ test('SDK subscriptions deduplicate named fields, detect event gaps and cancel c
         root.vizzyPort = previous;
     }
 });
+
+test('quiet SDK frames track clock corrections without state callbacks', async () => {
+    const { serverNow } = await import('../../../../packages/sdk/index.js');
+    const root = globalThis as typeof globalThis & { vizzyPort?: MessagePort };
+    const old = root.vizzyPort;
+    const { port1, port2 } = new MessageChannel();
+    try {
+        root.vizzyPort = port1;
+        serverNow();
+        port1.dispatchEvent(
+            new MessageEvent('message', { data: { type: 'workspace_clock', clockOffset: 5300 } })
+        );
+        expect(Math.abs(serverNow() - Date.now() - 5300)).toBeLessThan(10);
+    } finally {
+        root.vizzyPort = old;
+        port1.close();
+        port2.close();
+    }
+});

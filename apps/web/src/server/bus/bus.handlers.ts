@@ -999,6 +999,9 @@ handlers.set('video_play', ({ data, scopeId }) => {
     if (!shouldApplyPlaybackCommand(scopeId, data.numericId, data.issuedAt)) return;
     const layer = scopedState.get(scopeId)?.layers.get(data.numericId);
     if (layer?.type === 'video') {
+        if (layer.playback.status === 'playing') return;
+        if (layer.duration > 0 && layer.playback.anchorMediaTime >= layer.duration)
+            layer.playback.anchorMediaTime = 0;
         const leadMs = estimatePlaybackLeadMs(scopeId);
         layer.playback.status = 'playing';
         layer.playback.anchorServerTime = Date.now() + leadMs;
@@ -1026,7 +1029,13 @@ handlers.set('video_pause', ({ data, scopeId }) => {
         if (elapsed < 0) elapsed = 0;
 
         layer.playback.status = 'paused';
-        layer.playback.anchorMediaTime += elapsed;
+        const position = layer.playback.anchorMediaTime + elapsed;
+        layer.playback.anchorMediaTime =
+            layer.duration > 0
+                ? (layer.loop ?? true)
+                    ? position % layer.duration
+                    : Math.min(position, layer.duration)
+                : position;
         layer.playback.anchorServerTime = 0;
 
         unregisterActiveVideo(data.numericId, scopeId);

@@ -1,6 +1,7 @@
 'use client';
 
 import { BusClient } from './busClient';
+import { PlaybackClock, syncVideo } from './playbackTiming';
 import {
     GSMessageSchema,
     type GSMessage,
@@ -8,6 +9,7 @@ import {
     type LayerWithWallEngineState
 } from './types';
 
+const activePlayback = new WeakMap<object, symbol>();
 const LAYER_ANIMATION_DURATION = 100;
 
 export interface Viewport {
@@ -19,16 +21,6 @@ export interface Viewport {
 
 type LayoutUpdateCallback = (data: GSMessage) => void;
 
-function playbackDuration(
-    layer: Extract<LayerWithWallEngineState, { type: 'video' }>,
-    video: HTMLVideoElement
-): number {
-    if (Number.isFinite(layer.duration) && layer.duration > 0) return layer.duration;
-    // Gallery and signage can show a legacy slide without opening the editor,
-    // which is the only place that persists a missing video duration.
-    return Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-}
-
 export class WallEngine {
     private bus: BusClient;
     private pingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -37,9 +29,7 @@ export class WallEngine {
     private playbackDriftRafs = new Map<number, number>();
 
     // Clock Sync State
-    private clockOffset = 0;
-    private bestRTT = Infinity;
-    private rttResetTimer: ReturnType<typeof setTimeout> | null = null;
+    private clock = new PlaybackClock();
 
     // Render State
     public layers = new Map<number, LayerWithWallEngineState>();
@@ -63,8 +53,7 @@ export class WallEngine {
             onOpen: () => {
                 console.log('Wall Engine: Connected to Master Server');
                 // Reset clock sync on every (re)connect
-                this.clockOffset = 0;
-                this.bestRTT = Infinity;
+                this.clock.reset();
                 if (this.pingTimer) clearTimeout(this.pingTimer);
                 this.startClockSync();
             },
@@ -103,6 +92,7 @@ export class WallEngine {
         this.playbackStartRafs.clear();
         for (const rafId of this.playbackDriftRafs.values()) cancelAnimationFrame(rafId);
         this.playbackDriftRafs.clear();
+        this.layers.clear();
         this.bus.destroy();
         this.layoutCallbacks.clear();
     }
@@ -179,7 +169,7 @@ export class WallEngine {
 
     // --- CLOCK SYNC ---
     public getServerTime(): number {
-        return Date.now() + this.clockOffset;
+        return this.clock.now();
     }
 
     private startClockSync() {
@@ -195,16 +185,7 @@ export class WallEngine {
     }
 
     private handlePong(data: Omit<Extract<GSMessage, { type: 'pong' }>, 'type'>) {
-        const rtt = Date.now() - data.t0 - (data.t2 - data.t1);
-        if (rtt < this.bestRTT) {
-            this.bestRTT = rtt;
-            this.clockOffset = (data.t1 - data.t0 + (data.t2 - Date.now())) / 2;
-        }
-        // Periodically reset bestRTT to allow network environment changes to register.
-        if (this.rttResetTimer) clearTimeout(this.rttResetTimer);
-        this.rttResetTimer = setTimeout(() => {
-            this.bestRTT = Infinity;
-        }, 5000);
+        this.clock.observe(data);
     }
 
     // --- MESSAGE ROUTING ---
@@ -315,6 +296,14 @@ export class WallEngine {
         const video = layer.el as HTMLVideoElement;
         if (!video || typeof video.play !== 'function') return;
         const layerId = layer.numericId;
+        if (this.layers.get(layerId) !== layer) return;
+        const token = Symbol();
+        activePlayback.set(layer, token);
+        const current = () =>
+            activePlayback.get(layer) === token &&
+            layer.el === video &&
+            this.layers.get(layerId) === layer;
+        layer.rvfcActive = false;
         const pendingStartRaf = this.playbackStartRafs.get(layerId);
         if (pendingStartRaf !== undefined) {
             cancelAnimationFrame(pendingStartRaf);
@@ -332,7 +321,7 @@ export class WallEngine {
             video.addEventListener(
                 'loadedmetadata',
                 () => {
-                    this.handlePlaybackStateChange(layer);
+                    if (current()) this.handlePlaybackStateChange(layer);
                 },
                 { once: true }
             );
@@ -343,7 +332,7 @@ export class WallEngine {
             video.addEventListener(
                 'loadeddata',
                 () => {
-                    this.handlePlaybackStateChange(layer);
+                    if (current()) this.handlePlaybackStateChange(layer);
                 },
                 { once: true }
             );
@@ -359,40 +348,42 @@ export class WallEngine {
             layer.rvfcActive = false;
         } else if (layer.playback.status === 'playing') {
             const checkTime = () => {
+                if (!current()) return;
                 const now = this.getServerTime();
 
                 if (now >= layer.playback.anchorServerTime) {
-                    // If we joined late, calculate exactly where we should be NOW
-                    let expectedTime =
-                        layer.playback.anchorMediaTime +
-                        (now - layer.playback.anchorServerTime) / 1000;
-                    const duration = playbackDuration(layer, video);
-                    if ((layer.loop ?? true) && duration > 0) {
-                        expectedTime = expectedTime % duration;
+                    const { ended } = syncVideo(
+                        video,
+                        layer.playback,
+                        now,
+                        layer.duration,
+                        layer.loop ?? true
+                    );
+                    if (ended) {
+                        this.playbackStartRafs.delete(layerId);
+                        return;
                     }
-
-                    if (Math.abs(video.currentTime - expectedTime) > 0.5) {
-                        video.currentTime = expectedTime;
-                    }
-
                     video.play().catch((e) => console.error('Autoplay blocked:', e));
 
                     // Attach Drift Controller safely
                     if ('requestVideoFrameCallback' in video) {
-                        if (!layer.rvfcActive) {
-                            layer.rvfcActive = true; // Lock it so it doesn't duplicate
-                            video.requestVideoFrameCallback((_n, m) =>
-                                this.driftController(m, layer)
-                            );
-                        }
+                        layer.rvfcActive = true;
+                        const checkFrame = () => {
+                            if (!current()) return;
+                            this.driftController(layer);
+                            if (layer.playback.status === 'playing' && current())
+                                video.requestVideoFrameCallback(checkFrame);
+                        };
+                        video.requestVideoFrameCallback(checkFrame);
                     } else {
                         // Fallback for browsers without RVFC: run drift correction at frame rate.
                         const driftLoop = () => {
+                            if (!current()) return;
                             if (layer.playback.status !== 'playing' || !layer.el) {
                                 this.playbackDriftRafs.delete(layerId);
                                 return;
                             }
-                            this.driftController(undefined, layer);
+                            this.driftController(layer);
                             const rafId = requestAnimationFrame(driftLoop);
                             this.playbackDriftRafs.set(layerId, rafId);
                         };
@@ -411,10 +402,7 @@ export class WallEngine {
         }
     }
 
-    private driftController(
-        _metadata: VideoFrameCallbackMetadata | undefined,
-        layer: Extract<LayerWithWallEngineState, { type: 'video' }>
-    ) {
+    private driftController(layer: Extract<LayerWithWallEngineState, { type: 'video' }>) {
         if (layer.playback.status !== 'playing' || !layer.el) {
             layer.rvfcActive = false;
             const pendingDriftRaf = this.playbackDriftRafs.get(layer.numericId);
@@ -428,33 +416,7 @@ export class WallEngine {
         const video = layer.el as HTMLVideoElement;
         const currentServerTime = this.getServerTime();
 
-        // Master timeline formula
-        let expectedTime =
-            layer.playback.anchorMediaTime +
-            (currentServerTime - layer.playback.anchorServerTime) / 1000;
-        const duration = playbackDuration(layer, video);
-        if ((layer.loop ?? true) && duration > 0) {
-            expectedTime = expectedTime % duration;
-        }
-        // Use element currentTime (same strategy as editor); metadata.mediaTime can diverge
-        // across browser implementations and loop boundaries.
-        const drift = expectedTime - video.currentTime;
-
-        // Apply drift corrections
-        if (drift > 0.5) {
-            video.currentTime = expectedTime; // Hard seek if hopelessly lost
-        } else if (drift > 0.3) {
-            video.playbackRate = 1.05; // Subtly speed up
-        } else if (drift < -0.3) {
-            video.playbackRate = 0.95; // Subtly slow down
-        } else {
-            video.playbackRate = 1.0; // Frame locked
-        }
-
-        // Loop exactly when the next hardware frame is presented
-        if ('requestVideoFrameCallback' in video) {
-            video.requestVideoFrameCallback((_n, m) => this.driftController(m, layer));
-        }
+        syncVideo(video, layer.playback, currentServerTime, layer.duration, layer.loop ?? true);
     }
 
     // --- MATH & LERP ---

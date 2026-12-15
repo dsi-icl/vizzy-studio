@@ -109,7 +109,7 @@ return {
 - `subscribe(field, callback)` replays the latest available value and suppresses unchanged values. Use `'*'` for the complete public projection. Missing fields read as null. A live subscription waits for a checkpoint and retains the last value through a temporary outage. Release preview has no live backend.
 - A field name filters callbacks. Every authorized playback client receives the complete public projection. Keep anything private outside `public`. No frame opens a socket or needs a grant of its own.
 - `subscribeEvents` reads a bounded array in ascending sequence order, ignoring repeats within a launch. Late joiners replay the retained window. A gap after the first observed event sets `gap`. Keep authoritative totals in ordinary fields. Intermediate checkpoints may be skipped, and remounting starts fresh.
-- `subscribeCue` schedules one pending cue per subscription. Set `effectiveAt` to a future Unix timestamp in milliseconds, allowing for backend ticks and delivery time. A replacement or null cancels the previous timer. Late arrivals fire immediately with `lateBy` in milliseconds. Wall frames use the wall clock correction at receipt. Controllers and local preview use local time. Browser scheduling cannot guarantee frame accuracy.
+- `subscribeCue` schedules one pending cue per subscription. Set `effectiveAt` to a future Unix timestamp in milliseconds, allowing for backend ticks and delivery time. A replacement or null cancels the previous timer. Late arrivals fire immediately with `lateBy` in milliseconds. Wall and controller frames receive periodic clock corrections over the private port even when public state is unchanged. Local preview uses local time. Browser scheduling cannot guarantee frame accuracy.
 - Production uses the existing Vizzy bus. Vite uses the shared preview session and its existing synchronization loop. Test the release separately for actual permissions, clock behavior and failover.
 
 ### One-off reads and commands
@@ -242,3 +242,11 @@ Project data uploads use the existing 2 GiB Tus limit. They support chunk retrie
 ## Wall projection
 
 A programmable slide receives one screen-sized viewport per wall client, just like a project screen. The zero-based `ctx.col` and `ctx.row` locate the viewport in `ctx.layout`. An off-axis renderer should draw one projection into that viewport. For a continuous 2D composition, translate your canvas by the negative column and row offsets and draw in whole-stage coordinates. The editor still and release overview use a single scaled overview. Choose a physical screen in review to check individual panel framing.
+
+## Presentation time
+
+Call `serverNow()` inside a render loop for an estimated server timestamp in milliseconds. Each iframe reads the estimate synchronously. The host samples the bus and sends clock corrections separately from application state. A render loop therefore needs no wildcard state subscription. The initial value falls back to local time until the first sample arrives. The playground also uses local time.
+
+For a deterministic motion, send a start time, duration, start and destination once. Evaluate the curve at display time on each screen. A late subscriber needs the full current segment. When interrupting a curve, sample the previous segment at the new event time. Avoid accumulating local frame deltas.
+
+For a force simulation, publish timestamped state snapshots from one backend owner per wall. Interpolate between adjacent samples at a common delayed presentation time. Reset the buffer on generation changes and request a fresh snapshot after gaps. This is application guidance. The SDK does not run a physics engine or guarantee frame lock.

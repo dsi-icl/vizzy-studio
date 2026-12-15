@@ -9,6 +9,8 @@ import { EditorEngine } from '~/lib/editorEngine';
 import { applyKonvaFilters } from '~/lib/konvaFilters';
 import type { LayerWithEditorState } from '~/lib/types';
 
+import { syncVideo } from '../lib/playbackTiming';
+
 export function KonvaVideo({
     layer,
     isDrawing,
@@ -95,6 +97,7 @@ export function KonvaVideo({
                 pbRef.current = pb;
                 if (pb.status === 'paused') {
                     videoElement.pause();
+                    videoElement.playbackRate = 1;
                     if (Math.abs(videoElement.currentTime - pb.anchorMediaTime) > 0.05) {
                         videoElement.currentTime = pb.anchorMediaTime;
                         imageRef.current?.getLayer()?.batchDraw();
@@ -109,29 +112,14 @@ export function KonvaVideo({
             if (pb?.status === 'playing') {
                 const now = engine.getServerTime();
                 if (now >= pb.anchorServerTime) {
-                    if (videoElement.paused) videoElement.play().catch(() => {});
-
-                    let expected = pb.anchorMediaTime + (now - pb.anchorServerTime) / 1000;
-
-                    // Native wrapping math to match the browser's loop
-                    if ((layer.loop ?? true) && layer.duration) {
-                        expected = expected % layer.duration;
-                    }
-                    const drift = expected - videoElement.currentTime;
-                    if (Math.abs(drift) > 0.5) {
-                        videoElement.currentTime = expected; // Hard snap for heavy desync
-                    } else if (drift > 0.3) {
-                        videoElement.playbackRate = 1.05; // Gentle catch up
-                    } else if (drift < -0.3) {
-                        videoElement.playbackRate = 0.95; // Gentle slow down
-                    } else {
-                        videoElement.playbackRate = 1.0; // Coast perfectly smoothly
-                    }
-                    // if (Math.abs(drift) > 0.5) videoElement.currentTime = expected;
-                    // else if (drift > 0.05) videoElement.playbackRate = 1.05;
-                    // else if (drift < -0.05) videoElement.playbackRate = 0.95;
-                    // else videoElement.playbackRate = 1.0;
-
+                    const { ended } = syncVideo(
+                        videoElement,
+                        pb,
+                        now,
+                        layer.duration,
+                        layer.loop ?? true
+                    );
+                    if (!ended && videoElement.paused) videoElement.play().catch(() => {});
                     imageRef.current?.getLayer()?.batchDraw();
                 }
             }
