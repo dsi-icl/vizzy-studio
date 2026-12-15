@@ -108,4 +108,54 @@ In one Linux Chromium run after the stall, the native wave clip matched 231/239 
 
 The 30 fps control reproduced the failure in three of four post-stall windows (57/239, 56/222, 124/239 and 75/201 matches). All 589 unequal pairs showed different media timestamps. Median gaps were 33–34 ms. In the first run the playhead difference was only 8.52 ms at p95, yet the two processes drew different frames in 182 pairs sampled within 2 ms. A small playhead error alone cannot certify a seamless join.
 
-For the next experiment, compare the frame selected at a shared display deadline against the actual decoded PTS on each panel. Track missed deadlines during loop restart and recovery. Retain the native player and existing failure thresholds while evaluating this.
+## Deterministic frame selection experiment
+
+This is a lab player in [playback-scheduled.ts](../apps/web/tools/playback-scheduled.ts). Production retains native playback and the existing FFmpeg profile. Use small, local, silent VP8 WebM or H.264 MP4 fixtures that begin with a keyframe at time zero. The benchmark needs FFmpeg on PATH or `FFMPEG_PATH`, Bun and a Playwright Chromium build with the selected codec. The ordinary drift check still runs without FFmpeg.
+
+Both modes receive the same bytes and timing scenario. The test uses an intercepted localhost page for WebCodecs. FFmpeg copies the compressed packets and supplies presentation timestamps (PTS) and lengths through framecrc. The lab holds all encoded bytes in memory. It uses no additional server, streaming transport or new npm dependency.
+
+1. At each refresh the scheduled player converts the estimated server time to elapsed microseconds from the presentation anchor. It selects the last PTS due in this loop, including on variable-rate media.
+2. WebCodecs receives packets in decode order up to 200 ms ahead. The queue counts outstanding packets plus ready frames and limits them to 12 slots or 48 MiB estimated as RGBA, whichever permits fewer slots. This excludes decoder internals, encoded bytes and canvas memory.
+3. A canvas presents only the selected frame. A missed deadline holds the last picture and discards obsolete frames. A simulated stall resets the decoder. Resume starts at the preceding keyframe and decodes forward.
+4. The harness compares each sampled image to the source PTS due on the unshifted host timeline, allowing one microsecond for time-base rounding. `Deadline` reports misses per observed sample in the four-second recovery window. `recoveryMs` measures time from the actual resume request to the first correct PTS. A single correct frame does not establish sustained recovery. `taskMs` measures Chromium main-thread task duration including the probe. Decoder threads, total memory and GPU load require separate profiling. The scheduled player has no native playhead, so its frame timings describe canvas changes.
+
+### Reproduction
+
+Run from the repository root under Bash. The fixture starts at 30 fps, so the production-style 60 fps encode includes duplicate images. Reversing player order on repeat helps expose sensitivity to host load. Each command retains the seam and timing gates, so a failing run can still supply useful diagnostics.
+
+```bash
+dir=$(mktemp -d)
+ffmpeg -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -pix_fmt yuv420p -an -c:v libvpx -b:v 2M -g 30 "$dir/source.webm"
+for profile in "60 60 3" "60 15 3" "60 15 0" "30 8 0"; do
+    read -r fps gop bframes <<< "$profile"
+    clip="$dir/$fps-$gop-$bframes.mp4"
+    ffmpeg -i "$dir/source.webm" -threads 2 -c:v libx264 -preset fast -crf 22 \
+        -r "$fps" -g "$gop" -keyint_min "$gop" -sc_threshold 0 -bf "$bframes" \
+        -an -movflags +faststart "$clip"
+    for mode in native scheduled; do
+        bun --no-env-file apps/web/tools/playback-drift.ts --"$mode" --clip="$clip"
+    done
+done
+```
+
+### Local results
+
+Two passes under Linux Chromium on a shared development host with variable CPU contention. The clips, offsets, late join, network delay sequence, observation gap and stall schedule were identical. Each mode ran separately. Sampling coverage and actual interruption duration vary under load. The first pass used exact timestamp comparison for deadlines. The repeat allowed one microsecond for rounding. The seam test compared exact bytes in both passes.
+
+| fps / keyframe interval in frames / max B-frames |  Bytes | Native equal pairs, runs 1 and 2 | Scheduled equal pairs, runs 1 and 2 | Scheduled first recovery, ms |
+| ------------------------------------------------ | -----: | -------------------------------- | ----------------------------------- | ---------------------------- |
+| 60 / 60 / 3 (current settings)                   | 336400 | 98/230, 118/236                  | 170/239, 96/172                     | 200, 211                     |
+| 60 / 15 / 3                                      | 404533 | 238/239, 111/197                 | 240/240, 102/191                    | 46, 108                      |
+| 60 / 15 / 0                                      | 430244 | 116/189, 99/195                  | 237/240, 178/193                    | 62, 138                      |
+| 30 / 8 / 0                                       | 411944 | 222/239, 107/151                 | 240/240, 118/144                    | 33, 39                       |
+
+Repeat diagnostics across both panels. Task duration includes startup, the interruption and sampling overhead. The two browser processes run concurrently and their task times are summed.
+
+| Profile     | Native missed / sampled | Scheduled missed / sampled | Native first recovery, ms | Native / scheduled task seconds |
+| ----------- | ----------------------- | -------------------------- | ------------------------: | ------------------------------- |
+| 60 / 60 / 3 | 284/477                 | 159/415                    |                       491 | 2.93 / 11.44                    |
+| 60 / 15 / 3 | 309/439                 | 85/436                     |                         8 | 6.05 / 10.28                    |
+| 60 / 15 / 0 | 216/442                 | 43/441                     |                       254 | 10.88 / 12.96                   |
+| 30 / 8 / 0  | 215/365                 | 22/382                     |                       116 | 6.12 / 10.36                    |
+
+The current native profile failed the existing half-equal gate once. Scheduling reduced deadline misses in the repeat, but consumed more main-thread time. Short GOPs reduced scheduled recovery time on these clips at a 20–28% size premium. The 60 fps short GOP without B-frames is a candidate for a wall trial. Keep the current defaults until testing genuine 60 fps motion, representative resolutions, streaming and scanout on independent devices. These samples alone cannot justify a library re-encode.

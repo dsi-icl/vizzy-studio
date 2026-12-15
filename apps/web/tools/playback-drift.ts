@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 
 import { chromium } from 'playwright';
 
+import { demux } from './playback-demux';
+import { dueFrame } from './playback-scheduled';
 import { compareSeams, type SeamSample } from './playback-seams';
-
 const bundle = await Bun.build({
     entrypoints: ['apps/web/tools/playback-sampling.ts'],
     target: 'browser'
@@ -14,10 +15,17 @@ const moduleURL =
     'data:text/javascript;base64,' +
     Buffer.from(await bundle.outputs[0].arrayBuffer()).toString('base64');
 const fixture =
+    process.argv.find((arg) => arg.startsWith('--clip='))?.slice(7) ??
     process.argv.find((arg) => arg.startsWith('--webm='))?.slice('--webm='.length) ??
     'tooling/development/media/wave.webm';
+assert(!(process.argv.includes('--native') && process.argv.includes('--scheduled')));
+const scheduled = process.argv.includes('--scheduled');
+const benchmark = scheduled || process.argv.includes('--native');
+assert(!benchmark || !process.argv.includes('--buffered'));
+const avc = fixture.toLowerCase().endsWith('.mp4');
+const { packets, codec } = benchmark ? demux(fixture, avc) : { packets: [], codec: '' };
 const film =
-    'data:video/webm;base64,' +
+    (avc ? 'data:video/mp4;base64,' : 'data:video/webm;base64,') +
     Buffer.from(await Bun.file(fixture).arrayBuffer()).toString('base64');
 const handover = process.argv.includes('--handover');
 async function openEditors() {
@@ -60,6 +68,12 @@ try {
     await Promise.all(
         pages.map(async (page, index) => {
             if (handover) await page.goto('http://localhost:29486/api/ready');
+            else if (benchmark) {
+                await page.route('http://localhost/probe', (route) =>
+                    route.fulfill({ contentType: 'text/html', body: '<body></body>' })
+                );
+                await page.goto('http://localhost/probe');
+            }
             await page.exposeFunction('sample', async (n: number) => {
                 const latency = index ? [30, 8, 110, 15][n % 4] : 5;
                 await Bun.sleep(latency);
@@ -71,6 +85,19 @@ try {
             await page.waitForFunction(() => document.querySelector('video')!.readyState >= 2);
         })
     );
+    const counters = benchmark
+        ? await Promise.all(
+              pages.map(async (page) => {
+                  const session = await page.context().newCDPSession(page);
+                  await session.send('Performance.enable');
+                  return async () =>
+                      (await session.send('Performance.getMetrics')).metrics.find(
+                          (m) => m.name === 'TaskDuration'
+                      )!.value;
+              })
+          )
+        : [];
+    const before = await Promise.all(counters.map((read) => read()));
     const editors = handover ? await openEditors() : undefined;
     const start = Date.now() + 700;
     const retire = async () => {
@@ -101,8 +128,18 @@ try {
     const [left, right] = await Promise.all(
         pages.map((page, index) =>
             page.evaluate(
-                async ({ start, index, moduleURL, buffered, handover }) => {
+                async ({
+                    start,
+                    index,
+                    moduleURL,
+                    buffered,
+                    handover,
+                    scheduled,
+                    packets,
+                    codec
+                }) => {
                     const {
+                        scheduledPlayer,
                         gatewaySampler,
                         PlaybackClock,
                         syncVideo,
@@ -117,6 +154,9 @@ try {
                     const canvas = document.createElement('canvas');
                     canvas.hidden = true;
                     document.body.append(canvas);
+                    const player = scheduled
+                        ? scheduledPlayer(video, canvas, packets, codec)
+                        : undefined;
                     const presenter = buffered
                         ? framePresenter(video, canvas, anchor, () => clock.now())
                         : undefined;
@@ -151,16 +191,26 @@ try {
                     const ctx = strip.getContext('2d', { willReadFrequently: true })!;
                     const pixels: SeamSample[] = [];
                     let backwards = 0;
+                    let lastPts: number | undefined;
+                    let resumeAt = 0;
+                    let running = true;
                     const samplePosition = () => {
+                        if (!running) return;
                         const at = performance.timeOrigin + performance.now() - start;
                         // Keep the pixels and timestamp together even if the decoder advances.
+                        const selected = player?.paint(clock.now() - start);
                         const snapshot =
-                            canvas.hidden && video.readyState >= 2
+                            !player && canvas.hidden && video.readyState >= 2
                                 ? new VideoFrame(video)
                                 : undefined;
                         const ptsUs =
+                            selected ??
                             snapshot?.timestamp ??
                             (canvas.hidden ? undefined : presenter?.shownPtsUs);
+                        if (player && selected !== undefined && selected !== lastPts) {
+                            frames.push({ at, error: phase(selected / 1000 - at) });
+                            lastPts = selected;
+                        }
                         try {
                             if (ptsUs !== undefined) {
                                 ctx.drawImage(
@@ -180,10 +230,11 @@ try {
                         } finally {
                             snapshot?.close();
                         }
-                        positions.push({
-                            at,
-                            error: phase(video.currentTime * 1000 - at - (presenter?.lead ?? 0))
-                        });
+                        if (!player)
+                            positions.push({
+                                at,
+                                error: phase(video.currentTime * 1000 - at - (presenter?.lead ?? 0))
+                            });
                         if (at < 9200) requestAnimationFrame(samplePosition);
                     };
                     requestAnimationFrame(samplePosition);
@@ -203,22 +254,33 @@ try {
                             syncVideo(video, anchor, decodeTime(), video.duration, true);
                         video.requestVideoFrameCallback(frame);
                     };
-                    video.requestVideoFrameCallback(frame);
+                    if (!player) video.requestVideoFrameCallback(frame);
+                    let started = false;
                     let stalled = false,
                         resumed = false,
                         seeks = 0;
                     while (actual() - start < 9200) {
                         const at = actual() - start;
                         if (index && at >= 3400 && !stalled) {
-                            video.pause();
+                            if (player) player.pause();
+                            else video.pause();
                             stalled = true;
                         }
                         if (index && stalled && at < 4200) {
                             await delay(30);
                             continue;
                         }
-                        if (stalled) resumed = true;
-                        if (video.paused) {
+                        if (stalled && !resumed) {
+                            resumeAt = at;
+                            resumed = true;
+                            started = false;
+                        }
+                        if (player) {
+                            if (!started) {
+                                player.resume();
+                                started = true;
+                            }
+                        } else if (video.paused) {
                             if (syncVideo(video, anchor, decodeTime(), video.duration, true).seek)
                                 seeks++;
                             await video.play();
@@ -226,9 +288,13 @@ try {
                         if (!index || at < 2800 || at > 4900) await observe();
                         await delay(80);
                     }
+                    running = false;
+                    player?.close();
                     const active = !canvas.hidden;
                     presenter?.close();
                     return {
+                        resumeAt,
+                        stats: player?.stats,
                         gateway: gateway?.close(),
                         active,
                         period,
@@ -241,10 +307,46 @@ try {
                         samples
                     };
                 },
-                { start, index, moduleURL, handover, buffered: process.argv.includes('--buffered') }
+                {
+                    start,
+                    index,
+                    moduleURL,
+                    handover,
+                    scheduled,
+                    packets,
+                    codec,
+                    buffered: process.argv.includes('--buffered')
+                }
             )
         )
     );
+    const failures: string[] = [];
+    if (benchmark) {
+        const pts = packets.map((p) => p.ptsUs).sort((a, b) => a - b);
+        const after = await Promise.all(counters.map((read) => read()));
+        for (const [i, panel] of [left, right].entries()) {
+            const period = Math.round(panel.period * 1000);
+            // Chromium and FFmpeg can round the same media tick to adjacent microseconds.
+            const onTime = (p: SeamSample) =>
+                Math.abs(
+                    pts[dueFrame(pts, period, Math.round(p.at * 1000)) % pts.length] - p.ptsUs
+                ) <= 1;
+            const stable = panel.pixels.filter((p) => p.at >= 5100 && p.at < 9100);
+            const recovered = panel.pixels.find((p) => p.at >= panel.resumeAt && onTime(p));
+            console.log(
+                'Deadline',
+                i,
+                JSON.stringify({
+                    samples: stable.length,
+                    misses: stable.filter((p) => !onTime(p)).length,
+                    recoveryMs: i && recovered ? Math.round(recovered.at - panel.resumeAt) : null,
+                    taskMs: Math.round(1000 * (after[i] - before[i])),
+                    ...panel.stats
+                })
+            );
+            if (i && !recovered) failures.push('No on-time frame after resuming');
+        }
+    }
     const outcome = await edit;
     if ('error' in outcome) throw outcome.error;
     if (editors) {
@@ -264,14 +366,14 @@ try {
         );
         console.log('PASS clock handover', left.gateway, right.gateway);
     }
-    if (process.argv.includes('--buffered'))
-        assert(left.active && right.active, 'Buffered presentation inactive');
+    if (scheduled || process.argv.includes('--buffered'))
+        assert(left.active && right.active, 'Canvas presentation inactive');
     assert(
-        right.resumed && right.seeks >= 2,
+        right.resumed && (scheduled || right.seeks >= 2),
         'late join and stall must exercise resynchronisation'
     );
     console.log('Non-monotonic frame estimates', left.backwards, right.backwards);
-    const failures: string[] = [];
+
     for (const [from, to] of [
         [1500, 3300],
         [5100, 9100]
@@ -308,6 +410,7 @@ try {
             left: left.frames.filter(within).map((f) => Math.abs(f.error)),
             right: right.frames.filter(within).map((f) => Math.abs(f.error))
         })) {
+            if (scheduled && (name === 'playhead' || name === 'anchor')) continue;
             values.sort((a, b) => a - b);
             const p95 = values[Math.floor(values.length * 0.95)];
             console.log({

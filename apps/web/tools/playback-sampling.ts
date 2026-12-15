@@ -165,3 +165,5 @@ export function gatewaySampler(index: number, reconnect: () => void) {
         }
     };
 }
+
+export { scheduledPlayer } from './playback-scheduled';
