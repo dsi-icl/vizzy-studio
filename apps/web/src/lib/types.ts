@@ -178,7 +178,6 @@ const LayerVariantSchema = z.discriminatedUnion('type', [
             deepZoom: ImageDeepZoomLayer.optional()
         })
         .extend(MediaLayerBaseSchema.shape),
-    z.object({ type: z.literal('graph') }).extend(LayerBaseSchema.shape),
     z
         .object({
             type: z.literal('text'),

@@ -8,7 +8,6 @@ import {
     ImageIcon,
     MapTrifoldIcon,
     TextTIcon,
-    GraphIcon,
     CopyIcon,
     ScribbleIcon,
     TrashIcon,
@@ -45,8 +44,6 @@ export function LayerItem({ layer, isSelected }: LayerItemProps) {
                 return <ImageIcon size={16} weight="bold" />;
             case 'video':
                 return <FilmSlateIcon size={16} weight="bold" />;
-            case 'graph':
-                return <GraphIcon size={16} weight="bold" />;
             case 'map':
                 return <MapTrifoldIcon size={16} weight="bold" />;
             case 'web':
@@ -78,8 +75,6 @@ export function LayerItem({ layer, isSelected }: LayerItemProps) {
                 return layer.name?.trim() || 'Image';
             case 'video':
                 return layer.name?.trim() || 'Video';
-            case 'graph':
-                return 'Graph';
             case 'map':
                 return 'Map';
             case 'web':
