@@ -202,7 +202,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
         await expect(
             page.frameLocator('iframe[title="slide/' + name + '"]').locator('canvas')
         ).toBeVisible();
-        await page.getByRole('button', { name: 'Use canvas still' }).click();
+        await page.getByRole('button', { name: 'Use preview still' }).click();
         await expect(page.getByRole('button', { name: 'Clear still' })).toBeVisible();
         await expect(page.locator('iframe[title="slide/' + name + '"]')).toHaveCount(0);
         await expect

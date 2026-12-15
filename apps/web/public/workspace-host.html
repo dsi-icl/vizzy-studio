@@ -34,20 +34,90 @@
                         const reply = request.ports[0];
                         requestAnimationFrame(() => {
                             try {
-                                const canvas = document.querySelector('canvas');
-                                if (!canvas?.width || !canvas.height) throw Error();
-                                const scale = Math.min(1, 1280 / canvas.width, 720 / canvas.height);
+                                // This code only runs on an explicit capture in the editor.
+                                // Keep the document inside the frame. Only return bounded pixels.
+                                const scale = Math.min(1, 1280 / innerWidth, 720 / innerHeight);
                                 const copy = new OffscreenCanvas(
-                                    Math.max(1, Math.round(canvas.width * scale)),
-                                    Math.max(1, Math.round(canvas.height * scale))
+                                    Math.max(1, Math.round(innerWidth * scale)),
+                                    Math.max(1, Math.round(innerHeight * scale))
                                 );
-                                copy.getContext('2d').drawImage(
-                                    canvas,
-                                    0,
-                                    0,
-                                    copy.width,
-                                    copy.height
-                                );
+                                const ctx = copy.getContext('2d');
+                                ctx.scale(scale, scale);
+                                let painted = false,
+                                    remaining = 1500;
+                                function draw(node, depth) {
+                                    if (--remaining < 0 || depth > 40) return;
+                                    if (node.nodeType === Node.TEXT_NODE) {
+                                        const text = node.textContent.trim().slice(0, 2048);
+                                        if (!text) return;
+                                        const style = getComputedStyle(node.parentElement);
+                                        const range = document.createRange();
+                                        range.selectNodeContents(node);
+                                        const rect = range.getBoundingClientRect();
+                                        if (!rect.width || !rect.height) return;
+                                        ctx.font =
+                                            style.fontWeight +
+                                            ' ' +
+                                            style.fontSize +
+                                            ' ' +
+                                            style.fontFamily;
+                                        ctx.fillStyle = style.color;
+                                        ctx.textBaseline = 'middle';
+                                        ctx.fillText(
+                                            text,
+                                            rect.x,
+                                            rect.y + rect.height / 2,
+                                            rect.width
+                                        );
+                                        painted = true;
+                                        return;
+                                    }
+                                    if (!(node instanceof Element)) return;
+                                    const style = getComputedStyle(node);
+                                    if (
+                                        style.display === 'none' ||
+                                        style.visibility === 'hidden' ||
+                                        Number(style.opacity) === 0
+                                    )
+                                        return;
+                                    const { x, y, width, height } = node.getBoundingClientRect();
+                                    ctx.save();
+                                    ctx.globalAlpha *= Number(style.opacity);
+                                    if (
+                                        width &&
+                                        height &&
+                                        style.backgroundColor !== 'rgba(0, 0, 0, 0)'
+                                    ) {
+                                        ctx.fillStyle = style.backgroundColor;
+                                        ctx.fillRect(x, y, width, height);
+                                        painted = true;
+                                    }
+                                    if (
+                                        node instanceof HTMLCanvasElement ||
+                                        node instanceof HTMLImageElement ||
+                                        node instanceof HTMLVideoElement
+                                    ) {
+                                        if (width && height) {
+                                            try {
+                                                ctx.drawImage(node, x, y, width, height);
+                                                painted = true;
+                                            } catch {}
+                                        }
+                                    } else {
+                                        if (style.overflow === 'hidden') {
+                                            ctx.beginPath();
+                                            ctx.rect(x, y, width, height);
+                                            ctx.clip();
+                                        }
+                                        for (const child of node.childNodes) {
+                                            if (remaining <= 0) break;
+                                            draw(child, depth + 1);
+                                        }
+                                    }
+                                    ctx.restore();
+                                }
+                                draw(document.body, 0);
+                                if (!painted) throw Error();
                                 const image = copy.transferToImageBitmap();
                                 reply.postMessage(image, [image]);
                             } catch {

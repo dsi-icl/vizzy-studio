@@ -4,9 +4,9 @@
 
 ## Composing over a programmable background
 
-With a programmable slide selected in Studio, choose **Preview background**. Studio builds the committed source on the linked branch and opens the same sandbox used in release review. Wait until the desired frame appears and choose **Use canvas still**. The sandbox transfers a bounded bitmap from its first canvas and closes. Konva places the image behind the editable layers in place of the ordinary slide background. Use **Refresh still** after code or media changes and **Clear still** to remove it.
+With a programmable slide selected in Studio, choose **Preview background**. Studio builds the committed source on the linked branch and opens the same sandbox used in release review. Wait until the desired frame appears and choose **Use preview still**. The sandbox transfers a bounded bitmap of the visible media and simple text and closes. Konva places the image behind the editable layers in place of the ordinary slide background. Use **Refresh still** after code or media changes and **Clear still** to remove it.
 
-The still lives in the local editor session. It creates no library asset, shared edit, undo operation or release change. The preview renders one overview with the current parameters and cue. It cannot reproduce the physical perspectives of every panel. HTML overlays, video elements and secondary canvases are omitted. Some WebGL surfaces clear after presentation. Use release review to check the running program on individual panels. A gateway with an isolated build runner is required.
+The still lives in the local editor session. It creates no library asset, shared edit, undo operation or release change. The preview renders one overview with the current parameters and cue. It cannot reproduce the physical perspectives of every panel. The capture composites visible canvases, decoded images, video frames, solid fills and simple text in document order. It approximates text wrapping and omits complex CSS, stacking contexts, SVG paths and embedded frames. The bitmap fits within 1280 × 720 pixels. Some WebGL surfaces clear after presentation. Use release review to check the running program on individual panels. A gateway with an isolated build runner is required.
 
 ## One running order per stage
 

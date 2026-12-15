@@ -96,7 +96,9 @@ export function BackgroundStill({
                 data.height > 720
             ) {
                 if (data instanceof ImageBitmap) data.close();
-                setError('No canvas available. HTML-only backgrounds require a separate still.');
+                setError(
+                    'No visible content captured. Wait for the background to render and try again.'
+                );
                 return;
             }
             onChange(data);
@@ -131,8 +133,8 @@ export function BackgroundStill({
                 <DialogContent className="sm:max-w-[min(90vw,1024px)]">
                     <DialogTitle>Background preview · {program.name}</DialogTitle>
                     <DialogDescription>
-                        Wait for the view you want, then capture the first canvas. This overview
-                        stays in your editor only. HTML overlays and live wall state are excluded.
+                        Capture the current view for this editor session. Text and media are
+                        approximate. Live wall state is excluded.
                     </DialogDescription>
                     {error && <p role="alert">{error}</p>}
                     {!preview && !error && <p>Building committed code…</p>}
@@ -154,7 +156,7 @@ export function BackgroundStill({
                         </div>
                     )}
                     <Button disabled={!ready || busy} onClick={capture}>
-                        Use canvas still
+                        Use preview still
                     </Button>
                 </DialogContent>
             </Dialog>
