@@ -16,6 +16,7 @@ import { useDebouncedValue } from '@tanstack/react-pacer';
 
 import { useAdminState } from '~/components/library/AdminMemory';
 import { SearchBox } from '~/components/ResourceTable';
+import { assetProcessingLabel, toLibraryAsset } from '~/lib/mediaUtils';
 
 type Asset = Omit<AssetDocument, '_id' | '_version'>;
 import { Button } from '@repo/ui/components/button';
@@ -131,16 +132,8 @@ function AdminAssetsTab() {
         });
     }, [queryClient]);
 
-    const openPreview = (asset: {
-        url: string;
-        name: string;
-        mimeType?: string | null;
-        previewUrl?: string | null;
-        size: number;
-        blurhash?: string | null;
-        sizes?: number[] | null;
-    }) => {
-        if (isFontAsset(asset)) return;
+    const openPreview = (asset: Asset) => {
+        if (isFontAsset(asset) || assetProcessingLabel(toLibraryAsset(asset))) return;
         const isVideo = isVideoAsset(asset);
         setPreview({
             src: `/api/assets/${asset.url}`,
@@ -178,8 +171,18 @@ function AdminAssetsTab() {
                 cell: (info) => {
                     const asset = info.row.original;
                     return (
-                        <div className="size-8 shrink-0 overflow-hidden rounded bg-muted">
-                            {isFontAsset(asset) ? (
+                        <div
+                            className={
+                                assetProcessingLabel(toLibraryAsset(asset))
+                                    ? 'min-w-20'
+                                    : 'size-8 shrink-0 overflow-hidden rounded bg-muted'
+                            }
+                        >
+                            {assetProcessingLabel(toLibraryAsset(asset)) ? (
+                                <output className="text-xs">
+                                    {assetProcessingLabel(toLibraryAsset(asset))}
+                                </output>
+                            ) : isFontAsset(asset) ? (
                                 <FontPlaceholder name={asset.name} className="h-full w-full" />
                             ) : (
                                 <ProjectImage
@@ -263,7 +266,10 @@ function AdminAssetsTab() {
                                 variant="ghost"
                                 size="icon-sm"
                                 onClick={() => openPreview(asset)}
-                                disabled={isFontAsset(asset)}
+                                disabled={
+                                    isFontAsset(asset) ||
+                                    Boolean(assetProcessingLabel(toLibraryAsset(asset)))
+                                }
                                 title="Preview"
                             >
                                 <EyeIcon />
@@ -437,7 +443,11 @@ function AdminAssetsTab() {
                             key={asset.id}
                             className="flex items-center gap-3 rounded-lg border p-2"
                         >
-                            {isFontAsset(asset) ? (
+                            {assetProcessingLabel(toLibraryAsset(asset)) ? (
+                                <output className="text-xs">
+                                    {assetProcessingLabel(toLibraryAsset(asset))}
+                                </output>
+                            ) : isFontAsset(asset) ? (
                                 <FontPlaceholder name={asset.name} className="h-16 w-16" />
                             ) : (
                                 <div className="group relative h-16 w-16 overflow-hidden rounded-md">
@@ -495,7 +505,10 @@ function AdminAssetsTab() {
                                     variant="ghost"
                                     size="icon-sm"
                                     onClick={() => openPreview(asset)}
-                                    disabled={isFontAsset(asset)}
+                                    disabled={
+                                        isFontAsset(asset) ||
+                                        Boolean(assetProcessingLabel(toLibraryAsset(asset)))
+                                    }
                                     title="Preview"
                                 >
                                     <EyeIcon />
@@ -527,7 +540,11 @@ function AdminAssetsTab() {
                 <div className="grid grid-cols-4 gap-2">
                     {displayedAssets.map((asset: Asset) => (
                         <div key={asset.id} className="group relative">
-                            {isFontAsset(asset) ? (
+                            {assetProcessingLabel(toLibraryAsset(asset)) ? (
+                                <output className="text-xs">
+                                    {assetProcessingLabel(toLibraryAsset(asset))}
+                                </output>
+                            ) : isFontAsset(asset) ? (
                                 <FontPlaceholder
                                     name={asset.name}
                                     className="aspect-square w-full"
@@ -543,7 +560,7 @@ function AdminAssetsTab() {
                                     onClick={() => openPreview(asset)}
                                 />
                             )}
-                            {!isFontAsset(asset) ? (
+                            {!isFontAsset(asset) && !assetProcessingLabel(toLibraryAsset(asset)) ? (
                                 <>
                                     <div className="absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-black/60 to-transparent px-1 pt-3 pb-0.5 opacity-0 transition-opacity group-hover:opacity-100 touch-only:opacity-100 last-touch:opacity-100">
                                         <span className="block truncate text-[10px] text-white">

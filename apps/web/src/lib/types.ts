@@ -678,7 +678,11 @@ export type LayerWithWallEngineState = LayerWithWallComponentState & {
     animDuration: number;
 };
 
-export type LayerWithEditorState = Layer & { progress?: number; isUploading?: boolean };
+export type LayerWithEditorState = Layer & {
+    progress?: number;
+    mediaProgress?: number;
+    isUploading?: boolean;
+};
 
 // ── Scope utilities ──────────────────────────────────────────────────────────
 

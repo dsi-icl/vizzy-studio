@@ -248,15 +248,21 @@ export function AssetLibrary({
                                     allowProcessing: !isPicker
                                 });
                                 const processingLabel = assetProcessingLabel(asset);
-                                const previewFilename = assetPreviewFilename(asset);
+                                const previewFilename =
+                                    asset.mediaProcessing || asset.mediaFailed
+                                        ? undefined
+                                        : assetPreviewFilename(asset);
                                 const isSelected =
                                     isPicker &&
                                     selectedAssetUrls
                                         .map(normalizeAssetUrl)
                                         .includes(normalizeAssetUrl(assetPickerFilename(asset)));
-                                const thumbIdentifier = isVideo
-                                    ? (asset.previewUrl ?? asset.url)
-                                    : previewFilename;
+                                const thumbIdentifier =
+                                    asset.mediaProcessing || asset.mediaFailed
+                                        ? undefined
+                                        : isVideo
+                                          ? (asset.previewUrl ?? asset.url)
+                                          : previewFilename;
 
                                 const cardContent = (
                                     <>

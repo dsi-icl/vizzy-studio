@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
+import { transferLabel } from '~/lib/mediaUtils';
 import { scrubInsecureTusResumeEntries } from '~/lib/tusClient';
 import { $createUploadToken, $revokeUploadToken } from '~/server/projects.fns';
 
@@ -33,6 +34,7 @@ interface UploadDialogProps {
 interface FileProgress {
     name: string;
     progress: number;
+    receipt?: string;
     status: 'uploading' | 'complete' | 'error';
 }
 
@@ -192,11 +194,18 @@ export function UploadDialog({
                     );
                 });
 
-                uppy.on('upload-success', (file) => {
+                uppy.on('upload-success', (file, response) => {
                     if (!file) return;
                     setFiles((prev) =>
                         prev.map((f) =>
-                            f.name === file.name ? { ...f, progress: 100, status: 'complete' } : f
+                            f.name === file.name
+                                ? {
+                                      ...f,
+                                      progress: 100,
+                                      status: 'complete',
+                                      receipt: transferLabel(response.body)
+                                  }
+                                : f
                         )
                     );
                 });
@@ -222,7 +231,8 @@ export function UploadDialog({
                         );
                         return;
                     }
-                    toast.success('Upload complete');
+                    if (successful)
+                        toast.success('Transfer complete. Check Media for processing status.');
                 });
             }
 
@@ -404,7 +414,10 @@ export function UploadDialog({
                                 {files.map((f, i) => (
                                     <div key={`${f.name}-${i}`} className="flex items-center gap-2">
                                         <div className="flex-1 truncate text-xs">{f.name}</div>
-                                        {f.status === 'uploading' && (
+                                        {f.status === 'uploading' && f.progress === 100 && (
+                                            <output className="text-xs">Finalising upload…</output>
+                                        )}
+                                        {f.status === 'uploading' && f.progress < 100 && (
                                             <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
                                                 <div
                                                     className="h-full rounded-full bg-primary transition-all"
@@ -413,7 +426,9 @@ export function UploadDialog({
                                             </div>
                                         )}
                                         {f.status === 'complete' && (
-                                            <span className="text-[10px] text-green-500">Done</span>
+                                            <span className="text-[10px] text-green-500">
+                                                {f.receipt}
+                                            </span>
                                         )}
                                         {f.status === 'error' && (
                                             <span className="text-[10px] text-destructive">

@@ -32,3 +32,11 @@ The local shell uses an explicit browser message channel to Studio. Studio opens
 - The JSX helper upgrades images when their measured display width grows. Animated transforms alone do not necessarily trigger resize events. Custom renderers should calculate physical width using the transformed image axis before clipping, and retain the current image until an upgrade is ready.
 - Original dimensions depend on available image headers. No font analysis or video probing runs during build. Video duration is optional upload metadata. The SDK does not invent missing fields.
 - Current checks cover an upload, folder moves, local connection, Git text and JSON, resolution selection, release review, restoration and soft deletion. Physical-wall throughput and media retention under storage maintenance need staging validation.
+
+## Upload receipts and readiness
+
+The upload dialog and upload link show transfer progress, then finalisation. A receipt reports the outcome at the end of that request. A missing receipt header means only that the transfer succeeded. A link holder has no extra permission to watch project assets. In Studio, open Media to follow processing. The project and admin libraries refresh pending items. The library and picker block playback and placement of unfinished standard media. A tiled image may expose its editable bounded preview earlier.
+
+With blocking processing the final upload request can wait for the worker. With asynchronous processing the server records the pending asset and the worker publishes outputs before completion. Known-duration video can show a percentage through 99%. Unknown-duration jobs show their stage. A terminal failure is distinct from a queued retry. Direct Studio placement keeps the editable draft until the asset is ready. On a timeout, check Media before uploading again. Processing completion and SDK index availability are separate milestones.
+
+The acceptance harness runs `apps/web/tools/media-readiness.ts` against a disposable Mongo database. It covers terminal failures, pending retry, worker completion racing the upload record, missing output and recovery. It uses synthetic bytes and does not test decoder compatibility. Keep the receiving gateway available for unfinished Tus sessions. Cross-gateway resume and collection of unreferenced versions remain open.

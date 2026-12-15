@@ -128,7 +128,7 @@ export function withPlacementAbort<T>(task: Promise<T>, signal: AbortSignal): Pr
     });
 }
 
-export async function waitForImageReady(input: {
+export async function waitForMediaReady(input: {
     read: () => Promise<AssetLibraryAsset | undefined>;
     signal: AbortSignal;
     onUpdate?: (asset: AssetLibraryAsset) => void;
@@ -146,11 +146,12 @@ export async function waitForImageReady(input: {
         if (asset) {
             seen = true;
             missing = 0;
+            if (asset.mediaFailed) throw new Error('Media processing failed. Check Media.');
             if (asset.deepZoom?.status === 'failed') throw new Error(asset.deepZoom.error);
             input.onUpdate?.(asset);
             if (canPlaceAsset(asset)) return asset;
         } else if (seen || ++missing >= 3) {
-            throw new Error('The uploaded image is no longer available in Media.');
+            throw new Error('The uploaded media is no longer available in Media.');
         }
         await new Promise<void>((resolve, reject) => {
             const abort = () => {
@@ -166,3 +167,5 @@ export async function waitForImageReady(input: {
         });
     }
 }
+
+export const waitForImageReady = waitForMediaReady;

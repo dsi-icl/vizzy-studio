@@ -12,6 +12,7 @@ import Uppy from '@uppy/core';
 import Tus from '@uppy/tus';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { transferLabel } from '~/lib/mediaUtils';
 import { scrubInsecureTusResumeEntries } from '~/lib/tusClient';
 import { $validateUploadToken } from '~/server/projects.fns';
 
@@ -28,6 +29,7 @@ export const Route = createFileRoute('/upload/$projectId')({
 interface FileProgress {
     name: string;
     progress: number;
+    receipt?: string;
     status: 'uploading' | 'complete' | 'error';
 }
 
@@ -116,11 +118,18 @@ function MobileUpload() {
                     );
                 });
 
-                uppy.on('upload-success', (file) => {
+                uppy.on('upload-success', (file, response) => {
                     if (!file) return;
                     setFiles((prev) =>
                         prev.map((f) =>
-                            f.name === file.name ? { ...f, progress: 100, status: 'complete' } : f
+                            f.name === file.name
+                                ? {
+                                      ...f,
+                                      progress: 100,
+                                      status: 'complete',
+                                      receipt: transferLabel(response.body)
+                                  }
+                                : f
                         )
                     );
                     setTotalComplete((c) => c + 1);
@@ -238,7 +247,10 @@ function MobileUpload() {
                                             className="shrink-0 text-destructive"
                                         />
                                     )}
-                                    {f.status === 'uploading' && (
+                                    {f.status === 'uploading' && f.progress === 100 && (
+                                        <output className="text-xs">Finalising upload…</output>
+                                    )}
+                                    {f.status === 'uploading' && f.progress < 100 && (
                                         <CircleNotchIcon
                                             size={20}
                                             className="shrink-0 animate-spin text-primary"
@@ -246,6 +258,9 @@ function MobileUpload() {
                                     )}
                                     <div className="flex flex-1 flex-col gap-1 overflow-hidden">
                                         <span className="truncate text-sm">{f.name}</span>
+                                        {f.status === 'complete' && (
+                                            <span className="text-xs">{f.receipt}</span>
+                                        )}
                                         {f.status === 'uploading' && (
                                             <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                                                 <div

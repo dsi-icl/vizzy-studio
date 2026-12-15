@@ -39,8 +39,6 @@ export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => voi
                     )
                 };
             });
-        } else if (data.type === 'processing_progress') {
-            s.updateProgress(data.numericId, data.progress);
         } else if (data.type === 'slides_updated') {
             if (data.commitId === s.commitId) {
                 if (indexCommit !== data.commitId) {

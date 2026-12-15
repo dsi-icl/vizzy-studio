@@ -149,12 +149,12 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             get().markDirty();
         },
 
-        updateProgress: (numericId: number, progress: number) =>
+        updateProgress: (numericId: number, progress: number, mediaProgress?: number) =>
             set((s) => {
                 const layer = s.layers.get(numericId);
                 if (!layer) return s;
                 const newLayers = new Map(s.layers);
-                newLayers.set(numericId, { ...layer, progress });
+                newLayers.set(numericId, { ...layer, progress, mediaProgress });
                 return { layers: newLayers };
             }),
 

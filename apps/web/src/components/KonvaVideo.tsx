@@ -192,7 +192,11 @@ export function KonvaVideo({
                     <Rect
                         x={layer.config.width * 0.1}
                         y={layer.config.height / 2 - 20}
-                        width={layer.config.width * 0.8 * ((layer.progress || 2) / 100)}
+                        width={
+                            layer.config.width *
+                            0.8 *
+                            ((layer.mediaProgress ?? layer.progress ?? 0) / 100)
+                        }
                         height={40}
                         fill="#4caf50"
                         cornerRadius={20}
@@ -200,7 +204,13 @@ export function KonvaVideo({
                     <Text
                         x={layer.config.width * 0.1}
                         y={layer.config.height / 2 + 40}
-                        text={`Optimizing Video... ${layer.progress || 0}%`}
+                        text={
+                            (layer.progress ?? 0) < 100
+                                ? 'Uploading ' + (layer.progress ?? 0) + '%'
+                                : layer.mediaProgress == null
+                                  ? 'Preparing video…'
+                                  : 'Transcoding ' + layer.mediaProgress + '%'
+                        }
                         fill="white"
                         fontSize={48}
                         fontFamily="Arial"

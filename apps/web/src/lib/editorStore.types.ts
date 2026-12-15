@@ -70,7 +70,7 @@ export interface EditorState {
     hydrate: (layers: LayerWithEditorState[]) => void;
     upsertLayer: (layer: LayerWithEditorState) => void;
     removeLayer: (numericId: number) => void;
-    updateProgress: (numericId: number, progress: number) => void;
+    updateProgress: (numericId: number, progress: number, mediaProgress?: number) => void;
     updateLayerConfig: (numericId: number, config: Layer['config']) => void;
     updateMapView: (
         numericId: number,

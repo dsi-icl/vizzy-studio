@@ -43,9 +43,14 @@ import {
     broadcastKeyboardLayerTransform,
     isEditorArrowKey
 } from '~/lib/editorKeyboardMovement';
-import { placeAssetInEditor, uploadImageForPlacement } from '~/lib/editorMediaPlacement';
+import {
+    placeAssetInEditor,
+    uploadImageForPlacement,
+    readAvailableAssets
+} from '~/lib/editorMediaPlacement';
 import {
     createEditorPlacementSession,
+    waitForMediaReady,
     type EditorPlacementSession
 } from '~/lib/editorPlacementSession';
 import { getCanvasSelectionModifiers } from '~/lib/editorSelection';
@@ -840,12 +845,69 @@ export function EditorSlate() {
             return;
         }
 
-        uppy.on('upload-success', (_file, response) => {
+        const currentDraft = () => {
+            if (!isUploadScopeCurrent()) return false;
+            const layer = useEditorStore.getState().layers.get(numericId);
+            return (
+                (layer?.type === 'video' || layer?.type === 'image') &&
+                layer.isUploading &&
+                layer.url === previewDataUrl
+            );
+        };
+        uppy.on('upload-progress', (_, progress) => {
+            if (!progress.bytesTotal || !currentDraft()) return;
+            useEditorStore
+                .getState()
+                .updateProgress(
+                    numericId,
+                    Math.floor((100 * progress.bytesUploaded) / progress.bytesTotal)
+                );
+        });
+        uppy.on('upload-success', async (_file, response) => {
             // Derive asset URL from the tus upload ID
             const uploadId = response.uploadURL?.split('/').pop() ?? '';
             const assetFilename = isImage ? `${uploadId}${ext}` : `${uploadId}.mp4`;
             const assetUrl = `${window.location.origin}/api/assets/${assetFilename}`;
             const stillImageFilename = isImage ? undefined : `${uploadId}.jpg`;
+
+            const receipt = (response.body as { xhr?: XMLHttpRequest } | undefined)?.xhr;
+            if (
+                !(receipt instanceof XMLHttpRequest) ||
+                receipt.getResponseHeader('X-Vizzy-Media-State') !== 'ready'
+            ) {
+                const controller = new AbortController();
+                try {
+                    if (currentDraft()) useEditorStore.getState().updateProgress(numericId, 100);
+                    await waitForMediaReady({
+                        signal: controller.signal,
+                        read: async () => {
+                            if (!currentDraft()) controller.abort();
+                            controller.signal.throwIfAborted();
+                            return (await readAvailableAssets(currentProjectId)).find(
+                                (asset) => asset.url === assetFilename
+                            );
+                        },
+                        onUpdate: (asset) => {
+                            if (currentDraft() && asset.mediaProgress != null)
+                                useEditorStore
+                                    .getState()
+                                    .updateProgress(numericId, 100, asset.mediaProgress);
+                        }
+                    });
+                } catch (error) {
+                    if (currentDraft()) {
+                        useEditorStore.getState().removeLayer(numericId);
+                        toast.error(
+                            error instanceof Error && error.name !== 'TimeoutError'
+                                ? error.message
+                                : 'Still processing. Check Media.'
+                        );
+                    }
+                    URL.revokeObjectURL(localUrl);
+                    uppy.destroy();
+                    return;
+                }
+            }
 
             // Grab freshest config from shadow state (user may have moved the preview)
             const freshestLayer = isUploadScopeCurrent()
@@ -904,7 +966,10 @@ export function EditorSlate() {
             uppy.destroy();
         });
 
-        uppy.on('error', (err) => {
+        let failed = false;
+        const failUpload = (err: unknown) => {
+            if (failed) return;
+            failed = true;
             console.error('Upload failure', err);
             const current = useEditorStore.getState().layers.get(numericId);
             if (
@@ -918,7 +983,9 @@ export function EditorSlate() {
             URL.revokeObjectURL(localUrl);
             toast.error(err instanceof Error ? err.message : 'Upload failed');
             uppy.destroy();
-        });
+        };
+        uppy.on('error', failUpload);
+        uppy.on('upload-error', (_, error) => failUpload(error));
 
         uppy.upload();
         if (fileInputRef.current) fileInputRef.current.value = '';

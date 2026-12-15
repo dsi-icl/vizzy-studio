@@ -63,6 +63,9 @@ export type AssetLibraryAsset = {
     blurhash?: string;
     sizes?: number[];
     previewUrl?: string;
+    mediaProcessing?: boolean;
+    mediaFailed?: boolean;
+    mediaProgress?: number;
     deepZoom?: ImageDeepZoomAsset;
 };
 
@@ -75,6 +78,9 @@ export function toLibraryAsset(asset: {
     blurhash?: string | null;
     sizes?: number[] | null;
     previewUrl?: string | null;
+    mediaProcessing?: boolean;
+    mediaFailed?: boolean;
+    mediaProgress?: number;
     deepZoom?: ImageDeepZoomAsset;
 }): AssetLibraryAsset {
     return {
@@ -86,19 +92,33 @@ export function toLibraryAsset(asset: {
         blurhash: asset.blurhash ?? undefined,
         sizes: asset.sizes ?? undefined,
         previewUrl: asset.previewUrl ?? undefined,
+        ...(asset.mediaProcessing ? { mediaProcessing: true } : {}),
+        ...(asset.mediaProgress != null ? { mediaProgress: asset.mediaProgress } : {}),
+        ...(asset.mediaFailed ? { mediaFailed: true } : {}),
         ...(asset.deepZoom ? { deepZoom: asset.deepZoom } : {})
     };
 }
 
-export function isAssetProcessing(asset: { deepZoom?: ImageDeepZoomAsset }) {
-    return asset.deepZoom?.status === 'queued' || asset.deepZoom?.status === 'processing';
+export function isAssetProcessing(asset: {
+    mediaProcessing?: boolean;
+    mediaFailed?: boolean;
+    mediaProgress?: number;
+    deepZoom?: ImageDeepZoomAsset;
+}) {
+    if (asset.mediaFailed) return false;
+    return (
+        asset.mediaProcessing === true ||
+        asset.deepZoom?.status === 'queued' ||
+        asset.deepZoom?.status === 'processing'
+    );
 }
 
 export function canPlaceAsset(
     asset: AssetLibraryAsset,
     { allowProcessing = false }: { allowProcessing?: boolean } = {}
 ) {
-    if (asset.mimeType === 'application/octet-stream') return false;
+    if (asset.mediaProcessing || asset.mediaFailed || asset.mimeType === 'application/octet-stream')
+        return false;
     return (
         !asset.deepZoom ||
         (Boolean(asset.previewUrl) &&
@@ -107,6 +127,12 @@ export function canPlaceAsset(
 }
 
 export function assetProcessingLabel(asset: AssetLibraryAsset) {
+    if (asset.mediaFailed) return 'Processing failed';
+    if (asset.mediaProcessing)
+        return asset.mimeType?.startsWith('video/')
+            ? 'Transcoding video' +
+                  (asset.mediaProgress == null ? '' : ' ' + asset.mediaProgress + '%')
+            : 'Preparing image';
     switch (asset.deepZoom?.status) {
         case 'queued':
             return 'Queued';
@@ -289,4 +315,15 @@ export function isImageTileInBounds(
     if (![tile.z, tile.x, tile.y].every((n) => Number.isSafeInteger(n) && n >= 0)) return false;
     const span = image.tiles.tileSize * 2 ** (maxZoom - tile.z);
     return tile.x < Math.ceil(image.width / span) && tile.y < Math.ceil(image.height / span);
+}
+
+/** A resumed Tus HEAD or proxy may omit the finalisation header. */
+export function transferLabel(body: unknown) {
+    const xhr = (body as { xhr?: XMLHttpRequest } | undefined)?.xhr;
+    const state = xhr?.getResponseHeader?.('X-Vizzy-Media-State');
+    return state === 'processing'
+        ? 'Transferred · sent for processing'
+        : state === 'ready'
+          ? 'Ready'
+          : 'Transferred';
 }
