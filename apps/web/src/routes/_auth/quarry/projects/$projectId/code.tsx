@@ -34,7 +34,7 @@ const names = {
     task: 'Task',
     file: 'Source file'
 };
-type Sync = 'Opening' | 'Saved draft' | 'Saving' | 'Offline' | 'Conflict';
+type Sync = 'Opening' | 'Saved draft' | 'Saving' | 'Offline' | 'Editor unavailable' | 'Conflict';
 function Editor({
     id,
     path,
@@ -84,18 +84,25 @@ function Editor({
                 }
                 seed = data.seed;
                 if (!close) {
+                    const modules = await Promise.all([
+                        import('@codemirror/view'),
+                        import('@codemirror/lang-javascript'),
+                        import('y-codemirror.next'),
+                        import('codemirror')
+                    ]).catch(() => null);
+                    if (disposed || !host.current) return;
+                    // Chromium caches a rejected module import for this document.
+                    // Only offer a reload before the editor can contain local changes.
+                    if (!modules) {
+                        status('Editor unavailable');
+                        return;
+                    }
                     const [
                         { EditorView, keymap },
                         { javascript },
                         { yCollab, yUndoManagerKeymap },
                         { basicSetup }
-                    ] = await Promise.all([
-                        import('@codemirror/view'),
-                        import('@codemirror/lang-javascript'),
-                        import('y-codemirror.next'),
-                        import('codemirror')
-                    ]);
-                    if (disposed || !host.current) return;
+                    ] = modules;
                     const text = doc.getText('source');
                     const view = new EditorView({
                         parent: host.current,
@@ -506,6 +513,15 @@ function Code() {
                                     Delete
                                 </Button>
                             </div>
+                            {sync === 'Editor unavailable' && (
+                                <div role="alert" className="p-4">
+                                    The editor failed to download. Check your connection, then
+                                    reload this page.{' '}
+                                    <Button onClick={() => window.location.reload()}>
+                                        Reload editor
+                                    </Button>
+                                </div>
+                            )}
                             <Editor
                                 key={id + generation + path}
                                 id={id}
