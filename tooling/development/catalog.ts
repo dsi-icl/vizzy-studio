@@ -32,5 +32,5 @@ export const emails = ['admin', 'editor', 'collaborator', 'viewer'].map((n) => n
 export const ports = {
     bitcoin: ['do-bitcoin-vizzy', 'feat/programmatic-vizzy'],
     starter: ['do-starter-vizzy', 'feat/vizzy-port'],
-    microlod: ['do-micrlod-playground', 'feat/native-project']
+    microlod: ['do-micrlod-playground', 'main']
 } as const;
