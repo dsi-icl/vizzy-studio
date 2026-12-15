@@ -78,14 +78,21 @@ export async function reconcileMedia(db: Db, pools: string[], directory: string)
         const filter = { url, deletedAt: null };
         // Failed blocking uploads have no asset row. Back off so these cannot
         // occupy the entire sweep and starve later successful uploads.
+        const expired = Number(job.completedAt) < Date.now() - 86400000;
         const acknowledge = (matched: boolean) =>
             jobs.updateOne(
                 { _id: job._id, status: job.status },
-                matched || Number(job.completedAt) < Date.now() - 86400000
+                matched || expired
                     ? { $set: { assetStateReconciled: true }, $unset: { assetStateRetryAt: '' } }
                     : { $set: { assetStateRetryAt: new Date(Date.now() + 30000) } }
             );
-        if (job.status !== 'completed') {
+        const size =
+            video && job.status === 'completed'
+                ? await assetReader(directory).size(url)
+                : undefined;
+        // Treat a missing output as transient until the reconciliation window
+        // ends. Never acknowledge an expired missing output as playable.
+        if (job.status !== 'completed' || (video && !size && expired)) {
             // Only a terminal attempt can fail an asynchronous upload. The job can
             // finish before the upload handler inserts the corresponding row.
             const result = await assets.updateOne(
@@ -96,7 +103,6 @@ export async function reconcileMedia(db: Db, pools: string[], directory: string)
             continue;
         }
         const result = job.result;
-        const size = video ? await assetReader(directory).size(url) : undefined;
         if (video && !size) {
             // Completion alone cannot expose a missing or empty output.
             await acknowledge(false);

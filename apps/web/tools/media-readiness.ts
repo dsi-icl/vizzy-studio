@@ -29,21 +29,23 @@ try {
     const run = () => reconcileMedia(db, ['fixture'], dir);
     const insert = (id: string) =>
         assets.insertOne({ url: id + '.mp4', mediaProcessing: true, mediaProgress: 48 });
-    const job = (id: string, status: string) =>
+    const job = (id: string, status: string, completedAt = new Date()) =>
         jobs.insertOne({
             nodeId: 'fixture',
             type: 'process_video_asset',
             payload: { uploadId: id },
             status,
-            completedAt: new Date()
+            completedAt
         });
     for (const status of ['failed', 'stalled', 'queued', 'completed']) {
         await insert(status);
         await job(status, status);
     }
     await job('early', 'failed');
+    await insert('expired');
+    await job('expired', 'completed', new Date(Date.now() - 86400001));
     await run();
-    for (const status of ['failed', 'stalled']) {
+    for (const status of ['failed', 'stalled', 'expired']) {
         const asset = await assets.findOne({ url: status + '.mp4' });
         assert.equal(asset?.mediaFailed, true);
         assert.equal(asset?.mediaProcessing, undefined);
