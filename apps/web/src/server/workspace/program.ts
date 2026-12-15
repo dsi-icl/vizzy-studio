@@ -38,7 +38,13 @@ export async function pin(
         throw new WorkspaceError('Select a saved, immutable stage revision');
     if (artifact) {
         const prior = await collections.workspace.releases.findOne(
-            { _id: commit, project: repo.id, artifact, source: head.commit },
+            {
+                _id: commit,
+                project: repo.id,
+                stage: content.stageId,
+                artifact,
+                source: head.commit
+            },
             { readConcern: { level: 'majority' } }
         );
         if (prior) return prior;

@@ -28,6 +28,7 @@ export async function persistRelease(
             {
                 _id: release._id,
                 project: release.project,
+                stage: release.stage,
                 artifact: release.artifact,
                 source: release.source
             },
