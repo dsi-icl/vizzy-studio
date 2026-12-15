@@ -34,6 +34,7 @@ export function framePresenter(
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     const pending: { at: number; frame: VideoFrame }[] = [];
+    let shownPtsUs: number | undefined;
     let shown = -Infinity;
     let stopped = false;
     let raf = 0;
@@ -54,6 +55,7 @@ export function framePresenter(
         if (next) {
             try {
                 context!.drawImage(next.frame, 0, 0, canvas.width, canvas.height);
+                shownPtsUs = next.frame.timestamp;
                 shown = next.at;
                 video.style.opacity = '0';
                 canvas.hidden = false;
@@ -67,6 +69,9 @@ export function framePresenter(
     }
     raf = requestAnimationFrame(paint);
     return {
+        get shownPtsUs() {
+            return shownPtsUs;
+        },
         get lead() {
             return stopped ? 0 : lead;
         },

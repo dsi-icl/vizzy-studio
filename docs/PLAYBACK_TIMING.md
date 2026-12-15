@@ -82,8 +82,30 @@ bun --no-env-file apps/web/tools/playback-drift.ts --buffered
 bun --no-env-file apps/web/tools/animated-media.ts
 ```
 
-The first two commands launch independent Chromium processes with different clock offsets, asymmetric sampling delay, a late join, a gap in clock samples and an 800 ms playback stall. Each page samples an identical eight-pixel-wide central strip into a 32-row canvas. A comparison pairs nearby samples within 10 ms and reports exact pixel hashes, playhead differences and frame display estimates. Sampling must cover moving content. At least half the post-stall pairs must agree and each timing p95 must remain below 180 ms. These broad failure thresholds catch gross regressions only. Pixel readback changes the load on the decoder and compositor.
+The first two commands launch independent Chromium processes with different clock offsets, asymmetric sampling delay, a late join, a gap in clock samples and an 800 ms playback stall. Each page samples an identical eight-pixel-wide central strip into a 32-row canvas. A comparison pairs each right sample with the nearest left sample in the same observation window within 10 ms. It reports exact strip equality, playhead differences and frame display estimates. Sampling must cover moving content. At least half the post-stall pairs must agree and each timing p95 must remain below 180 ms. These broad failure thresholds catch gross regressions only. Pixel readback changes the load on the decoder and compositor.
 
 In the initial three-run Linux comparison the post-stall native overlap counts were 239, 228 and 214 matches out of 240. A lab-only 120 ms decoded frame queue produced 214, 209 and 185. It also incurred an extra canvas copy. The native path remains the default. These small samples used the first frame within the time window. The current regression pairs the nearest sample. Record the sampling method when comparing results.
 
 The [combined handover drill](CLUSTER_STAGING.md#rehearse-a-gateway-retirement) replaces synthetic clock replies with two real gateway connections. A rehearsal with an active collaborative edit measured 221 of 240 matching post-stall samples, 2.93 ms p95 playhead difference and 16.5 ms p95 estimated frame difference. Physical panel scanout remains unmeasured. Follow the [wall capture procedure](WALL_LOAD.md) before drawing conclusions about visible tearing.
+
+### Reading a seam failure
+
+Each native sample draws a single `VideoFrame` and records its media presentation timestamp (PTS) in microseconds. Buffered samples use the timestamp of the frame last drawn on the canvas. The probe compares all RGBA bytes. This changes the sampling path from earlier hash-based runs. It measures decoded images available to JavaScript before display scanout.
+
+- `samePtsMismatch` counts unequal strips with the same media timestamp. Check `maxSamePtsChannelDelta` on a 0–255 scale before attributing the failure to motion.
+- `differentPtsMismatch` counts unequal strips with different media timestamps. The median and maximum gaps use the shortest distance around the loop. Repeated identical images at different timestamps still count as equal.
+- `tightMismatch` and `tightPairs` restrict the comparison to samples within 2 ms of one another. A mismatch here can survive close sampling even when the playheads agree.
+- `commonPts` counts distinct timestamps seen on both sides regardless of wall time. `divergentPts` counts those with multiple strip values, including repeated draws on the same side.
+
+To check a constant-rate source, generate a short local control from the repository root. Keep the clip outside Git.
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -pix_fmt yuv420p -an -c:v libvpx -b:v 2M -g 30 /tmp/vizzy-control.webm
+bun --no-env-file apps/web/tools/playback-drift.ts --webm=/tmp/vizzy-control.webm
+```
+
+In one Linux Chromium run after the stall, the native wave clip matched 231/239 pairs. All pairs were within 2 ms. Seven unequal pairs had different PTS (44 ms median gap) and one had a maximum difference of one channel level at equal PTS. The buffered experiment matched 170/240. Two additional native runs during a concurrent build fell to 18/138 and 7/124. Record host load and sample coverage alongside the results.
+
+The 30 fps control reproduced the failure in three of four post-stall windows (57/239, 56/222, 124/239 and 75/201 matches). All 589 unequal pairs showed different media timestamps. Median gaps were 33–34 ms. In the first run the playhead difference was only 8.52 ms at p95, yet the two processes drew different frames in 182 pairs sampled within 2 ms. A small playhead error alone cannot certify a seamless join.
+
+For the next experiment, compare the frame selected at a shared display deadline against the actual decoded PTS on each panel. Track missed deadlines during loop restart and recovery. Retain the native player and existing failure thresholds while evaluating this.

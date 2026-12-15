@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import { chromium } from 'playwright';
 
+import { compareSeams, type SeamSample } from './playback-seams';
+
 const bundle = await Bun.build({
     entrypoints: ['apps/web/tools/playback-sampling.ts'],
     target: 'browser'
@@ -11,11 +13,12 @@ if (!bundle.success) throw new AggregateError(bundle.logs);
 const moduleURL =
     'data:text/javascript;base64,' +
     Buffer.from(await bundle.outputs[0].arrayBuffer()).toString('base64');
+const fixture =
+    process.argv.find((arg) => arg.startsWith('--webm='))?.slice('--webm='.length) ??
+    'tooling/development/media/wave.webm';
 const film =
     'data:video/webm;base64,' +
-    Buffer.from(await Bun.file('tooling/development/media/wave.webm').arrayBuffer()).toString(
-        'base64'
-    );
+    Buffer.from(await Bun.file(fixture).arrayBuffer()).toString('base64');
 const handover = process.argv.includes('--handover');
 async function openEditors() {
     const { fixtures } = await Bun.file('apps/web/tests/.fixtures/seed-manifest.json').json();
@@ -146,27 +149,36 @@ try {
                     strip.width = 8;
                     strip.height = 32;
                     const ctx = strip.getContext('2d', { willReadFrequently: true })!;
-                    const pixels: { at: number; hash: number }[] = [];
+                    const pixels: SeamSample[] = [];
                     let backwards = 0;
                     const samplePosition = () => {
-                        const at = actual() - start;
-                        // Both independent decoders paint the same overlap at the panel join.
-                        {
-                            ctx.drawImage(
-                                canvas.hidden ? video : canvas,
-                                Math.floor(video.videoWidth / 2) - 4,
-                                0,
-                                8,
-                                video.videoHeight,
-                                0,
-                                0,
-                                8,
-                                32
-                            );
-                            const bytes = ctx.getImageData(0, 0, 8, 32).data;
-                            let hash = 0;
-                            for (const byte of bytes) hash = (Math.imul(hash, 31) + byte) | 0;
-                            pixels.push({ at, hash });
+                        const at = performance.timeOrigin + performance.now() - start;
+                        // Keep the pixels and timestamp together even if the decoder advances.
+                        const snapshot =
+                            canvas.hidden && video.readyState >= 2
+                                ? new VideoFrame(video)
+                                : undefined;
+                        const ptsUs =
+                            snapshot?.timestamp ??
+                            (canvas.hidden ? undefined : presenter?.shownPtsUs);
+                        try {
+                            if (ptsUs !== undefined) {
+                                ctx.drawImage(
+                                    snapshot ?? canvas,
+                                    Math.floor(video.videoWidth / 2) - 4,
+                                    0,
+                                    8,
+                                    video.videoHeight,
+                                    0,
+                                    0,
+                                    8,
+                                    32
+                                );
+                                const bytes = ctx.getImageData(0, 0, 8, 32).data;
+                                pixels.push({ at, strip: String.fromCharCode(...bytes), ptsUs });
+                            }
+                        } finally {
+                            snapshot?.close();
                         }
                         positions.push({
                             at,
@@ -219,6 +231,7 @@ try {
                     return {
                         gateway: gateway?.close(),
                         active,
+                        period,
                         frames,
                         positions,
                         pixels,
@@ -258,36 +271,23 @@ try {
         'late join and stall must exercise resynchronisation'
     );
     console.log('Non-monotonic frame estimates', left.backwards, right.backwards);
+    const failures: string[] = [];
     for (const [from, to] of [
         [1500, 3300],
         [5100, 9100]
     ]) {
         const within = (f: { at: number }) => f.at >= from && f.at < to;
-        const overlaps = right.pixels.filter(within).flatMap((f) => {
-            const other = left.pixels.reduce((a, b) =>
-                Math.abs(a.at - f.at) < Math.abs(b.at - f.at) ? a : b
-            );
-            return Math.abs(other.at - f.at) <= 10 ? [other.hash === f.hash] : [];
-        });
-        const distinct = new Set(left.pixels.filter(within).map((p) => p.hash)).size;
-        console.log(
-            'Overlap',
-            from,
-            overlaps.filter(Boolean).length,
-            'of',
-            overlaps.length,
-            'equal, distinct',
-            distinct
-        );
+        const samples = left.pixels.filter(within);
+        const seam = compareSeams(samples, right.pixels.filter(within), left.period);
+        const distinct = new Set(samples.map((p) => p.strip)).size;
+        console.log('Seam', from, JSON.stringify({ ...seam, distinct }));
         assert(
-            distinct > 1 && overlaps.length > (to - from) / 100,
+            distinct > 1 && seam.pairs > (to - from) / 100,
             'Insufficient moving overlap samples'
         );
         // This coarse gate catches a sustained wrong image. Report the exact count for tuning.
-        assert(
-            from < 5000 || overlaps.filter(Boolean).length >= overlaps.length / 2,
-            'Over half the sampled seam differs'
-        );
+        if (from >= 5000 && seam.equal < seam.pairs / 2)
+            failures.push('Over half the sampled seam differs');
         const compare = (key: 'frames' | 'positions', maximumGap: number) => {
             const pairs: number[] = [];
             for (const f of right[key].filter(within)) {
@@ -319,12 +319,11 @@ try {
                 p95,
                 max: values.at(-1)
             });
-            assert(
-                values.length > (to - from) / 200 && p95 < 180,
-                'Insufficient decoded frames or excessive drift in ms'
-            );
+            if (!(values.length > (to - from) / 200 && p95 < 180))
+                failures.push(`Insufficient samples or excessive drift for ${name} at ${from} ms`);
         }
     }
+    assert.equal(failures.length, 0, failures.join(', '));
 } finally {
     await Promise.all(browsers.map((b) => b.close()));
 }
