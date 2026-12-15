@@ -15,10 +15,8 @@ env:
 
 jobs:
     debian:
-        strategy:
-            matrix:
-                host: [ubuntu-26.04, ubuntu-24.04]
-        runs-on: ${{ matrix.host }}
+        name: debian (ubuntu-26.04)
+        runs-on: ubuntu-26.04
         steps:
             - uses: actions/checkout@v6
             - uses: oven-sh/setup-bun@v2
