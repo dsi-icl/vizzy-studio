@@ -8,6 +8,7 @@ import { editorHistoryId } from './editorHistory';
 import { PlaybackClock } from './playbackTiming';
 import { type ConnectionStatus } from './reconnectingWs';
 import { SaveTracker } from './saveTracker';
+import { SlideDrafts } from './slideDrafts';
 import { SlideUpdates } from './slideUpdates';
 import { GSMessageSchema, type GSMessage, type Layer, type LayerWithEditorState } from './types';
 
@@ -71,13 +72,23 @@ export class EditorEngine {
     addressReserved(id: number) {
         return this.retired.has(id);
     }
-    private readonly drafts = new Map<number, { base: Layer; local: Layer; entityId?: string }>();
+    private readonly offline = new SlideDrafts<{ base: Layer; local: Layer; entityId?: string }>();
+    private get drafts() {
+        return this.offline.rows;
+    }
+    private readonly warnPending = (event: BeforeUnloadEvent) => {
+        if (this.offline.size) {
+            event.preventDefault();
+        }
+    };
     private readonly projected = new Map<number, Layer>();
     private currentProjectId: string | null = null;
     private currentCommitId: string | null = null;
     private currentSlideId: string | null = null;
 
     private constructor() {
+        if (typeof window !== 'undefined')
+            window.addEventListener('beforeunload', this.warnPending);
         this.bus = new BusClient({
             auth: { kind: 'editor' },
             onOpen: () => {
@@ -347,6 +358,8 @@ export class EditorEngine {
         for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
         this.pendingLayerCreates.clear();
         this.saves.cancel();
+        if (typeof window !== 'undefined')
+            window.removeEventListener('beforeunload', this.warnPending);
         this.bus.destroy();
         this.messageCallbacks.clear();
         this.binaryCallbacks.clear();
@@ -451,7 +464,7 @@ export class EditorEngine {
             this.currentCommitId !== commitId ||
             this.currentSlideId !== slideId
         ) {
-            this.clearDrafts();
+            this.clearDrafts({ project: projectId, commit: commitId, slide: slideId });
             this.binaryMoveThrottler.cancel();
             for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
             this.pendingLayerCreates.clear();
@@ -514,9 +527,12 @@ export class EditorEngine {
         }
     }
 
-    private clearDrafts() {
-        if (this.drafts.size) toast.error('Leaving this slide discarded offline edits.');
-        this.drafts.clear();
+    private clearDrafts(next?: { project: string; commit: string; slide: string }) {
+        if (this.drafts.size)
+            toast.warning(
+                'Offline edits kept in this tab. Return to this slide when connected to send them.'
+            );
+        this.offline.switchTo(next);
         this.retired.clear();
         this.identities.clear();
         this.projected.clear();
@@ -536,6 +552,19 @@ export class EditorEngine {
 
     /** Request the bus to save the current scope state */
     public requestSave(message: string) {
+        if (
+            this.drafts.size ||
+            (this.currentCommitId && this.offline.pending(this.currentCommitId).length)
+        ) {
+            this.saveCallbacks.forEach((cb) =>
+                cb({
+                    type: 'stage_save_response',
+                    success: false,
+                    error: 'Reconnect and revisit slides with offline edits before saving.'
+                })
+            );
+            return;
+        }
         this.saves.start(
             (requestId) => this.sendJSON({ type: 'stage_save', message, requestId }),
             (error) =>
@@ -721,7 +750,7 @@ export class EditorEngine {
             if (!sent && data.type === 'upsert_layer' && data.fields && !data.createRequestId) {
                 const id = data.layer.numericId;
                 const base = this.projected.get(id);
-                if (base && (this.drafts.has(id) || this.drafts.size < 100))
+                if (base && (this.drafts.has(id) || this.offline.size < 100))
                     this.drafts.set(id, {
                         base,
                         entityId: this.identities.get(id),

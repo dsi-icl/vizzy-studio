@@ -1,8 +1,10 @@
 import { test, expect } from 'bun:test';
 
 import { rebaseDraft } from '../../src/lib/canvasFields';
+import { SlideDrafts } from '../../src/lib/slideDrafts';
 import type { Layer } from '../../src/lib/types';
 import { Canvas, releaseCanvasHistory } from '../../src/server/yjs/canvas';
+import { sameGateways } from '../../src/server/yjs/saveMembership';
 import { recordSlides, replaySlides } from '../../src/server/yjs/slideHistory';
 import { editIndex } from '../../src/server/yjs/slideIndex';
 
@@ -278,4 +280,32 @@ test('one drag returning to the original position does not bury a previous gestu
     }
     expect(layers.replay('author', 'undo')).toBe(7);
     expect(layers.get(7)?.config.cx).toBe(0);
+});
+
+test('parked edits return only to the same slide, commit and project', () => {
+    const drafts = new SlideDrafts<string>();
+    const scope = { project: 'p', commit: 'c', slide: 's' };
+    drafts.switchTo(scope);
+    drafts.rows.set(7, 'local edit');
+    drafts.switchTo();
+    expect(drafts.size).toBe(1);
+    expect(drafts.pending('c')).toEqual(['s']);
+    for (const key of ['project', 'commit', 'slide']) {
+        drafts.switchTo({ ...scope, [key]: 'other' });
+        expect(drafts.rows.size).toBe(0);
+    }
+    drafts.switchTo(scope);
+    expect(drafts.rows.get(7)).toBe('local edit');
+    expect(drafts.pending('c')).toHaveLength(0);
+    drafts.rows.delete(7);
+    expect(drafts.size).toBe(0);
+});
+test('membership changes and a stale discovery view invalidate save acknowledgements', () => {
+    const before = new Set(['a', 'b']);
+    const status = { readiness: 'ready', stale: false, members: [{ boot: 'b' }, { boot: 'a' }] };
+    expect(sameGateways(before, status)).toBe(true);
+    expect(sameGateways(before, { ...status, stale: true })).toBe(false);
+    expect(sameGateways(before, { ...status, members: [{ boot: 'a' }, { boot: 'c' }] })).toBe(
+        false
+    );
 });

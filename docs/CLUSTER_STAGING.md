@@ -152,3 +152,7 @@ On the development host the two gateways exited in three seconds during the brie
 ## Media owner takeover
 
 The handover drill runs `bun --no-env-file --conditions=production apps/web/tools/worker-takeover.ts` on a disposable loopback Mongo replica set with FFmpeg available. It expires three leases, races two reapers and verifies one accepted result per job on attempt two. It uses actual FFmpeg and OCR workers and exercises Deep Zoom publication using a prepared result. Killing the tile generator mid-pyramid and testing storage loss require separate drills.
+
+## Canvas checkpoint sizing
+
+Run `bun --no-env-file apps/web/tools/canvas-budget.ts` to measure compressed Yjs updates, BSON size and round-trip timings for a synthetic rectangle slide with 100 edits. One Windows run measured 35,467 bytes at 100 layers, 172,919 at 500, 345,167 at 1,000 and 862,775 at 2,500. The last checkpoint used 203,644 bytes of base64. These counts exclude history, other slides and document metadata. They are measurements of this fixture only. The save barrier checks membership at the last acknowledgement and rechecks local dirty scopes. A later edit can still arrive. Revisit slides holding unsent edits before manual save.

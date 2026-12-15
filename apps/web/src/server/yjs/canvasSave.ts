@@ -5,6 +5,7 @@ import { scopedState } from '~/lib/busState.state';
 
 import { getCluster } from '../cluster/access';
 import type { Relay } from '../cluster/protocol';
+import { sameGateways } from './saveMembership';
 
 const pending = new Map<string, (peer: string, ok: boolean) => void>();
 
@@ -15,6 +16,7 @@ export async function flushPeers(commitId: string) {
     if (!cluster) return true;
     const status = cluster.status();
     if (status.stale || status.readiness === 'incompatible') return false;
+    const members = new Set(status.members.map((m) => m.boot));
     const peers = new Set(status.members.filter((m) => m.boot !== status.boot).map((m) => m.boot));
     if (!peers.size) return true;
     const request = randomUUID();
@@ -22,7 +24,7 @@ export async function flushPeers(commitId: string) {
         const finish = (ok: boolean) => {
             clearTimeout(timer);
             pending.delete(request);
-            resolve(ok);
+            resolve(ok && sameGateways(members, cluster.status()));
         };
         const timer = setTimeout(() => finish(false), 6000);
         pending.set(request, (peer, ok) => {
@@ -57,5 +59,10 @@ export async function flushLocal(commitId: string) {
     } catch {
         ok = false;
     }
-    return ok;
+    return (
+        ok &&
+        !Array.from(scopedState.values()).some(
+            (s) => s.commitId === commitId && !s.retired && s.dirty
+        )
+    );
 }
