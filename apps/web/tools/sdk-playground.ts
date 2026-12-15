@@ -13,6 +13,11 @@ try {
     execFileSync(process.execPath, ['pm', 'pack', '--filename', resolve(temp, 'sdk.tgz')], {
         cwd: source
     });
+    execFileSync(process.execPath, [resolve(source, 'setup.mjs')], {
+        cwd: temp,
+        env: { ...process.env, VIZZY_SDK_SOURCE: resolve(temp, 'sdk.tgz') }
+    });
+    assert.ok(await Bun.file(resolve(temp, '.vizzy-sdk/vite.js')).exists());
     await writeFile(
         resolve(temp, 'package.json'),
         JSON.stringify({ private: true, dependencies: { '@vizzy/sdk': 'file:./sdk.tgz' } })

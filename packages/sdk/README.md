@@ -252,3 +252,7 @@ For a deterministic motion, send a start time, duration, start and destination o
 For a force simulation, publish timestamped state snapshots from one backend owner per wall. Interpolate between adjacent samples at a common delayed presentation time. Reset the buffer on generation changes and request a fresh snapshot after gaps. This is application guidance. The SDK does not run a physics engine or guarantee frame lock.
 
 A backend tick receives `event.now` in epoch milliseconds. Use it to stamp simulation samples. Playground ticks and debug invocations can override it with a fixed value for repeatable tests. Keep a bounded history for clients to interpolate with `serverNow()`.
+
+## Independent Bun projects
+
+Copy `setup.mjs` into the project root, ignore `.vizzy-sdk/` and depend on `"@vizzy/sdk": "link:./.vizzy-sdk"`. Run `bun setup.mjs` before the first install. Commit the lockfile. Subsequent setups verify the local copy. The default source is a pinned GitHub revision. Set `VIZZY_SDK_SOURCE` to a Vizzy origin or a local SDK tarball for an offline SDK install. All sources must match the same package and content hashes. Update the revision, file list and pins together when adopting a new release.
