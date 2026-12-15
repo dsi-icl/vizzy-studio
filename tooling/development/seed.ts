@@ -21,6 +21,9 @@ import {
     layerConfig
 } from '../fixtures.mjs';
 import { examples, emails, walls, ports, uri } from './catalog';
+import { seamMedia, type Sample } from './seamMedia';
+import { seamRelease } from './seamPrograms';
+import { seamSlides } from './seamSlides';
 
 const id = (k: string) =>
     new ObjectId(
@@ -344,19 +347,26 @@ export async function seed(
         if (existing) continue;
         const wall = walls.find((w) => w.wallId === 'dev-' + layout)!;
         const repo = workspace(db, store, projectId.toHexString());
-        if (key === 'media')
-            for (const f of media) {
-                const path = assetKey(f.url);
-                if ((await store.size(path)) === null)
-                    await store.put(
-                        path,
-                        new Blob([new Uint8Array(f.bytes)], { type: f.mimeType }),
-                        undefined,
-                        true
-                    );
-                if (!Buffer.from(await (await store.read(path)).arrayBuffer()).equals(f.bytes))
-                    throw Error('Media collision');
-            }
+        const lab = key === 'seams' ? await seamMedia() : null;
+        const samples: Sample[] = lab?.samples ?? (key === 'media' ? media : []);
+        const sampleId = (name: string) => id(lab ? 'seams/' + name : name);
+        const objects = lab?.objects ?? new Map<string, Buffer>();
+        for (const f of samples) objects.set(assetKey(f.url), f.bytes);
+        for (const [path, bytes] of objects) {
+            const mimeType =
+                samples.find((f) => assetKey(f.url) === path)?.mimeType ?? 'image/webp';
+            if ((await store.size(path)) === null)
+                await store.put(
+                    path,
+                    new Blob([new Uint8Array(bytes)], { type: mimeType }),
+                    undefined,
+                    true
+                );
+            if (!Buffer.from(await (await store.read(path)).arrayBuffer()).equals(bytes))
+                throw Error('Media collision');
+        }
+        const release = lab ? await seamRelease(repo, published!.toHexString()) : null;
+        if (release) counters.workspaces++;
         if (code) {
             if (!(await repo.head()).version) {
                 if (external) await importGit(repo, external);
@@ -387,11 +397,16 @@ export async function seed(
         }
         await client.withSession((session) =>
             session.withTransaction(async () => {
+                if (release) await records.workspaceReleases.insertOne(release, { session });
                 const common = {
                     projectId,
                     stageId: 'main',
                     authorId: author._id,
-                    content: { slides: slides(key) },
+                    content: {
+                        slides: lab
+                            ? seamSlides(samples, (name) => sampleId(name).toHexString(), now)
+                            : slides(key)
+                    },
                     isAutoSave: false,
                     createdAt: now,
                     _version: 3,
@@ -424,9 +439,11 @@ export async function seed(
                         ...marker,
                         name,
                         authorOrganisation: 'Vizzy Development',
-                        description: code
-                            ? 'Open Code to inspect the example workspace.'
-                            : 'Local development example',
+                        description: lab
+                            ? 'Run on Laboratory (2×2) to compare motion across both screen seams.'
+                            : code
+                              ? 'Open Code to inspect the example workspace.'
+                              : 'Local development example',
                         tags: ['development'],
                         visibility: published ? 'public' : 'private',
                         heroImages: [],
@@ -444,26 +461,26 @@ export async function seed(
                     },
                     { session }
                 );
-                if (key === 'media')
-                    for (const { bytes, name, url, mimeType } of media)
-                        await records.assets.insertOne(
-                            {
-                                _id: id(name),
-                                projectId,
-                                name,
-                                url,
-                                mimeType,
-                                folder: 'Waves',
-                                size: bytes.length,
-                                public: true,
-                                createdAt: now,
-                                updatedAt: now,
-                                createdBy: owner,
-                                _version: 1,
-                                ...marker
-                            },
-                            { session }
-                        );
+                for (const { bytes, name, url, mimeType, ...metadata } of samples)
+                    await records.assets.insertOne(
+                        {
+                            _id: sampleId(name),
+                            ...metadata,
+                            projectId,
+                            name,
+                            url,
+                            mimeType,
+                            folder: lab ? 'Calibration' : 'Waves',
+                            size: bytes.length,
+                            public: !lab,
+                            createdAt: now,
+                            updatedAt: now,
+                            createdBy: owner,
+                            _version: 1,
+                            ...marker
+                        },
+                        { session }
+                    );
             })
         );
         counters.projects++;

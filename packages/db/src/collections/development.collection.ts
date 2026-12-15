@@ -14,6 +14,7 @@ export function developmentCollections(db: Db) {
         assets: db.collection('assets'),
         processingWorkers: db.collection('processingWorkers'),
         vizzyClusterMembers: db.collection('vizzyClusterMembers'),
+        workspaceReleases: db.collection<Document & { _id: string }>('workspaceReleases'),
         workspaceHeads: db.collection('workspaceHeads')
     };
 }

@@ -38,7 +38,7 @@ On a new Compose installation, `dev:local` configures local mail, creates the fi
 | collaborator@example.test | Editor                                |
 | viewer@example.test       | Viewer                                |
 
-Choose **Launch wall** on Dual display. Open **Wall gallery**, wait for the 2 × 1 layout, choose **Dual panorama**, then **Load project**. The two independent screens and the controller share the same wall. Laboratory has four screens. Data Observatory launches eight screens at a time, with column selection. Each screen uses a browser-generated identity. The development middleware registers the public key against the selected example wall on first launch. Keep this trusted, loopback-only setup separate from production. Clearing browser storage creates new identities. The dashboard is a Vite serve plugin, excluded from production builds.
+Choose **Launch wall** on Dual display. Open **Wall gallery**, wait for the 2 × 1 layout, choose **Dual panorama**, then **Load project**. The two independent screens and the controller share the same wall. Laboratory has four screens. Data Observatory launches eight screens at a time, with column selection. The seed inserts zero device keys. Launching Laboratory through /dev registers four screen identities and one controller. Wall gallery adds a sixth identity. The managed Vite plugin accepts same-origin requests to /dev/device on loopback for seeded walls only. The browser generates P-256 keys and keeps them in local storage by role, wall, display and position. The plugin registers only the public key. Reopening the same simulator reuses its identity. Revoked or reassigned devices stay blocked. Ordinary connections to localhost receive no automatic approval. Keep this trusted, loopback-only setup separate from production. Clearing browser storage creates new identities. The dashboard is a Vite serve plugin, excluded from production builds.
 
 Seven published examples have separate editable drafts. They include a media folder with an image and video, a two-location atlas and layout-specific calibration stages. The atlas needs a vector basemap. Empty Project, Programmable Dashboard and Background Tasks start as drafts. The latter two have Git-backed source in Code. Review and publish them with a Linux execution runner. Schedule Summary in Studio to exercise the task. The local SDK can simulate these without the production runner.
 
@@ -57,16 +57,27 @@ Stop Studio and the worker before switching stacks. Each switch prints the previ
 
 ### What the default examples cover
 
-The [development catalog](../tooling/development/catalog.ts) defines ten projects and five wall layouts. The [seed](../tooling/development/seed.ts) skips projects that already exist, so rerunning it preserves local edits.
+The [development catalog](../tooling/development/catalog.ts) defines eleven projects and five wall layouts. The [seed](../tooling/development/seed.ts) skips existing projects. Run `bun run dev:seed` to add missing examples while preserving edits, device assignments and current wall bindings.
 
-| Area                                        | Included on a fresh seed                                                                                             | Outside the default seed                                                                                                   |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Editor layers                               | Background, shape, line, text, map, image and video                                                                  | Web embeds and the schema's graph variant                                                                                  |
-| Media Showcase                              | A PNG and a WebM in the Waves folder                                                                                 | Image size variants, Deep Zoom pyramids and animated image fixtures                                                        |
-| Programmable Dashboard and Background Tasks | Private Git workspaces with screen, controller, backend and function code. Background Tasks also has a Summary task. | Published builds, a running schedule, persistent services, external feed grants and programmable slide or element examples |
-| Wall layouts                                | Desktop, dual, laboratory, observatory and portrait signage                                                          | Pre-bound presentations or connected physical screens                                                                      |
+#### Screen Sync Lab
 
-**Deep Zoom** is an optional mode of the image layer. Interactive Atlas uses map tiles, which exercise a different path. Media Showcase inserts its files directly into object storage and creates library records without submitting an image processing job. The [SeaweedFS smoke test](../apps/web/tools/seaweed-smoke.ts) includes a separate tiled image fixture. Running it does not install an example project in Studio.
+Open [Laboratory](http://localhost:3670/dev?wall=dev-lab), choose **Wall gallery**, select **Screen Sync Lab** and **Load project**. The 3840 × 2160 stage spans four 1920 × 1080 screens. Look for steps in moving diagonals at the vertical and horizontal joins. Change slides with the controller.
+
+| Slides                     | What to check                                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sweep GIF and APNG         | The same 32 frames loop every 1.6 seconds. Check the diagonals across the centre on both formats.                                                 |
+| Wave WebM                  | Check the moving wave across the joins and after pausing and resuming.                                                                            |
+| SVG, PNG and Deep Zoom     | Inspect the rings and diagonal lines. The PNG has 320, 640 and 1280 pixel variants. The JPEG has a preview and 17 WebP tiles across three levels. |
+| SDK moving trace           | A programmable web layer draws a moving chart using the SDK server clock.                                                                         |
+| Persistent bands           | Advance from teal to amber. The same programmable background changes colour on the slide cue.                                                     |
+| Motion                     | Repeating text and shape keyframes over solid, waves, particle and i-pattern backgrounds.                                                         |
+| Diagonal alignment and map | Check line continuity and map framing across the centre. Map detail depends on the configured tile source.                                        |
+
+The Calibration folder includes a WOFF2 font from the existing Inter package. The seed generates the images and derived files locally, reuses the checked-in video, and writes ready media directly to the configured development object store. This exercises delivery and rendering. Test upload progress and worker recovery separately. Browser simulation cannot establish physical display sync.
+
+The lab has a Git workspace and a pinned release built from bundled fixture sources. Its Counter service example is inactive. Programmable Dashboard and Background Tasks are private source examples covering the project screen, controller, backend, function and task. The seed grants no external feeds and starts no schedules. Optional application imports remain separate.
+
+Run `bun run test:dev --media` with Playwright Chromium installed to check the decoded GIF and APNG timings and render both SDK programs in addition to the database, geometry, tile and preservation checks.
 
 **Optional Git imports.** From this checkout run `bun run dev:import bitcoin`, `bun run dev:import starter` or `bun run dev:import microlod`. These read sibling repositories do-bitcoin-vizzy at feat/programmatic-vizzy, do-micrlod-playground at main, and do-starter-vizzy at feat/vizzy-port. They send the committed Git pack through the workspace receive-pack implementation. The first import creates a private project. Existing projects are skipped. Subsequent changes use the Git URL in Code. No remote is modified. External media, feed approvals and runtime settings remain separate. MicroLOD needs its two library bindings. Use `bun run test:dev --imports` when all three checkouts are present.
 

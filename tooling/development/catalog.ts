@@ -20,6 +20,7 @@ export const examples = [
     ['welcome', 'Welcome to Vizzy', 'desktop'],
     ['media', 'Media Showcase', 'desktop'],
     ['atlas', 'Interactive Atlas', 'desktop'],
+    ['seams', 'Screen Sync Lab', 'lab'],
     ['grid', 'Wall Calibration', 'lab'],
     ['dashboard', 'Programmable Dashboard', 'dual'],
     ['tasks', 'Background Tasks', 'desktop'],
