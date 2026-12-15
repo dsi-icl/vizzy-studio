@@ -154,3 +154,7 @@ export function timelineProgress(
 ): number;
 export function interpolate(from: number, to: number, progress: number): number;
 export function serverNow(): number;
+/** Map a local animation timestamp into the server epoch, in milliseconds. */
+export function presentationTime(now: number, frame: number, sampled?: number): number;
+/** Run on each browser frame using the wall clock. Call the returned function on teardown. */
+export function onPresentationFrame(render: (now: number) => void): () => void;

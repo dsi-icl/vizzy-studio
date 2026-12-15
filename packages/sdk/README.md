@@ -256,6 +256,23 @@ For a force simulation, publish timestamped state snapshots from one backend own
 
 A backend tick receives `event.now` in epoch milliseconds. Use it to stamp simulation samples. Playground ticks and debug invocations can override it with a fixed value for repeatable tests. Keep a bounded history for clients to interpolate with `serverNow()`.
 
+## Synchronised motion
+
+Use the same server timestamp on every screen. Supply the cue's effective time in epoch milliseconds, including for late joiners. The SDK uses the host clock and browser animation timestamp and requires no extra socket.
+
+```ts
+import { onPresentationFrame, timelineProgress } from '@dsi-icl/vizzy-sdk';
+
+export function move(element: HTMLElement, effectiveAt: number) {
+    return onPresentationFrame((now) => {
+        const progress = timelineProgress(effectiveAt, 1500, now);
+        element.style.transform = `translateX(${progress * 480}px)`;
+    });
+}
+```
+
+Call the returned stop function before replacing a cue or removing the element. A persistent background can keep its subscription across slide changes. For simulations interpolate between shared, timestamped snapshots. Do not integrate per-screen frame counts. Local preview uses the local clock until the host supplies an offset. Browser callbacks cannot guarantee simultaneous physical refresh.
+
 ## Independent Bun projects
 
 Copy `setup.mjs` into the project root, ignore `.vizzy-sdk/` and depend on `"@dsi-icl/vizzy-sdk": "link:./.vizzy-sdk"`. Run `bun setup.mjs` before the first install. Commit the lockfile. Subsequent setups verify the local copy. The default source is the matching SDK release tag on GitHub. Before that tag exists, use a local tarball or Vizzy origin. Set `VIZZY_SDK_SOURCE` to a Vizzy origin or a local SDK tarball for an offline SDK install. All sources must match the same package and content hashes. Update the revision, file list and pins together when adopting a new release.

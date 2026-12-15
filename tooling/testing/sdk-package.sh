@@ -19,9 +19,11 @@ npm install --offline --ignore-scripts --no-fund --no-audit "$archive"
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { defineElement } from '@dsi-icl/vizzy-sdk';
+import { defineElement, onPresentationFrame, presentationTime } from '@dsi-icl/vizzy-sdk';
 import { createSimulation } from '@dsi-icl/vizzy-sdk/testing';
 import { vizzy } from '@dsi-icl/vizzy-sdk/vite';
+assert.equal(typeof onPresentationFrame, 'function');
+assert.equal(presentationTime(1000, 20, 25), 995);
 assert.equal(defineElement(() => 42)(), 42);
 assert.equal(typeof createSimulation, 'function');
 assert.equal(vizzy().name, 'vizzy:playground');

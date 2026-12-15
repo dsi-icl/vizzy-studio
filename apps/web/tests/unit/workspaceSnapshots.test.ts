@@ -177,3 +177,34 @@ test('quiet SDK frames track clock corrections without state callbacks', async (
         port2.close();
     }
 });
+
+test('presentation frame subscriptions sample host time and can stop inside a callback', async () => {
+    const { onPresentationFrame } = await import('../../../../packages/sdk/index.js');
+    const oldRequest = globalThis.requestAnimationFrame;
+    const oldCancel = globalThis.cancelAnimationFrame;
+    const pending = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    try {
+        globalThis.requestAnimationFrame = (cb) => {
+            pending.set(++id, cb);
+            return id;
+        };
+        globalThis.cancelAnimationFrame = (key) => {
+            pending.delete(key);
+        };
+        let sampled = 0;
+        const stop = onPresentationFrame((now) => {
+            sampled = now;
+            stop();
+        });
+        const before = Date.now();
+        pending.get(1)!(performance.now());
+        expect(sampled).toBeGreaterThanOrEqual(before - 2);
+        expect(sampled).toBeLessThanOrEqual(Date.now());
+        expect(pending.size).toBe(0);
+        stop();
+    } finally {
+        globalThis.requestAnimationFrame = oldRequest;
+        globalThis.cancelAnimationFrame = oldCancel;
+    }
+});

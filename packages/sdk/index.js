@@ -386,6 +386,25 @@ export function serverNow() {
     return Date.now() + (port ? clockFor(port).offset : 0);
 }
 
+// Convert a requestAnimationFrame timestamp to the shared server epoch.
+export function presentationTime(now, frame, sampled = performance.now()) {
+    return now + Math.max(-100, Math.min(0, frame - sampled));
+}
+export function onPresentationFrame(render) {
+    let active = true;
+    let id;
+    const draw = (frame) => {
+        if (!active) return;
+        render(presentationTime(serverNow(), frame));
+        if (active) id = requestAnimationFrame(draw);
+    };
+    id = requestAnimationFrame(draw);
+    return () => {
+        active = false;
+        cancelAnimationFrame(id);
+    };
+}
+
 export function subscribe(field, listener) {
     const port = globalThis.vizzyPort;
     const clock = clockFor(port);
