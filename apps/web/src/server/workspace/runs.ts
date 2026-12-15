@@ -413,6 +413,7 @@ export function scheduler(
                     transitions[0] = { ...transitions[0], reason: 'resync' };
                 const { result: next, save } = await execute(session.vm, state ?? {}, {
                     transitions,
+                    now: Date.now(),
                     type: session.attempt === run.attempt ? 'start' : 'tick',
                     commands: commands.map((value) => JSON.parse(value)),
                     wall: key,

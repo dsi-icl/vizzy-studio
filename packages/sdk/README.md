@@ -250,3 +250,5 @@ Call `serverNow()` inside a render loop for an estimated server timestamp in mil
 For a deterministic motion, send a start time, duration, start and destination once. Evaluate the curve at display time on each screen. A late subscriber needs the full current segment. When interrupting a curve, sample the previous segment at the new event time. Avoid accumulating local frame deltas.
 
 For a force simulation, publish timestamped state snapshots from one backend owner per wall. Interpolate between adjacent samples at a common delayed presentation time. Reset the buffer on generation changes and request a fresh snapshot after gaps. This is application guidance. The SDK does not run a physics engine or guarantee frame lock.
+
+A backend tick receives `event.now` in epoch milliseconds. Use it to stamp simulation samples. Playground ticks and debug invocations can override it with a fixed value for repeatable tests. Keep a bounded history for clients to interpolate with `serverNow()`.

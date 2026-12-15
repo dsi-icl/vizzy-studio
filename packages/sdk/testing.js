@@ -50,6 +50,7 @@ export function createSimulation({
                     copy(state),
                     {
                         commands: [],
+                        now: Date.now(),
                         transitions: [],
                         feeds: {},
                         ...copy(event),

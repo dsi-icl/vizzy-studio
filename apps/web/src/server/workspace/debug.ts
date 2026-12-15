@@ -48,6 +48,7 @@ export async function debugInvocation(repo: Repository, request: unknown) {
                       type: 'start',
                       wall: 'preview',
                       commands: [],
+                      now: Date.now(),
                       transitions: [],
                       feeds: {},
                       ...event

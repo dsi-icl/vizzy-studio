@@ -59,6 +59,8 @@ export interface TaskEvent {
     store: BackendStore<'project'>;
 }
 export interface BackendEvent {
+    /** Host epoch milliseconds sampled at dispatch. */
+    now: number;
     store: BackendStore;
     type: 'start' | 'tick';
     wall: string;
