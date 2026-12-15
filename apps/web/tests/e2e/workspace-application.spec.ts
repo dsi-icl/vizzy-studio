@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import { MongoClient, ObjectId } from 'mongodb';
@@ -12,12 +12,27 @@ import { actorStorageState, installDeviceIdentity, readHarnessManifest } from '.
 test.use({ storageState: actorStorageState('user_admin') });
 // Optional external contract, using a local checkout and a loopback-only disposable project.
 const app = process.env.VIZZY_PORT_PATH;
+const background = process.env.VIZZY_PORT_BACKGROUND
+    ? (JSON.parse(process.env.VIZZY_PORT_BACKGROUND) as {
+          name: string;
+          cues: string[];
+          files: Record<string, string>;
+          ready?: string[];
+      })
+    : undefined;
+if (background)
+    test.use({
+        launchOptions: {
+            args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-features=Vulkan']
+        }
+    });
 if (app)
     test('independent application can ship and receive a retried command', async ({
         page,
         browser
     }, info) => {
-        test.setTimeout(160000);
+        test.setTimeout(background ? 300000 : 160000);
+        const entry = background ? 'slide/' + background.name : 'application/Project';
         page.setDefaultTimeout(15000);
         const uri = new URL(process.env.SERVER_DATABASE_URL!);
         const gateway = new URL(process.env.TEST_SECOND_GATEWAY!);
@@ -105,47 +120,110 @@ if (app)
                 'origin',
                 new URL('/api/projects/' + project + '/git', gateway).href
             );
-            await git('push', 'origin', 'FETCH_HEAD:refs/heads/main');
+            const restored = process.env.VIZZY_PORT_RESTORED === '1';
+            if (!restored) await git('push', 'origin', 'FETCH_HEAD:refs/heads/main');
             const tree = await (await page.request.get(base + 'tree')).json();
             expect(tree.commit).toBe(sha);
-            const pendingPeers = 'Unable to confirm edits on every gateway. Retry.';
-            await page.goto('/quarry/projects/' + project + '/commits');
-            // The server-rendered button can be visible before hydration finishes.
-            await expect(async () => {
-                if (!(await page.getByRole('dialog').isVisible()))
-                    await page.getByRole('button', { name: 'Review code' }).first().click();
-                await expect(page.getByRole('dialog')).toBeVisible({ timeout: 2000 });
-            }).toPass({ timeout: 12000 });
-            const preview = page
-                .frameLocator('iframe[title="application/Project"]')
-                .locator('canvas');
-            const unavailable = page.getByRole('alert').filter({ hasText: pendingPeers });
-            // A gateway can join between the push and the first review. Retry only the read-only review.
-            await expect
-                .poll(
-                    async () => {
-                        if (await unavailable.isVisible())
-                            await page.getByRole('button', { name: 'Refresh review' }).click();
-                        return preview.isVisible();
-                    },
-                    { timeout: 35000, intervals: [500, 1500, 2500] }
-                )
-                .toBe(true);
-            const plan = await post('review', { version: tree.version, stageCommit: f.commit });
-            expect(plan.source).toBe(sha);
-            await expect(
-                page.frameLocator('iframe[title="controller/Project"]').getByRole('button').first()
-            ).toBeVisible();
-            await page
-                .getByLabel('Review screen')
-                .selectOption(String(tiles[1] * columns + tiles[0]));
-            await expect(
-                page.frameLocator('iframe[title="application/Project"]').locator('canvas')
-            ).toBeVisible();
-            await page.getByRole('button', { name: 'Pin and publish' }).click();
-            await expect(page.getByRole('dialog')).toBeHidden({ timeout: 20000 });
-            const release = (await post('review', { version: tree.version, stageCommit: f.commit }))
-                .published;
+            if (!restored) {
+                if (background) {
+                    const library: Record<string, string> = {};
+                    const files = Object.entries(background.files);
+                    await page.goto('/quarry/projects/' + project + '/assets');
+                    await page
+                        .getByRole('button', { name: 'Upload assets', exact: true })
+                        .first()
+                        .click();
+                    const dialog = page.getByRole('dialog');
+                    await expect(dialog.getByAltText('Upload QR Code')).toBeVisible();
+                    const pick = page.waitForEvent('filechooser');
+                    await dialog.getByRole('button', { name: /Upload data files/ }).click();
+                    await (await pick).setFiles(files.map(([, file]) => file));
+                    for (const [path, file] of files) {
+                        const lookup = { projectId: new ObjectId(project), name: basename(file) };
+                        const uploaded = () => client.db().collection('assets').findOne(lookup);
+                        await expect
+                            .poll(async () => (await uploaded())?.mediaIndex?.version, {
+                                timeout: 60000
+                            })
+                            .toMatch(/^[0-9a-f]{64}$/);
+                        const row = await uploaded();
+                        expect(row?.mimeType).toBe('application/octet-stream');
+                        library[path] = String(row?._id);
+                    }
+                    const settings = await page.request.put(base + 'settings', {
+                        headers,
+                        data: { version: 0, value: { sdk: 1, schedules: {}, library } }
+                    });
+                    expect(settings.ok(), await settings.text()).toBe(true);
+                    const slides = background.cues.map((cue, order) => ({
+                        id: order === 0 ? f.slide : 'stop-' + order,
+                        name: cue,
+                        order,
+                        program: { kind: 'slide', name: background.name, cue },
+                        layers: []
+                    }));
+                    await client
+                        .db()
+                        .collection('commits')
+                        .updateOne(
+                            { _id: new ObjectId(f.commit), projectId: new ObjectId(project) },
+                            { $set: { 'content.slides': slides } }
+                        );
+                }
+                const pendingPeers = 'Unable to confirm edits on every gateway. Retry.';
+                await page.goto('/quarry/projects/' + project + '/commits');
+                // The server-rendered button can be visible before hydration finishes.
+                await expect(async () => {
+                    if (!(await page.getByRole('dialog').isVisible()))
+                        await page
+                            .getByRole('button', { name: /Review code|Review and publish/ })
+                            .first()
+                            .click();
+                    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 2000 });
+                }).toPass({ timeout: 12000 });
+                const preview = page
+                    .frameLocator('iframe[title="' + entry + '"]')
+                    .locator('canvas');
+                const unavailable = page.getByRole('alert').filter({ hasText: pendingPeers });
+                // A gateway can join between the push and the first review. Retry only the read-only review.
+                await expect
+                    .poll(
+                        async () => {
+                            if (await unavailable.isVisible())
+                                await page.getByRole('button', { name: 'Refresh review' }).click();
+                            return preview.isVisible();
+                        },
+                        { timeout: 35000, intervals: [500, 1500, 2500] }
+                    )
+                    .toBe(true);
+                const plan = await post('review', { version: tree.version, stageCommit: f.commit });
+                expect(plan.source).toBe(sha);
+                await expect(
+                    page
+                        .frameLocator('iframe[title="controller/Project"]')
+                        .getByRole('button')
+                        .first()
+                ).toBeVisible();
+                await page
+                    .getByLabel('Review screen')
+                    .selectOption(String(tiles[1] * columns + tiles[0]));
+                await expect(
+                    page.frameLocator('iframe[title="' + entry + '"]').locator('canvas')
+                ).toBeVisible();
+                await page.getByRole('button', { name: 'Pin and publish' }).click();
+                await expect(page.getByRole('dialog')).toBeHidden({ timeout: 20000 });
+            }
+            const release = restored
+                ? String(
+                      (
+                          await client
+                              .db()
+                              .collection('projects')
+                              .findOne({ _id: new ObjectId(project) })
+                      )?.stages[0].publishedCommitId ?? ''
+                  )
+                : (await post('review', { version: tree.version, stageCommit: f.commit }))
+                      .published;
             expect(release).toBeTruthy();
             await walls.updateOne(
                 { _id: original._id },
@@ -247,7 +325,7 @@ if (app)
                 });
                 await p.goto('/' + kind + '?w=' + wall + '&c=' + c + '&r=' + r);
                 const frame = p.frameLocator(
-                    'iframe[title="' + (screen ? 'application' : 'controller') + '/Project"]'
+                    'iframe[title="' + (screen ? entry : 'controller/Project') + '"]'
                 );
                 await expect(frame.locator(screen ? 'canvas' : 'button').first()).toBeVisible({
                     timeout: 15000
@@ -262,6 +340,44 @@ if (app)
             const screens: Awaited<ReturnType<typeof devicePage>>[] = [];
             for (let i = 0; i < tiles.length; i += 2)
                 screens.push(await devicePage('wall', tiles[i], tiles[i + 1]));
+            if (background) {
+                const slides = background.cues;
+                const firstScreen = screens[0].frame;
+                await firstScreen
+                    .locator('canvas')
+                    .evaluate((el) => el.setAttribute('data-persistent', 'yes'));
+                for (const [i, cue] of slides.entries()) {
+                    if (i)
+                        await control.p.evaluate(
+                            ({ project, release, slide }) => {
+                                (
+                                    window as unknown as {
+                                        __CONTROLLER_ENGINE__: {
+                                            bindSlide: (
+                                                project: string,
+                                                release: string,
+                                                slide: string
+                                            ) => void;
+                                        };
+                                    }
+                                ).__CONTROLLER_ENGINE__.bindSlide(project, release, slide);
+                            },
+                            { project, release, slide: 'stop-' + i }
+                        );
+                    for (const { frame } of screens)
+                        await expect(frame.locator(background.ready?.[i] ?? 'canvas')).toBeVisible({
+                            timeout: 45000
+                        });
+                    await expect(firstScreen.locator('canvas')).toHaveAttribute(
+                        'data-persistent',
+                        'yes'
+                    );
+                    console.log('Rendered', cue);
+                }
+                for (const { p } of [...screens, control]) await p.close();
+                console.log('Published', sha, 'as', release);
+                return;
+            }
             const capture = async (suffix: string) => {
                 await control.p.screenshot({
                     path: info.outputPath('control' + suffix + '.jpg'),
