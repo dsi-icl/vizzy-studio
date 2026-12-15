@@ -109,6 +109,28 @@ try {
         .save(async () => true);
     assert.equal((await openStorage(storage, project)).records.length, 0);
     console.log('PASS isolation, version checks, stale owner rejection and transaction rollback');
+    // An external service may acknowledge a side effect before the owner dies.
+    // Simulate a receiver that honours the operation key on a replay.
+    const receiver = new Map<string, number>();
+    const invocation = 'handoff:task:Publish';
+    const crashed = await claim(runs, invocation, 'gone');
+    assert.ok(crashed?.operation);
+    receiver.set(crashed.operation, 1);
+    await runs.updateOne({ _id: invocation }, { $set: { until: new Date(0) } });
+    const contenders = await Promise.all(
+        Array.from({ length: 12 }, (_, n) => claim(runs, invocation, 'candidate-' + n))
+    );
+    const owners = contenders.filter((run): run is Run => !!run);
+    assert.equal(owners.length, 1);
+    const resumed = owners[0];
+    assert.equal(resumed.operation, crashed.operation);
+    assert.notEqual(resumed.attempt, crashed.attempt);
+    if (!receiver.has(resumed.operation!)) receiver.set(resumed.operation!, 1);
+    assert.equal(receiver.size, 1);
+    assert.equal(await checkpoint(runs, crashed, 1, 0), false);
+    assert.equal(await checkpoint(runs, resumed, 2, 0), true);
+    assert.equal((await runs.findOne({ _id: invocation }))?.state, '2');
+    console.log('PASS twelve competing owners, stale checkpoint and operation replay');
     if (await executionAvailable()) {
         const source = await readFile(
             new URL('../tests/fixtures/telemetry.ts', import.meta.url),
