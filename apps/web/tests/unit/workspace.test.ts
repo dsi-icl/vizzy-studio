@@ -19,7 +19,8 @@ test('workspace entries, schedules and file boundaries', () => {
     );
     const config = { sdk: 1 as const, schedules: { Demo: 120 } };
     const entries = manifest(files, config).entries;
-    expect(entries.map(({ kind }) => kind).sort()).toEqual([...kinds].sort());
+    expect(entries).toHaveLength(kinds.length);
+    for (const kind of kinds) expect(entries).toContainEqual(expect.objectContaining({ kind }));
     expect(entries).toContainEqual({
         kind: 'service',
         name: 'Demo',
