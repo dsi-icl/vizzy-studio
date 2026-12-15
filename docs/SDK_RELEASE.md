@@ -33,7 +33,7 @@ CI checks for public availability every 20 seconds for three minutes. If approva
 
 Before mirroring, CI verifies the npm digest, registry signature, attestation, repository, workflow, tag and source commit. It publishes to GitHub Packages using the built-in GitHub token, downloads the package again and compares the bytes. A matching existing version is reused. The release job only runs after successful comparison.
 
-[Generated notes](../tooling/testing/sdk-release-notes.mjs) compare SDK files and exported declarations with the preceding stable annotated SDK tag. They include installation commands and source, package and provenance links. Review the notes for breaking changes that keep the same symbol names. The workflow preserves existing release text and leaves Studio's Latest designation alone.
+[Generated notes](../tooling/testing/sdk-release-notes.mjs) compare SDK files and exported declarations with the preceding stable annotated SDK tag. They include installation commands and source, package and provenance links. Review the notes for breaking changes that keep the same symbol names. The workflow preserves existing release text and passes `--latest=false`. GitHub still returned SDK 0.8.0 from `releases/latest` when it was the repository’s only published release. For Studio updates, filter releases by Studio version tags and exclude `sdk-v*`.
 
 ## Recovery
 
