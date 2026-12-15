@@ -4,7 +4,7 @@ One server epoch gives the wall a common time coordinate. Each renderer needs a 
 
 ## What ships
 
-The bus exchanges four timestamps. Wall, controller and editor estimate offset from the lowest-delay valid observation of the last ten seconds when each sample arrives. They discard impossible delays and round trips over two seconds. Reconnecting resets the estimate. Gateway host clocks must agree. This protocol cannot compensate for asymmetric network paths or guarantee physical refresh synchronisation.
+The bus exchanges four timestamps. Wall, controller and editor estimate offset from the lowest-delay valid observation of the last ten seconds when each sample arrives. They discard impossible delays and round trips over two seconds. Reconnecting keeps the last offset until the next valid sample. Sampling starts on authenticated readiness. A wall takes four initial samples 250 ms apart, then samples every two seconds. Half the best round trip is a delay estimate only. A stale or missing sample reports infinite uncertainty. Gateway host clocks must agree. This protocol cannot compensate for asymmetric network paths or guarantee physical refresh synchronisation.
 
 Wall and controller hosts send the estimate on the frame's private port independently of public state. The SDK exposes serverNow() in milliseconds and re-evaluates pending timed cues. Studio's procedural background still samples the editor clock at capture. Wall procedural backgrounds continuously sample the wall clock. The static programmable canvas capture does not play animation.
 
@@ -67,3 +67,23 @@ Five alternating Linux Chromium runs per method used the same fixture and revise
 | Difference between frame display estimates |                16.7 |               16.7 |
 
 The highest run-level p95 for frame display estimates increased from 50.4 to 122.8 ms. Chromium sometimes returned non-monotonic expected display times. The playhead improvements did not establish an improvement in the worst visible seam. Keep the frame results alongside the playhead figures and verify on real panels. The earlier rehearsal used a different sampling loop and cannot serve as a direct baseline.
+
+## Frame selection and seam regression
+
+Wall video prepares the requested media position during the server's start lead time. The browser continues selecting native video frames. In addition to playhead correction, the wall checks decoded media timestamps against the server target projected to the browser's expected display time. Three consecutive valid frames more than 500 ms off target trigger a corrective seek with a two-second cooldown. Invalid, stale, backwards and out-of-range timestamp estimates break the streak. A seek in progress suppresses further corrections. The threshold is deliberately conservative and cannot correct a one-frame seam.
+
+Wall transforms, authored keyframes and timed GIF/APNG playback sample the server epoch at the browser animation timestamp. Finite image sequences stop scheduling once complete. Procedural backgrounds keep their redraw budget and compute the current time bucket from the common server epoch. A late mount skips directly to that bucket. Programmable components can use [onPresentationFrame](../packages/sdk/README.md#synchronised-motion). Independent projects opt into the new API when adopting SDK 0.8.0. No diagnostic layer is enabled by this change.
+
+Run from the repository root with the Playwright Chromium binary installed.
+
+```sh
+bun --no-env-file apps/web/tools/playback-drift.ts
+bun --no-env-file apps/web/tools/playback-drift.ts --buffered
+bun --no-env-file apps/web/tools/animated-media.ts
+```
+
+The first two commands launch independent Chromium processes with different clock offsets, asymmetric sampling delay, a late join, a gap in clock samples and an 800 ms playback stall. Each page samples an identical eight-pixel-wide central strip into a 32-row canvas. A comparison pairs nearby samples within 10 ms and reports exact pixel hashes, playhead differences and frame display estimates. Sampling must cover moving content. At least half the post-stall pairs must agree and each timing p95 must remain below 180 ms. These broad failure thresholds catch gross regressions only. Pixel readback changes the load on the decoder and compositor.
+
+In the initial three-run Linux comparison the post-stall native overlap counts were 239, 228 and 214 matches out of 240. A lab-only 120 ms decoded frame queue produced 214, 209 and 185. It also incurred an extra canvas copy. The native path remains the default. These small samples used the first frame within the time window. The current regression pairs the nearest sample. Record the sampling method when comparing results.
+
+The [combined handover drill](CLUSTER_STAGING.md#rehearse-a-gateway-retirement) replaces synthetic clock replies with two real gateway connections. A rehearsal with an active collaborative edit measured 221 of 240 matching post-stall samples, 2.93 ms p95 playhead difference and 16.5 ms p95 estimated frame difference. Physical panel scanout remains unmeasured. Follow the [wall capture procedure](WALL_LOAD.md) before drawing conclusions about visible tearing.

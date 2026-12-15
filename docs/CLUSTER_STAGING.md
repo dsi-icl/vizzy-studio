@@ -131,3 +131,20 @@ For a planned Linux rollout send SIGUSR2 to the gateway first. Check that readin
 The gateway stops new runtime work, closes worker change streams, waits for active request handlers and background jobs, flushes dirty editor scopes, project contexts and pending user activity, and leaves the cluster before closing MongoDB. The process exits naturally. Check the process exit status as well as the gateway log. A listener close alone does not prove the gateway has exited.
 
 The [restore drill](SHARED_STORAGE.md#restart-a-disposable-installation) fails when shutdown needs a forced exit. Its ten-second budget covers the test fixtures. Configure production supervisors for the longest in-flight work you intend to drain. The rehearsal does not establish a bound on long transcodes, streaming responses or MongoDB outages.
+
+### Rehearse a gateway retirement
+
+Use an isolated Linux checkout with the [workspace rehearsal prerequisites](WORKSPACE_STAGING.md), Chromium, FFmpeg with H.264 support and a loopback replica set. Run the drills sequentially from the repository root. They share ports and disposable browser fixtures.
+
+```sh
+VIZZY_TEST_MONGO='mongodb://127.0.0.1:37018/?directConnection=true' bash tooling/testing/workspace-acceptance.sh --handover
+bash tooling/testing/workspace-acceptance.sh --outage
+```
+
+The handover drill starts a real media worker and requests its shutdown after FFmpeg reports progress. It verifies publication of the MP4 and removal of the raw input. It then suspends a service owner, verifies takeover and clean retirement, kills a successor and checks recovery from its checkpoint. These cases run sequentially.
+
+During the playback phase, two Chromium processes decode a local video and use authenticated editor WebSockets on separate production gateways for binary clock exchange. Two real Studio pages share an editable slide. When the second editor sees the first editor's change, the drill sends SIGUSR2 to the first gateway, waits for draining readiness, checks the survivor and sends SIGTERM. The retiring gateway closes its WebSockets with restart code 1012 before flushing. The clock client reconnects directly to the survivor, which must keep the acknowledged edit. The test restarts the first gateway and runs the editor convergence suite. Direct port selection simulates gateway assignment. This drill does not exercise a physical load balancer, wall device authentication or remote video delivery.
+
+The outage drill needs Docker, MongoDB image `mongo:7.0`, SeaweedFS `weed` and free loopback ports 29478 and 29482–29487. It creates its own single-member replica set and local SeaweedFS instance. It ignores any configured test MongoDB URI. After a release and a throttled user activity update it pauses both dependencies for two seconds during shutdown, resumes them, verifies persistence and restores the archive into fresh targets. A clean exit and successful recovery are required. This tests a short service interruption. It does not prove an in-flight object upload survives a prolonged outage. The cleanup unit test separately injects failed storage, watcher and cluster operations and checks that remaining workers finish before disconnect.
+
+On the development host the two gateways exited in three seconds during the brief outage and in one second after restore. A service rehearsal measured 88 ms from planned drain to the next owner's advancing checkpoint and 2.46 seconds for a cold replacement. These figures are observations from a single machine.

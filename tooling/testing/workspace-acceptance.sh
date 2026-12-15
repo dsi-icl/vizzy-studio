@@ -1,6 +1,24 @@
 #!/usr/bin/env bash
 # Run from the repository root on an isolated Linux build host with a local replica set.
 set -euo pipefail
+# --outage owns every process it suspends, including the replica set.
+outage_mongo=''
+if [[ "${1:-}" == --outage ]]; then
+    outage_mongo=$(docker run --rm -d -p 127.0.0.1:29478:27017 mongo:7.0 --replSet vizzyDrill --bind_ip_all)
+    [[ "$outage_mongo" =~ ^[0-9a-f]{64}$ ]]
+    remove_drill_db(){
+        docker unpause "$outage_mongo" >/dev/null 2>&1 || true
+        docker stop --time 5 "$outage_mongo" >/dev/null
+    }
+    trap remove_drill_db EXIT
+    for attempt in {1..30}; do
+        if docker exec "$outage_mongo" mongosh --quiet --eval 'db.adminCommand({ping:1})' >/dev/null 2>&1; then break; fi
+        sleep 1
+    done
+    docker exec "$outage_mongo" mongosh --quiet --eval 'rs.initiate({_id:"vizzyDrill",members:[{_id:0,host:"localhost:27017"}]}); for(let i=0;i<100 && !db.hello().isWritablePrimary;i++)sleep(200); if(!db.hello().isWritablePrimary)quit(1)'
+    export VIZZY_TEST_MONGO='mongodb://127.0.0.1:29478/?directConnection=true'
+    set -- --restore
+fi
 : "${VIZZY_TEST_MONGO:?set the loopback test replica set URI}"
 export TEST_WORKSPACE_RUNNER=1 BOOT_NETWORK_CHECK_ENABLED=false
 export HOST=127.0.0.1 VIZZY_CLUSTER_BIND=127.0.0.1 VIZZY_CLUSTER_HOST=127.0.0.1
@@ -44,8 +62,15 @@ stop_servers(){
 }
 cleanup(){
     local failed=0
+    if [[ -n "$outage_mongo" ]]; then
+        docker unpause "$outage_mongo" >/dev/null 2>&1 || true
+        if [[ -n "$weed_pid" ]]; then kill -CONT "$weed_pid" 2>/dev/null || true; fi
+    fi
     stop_servers || failed=1
     if [[ -n "$weed_pid" ]]; then kill "$weed_pid" 2>/dev/null || true; wait "$weed_pid" || true; fi
+    if [[ -n "$outage_mongo" ]]; then
+        remove_drill_db || failed=1
+    else
     for uri in "$initial" "$SERVER_DATABASE_URL"; do
     SERVER_DATABASE_URL="$uri" bun --no-env-file -e '
     import {MongoClient} from "mongodb";
@@ -53,6 +78,7 @@ cleanup(){
     try {if(/^vizzy_ui_disposable_[a-f0-9]{32}$/.test(c.db().databaseName))await c.db().dropDatabase()}finally{await c.close()}'
     if [[ "$initial" == "$SERVER_DATABASE_URL" ]]; then break; fi
     done
+    fi
     rm -rf -- "$tmp"
     if ((failed)); then exit 1; fi
 }
@@ -66,6 +92,15 @@ if [[ "${1:-}" == --application ]]; then
     : "${VIZZY_PORT_COMMAND:?set a JSON command}"
     : "${VIZZY_PORT_EXPECT:?set the expected public state subset}"
     specs=(workspace-application)
+elif [[ "${1:-}" == --handover ]]; then
+    specs=(editor-convergence)
+    # Pace the tiny fixture so shutdown deterministically overlaps a real transcode.
+    export VIZZY_DRILL_FFMPEG
+    VIZZY_DRILL_FFMPEG=$(command -v "${FFMPEG_PATH:-ffmpeg}")
+    printf '%s\n' '#!/bin/sh' 'exec "$VIZZY_DRILL_FFMPEG" -re "$@"' > "$tmp/ffmpeg-paced"
+    chmod +x "$tmp/ffmpeg-paced"
+    FFMPEG_PATH="$tmp/ffmpeg-paced" run media-drain
+    run workspace-services
 elif [[ "${1:-}" == --restore ]]; then
     specs=(workspace-release)
     export VIZZY_S3_BUCKET=vizzy-source VIZZY_S3_ENDPOINT=http://127.0.0.1:29482 VIZZY_S3_REGION=us-east-1
@@ -117,6 +152,40 @@ for port in 29486 29487; do
 done
 }
 start_servers
+if [[ "${1:-}" == --handover ]]; then
+    export VIZZY_TEST_DRAIN_REQUEST="$tmp/drain"
+    for port in 29486 29487; do
+        curl -fsS --retry 25 --retry-all-errors --retry-delay 1 "http://localhost:$port/api/ready" >/dev/null
+    done
+    (
+        while [[ ! -s "$VIZZY_TEST_DRAIN_REQUEST" ]]; do sleep 0.05; done
+        kill -USR2 "${pids[0]}"
+        for attempt in {1..40}; do
+            if curl -sS http://localhost:29486/api/ready | grep -q '"draining"'; then
+                curl -fsS http://localhost:29487/api/ready >/dev/null
+                kill -TERM "${pids[0]}"
+                exit 0
+            fi
+            sleep 0.05
+        done
+        exit 1
+    ) &
+    monitor=$!
+    run playback-drift --handover
+    wait "$monitor"
+    monitor=''
+    for attempt in {1..50}; do
+        if ! kill -0 "${pids[0]}" 2>/dev/null; then break; fi
+        sleep 0.2
+    done
+    if kill -0 "${pids[0]}" 2>/dev/null; then echo 'Gateway failed to retire' >&2; exit 1; fi
+    wait "${pids[0]}"
+    pids=("${pids[1]}")
+    NODE_ENV=production VIZZY_NODE_ID=test-29486 PORT=29486 bun --no-env-file apps/web/.output/server/index.mjs &
+    pids+=("$!")
+    curl -fsS --retry 25 --retry-all-errors --retry-delay 1 http://localhost:29486/api/ready >/dev/null
+    echo 'PASS retired gateway rejoined before collaborative editing'
+fi
 # The release test pushes through the second gateway and uses Studio through the first.
 if [[ "${1:-}" == --application && -n "${VIZZY_PORT_SERVICE:-}" ]]; then
     export VIZZY_TEST_SUSPEND_REQUEST="$tmp/suspend"
@@ -156,7 +225,21 @@ try {
 }finally{await http.dispose()}
 JS
 )
-    stop_servers
+    if [[ -n "$outage_mongo" ]]; then
+        docker pause "$outage_mongo" >/dev/null
+        kill -STOP "$weed_pid"
+        (
+            sleep 2
+            kill -CONT "$weed_pid"
+            docker unpause "$outage_mongo" >/dev/null
+        ) &
+        resume=$!
+        stop_servers
+        wait "$resume"
+        echo 'PASS gateway drain across a temporary MongoDB and SeaweedFS outage'
+    else
+        stop_servers
+    fi
     # Simulate one missed interval while the installation is offline.
     export TEST_RESTORED_STATE
     TEST_RESTORED_STATE=$(bun --no-env-file - <<'JS'
