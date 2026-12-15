@@ -163,7 +163,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
             text: [
                 "import {defineElement,h,onSlideChange} from '@vizzy/sdk'",
                 "export const parameters = {title:{default:'City',label:'Destination'}} as const;",
-                "export default defineElement(()=>{const el=<div/>;onSlideChange(({current})=>{el.textContent=current.parameters.title+' '+current.cue});return el})"
+                "export default defineElement(()=>{const el=<div/>;const canvas=document.createElement('canvas');const g=canvas.getContext('2d');g.fillStyle='#ab37d1';g.fillRect(0,0,300,150);onSlideChange(({current})=>{el.textContent=current.parameters.title+' '+current.cue});return <main>{canvas}{el}</main>})"
             ].join('\n')
         }
     });
@@ -198,6 +198,25 @@ test('author a background, review a Linux build and publish a frozen stage', asy
                         ?.content.slides[0].program?.cue
             )
             .toBe('London');
+        await page.getByRole('button', { name: 'Preview background' }).click();
+        await expect(
+            page.frameLocator('iframe[title="slide/' + name + '"]').locator('canvas')
+        ).toBeVisible();
+        await page.getByRole('button', { name: 'Use canvas still' }).click();
+        await expect(page.getByRole('button', { name: 'Clear still' })).toBeVisible();
+        await expect(page.locator('iframe[title="slide/' + name + '"]')).toHaveCount(0);
+        await expect
+            .poll(() =>
+                page
+                    .locator('#slate .konvajs-content canvas')
+                    .first()
+                    .evaluate((el) => {
+                        const canvas = el as HTMLCanvasElement;
+                        return Array.from(canvas.getContext('2d')!.getImageData(3, 3, 1, 1).data);
+                    })
+            )
+            .toEqual([171, 55, 209, 255]);
+        await page.getByRole('button', { name: 'Clear still' }).click();
         await page.goto('/quarry/projects/' + project + '/commits');
         const row = page
             .getByRole('row')
