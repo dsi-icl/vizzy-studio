@@ -55,6 +55,19 @@ Seven published examples have separate editable drafts. They include a media fol
 
 Stop Studio and the worker before switching stacks. Each switch prints the previous stack name. Save it to restore that stack. The selection lives in `.vizzy-dev/stack`. Stacks share local service credentials but have independent database and SeaweedFS volumes. Mailpit messages are ephemeral. Use the stack name with `docker compose -p NAME -f compose.dev.yaml ps` when inspecting an alternate stack.
 
+### What the default examples cover
+
+The [development catalog](../tooling/development/catalog.ts) defines ten projects and five wall layouts. The [seed](../tooling/development/seed.ts) skips projects that already exist, so rerunning it preserves local edits.
+
+| Area                                        | Included on a fresh seed                                                                                             | Outside the default seed                                                                                                   |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Editor layers                               | Background, shape, line, text, map, image and video                                                                  | Web embeds and the schema's graph variant                                                                                  |
+| Media Showcase                              | A PNG and a WebM in the Waves folder                                                                                 | Image size variants, Deep Zoom pyramids and animated image fixtures                                                        |
+| Programmable Dashboard and Background Tasks | Private Git workspaces with screen, controller, backend and function code. Background Tasks also has a Summary task. | Published builds, a running schedule, persistent services, external feed grants and programmable slide or element examples |
+| Wall layouts                                | Desktop, dual, laboratory, observatory and portrait signage                                                          | Pre-bound presentations or connected physical screens                                                                      |
+
+**Deep Zoom** is an optional mode of the image layer. Interactive Atlas uses map tiles, which exercise a different path. Media Showcase inserts its files directly into object storage and creates library records without submitting an image processing job. The [SeaweedFS smoke test](../apps/web/tools/seaweed-smoke.ts) includes a separate tiled image fixture. Running it does not install an example project in Studio.
+
 **Optional Git imports.** From this checkout run `bun run dev:import bitcoin`, `bun run dev:import starter` or `bun run dev:import microlod`. These read sibling repositories do-bitcoin-vizzy at feat/programmatic-vizzy, do-micrlod-playground at main, and do-starter-vizzy at feat/vizzy-port. They send the committed Git pack through the workspace receive-pack implementation. The first import creates a private project. Existing projects are skipped. Subsequent changes use the Git URL in Code. No remote is modified. External media, feed approvals and runtime settings remain separate. MicroLOD needs its two library bindings. Use `bun run test:dev --imports` when all three checkouts are present.
 
 ### First administrator
