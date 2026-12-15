@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -132,6 +132,41 @@ if (app)
             if (!restored) await git('push', 'origin', 'FETCH_HEAD:refs/heads/main');
             const tree = await (await page.request.get(base + 'tree')).json();
             expect(tree.commit).toBe(sha);
+            const service = process.env.VIZZY_PORT_SERVICE;
+            const counter = process.env.VIZZY_PORT_COUNTER ?? 'count';
+            const runs = client.db().collection<{
+                _id: string;
+                state?: string;
+                owner: string;
+                workerNode?: string;
+                sequence: number;
+                source: string;
+                generation: number;
+                release: string;
+            }>('workspaceRuns');
+            const serviceRow = () => runs.findOne({ _id: project + ':service:' + service });
+            const observed = (row: Awaited<ReturnType<typeof serviceRow>>) =>
+                JSON.parse(row?.state ?? '{}').public?.[counter] ?? 0;
+            if (service) {
+                expect(service).toMatch(/^[A-Za-z][A-Za-z0-9_-]*$/);
+                expect(restored || !!background).toBe(false);
+                await page.reload();
+                await page.getByRole('button', { name: 'Tasks and feeds' }).click();
+                const mode = page.locator('select[name="mode:' + service + '"]');
+                await mode.selectOption('always');
+                await page.locator('input[name="warm:' + service + '"]').check();
+                for (const name of (process.env.VIZZY_PORT_INPUTS ?? '')
+                    .split(',')
+                    .filter(Boolean)) {
+                    const feed = page.getByLabel('Project input · ' + name, { exact: true });
+                    if (!(await feed.isChecked())) await feed.click();
+                    await expect(feed).toBeEnabled();
+                    await expect(feed).toBeChecked();
+                }
+                await page.getByRole('button', { name: 'Save schedules' }).click();
+                await expect(mode).toBeHidden();
+                expect(await serviceRow()).toBeNull();
+            }
             if (!restored) {
                 if (background) {
                     const library: Record<string, string> = {};
@@ -233,6 +268,20 @@ if (app)
                 : (await post('review', { version: tree.version, stageCommit: f.commit }))
                       .published;
             expect(release).toBeTruthy();
+            let offWall = 0;
+            if (service) {
+                await expect
+                    .poll(async () => observed(await serviceRow()), { timeout: 30000 })
+                    .toBeGreaterThan(0);
+                const first = await serviceRow();
+                expect(first).toMatchObject({ release, source: sha });
+                await expect
+                    .poll(async () => observed(await serviceRow()), { timeout: 20000 })
+                    .toBeGreaterThan(observed(first));
+                expect(await walls.countDocuments({ boundProjectId: project })).toBe(0);
+                offWall = observed(await serviceRow());
+                console.log('Off-wall observations', offWall, 'VFS', sha, 'release', release);
+            }
             await walls.updateOne(
                 { _id: original._id },
                 { $set: { 'layoutTemplate.columns': columns, 'layoutTemplate.rows': rows } }
@@ -360,6 +409,26 @@ if (app)
                     storageState: { cookies: [], origins: [] },
                     viewport: screen ? { width: 1920, height: 1080 } : { width: 420, height: 850 }
                 });
+                let received = 0;
+                if (screen && service)
+                    p.on('websocket', (socket) =>
+                        socket.on('framereceived', ({ payload }) => {
+                            if (
+                                typeof payload !== 'string' ||
+                                !payload.includes('"workspace_public"')
+                            )
+                                return;
+                            const frame = JSON.parse(payload);
+                            if (
+                                frame.type === 'workspace_public' &&
+                                frame.commit === release &&
+                                frame.project === project &&
+                                frame.wall === wall &&
+                                typeof frame.value?.[counter] === 'number'
+                            )
+                                received = frame.value[counter];
+                        })
+                    );
                 await installDeviceIdentity(p.context(), {
                     kind,
                     col: c,
@@ -386,7 +455,7 @@ if (app)
                         });
                     expect(bounds).toEqual([1920, 1080, 1920, 1080]);
                 }
-                return { p, frame };
+                return { p, frame, received: () => received };
             };
             const control = await devicePage('controller');
             await control.p.getByRole('button', { name: 'Expand app controls' }).click();
@@ -396,7 +465,12 @@ if (app)
             const screens: Awaited<ReturnType<typeof devicePage>>[] = [];
             for (let i = 0; i < tiles.length; i += 2)
                 screens.push(
-                    await devicePage('wall', tiles[i], tiles[i + 1], Boolean(background && i % 4))
+                    await devicePage(
+                        'wall',
+                        tiles[i],
+                        tiles[i + 1],
+                        Boolean((background || service) && i % 4)
+                    )
                 );
             if (background) {
                 const slides = background.cues;
@@ -504,6 +578,158 @@ if (app)
                         .findOne({ _id: release + ':backend:' + wall })
                 )?.receipts
             ).toHaveLength(1);
+            if (service) {
+                expect((await state())[counter]).toBeGreaterThanOrEqual(offWall);
+                const panels = () => Math.min(...screens.map((s) => s.received()));
+                await expect.poll(panels, { timeout: 15000 }).toBeGreaterThanOrEqual(offWall);
+                console.log(
+                    'Late panel counts',
+                    screens.map((s) => s.received())
+                );
+                const inputs = await runs
+                    .find({ _id: { $regex: '^input:' + project + ':' } })
+                    .toArray();
+                console.log(
+                    'Input owner nodes',
+                    inputs.map((r) => r.workerNode)
+                );
+
+                for (const input of (process.env.VIZZY_PORT_INPUTS ?? '')
+                    .split(',')
+                    .filter(Boolean)) {
+                    const matching = inputs.filter((r) => r._id.split(':')[2] === input);
+                    expect(matching).toHaveLength(1);
+                    expect(JSON.parse(matching[0].state ?? '{}').messages?.length).toBeGreaterThan(
+                        0
+                    );
+                }
+                const first = (await serviceRow())!;
+                const signal = process.env.VIZZY_TEST_SUSPEND_REQUEST;
+                if (signal) {
+                    expect(first.workerNode).toMatch(/^test-2948[67]$/);
+                    const start = Date.now();
+                    await writeFile(signal, first.workerNode!, { flag: 'wx' });
+                    await expect
+                        .poll(
+                            async () => {
+                                const row = await serviceRow();
+                                return (
+                                    !!row &&
+                                    row.generation > first.generation &&
+                                    row.owner !== first.owner &&
+                                    row.sequence > first.sequence
+                                );
+                            },
+                            { timeout: 12000, intervals: [100] }
+                        )
+                        .toBe(true);
+                    const successor = (await serviceRow())!;
+                    expect(observed(successor)).toBeGreaterThanOrEqual(observed(first));
+                    console.log(
+                        'Ownership changed',
+                        first.workerNode,
+                        successor.workerNode,
+                        Date.now() - start,
+                        'ms',
+                        observed(first),
+                        observed(successor)
+                    );
+                    await expect
+                        .poll(async () => observed(await serviceRow()), { timeout: 25000 })
+                        .toBeGreaterThan(observed(successor));
+                    await expect
+                        .poll(async () => (await state())[counter], { timeout: 20000 })
+                        .toBeGreaterThan(observed(first));
+                    await expect.poll(state, { timeout: 10000 }).toMatchObject(expected);
+                    await expect(screenCanvas).toBeVisible();
+                    await expect
+                        .poll(panels, { timeout: 20000 })
+                        .toBeGreaterThan(observed(successor));
+                    console.log(
+                        'Recovered panel counts',
+                        screens.map((s) => s.received())
+                    );
+                    expect((await serviceRow())?.owner).toEqual(successor.owner);
+                    for (const before of inputs.filter((r) => r.workerNode === first.workerNode)) {
+                        await expect
+                            .poll(
+                                async () => {
+                                    const after = await runs.findOne({ _id: before._id });
+                                    return (
+                                        !!after &&
+                                        after.owner !== before.owner &&
+                                        after.generation > before.generation &&
+                                        JSON.parse(after.state ?? '{}').updated >
+                                            JSON.parse(before.state ?? '{}').updated
+                                    );
+                                },
+                                { timeout: 20000 }
+                            )
+                            .toBe(true);
+                        console.log('New provider sample after takeover', before._id.split(':')[2]);
+                    }
+                }
+                // Identical files isolate source selection from schema changes.
+                await git('checkout', '-B', 'main', sha);
+                await git(
+                    '-c',
+                    'user.name=Fixture',
+                    '-c',
+                    'user.email=fixture@example.test',
+                    'commit',
+                    '--no-gpg-sign',
+                    '--allow-empty',
+                    '-m',
+                    'test: Verify publication authority'
+                );
+                await git('push', 'origin', 'main');
+                const second = await git('rev-parse', 'HEAD');
+                expect((await serviceRow())?.source).toBe(sha);
+                const dialog = page.getByRole('dialog');
+                await page.goto('/quarry/projects/' + project + '/commits');
+                await page
+                    .getByRole('button', { name: /Review code|Review and publish/ })
+                    .first()
+                    .click();
+                await dialog
+                    .getByRole('button', { name: 'Pin and publish' })
+                    .click({ timeout: 25000 });
+                await expect(dialog).toBeHidden({ timeout: 20000 });
+                await expect
+                    .poll(async () => (await serviceRow())?.source, { timeout: 15000 })
+                    .toBe(second);
+                const moved = await serviceRow();
+                expect(moved?.release).not.toBe(release);
+                expect((await walls.findOne({ wallId: wall }))?.boundCommitId?.toString()).toBe(
+                    release
+                );
+                await expect
+                    .poll(async () => (await state())[counter], { timeout: 20000 })
+                    .toBeGreaterThan(observed(moved));
+                await page.getByRole('button', { name: 'Compare and restore' }).first().click();
+                await dialog.getByRole('button', { name: 'Restore pinned release' }).click();
+                await expect(dialog).toBeHidden({ timeout: 20000 });
+                await expect
+                    .poll(async () => (await serviceRow())?.source, { timeout: 15000 })
+                    .toBe(sha);
+                expect((await serviceRow())?.release).toBe(release);
+                expect((await (await page.request.get(base + 'tree')).json()).commit).toBe(second);
+                const restoredCount = observed(await serviceRow());
+                await expect
+                    .poll(async () => (await state())[counter], { timeout: 20000 })
+                    .toBeGreaterThan(restoredCount);
+                expect(await state()).toMatchObject(expected);
+                await expect.poll(panels, { timeout: 20000 }).toBeGreaterThan(restoredCount);
+                await capture('-restored');
+                console.log(
+                    'Restored',
+                    second,
+                    'to',
+                    sha,
+                    'without rewinding Git or counter',
+                    restoredCount
+                );
+            }
             const button = process.env.VIZZY_PORT_BUTTON;
             if (button) {
                 await expect
@@ -551,6 +777,33 @@ if (app)
                 console.log('Gallery controller loaded and dispatched through the Portal grant');
             }
             for (const { p } of [...screens, control]) await p.close();
+            if (service) {
+                await gallery.evaluate(
+                    (id) =>
+                        (
+                            window as Window & {
+                                __GALLERY_ENGINE__?: { unbindWall: (id: string) => void };
+                            }
+                        ).__GALLERY_ENGINE__?.unbindWall(id),
+                    wall
+                );
+                await expect.poll(() => walls.countDocuments({ boundProjectId: project })).toBe(0);
+                await expect
+                    .poll(
+                        () =>
+                            runs.countDocuments({
+                                _id: release + ':backend:' + wall,
+                                $expr: { $gt: ['$until', '$$NOW'] }
+                            }),
+                        { timeout: 10000 }
+                    )
+                    .toBe(0);
+                const released = observed(await serviceRow());
+                await expect
+                    .poll(async () => observed(await serviceRow()), { timeout: 25000 })
+                    .toBeGreaterThan(released);
+                console.log('Off-wall after unbind', released, observed(await serviceRow()));
+            }
             console.log('Published', sha, 'and verified controller delivery');
         } finally {
             try {

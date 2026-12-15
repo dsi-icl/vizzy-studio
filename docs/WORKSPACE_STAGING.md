@@ -370,6 +370,24 @@ Start the original from a clean revision of its own repository. Capture its scre
 - `TEST_WORKSPACE_ELECTION=1` deliberately steps down a primary. Only use the dedicated disposable replica set named `vizzyCompare` with loopback ports 29479–29481 and no other workloads. The test checks membership before stepping down, waits for a different primary, reads the same state and checks that command replay leaves one receipt.
 - The test changes fixture visibility and stage dimensions. Use a fresh disposable fixture per run. Both gateways must be reachable before release review. Review requires peer edit confirmation and can briefly return 409 during discovery or after losing a gateway. Never skip this check to publish.
 
+### Live service rehearsal
+
+On the same Linux test host, use `bash tooling/testing/workspace-acceptance.sh --application` for a native Git project with a persistent service. The application mode builds two gateways, seeds a new disposable project and runs the external application test instead of the standard fixture suite. Set the checkout, command and expected state as above. The checkout must be readable by Linux Git. The test pushes a copy of HEAD to the temporary project, leaving the original checkout and its remotes alone.
+
+| Environment variable | Purpose                                                                                                                                                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VIZZY_PORT_SERVICE` | Discovered service name. Enables always-running mode, warm standby and the process suspension test.                                                                                       |
+| `VIZZY_PORT_COUNTER` | Increasing numeric field exposed in both service and wall public state. Defaults to `count`.                                                                                              |
+| `VIZZY_PORT_CATALOG` | Optional JSON array of approved operator inputs for this disposable database. Each entry contains `name`, a public `wss` URL in `url` and an optional subscription string in `subscribe`. |
+| `VIZZY_PORT_INPUTS`  | Comma-separated names to grant through Studio. Use active streams that can deliver fresh data within 20 seconds.                                                                          |
+| `VIZZY_PORT_GRID`    | Grid dimensions followed by column and row pairs. Choose at least two visible tiles so the test can exercise both gateways.                                                               |
+
+This opt-in run contacts the configured providers. Use a disposable object storage bucket if S3 is enabled. The shell removes the test database and local files. The operator owns cleanup of external storage.
+
+The test confirms ingestion before Gallery launch, delivery to late panels, controller retry handling and a change of owner while one test gateway is suspended for four seconds. It checks for fresh samples on inputs previously held by that gateway. Browser observations come from the wall WebSocket. The recorded takeover time ends when the replacement commits its first checkpoint. Provider reconnects and panel convergence may take longer.
+
+A second Git commit in the temporary clone has identical files and a distinct SHA. The test publishes it with the wall pinned to the first release, then restores the first publication and checks that the Git tip stays ahead. Finally it unloads the wall, waits for the wall lease to expire and checks that the service counter keeps increasing. This exercise covers source selection. Test incompatible contracts separately.
+
 ### Recovery evidence and boundaries
 
 Run `apps/web/tools/workspace-smoke.ts` on Linux and the SeaweedFS fixture described in [Shared storage](SHARED_STORAGE.md). The restore check saves one immutable head, its Git pack and referenced source objects, advances the original branch, then reads the earlier commit and history from separate MongoDB collections without access to the original object store. For paired MongoDB and object storage checks, also run the [offline archive fixture](SHARED_STORAGE.md#restoring-a-programmable-project-in-a-disposable-fixture). Neither test verifies full installation playback after restore.
