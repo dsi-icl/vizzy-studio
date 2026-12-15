@@ -223,12 +223,17 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         });
         async function publish() {
             await page.goto(stages);
-            await page
+            const openReview = page
                 .getByRole('row')
                 .filter({ hasText: 'Code · feat/chart' })
                 .getByRole('button', { name: 'Review and publish' })
-                .first()
-                .click();
+                .first();
+            // The server-rendered button can precede hydration. Retry only
+            // opening the read-only dialog, never the publication itself.
+            await expect(async () => {
+                if (!(await dialog.isVisible())) await openReview.click({ timeout: 1500 });
+                await expect(dialog).toBeVisible({ timeout: 1500 });
+            }).toPass({ timeout: 12000 });
             await expect(
                 page.frameLocator('iframe[title="element/Chart"]').locator('body')
             ).toContainText('London tally', { timeout: 20000 });
@@ -481,5 +486,37 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await walls.deleteMany({ _id: { $in: wallIds } });
         await db.close();
         await rm(root, { recursive: true, force: true });
+    }
+});
+
+test('custom renderer reviews the default stage before publishing and withdrawing', async ({
+    page
+}) => {
+    const uri = new URL(process.env.SERVER_DATABASE_URL ?? 'mongodb://localhost/test');
+    test.skip(
+        process.env.TEST_WORKSPACE_RUNNER !== '1' ||
+            !['localhost', '127.0.0.1'].includes(uri.hostname) ||
+            !/^\/vizzy_ui_disposable_[a-f0-9]{32}$/.test(uri.pathname),
+        'Requires a disposable installation'
+    );
+    const id = readHarnessManifest().fixtures.customRenderProjectId;
+    await page.goto('/quarry/projects/' + id);
+    for (const action of ['publish', 'unpublish']) {
+        const impact = page.waitForResponse((r) =>
+            r.url().includes('/workspace/impact?stage=main&action=' + action)
+        );
+        await page
+            .getByRole('button', {
+                name: action === 'publish' ? 'Publish' : 'Unpublish',
+                exact: true
+            })
+            .click();
+        expect((await impact).ok()).toBe(true);
+        await expect(
+            page.getByRole('button', {
+                name: action === 'publish' ? 'Unpublish' : 'Publish',
+                exact: true
+            })
+        ).toBeVisible();
     }
 });
