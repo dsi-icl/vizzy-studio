@@ -123,3 +123,11 @@ See [Shared media and SeaweedFS](./SHARED_STORAGE.md) for production placement, 
 ## Cold worker observations
 
 On one Linux host in December 2026, ten consecutive replacements before the change took 3.24–3.99 seconds (median 3.55). Another ten after waking the scheduler on first eligibility, discovery and input readiness took 2.68–3.53 seconds (median 2.93). The intermittent timeout did not recur in those runs. Machine load, MongoDB timing and process startup affect this comparison. Neither sample establishes a failover guarantee. Use the [repeatable diagnostic](WORKSPACE_STAGING.md#ownership-and-readiness) to identify the last observed milestone if a run stalls.
+
+## Gateway shutdown
+
+For a planned Linux rollout send SIGUSR2 to the gateway first. Check that readiness has left the ready state and the load balancers have stopped forwarding new traffic. Let long uploads and media jobs finish before sending SIGTERM. SIGINT uses the same production cleanup path.
+
+The gateway stops new runtime work, closes worker change streams, waits for active request handlers and background jobs, flushes dirty editor scopes, project contexts and pending user activity, and leaves the cluster before closing MongoDB. The process exits naturally. Check the process exit status as well as the gateway log. A listener close alone does not prove the gateway has exited.
+
+The [restore drill](SHARED_STORAGE.md#restart-a-disposable-installation) fails when shutdown needs a forced exit. Its ten-second budget covers the test fixtures. Configure production supervisors for the longest in-flight work you intend to drain. The rehearsal does not establish a bound on long transcodes, streaming responses or MongoDB outages.

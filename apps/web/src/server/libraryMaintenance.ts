@@ -230,7 +230,8 @@ export function startLibraryMaintenance(db: Db, pool: string, reader: LibraryRea
     let assetsDue = Infinity;
     let assetsDirty = false;
     const pending = new Set<string>();
-    const active = () => validUntil > Date.now();
+    let stopped = false;
+    const active = () => !stopped && validUntil > Date.now();
     function watch() {
         if (stream) return;
         const next = db.watch(
@@ -268,7 +269,7 @@ export function startLibraryMaintenance(db: Db, pool: string, reader: LibraryRea
         electing = true;
         try {
             const record = await claimMaintenance(db, pool, owner);
-            if (!record) {
+            if (!record || stopped) {
                 validUntil = 0;
                 await stream?.close();
                 stream = undefined;
@@ -337,6 +338,13 @@ export function startLibraryMaintenance(db: Db, pool: string, reader: LibraryRea
         }
     }
     void tick().then(work);
-    setInterval(tick, 10000).unref();
-    setInterval(work, 2000).unref();
+    const election = setInterval(tick, 10000).unref();
+    const scan = setInterval(work, 2000).unref();
+    return async () => {
+        stopped = true;
+        clearInterval(election);
+        clearInterval(scan);
+        while (electing || busy) await new Promise((resolve) => setTimeout(resolve, 25));
+        await stream?.close();
+    };
 }

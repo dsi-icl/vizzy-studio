@@ -113,6 +113,6 @@ export function startWorkerPresence(kind: 'media' | 'tiles', pool: string, slots
     timer.unref();
     return () => {
         clearInterval(timer);
-        void workers.deleteOne({ _id: key }).catch(() => {});
+        return workers.deleteOne({ _id: key }).catch(() => {});
     };
 }

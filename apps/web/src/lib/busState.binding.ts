@@ -121,6 +121,7 @@ export function scheduleWallUnbindGrace(wallId: string, onExpire: () => void) {
         wallUnbindTimers.delete(wallId);
         onExpire();
     }, WALL_UNBIND_GRACE_MS);
+    timer.unref?.();
     wallUnbindTimers.set(wallId, timer);
 }
 

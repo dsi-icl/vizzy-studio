@@ -57,6 +57,10 @@ function startAssetChangeStream() {
 }
 
 // HMR-safe: only start once
-if (!(process as any).__ASSET_CHANGE_STREAM__) {
-    (process as any).__ASSET_CHANGE_STREAM__ = startAssetChangeStream();
+const lifecycle = process as typeof process & {
+    __ASSET_CHANGE_STREAM__?: ReturnType<typeof startAssetChangeStream>;
+};
+lifecycle.__ASSET_CHANGE_STREAM__ ??= startAssetChangeStream();
+export async function closeAssetChangeStream() {
+    await lifecycle.__ASSET_CHANGE_STREAM__?.close();
 }

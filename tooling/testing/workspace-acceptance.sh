@@ -28,19 +28,23 @@ stop_servers(){
     fi
     for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
     # Nitro may close its listener while background timers keep Bun alive.
-    local deadline=$((SECONDS+10))
+    local started=$SECONDS deadline=$((SECONDS+10)) failed=0
     for pid in "${pids[@]}"; do
         while kill -0 "$pid" 2>/dev/null && ((SECONDS < deadline)); do sleep 0.2; done
         if kill -0 "$pid" 2>/dev/null; then
             echo "Test gateway $pid still alive after drain, forcing exit" >&2
+            failed=1
             kill -KILL "$pid" 2>/dev/null || true
         fi
     done
-    for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+    for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+    if ((${#pids[@]} > 0 && !failed)); then echo "Gateways exited cleanly in $((SECONDS-started))s"; fi
     pids=()
+    return "$failed"
 }
 cleanup(){
-    stop_servers
+    local failed=0
+    stop_servers || failed=1
     if [[ -n "$weed_pid" ]]; then kill "$weed_pid" 2>/dev/null || true; wait "$weed_pid" || true; fi
     for uri in "$initial" "$SERVER_DATABASE_URL"; do
     SERVER_DATABASE_URL="$uri" bun --no-env-file -e '
@@ -50,6 +54,7 @@ cleanup(){
     if [[ "$initial" == "$SERVER_DATABASE_URL" ]]; then break; fi
     done
     rm -rf -- "$tmp"
+    if ((failed)); then exit 1; fi
 }
 trap cleanup EXIT
 export APP_DATA_DIR="$tmp/files"
@@ -136,6 +141,21 @@ for spec in "${specs[@]}"; do
 done
 if [[ -n "$monitor" ]]; then test -f "$tmp/resumed"; fi
 if [[ "${1:-}" == --restore ]]; then
+    # The second authenticated request is inside the throttle window.
+    # Require its trailing update to reach Mongo before taking the backup.
+    export last_seen_since
+    last_seen_since=$(node --input-type=module - <<'JS'
+import {request} from 'playwright'
+const http=await request.newContext({baseURL:process.env.TEST_BASE_URL,storageState:'apps/web/tests/.auth/user_admin.json'})
+try {
+    for(let i=0;i<2;i++){
+        if(i)console.log(Date.now())
+        const response=await http.get('/quarry')
+        if(!response.ok()||new URL(response.url()).pathname!=='/quarry')throw Error('Admin request failed')
+    }
+}finally{await http.dispose()}
+JS
+)
     stop_servers
     # Simulate one missed interval while the installation is offline.
     export TEST_RESTORED_STATE
@@ -143,6 +163,8 @@ if [[ "${1:-}" == --restore ]]; then
 import {MongoClient,ObjectId} from 'mongodb'
 const client=await MongoClient.connect(process.env.SERVER_DATABASE_URL)
 const db=client.db()
+const admin=await db.collection('user').findOne({email:'admin@test.local'})
+if(!(Number(admin?.lastSeen)>=Number(process.env.last_seen_since)))throw Error('Shutdown lost the final presence update')
 const {fixtures}=await Bun.file('apps/web/tests/.fixtures/seed-manifest.json').json()
 const project=await db.collection('projects').findOne({_id:new ObjectId(fixtures.workspaceRelease.project)})
 await db.collection('projects').updateOne({_id:project._id},{$set:{visibility:'public'}})

@@ -1,6 +1,4 @@
 import '@tanstack/react-start/server-only';
-import { throttle } from '@tanstack/pacer';
-
 import { collections } from './collections';
 
 const LAST_SEEN_THROTTLE_MS = Math.max(
@@ -10,7 +8,8 @@ const LAST_SEEN_THROTTLE_MS = Math.max(
 const LAST_SEEN_CACHE_TTL_MS = Math.max(LAST_SEEN_THROTTLE_MS * 5, 10 * 60_000);
 
 type LastSeenCacheEntry = {
-    throttledWrite: (seenAtMs: number) => void;
+    writtenAtMs: number;
+    timer?: ReturnType<typeof setTimeout>;
     lastTouchedAtMs: number;
 };
 
@@ -33,34 +32,38 @@ function cleanupExpiredEntries(nowMs: number) {
     }
 }
 
-function createCacheEntry(email: string): LastSeenCacheEntry {
-    const throttledWrite = throttle(
-        (seenAtMs: number) => {
-            void collections.users
-                .updateOne({ email }, { $max: { lastSeen: new Date(seenAtMs) } })
-                .catch((error) => {
-                    console.error('[Auth] Failed to update user lastSeen', { email, error });
-                });
-        },
-        { wait: LAST_SEEN_THROTTLE_MS }
-    );
+// Pacer's UI bookkeeping schedules another timer after execution. Keep
+// the server's leading write and trailing update explicitly drainable.
+const writes = new Set<Promise<unknown>>();
+function persist(email: string, entry: LastSeenCacheEntry) {
+    clearTimeout(entry.timer);
+    entry.timer = undefined;
+    entry.writtenAtMs = Date.now();
+    const write = collections.users
+        .updateOne({ email }, { $max: { lastSeen: new Date(entry.lastTouchedAtMs) } })
+        .catch((error) => console.error('[Auth] Failed to update user lastSeen', { email, error }));
+    writes.add(write);
+    void write.finally(() => writes.delete(write));
+}
 
-    return { throttledWrite, lastTouchedAtMs: Date.now() };
+export async function flushLastSeen() {
+    for (const [email, entry] of _hmr.byEmail) if (entry.timer) persist(email, entry);
+    _hmr.byEmail.clear();
+    await Promise.all(writes);
 }
 
 export function touchUserLastSeenThrottled(email: string | null | undefined): void {
-    const normalizedEmail = normalizeEmail(email);
-    if (!normalizedEmail) return;
-
-    const nowMs = Date.now();
-    cleanupExpiredEntries(nowMs);
-
-    let entry = _hmr.byEmail.get(normalizedEmail);
-    if (!entry) {
-        entry = createCacheEntry(normalizedEmail);
-        _hmr.byEmail.set(normalizedEmail, entry);
-    }
-
-    entry.lastTouchedAtMs = nowMs;
-    entry.throttledWrite(nowMs);
+    const key = normalizeEmail(email);
+    if (!key) return;
+    const now = Date.now();
+    cleanupExpiredEntries(now);
+    const entry: LastSeenCacheEntry = _hmr.byEmail.get(key) ?? {
+        writtenAtMs: 0,
+        lastTouchedAtMs: now
+    };
+    _hmr.byEmail.set(key, entry);
+    entry.lastTouchedAtMs = now;
+    const delay = entry.writtenAtMs + LAST_SEEN_THROTTLE_MS - now;
+    if (!(delay > 0)) persist(key, entry);
+    else entry.timer ??= setTimeout(() => persist(key, entry), delay).unref();
 }

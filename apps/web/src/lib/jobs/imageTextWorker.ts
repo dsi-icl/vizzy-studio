@@ -12,11 +12,11 @@ let running = false;
 
 // A separate, single-consumer queue prevents OCR from holding up the media
 // worker (including uploads that wait for ordinary image processing).
-export async function drainImageTextQueue(nodeId: string) {
+export async function drainImageTextQueue(nodeId: string, signal?: AbortSignal) {
     if (running) return;
     running = true;
     try {
-        while (true) {
+        while (!signal?.aborted) {
             const owner = randomUUID();
             const job = await claimNextJob(owner, nodeId, ['recognize_image_text']);
             if (!job) break;

@@ -156,7 +156,7 @@ export function snapshotPublisher(runs: Collection<Run>, ready: () => boolean) {
         flush,
         stop: () => {
             closed = true;
-            void stream.close().catch(() => {});
+            return stream.close();
         }
     };
 }

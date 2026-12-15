@@ -214,4 +214,10 @@ export function startSignageRunner() {
         .ensureIndexes()
         .catch((error) => console.error('[Signage] Index setup failed', error));
     void reconcileSignageRuntimes();
+    return async () => {
+        started = false;
+        clearTimeout(timer);
+        process.__SIGNAGE_CONFIG_CHANGED__ = undefined;
+        while (busy) await new Promise((resolve) => setTimeout(resolve, 25));
+    };
 }

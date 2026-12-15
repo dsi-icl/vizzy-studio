@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { mkdirSync } from 'node:fs';
 import net from 'node:net';
 
+import { db } from '@repo/db';
 import { env, bootHealth } from '@repo/env';
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry';
 import { MongoClient } from 'mongodb';
@@ -12,6 +13,7 @@ import { UPLOAD_DIR, TMP_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { getBootstrapStatus } from '~/server/bootstrap';
 import { getCluster, startGatewayCluster } from '~/server/cluster';
 import { startSignageRunner } from '~/server/signageRunner';
+import { flushLastSeen } from '~/server/user-last-seen';
 import { startWorkspaceRuntime } from '~/server/workspace/runtime';
 
 import { verifyDestination } from '../../../packages/db/src/storageDestination';
@@ -188,8 +190,38 @@ async function verifyOutboundConnectivity(): Promise<void> {
     });
 }
 
+type Stop = () => Promise<void>;
+let stopCluster: Stop | undefined;
+const stops: Stop[] = [];
+let shuttingDown = false;
+let requests = 0;
+async function shutdownGateway() {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    await startupChecksPromise?.catch(() => {});
+    getCluster()?.drain();
+    const background = Promise.allSettled(stops.map((stop) => stop()));
+    while (requests) await new Promise((resolve) => setTimeout(resolve, 25));
+    const bus = (process as typeof process & { __stopVizzyBus?: Stop }).__stopVizzyBus;
+    const results = await Promise.allSettled([bus?.(), flushLastSeen()]);
+    results.push(...(await background), ...(await Promise.allSettled([stopCluster?.()])));
+    if (db.client) await db.client.close();
+    if (results.some((r) => r.status === 'rejected'))
+        throw Error('One or more gateway resources failed to close');
+    console.log('[Gateway] Shutdown complete');
+}
+function shutdown() {
+    void shutdownGateway().catch((error) => {
+        process.exitCode = 1;
+        console.error('[Gateway] Shutdown failed', error);
+    });
+}
 async function runStartupChecksOnce(): Promise<void> {
     if (!startupChecksPromise) {
+        if (env.NODE_ENV === 'production') {
+            process.once('SIGTERM', shutdown);
+            process.once('SIGINT', shutdown);
+        }
         startupChecksPromise = (async () => {
             if (bootIssues.length > 0) return;
             await verifyMongoReplicaSet();
@@ -197,10 +229,12 @@ async function runStartupChecksOnce(): Promise<void> {
             await verifyOutboundConnectivity();
             if (bootIssues.length > 0) return;
             await getBootstrapStatus();
-            startGatewayCluster();
-            await startMediaWorker();
-            startSignageRunner();
-            startWorkspaceRuntime();
+            stopCluster = startGatewayCluster();
+            const media = await startMediaWorker();
+            if (media) stops.push(media);
+            const signage = startSignageRunner();
+            if (signage) stops.push(signage);
+            stops.push(startWorkspaceRuntime());
         })();
     }
     await startupChecksPromise;
@@ -208,41 +242,50 @@ async function runStartupChecksOnce(): Promise<void> {
 
 export default createServerEntry({
     async fetch(request) {
-        await runStartupChecksOnce();
-        if (new URL(request.url).pathname === '/api/ready') {
-            const status = bootIssues.length
-                ? 'startup'
-                : (getCluster()?.readiness() ?? 'discovery');
-            return Response.json(
-                { status },
-                { status: status === 'ready' ? 200 : 503, headers: { 'Cache-Control': 'no-store' } }
-            );
-        }
-        if (bootIssues.length > 0) {
-            console.error('[Boot] Startup checks encountered issues:', bootIssues);
-            const publicIssues =
-                env.NODE_ENV === 'production'
-                    ? [
-                          'Startup configuration or upstream connectivity issue detected. Please check server logs.'
-                      ]
-                    : bootIssues;
-            const url = new URL(request.url);
-            if (url.pathname.startsWith('/api/')) {
-                return new Response(
-                    JSON.stringify({
-                        error: 'service_unavailable',
-                        message:
-                            'Service started in degraded mode due to startup configuration issues.',
-                        issues: publicIssues
-                    }),
-                    { status: 503, headers: { 'Content-Type': 'application/json' } }
+        if (shuttingDown) return new Response('Draining', { status: 503 });
+        requests++;
+        try {
+            await runStartupChecksOnce();
+            if (new URL(request.url).pathname === '/api/ready') {
+                const status = bootIssues.length
+                    ? 'startup'
+                    : (getCluster()?.readiness() ?? 'discovery');
+                return Response.json(
+                    { status },
+                    {
+                        status: status === 'ready' ? 200 : 503,
+                        headers: { 'Cache-Control': 'no-store' }
+                    }
                 );
             }
-            return new Response(renderBootErrorPage(publicIssues), {
-                status: 503,
-                headers: { 'Content-Type': 'text/html; charset=utf-8' }
-            });
+            if (bootIssues.length > 0) {
+                console.error('[Boot] Startup checks encountered issues:', bootIssues);
+                const publicIssues =
+                    env.NODE_ENV === 'production'
+                        ? [
+                              'Startup configuration or upstream connectivity issue detected. Please check server logs.'
+                          ]
+                        : bootIssues;
+                const url = new URL(request.url);
+                if (url.pathname.startsWith('/api/')) {
+                    return new Response(
+                        JSON.stringify({
+                            error: 'service_unavailable',
+                            message:
+                                'Service started in degraded mode due to startup configuration issues.',
+                            issues: publicIssues
+                        }),
+                        { status: 503, headers: { 'Content-Type': 'application/json' } }
+                    );
+                }
+                return new Response(renderBootErrorPage(publicIssues), {
+                    status: 503,
+                    headers: { 'Content-Type': 'text/html; charset=utf-8' }
+                });
+            }
+            return await handler.fetch(request);
+        } finally {
+            requests--;
         }
-        return handler.fetch(request);
     }
 });

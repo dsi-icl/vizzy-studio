@@ -430,7 +430,7 @@ export function startWorkspaceRuntime() {
     }
     const timer = setInterval(pulse, 400).unref();
     pulse();
-    const stop = () => {
+    return async () => {
         stopped = true;
         routing.onWake(undefined);
         clearInterval(timer);
@@ -439,8 +439,9 @@ export function startWorkspaceRuntime() {
         routing.advertise(false);
         clear();
         feeds.stop();
-        snapshots.stop();
+        await snapshots.stop();
+        while (inFlight.size || discovering || sampling.size)
+            await new Promise((resolve) => setTimeout(resolve, 25));
+        clear();
     };
-    process.once('SIGTERM', stop);
-    process.once('SIGINT', stop);
 }

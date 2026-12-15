@@ -15,6 +15,8 @@ export function startGatewayCluster() {
     const state: { current?: Awaited<ReturnType<typeof startCluster>> } = {};
     singleton.__vizzyCluster = state;
     let draining = false;
+    let stopped = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     if (process.platform !== 'win32')
         process.on('SIGUSR2', () => {
             draining = true;
@@ -46,8 +48,18 @@ export function startGatewayCluster() {
             if (draining) state.current.drain();
         } catch (error) {
             console.warn('[Cluster] Startup failed, retrying in 10 seconds', error);
-            setTimeout(launch, 10000).unref();
+            if (!stopped)
+                retry = setTimeout(() => {
+                    starting = launch();
+                }, 10000).unref();
         }
     };
-    void launch();
+    let starting = launch();
+    return async () => {
+        stopped = draining = true;
+        clearTimeout(retry);
+        await starting;
+        state.current?.drain();
+        await state.current?.stop();
+    };
 }

@@ -30,6 +30,7 @@ import {
     wallsByWallId,
     type PeerEntry
 } from '~/lib/busState';
+import { closeAssetChangeStream } from '~/lib/busState.assets';
 import { reconcileCanvases } from '~/lib/busState.persistence';
 import { persistDirtyProjectContexts } from '~/lib/busState.projectContext';
 import { wallRevisions } from '~/lib/busState.state';
@@ -727,6 +728,25 @@ process.__REAPER_INTERVAL__ = setInterval(() => {
     reapStalePeers();
 }, 10_000);
 
+const lifecycle = process as typeof process & { __stopVizzyBus?: () => Promise<void> };
+lifecycle.__stopVizzyBus = async () => {
+    clearInterval(canvasTimers.__canvasTimer);
+    clearInterval(process.__VSYNC_INTERVAL__);
+    clearInterval(process.__AUTO_SAVE_INTERVAL__);
+    clearInterval(process.__REAPER_INTERVAL__);
+    const saves = [...scopedState]
+        .filter(([, s]) => s.dirty && !s.retired)
+        .map(async ([id]) => {
+            const result = await saveScope(id, 'Auto-save', true);
+            if (!result.success) throw Error('Final scope save failed');
+        });
+    const results = await Promise.allSettled([
+        ...saves,
+        persistDirtyProjectContexts(),
+        closeAssetChangeStream()
+    ]);
+    if (results.some((r) => r.status === 'rejected')) throw Error('Final bus flush failed');
+};
 if (import.meta.hot) {
     import.meta.hot.dispose(() => {
         if (process.__VSYNC_INTERVAL__) clearInterval(process.__VSYNC_INTERVAL__);

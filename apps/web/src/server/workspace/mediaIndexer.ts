@@ -37,10 +37,11 @@ export async function indexNextUpload(id?: string) {
     }
 }
 
-let running = false,
+let stopped = false,
+    running = false,
     initialized = false;
 export function wakeMediaIndexer() {
-    if (running) return;
+    if (running || stopped) return;
     running = true;
     void (async () => {
         if (!initialized) {
@@ -48,7 +49,7 @@ export function wakeMediaIndexer() {
             initialized = true;
         }
         // Bound each backfill pass, even if old uploads are unavailable.
-        for (let count = 0; count < 20; count++) {
+        for (let count = 0; !stopped && count < 20; count++) {
             if (!(await indexNextUpload())) break;
         }
     })()
@@ -56,4 +57,9 @@ export function wakeMediaIndexer() {
         .finally(() => {
             running = false;
         });
+}
+
+export async function stopMediaIndexer() {
+    stopped = true;
+    while (running) await new Promise((resolve) => setTimeout(resolve, 25));
 }

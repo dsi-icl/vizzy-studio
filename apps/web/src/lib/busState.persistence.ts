@@ -60,6 +60,7 @@ export function scheduleScopeCleanup(scopeId: ScopeId) {
         scopeCleanupTimers.delete(scopeId);
         void executeScopeCleanup(scopeId);
     }, SCOPE_CLEANUP_GRACE_MS);
+    timer.unref?.();
     scopeCleanupTimers.set(scopeId, timer);
 }
 

@@ -38,6 +38,17 @@ let workerNodeId: string;
 
 let draining = false;
 let shouldDrainAgain = false;
+const shutdown = new AbortController();
+const pending = new Set<Promise<unknown>>();
+function track(task: Promise<unknown>) {
+    pending.add(task);
+    void task
+        .finally(() => pending.delete(task))
+        .catch(() => console.warn('[MediaWorker] Background operation failed'));
+}
+function drainText() {
+    if (!shutdown.signal.aborted) track(drainImageTextQueue(workerNodeId, shutdown.signal));
+}
 
 function getCleanString(value: unknown): string | null {
     if (typeof value !== 'string') return null;
@@ -305,6 +316,7 @@ async function processJob(job: JobDocument) {
 }
 
 async function drainQueue() {
+    if (shutdown.signal.aborted) return;
     if (draining) {
         shouldDrainAgain = true;
         return;
@@ -312,7 +324,7 @@ async function drainQueue() {
 
     draining = true;
     try {
-        while (true) {
+        while (!shutdown.signal.aborted) {
             const job = await claimNextJob(randomUUID(), [workerNodeId, hostname()]);
             if (!job) break;
             await processJob(job);
@@ -323,7 +335,7 @@ async function drainQueue() {
         draining = false;
         if (shouldDrainAgain) {
             shouldDrainAgain = false;
-            void drainQueue();
+            track(drainQueue());
         }
     }
 }
@@ -345,16 +357,17 @@ function startSignalWatcher() {
         const job = change.fullDocument as JobDocument | undefined;
         if (!job) return;
         if (job.status === 'queued' && job.type === 'recognize_image_text') {
-            void drainImageTextQueue(workerNodeId);
+            drainText();
             return;
         }
         if (job.status === 'queued') {
-            void drainQueue();
+            track(drainQueue());
         }
     });
     stream.on('error', (err) => {
         console.error('[MediaWorker] Job change stream error:', err);
     });
+    return stream;
 }
 
 export async function startMediaWorker() {
@@ -363,9 +376,10 @@ export async function startMediaWorker() {
     workerNodeId = await mediaPool();
     if (process.__MEDIA_WORKER_STARTED__) return;
     process.__MEDIA_WORKER_STARTED__ = true;
-    startWorkerPresence('media', workerNodeId);
-    startLibraryMaintenance(db, workerNodeId, libraryReader(ASSET_DIR));
-    const { wakeMediaIndexer } = await import('~/server/workspace/mediaIndexer');
+    const leave = startWorkerPresence('media', workerNodeId);
+    const timers: ReturnType<typeof setInterval>[] = [];
+    const stopLibrary = startLibraryMaintenance(db, workerNodeId, libraryReader(ASSET_DIR));
+    const { wakeMediaIndexer, stopMediaIndexer } = await import('~/server/workspace/mediaIndexer');
     const bucket = objectStore();
     if (bucket) {
         const uploads = new SharedUploads(db, bucket);
@@ -373,8 +387,8 @@ export async function startMediaWorker() {
             uploads
                 .deleteExpired()
                 .catch(() => console.warn('[MediaWorker] Temporary upload cleanup deferred'));
-        void collect();
-        setInterval(collect, 60000);
+        track(collect());
+        timers.push(setInterval(() => track(collect()), 60000));
     }
     let sweeping = false;
     const sync = async () => {
@@ -390,19 +404,36 @@ export async function startMediaWorker() {
             sweeping = false;
         }
     };
-    void sync();
-    setInterval(sync, 10000);
-    startSignalWatcher();
-    void drainImageTextQueue(workerNodeId);
-    setInterval(() => {
-        void drainImageTextQueue(workerNodeId);
-        void drainQueue();
-    }, SWEEP_INTERVAL_MS);
-    setInterval(() => {
-        void markStalledRunningJobs(STALE_HEARTBEAT_MS, {
-            types: ['process_image_asset', 'process_video_asset', 'recognize_image_text']
-        }).catch(() => console.warn('[MediaWorker] Lease recovery will retry'));
-    }, REAPER_INTERVAL_MS);
+    track(sync());
+    timers.push(setInterval(() => track(sync()), 10000));
+    const watcher = startSignalWatcher();
+    drainText();
+    timers.push(
+        setInterval(() => {
+            drainText();
+            track(drainQueue());
+        }, SWEEP_INTERVAL_MS)
+    );
+    timers.push(
+        setInterval(() => {
+            track(
+                markStalledRunningJobs(STALE_HEARTBEAT_MS, {
+                    types: ['process_image_asset', 'process_video_asset', 'recognize_image_text']
+                }).catch(() => console.warn('[MediaWorker] Lease recovery will retry'))
+            );
+        }, REAPER_INTERVAL_MS)
+    );
 
-    void drainQueue();
+    track(drainQueue());
+    return async () => {
+        shutdown.abort();
+        for (const timer of timers) clearInterval(timer);
+        await Promise.all([
+            watcher.close(),
+            stopMediaIndexer(),
+            stopLibrary(),
+            leave(),
+            ...pending
+        ]);
+    };
 }
