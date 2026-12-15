@@ -26,7 +26,7 @@ import {
     type AssetLibraryAsset,
     type MediaDimensions
 } from './mediaUtils';
-import { scrubInsecureTusResumeEntries } from './tusClient';
+import { enableUploadRecovery, scrubInsecureTusResumeEntries } from './tusClient';
 import type { LayerWithEditorState } from './types';
 
 export async function readAvailableAssets(projectId: string) {
@@ -309,6 +309,7 @@ export async function uploadImageForPlacement(
         storeFingerprintForResuming: false,
         removeFingerprintOnSuccess: true
     });
+    enableUploadRecovery(uppy);
     const toastId = toast.loading(`Uploading ${file.name}`, {
         action: { label: 'Cancel upload', onClick: session.cancel }
     });

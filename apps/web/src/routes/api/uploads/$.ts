@@ -113,6 +113,9 @@ async function readHeaderBytes(filePath: string, size = 12): Promise<Uint8Array>
 
 const MAX_UPLOAD_SIZE = 2 * 1024 * 1024 * 1024; // 2 GB
 
+function identity(owner: { projectId: string; userEmail: string }, key: string) {
+    return grantDigest(JSON.stringify([owner.projectId, owner.userEmail, key]));
+}
 let shared: SharedUploads | undefined;
 let tusServer: Server | undefined;
 const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
@@ -152,10 +155,18 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
             grantDigest: grantDigest(uploadToken)
         };
         delete metadata.uploadToken;
+        delete metadata.resumeIdentity;
+        if (metadata.resumeKey && /^[a-f0-9]{64}$/.test(metadata.resumeKey))
+            metadata.resumeIdentity = identity(tokenData, metadata.resumeKey);
+        delete metadata.resumeKey;
         return { metadata };
     },
     async onUploadFinish(req, upload) {
-        const tusFilePath = join(UPLOAD_DIR, upload.id);
+        const tusFilePath = join(
+            UPLOAD_DIR,
+            shared ? upload.id + '-' + crypto.randomUUID() : upload.id
+        );
+        let renew: ReturnType<typeof setInterval> | undefined;
         const uploaderIp = getClientIpFromHeaders(req.headers);
 
         let retainTusSource = false;
@@ -226,9 +237,40 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
 
             // A successful Deep Zoom finalize is idempotent even after its Tus
             // source was cleaned or the new-upload gate has since been closed.
-            if (await findAcceptedImageTileUpload(projectId, upload.id, userEmail)) return {};
+            if (await findAcceptedImageTileUpload(projectId, upload.id, userEmail)) {
+                await shared?.finish(upload.id);
+                return {};
+            }
 
             if (shared) {
+                if (!(await shared.renew(upload.id))) throw Error('Upload no longer pending');
+                renew = setInterval(
+                    () =>
+                        void shared
+                            ?.renew(upload.id)
+                            .catch(() => console.warn('Upload renewal failed')),
+                    30000
+                );
+                const existing = await dbCol.assets.findOne({
+                    projectId,
+                    createdBy: userEmail,
+                    url: {
+                        $in: [
+                            upload.id + ext,
+                            upload.id + '.mp4',
+                            upload.id + '.bin',
+                            upload.id + '.woff2'
+                        ]
+                    }
+                });
+                if (existing) {
+                    await shared.finish(upload.id);
+                    return {
+                        headers: {
+                            'X-Vizzy-Media-State': existing.mediaProcessing ? 'processing' : 'ready'
+                        }
+                    };
+                }
                 await mkdir(UPLOAD_DIR, { recursive: true });
                 await shared.materialize(upload.id, tusFilePath);
             }
@@ -469,12 +511,13 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
             console.error('[Tus] onUploadFinish error:', err);
             throw err instanceof Error ? err : new Error(String(err));
         } finally {
+            clearInterval(renew);
             // Clean up the raw tus upload (keep .json metadata for reference)
             if (shared || !retainTusSource) await unlink(tusFilePath).catch(() => {});
         }
     }
 };
-function handleTus({ request }: { request: Request }) {
+async function handleTus({ request }: { request: Request }) {
     if (!tusServer) {
         const store = objectStore();
         shared = store ? new SharedUploads(db, store) : undefined;
@@ -482,6 +525,21 @@ function handleTus({ request }: { request: Request }) {
             ...options,
             datastore: shared ?? new FileStore({ directory: UPLOAD_DIR })
         });
+    }
+    if (request.method === 'POST' && new URL(request.url).pathname === '/api/uploads/resume') {
+        if (!shared) return Response.json({});
+        const body = await request.json().catch(() => null);
+        if (
+            typeof body?.token !== 'string' ||
+            typeof body.key !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(body.key)
+        )
+            return new Response(null, { status: 400 });
+        const owner = await validateUploadToken(body.token);
+        if (!owner) return new Response(null, { status: 401 });
+        const id = await shared.resume(identity(owner, body.key), grantDigest(body.token));
+        if (id === false) return new Response(null, { status: 409 });
+        return Response.json({ id });
     }
     return tusServer.handleWeb(request);
 }

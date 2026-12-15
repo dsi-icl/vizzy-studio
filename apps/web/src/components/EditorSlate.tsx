@@ -85,7 +85,7 @@ import {
     snapToGrid,
     touchToStagePoint
 } from '~/lib/stageGeometry';
-import { scrubInsecureTusResumeEntries } from '~/lib/tusClient';
+import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
 import { getLinePaths, type Layer, type LayerWithEditorState } from '~/lib/types';
 import { $createUploadToken } from '~/server/projects.fns';
 
@@ -824,6 +824,7 @@ export function EditorSlate() {
             storeFingerprintForResuming: false,
             removeFingerprintOnSuccess: true
         });
+        enableUploadRecovery(uppy);
 
         try {
             uppy.addFile({

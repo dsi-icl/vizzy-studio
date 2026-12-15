@@ -4,27 +4,53 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 
 import { uploadCollections } from '@repo/db/project-library';
-import { Server } from '@tus/server';
+import { Upload, Server } from '@tus/server';
 import { MongoClient } from 'mongodb';
 
 import { objectStore } from '../src/lib/assetStorage';
 import { SharedUploads } from '../src/lib/sharedUploads';
-
+import { resumeKey } from '../src/lib/tusClient';
+const inMemory = process.argv.includes('--memory');
 const uri = new URL(process.env.VIZZY_TEST_MONGO!);
 if (
     uri.hostname !== '127.0.0.1' ||
-    new URL(process.env.VIZZY_S3_ENDPOINT!).hostname !== '127.0.0.1'
+    (!inMemory && new URL(process.env.VIZZY_S3_ENDPOINT!).hostname !== '127.0.0.1')
 )
     throw Error('Use isolated loopback test services');
 uri.pathname = '/vizzy_uploads_' + randomUUID().replaceAll('-', '');
 const mongo = new MongoClient(uri.href);
 const db = mongo.db();
-const store = objectStore()!;
+const objects = new Map<string, Blob>();
+const store = inMemory
+    ? {
+          namespace: 'test',
+          async put(k: string, v: Blob) {
+              assert(!objects.has(k));
+              objects.set(k, v);
+          },
+          async remove(k: string) {
+              objects.delete(k);
+          },
+          async read(k: string) {
+              return new Response(objects.get(k));
+          },
+          async size(k: string) {
+              return objects.get(k)?.size ?? null;
+          }
+      }
+    : objectStore()!;
 const temp = await mkdtemp(join(tmpdir(), 'vizzy-upload-'));
 const dest = join(temp, 'result');
-const sessions = uploadCollections(db).sessions;
+const sessions = uploadCollections<{
+    _id: string;
+    expires: Date;
+    retryAfter?: Date;
+    pending: string[];
+    parts: { name: string }[];
+}>(db).sessions;
 const gateway = () => {
     const datastore = new SharedUploads(db, store);
     const server = new Server({
@@ -85,9 +111,37 @@ try {
         204
     );
     assert.equal(await new SharedUploads(db, store).deleteExpired(), 0);
+    const key = await resumeKey(new Blob([first]), 'scope');
+    assert.notEqual(key, await resumeKey(new Blob([first]), 'other'));
+    assert.notEqual(key, await resumeKey(new Blob([first, new Uint8Array([0])]), 'scope'));
+    const source = new SharedUploads(db, store);
+    const survivor = new SharedUploads(db, store);
+    const id = randomUUID();
+    await source.create(
+        new Upload({
+            id,
+            size: 4,
+            offset: 0,
+            metadata: { resumeIdentity: key, grantDigest: 'expired' }
+        })
+    );
+    await source.write(Readable.from([Buffer.from('ab')]), id, 0);
+    assert.equal(await survivor.resume('unrelated', 'new'), null);
+    assert.equal(await survivor.resume(key, 'new'), id);
+    assert.equal((await survivor.getUpload(id)).metadata?.grantDigest, 'new');
+    await survivor.write(Readable.from([Buffer.from('cd')]), id, 2);
+    assert.equal(await source.resume(key, 'new'), false);
+    await sessions.updateOne({ _id: id }, { $set: { retryAfter: new Date(0) } });
+    assert.equal(await source.resume(key, 'new'), id);
+    assert.equal((await source.getUpload(id)).offset, 2);
+    await source.write(Readable.from([Buffer.from('cd')]), id, 2);
+    await source.materialize(id, dest + '.recovered');
+    assert.equal(await readFile(dest + '.recovered', 'utf8'), 'abcd');
+    await source.finish(id);
+    assert.equal(await survivor.resume(key, 'new'), null);
     const rows = await sessions.find({}).toArray();
     await sessions.updateMany({}, { $set: { expires: new Date(0) } });
-    assert.equal(await new SharedUploads(db, store).deleteExpired(), 2);
+    assert.equal(await new SharedUploads(db, store).deleteExpired(), 3);
     for (const row of rows)
         for (const name of [...row.pending, ...row.parts.map((p: { name: string }) => p.name)])
             assert.equal(await store.size('upload-parts/' + name), null);

@@ -13,7 +13,7 @@ import Tus from '@uppy/tus';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { transferLabel } from '~/lib/mediaUtils';
-import { scrubInsecureTusResumeEntries } from '~/lib/tusClient';
+import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
 import { $validateUploadToken } from '~/server/projects.fns';
 
 export const Route = createFileRoute('/upload/$projectId')({
@@ -85,6 +85,7 @@ function MobileUpload() {
                     storeFingerprintForResuming: false,
                     removeFingerprintOnSuccess: true
                 });
+            if (shouldAttachHandlers) enableUploadRecovery(uppy);
             uppyRef.current = uppy;
 
             const newEntries: FileProgress[] = [];

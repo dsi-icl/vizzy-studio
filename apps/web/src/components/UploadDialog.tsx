@@ -20,7 +20,7 @@ import { toast } from 'sonner';
 
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
 import { transferLabel } from '~/lib/mediaUtils';
-import { scrubInsecureTusResumeEntries } from '~/lib/tusClient';
+import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
 import { $createUploadToken, $revokeUploadToken } from '~/server/projects.fns';
 
 interface UploadDialogProps {
@@ -182,6 +182,7 @@ export function UploadDialog({
                     storeFingerprintForResuming: false,
                     removeFingerprintOnSuccess: true
                 });
+                enableUploadRecovery(uppy);
             }
             uppyRef.current = uppy;
 

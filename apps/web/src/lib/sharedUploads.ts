@@ -21,6 +21,7 @@ type Session = {
     pending: string[];
     deleting?: boolean;
     complete?: boolean;
+    retryAfter?: Date;
 };
 type Bucket = Pick<ObjectStore, 'namespace' | 'put' | 'read' | 'remove'>;
 const expiry = () => new Date(Date.now() + 86400000);
@@ -46,6 +47,57 @@ export class SharedUploads extends DataStore {
             deleting: { $ne: true },
             expires: { $gt: new Date() }
         };
+    }
+
+    async resume(identity: string, grant: string) {
+        const base = {
+            namespace: this.store.namespace,
+            'metadata.resumeIdentity': identity,
+            complete: { $ne: true },
+            deleting: { $ne: true },
+            expires: { $gt: new Date() }
+        };
+        const row = await this.sessions.findOne(base, { sort: { created: -1 } });
+        if (!row) return null;
+        const last = row.parts.at(-1);
+        const rewind = row.offset === row.size;
+        // A final PATCH can die after persisting all the bytes. Replay only its
+        // last part, once the finaliser has stopped renewing its reservation.
+        if (rewind && (!last || !row.retryAfter || row.retryAfter > new Date())) return false;
+        const result = await this.sessions.updateOne(
+            {
+                ...base,
+                _id: row._id,
+                offset: row.offset,
+                ...(rewind ? { retryAfter: row.retryAfter } : {})
+            },
+            {
+                $set: { 'metadata.grantDigest': grant, expires: expiry() },
+                ...(rewind && last
+                    ? {
+                          $pop: { parts: 1 as const },
+                          $inc: { offset: -last.bytes },
+                          $push: { pending: last.name },
+                          $unset: { retryAfter: '' as const }
+                      }
+                    : {})
+            }
+        );
+        return result.matchedCount ? row._id : false;
+    }
+    async renew(id: string) {
+        return (
+            (
+                await this.sessions.updateOne(
+                    {
+                        ...this.filter(id),
+                        complete: { $ne: true },
+                        $expr: { $eq: ['$offset', '$size'] }
+                    },
+                    { $set: { retryAfter: new Date(Date.now() + 120000) } }
+                )
+            ).matchedCount === 1
+        );
     }
     override async create(upload: Upload) {
         if (!upload.size) throw ERRORS.ERR_SIZE_EXCEEDED;
@@ -105,7 +157,12 @@ export class SharedUploads extends DataStore {
                 $push: { parts: { name, bytes: used } },
                 $pull: { pending: name },
                 $inc: { offset: used },
-                $set: { expires: expiry() }
+                $set: {
+                    expires: expiry(),
+                    ...(offset + used === source.size
+                        ? { retryAfter: new Date(Date.now() + 120000) }
+                        : {})
+                }
             });
             if (!accepted.matchedCount) throw ERRORS.INVALID_OFFSET;
             offset += used;
