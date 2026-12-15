@@ -1,6 +1,6 @@
 {
     "name": "@vizzy/sdk",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "description": "Vizzy programmable presentation SDK and local screen preview",
     "bin": {
         "vizzy-playground": "./playground.ts",

@@ -21,14 +21,15 @@ if (new Set(all.map((e) => e.kind + '/' + e.name)).size !== all.length)
 const backend = all.some((e) => e.kind === 'backend');
 const simulation =
     simulate === 'true' ||
-    (simulate !== 'false' && all.some((e) => ['backend', 'task', 'function'].includes(e.kind)));
+    (simulate !== 'false' &&
+        all.some((e) => ['backend', 'service', 'task', 'function'].includes(e.kind)));
 if (simulation) {
     const imports = [
         "import {createSimulation} from './__vizzy/testing.js';",
         backend ? "import backend from './server/index.ts';" : 'const backend=state=>state;'
     ];
     const groups = [];
-    for (const kind of ['function', 'task']) {
+    for (const kind of ['function', 'service', 'task']) {
         const fields = [];
         for (const item of all.filter((e) => e.kind === kind)) {
             const key = 'f' + imports.length;

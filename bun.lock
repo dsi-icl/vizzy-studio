@@ -212,7 +212,7 @@
     },
     "packages/sdk": {
       "name": "@vizzy/sdk",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "bin": {
         "vizzy-playground": "./playground.ts",
         "vizzy-vendor": "./vendor.ts",

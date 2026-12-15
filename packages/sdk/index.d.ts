@@ -58,7 +58,15 @@ export interface TaskEvent {
     run: string;
     store: BackendStore<'project'>;
 }
+export interface ServiceEvent {
+    now: number;
+    type: 'start' | 'tick';
+    generation: number;
+    source: string;
+    feeds: Readonly<Record<string, InputSnapshot | undefined>>;
+}
 export interface BackendEvent {
+    services?: Readonly<Record<string, unknown>>;
     /** Host epoch milliseconds sampled at dispatch. */
     now: number;
     store: BackendStore;
@@ -138,4 +146,11 @@ export function subscribeCue<T = unknown>(
 ): () => void;
 
 /** Estimated server epoch in ms on walls. Falls back to local time until sampled. */
+export function timelineProgress(
+    at: number,
+    duration: number,
+    now?: number,
+    coastMs?: number
+): number;
+export function interpolate(from: number, to: number, progress: number): number;
 export function serverNow(): number;

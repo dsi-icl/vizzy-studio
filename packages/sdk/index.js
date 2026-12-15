@@ -370,6 +370,17 @@ function clockFor(port) {
     }
     return clock;
 }
+// Hermite-style ease out after a missed target. Distance remains bounded.
+export function timelineProgress(at, duration, now = serverNow(), coastMs = 0) {
+    if (duration <= 0) return now >= at ? 1 : 0;
+    const elapsed = Math.max(0, now - at);
+    if (elapsed <= duration || coastMs <= 0) return Math.min(1, elapsed / duration);
+    const t = Math.min(1, (elapsed - duration) / coastMs);
+    return 1 + (coastMs / duration) * t * (1 - t / 2);
+}
+export function interpolate(from, to, progress) {
+    return from + (to - from) * progress;
+}
 export function serverNow() {
     const port = globalThis.vizzyPort;
     return Date.now() + (port ? clockFor(port).offset : 0);

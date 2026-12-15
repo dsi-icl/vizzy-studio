@@ -3,6 +3,7 @@ import { bindStorage } from './index.js';
 // Local, serial simulation for trusted developer code only.
 export function createSimulation({
     backend,
+    services = {},
     functions = {},
     tasks = {},
     wall = 'preview',
@@ -12,6 +13,7 @@ export function createSimulation({
         records = [],
         started = false,
         revision = 0;
+    const serviceStates = Object.create(null);
     const operations = new Map();
     let serial = 0;
     const results = Object.create(null);
@@ -19,6 +21,7 @@ export function createSimulation({
     if (checkpoint) {
         ({ state, records, started, revision, serial } = copy(checkpoint));
         Object.assign(results, checkpoint.tasks);
+        Object.assign(serviceStates, checkpoint.services);
         for (const [task, operation] of checkpoint.operations) operations.set(task, operation);
     }
     let pending = Promise.resolve();
@@ -43,12 +46,29 @@ export function createSimulation({
         records = next;
         return output;
     }
+    async function service(name, event = {}) {
+        if (!Object.hasOwn(services, name)) throw Error('Unknown service');
+        const next = await services[name](copy(serviceStates[name] ?? {}), {
+            now: event.now ?? Date.now(),
+            feeds: copy(event.feeds ?? {}),
+            source: 'local',
+            generation: 1,
+            type: Object.hasOwn(serviceStates, name) ? 'tick' : 'start'
+        });
+        serviceStates[name] = copy(next);
+        return copy(next?.public);
+    }
     return {
+        service: (name, event) => enqueue(() => service(name, event)),
         tick: (event = {}) =>
             enqueue(async () => {
+                const snapshots = Object.create(null);
+                for (const name of Object.keys(services))
+                    snapshots[name] = await service(name, event);
                 const output = await bindStorage(backend, true)(
                     copy(state),
                     {
+                        services: snapshots,
                         commands: [],
                         now: Date.now(),
                         transitions: [],
@@ -92,6 +112,7 @@ export function createSimulation({
                 revision,
                 serial,
                 tasks: results,
+                services: serviceStates,
                 operations: [...operations]
             }),
         snapshot: () => copy({ state, records, tasks: results })

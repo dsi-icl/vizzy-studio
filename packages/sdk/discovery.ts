@@ -4,6 +4,7 @@ export const kinds = [
     'application',
     'controller',
     'backend',
+    'service',
     'function',
     'task'
 ] as const;
@@ -12,7 +13,7 @@ export function discover(paths: string[]) {
     const entries: { kind: Kind; name: string; path: string }[] = [];
     for (const path of paths.sort()) {
         const match =
-            /^(elements|slides|server\/functions|tasks)\/([A-Za-z][A-Za-z0-9_-]*)(?:\/(index|screen|controller))?\.tsx?$/.exec(
+            /^(elements|slides|server\/functions|server\/services|tasks)\/([A-Za-z][A-Za-z0-9_-]*)(?:\/(index|screen|controller))?\.tsx?$/.exec(
                 path
             );
         if (match) {
@@ -24,9 +25,11 @@ export function discover(paths: string[]) {
                       ? role === 'controller'
                           ? 'controller'
                           : 'slide'
-                      : dir === 'tasks'
-                        ? 'task'
-                        : 'function';
+                      : dir === 'server/services'
+                        ? 'service'
+                        : dir === 'tasks'
+                          ? 'task'
+                          : 'function';
             if (role && role !== 'index' && dir !== 'slides') continue;
             entries.push({ kind, name, path });
         } else if (

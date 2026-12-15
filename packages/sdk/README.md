@@ -28,7 +28,7 @@ Use only the entries you need. Named entries start with a letter and may contain
 
 ### Existing Vite application
 
-Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.6.0.tgz` from the Vite project. The generated project keeps its Vite setup at the branch root. Keep host-only dependencies out of programmable entry points. Add the plugin to the existing Vite configuration.
+Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.7.0.tgz` from the Vite project. The generated project keeps its Vite setup at the branch root. Keep host-only dependencies out of programmable entry points. Add the plugin to the existing Vite configuration.
 
 ```ts
 import { defineConfig } from 'vite';
@@ -256,3 +256,24 @@ A backend tick receives `event.now` in epoch milliseconds. Use it to stamp simul
 ## Independent Bun projects
 
 Copy `setup.mjs` into the project root, ignore `.vizzy-sdk/` and depend on `"@vizzy/sdk": "link:./.vizzy-sdk"`. Run `bun setup.mjs` before the first install. Commit the lockfile. Subsequent setups verify the local copy. The default source is a pinned GitHub revision. Set `VIZZY_SDK_SOURCE` to a Vizzy origin or a local SDK tarball for an offline SDK install. All sources must match the same package and content hashes. Update the revision, file list and pins together when adopting a new release.
+
+## Persistent services in SDK 0.7
+
+Create `server/services/Prices.ts`. The host calls its default export as a bounded reducer. Return JSON. The entire result is the next private checkpoint and only `public` reaches presentation backends. Use approved project inputs. Keep checkpoints small enough for the guest response budget (64,012 bytes including framing).
+
+```ts
+import type { ServiceEvent } from '@vizzy/sdk';
+
+export default function prices(state: { last?: number }, event: ServiceEvent) {
+    const last = event.feeds.prices?.updated || state.last || 0;
+    return { last, public: { last } };
+}
+```
+
+In `server/index.ts` read `event.services?.Prices`. Handle missing values during startup, incompatibility or disablement. Service inputs are rolling snapshots. Deduplicate by provider identifiers. A service can receive a start event with a nonempty checkpoint after ownership changes. Keep per-wall commands and camera state in the wall backend.
+
+In Code open **Tasks and feeds**, select the mode and contract version, save, rebuild, pin, and publish on the default stage. Disabled is the default. On demand follows any Gallery or signage binding for this project. Always running continues without a wall. Only the published default stage supplies service code. Git pushes, draft previews and publication on other stages never activate it. Bump the version for incompatible state. Changing version starts with empty state after the first successful tick. Older walls only consume matching versions.
+
+Local Vite simulation runs discovered services before each backend tick with fixture feeds. In tests use `simulation.service('Prices', event)` to advance it without a wall. Production activation, leases and provider connections require Vizzy.
+
+Use `timelineProgress(at, duration, serverNow(), coastMs)` with `interpolate(from, to, progress)` to sample the same motion on every screen. The default clamps at the target. A positive coast allows bounded overshoot while velocity decays to zero. Use zero for cuts, pauses and constrained coordinates.
