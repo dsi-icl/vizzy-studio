@@ -34,6 +34,9 @@ run test-workspace-inputs
 run workspace-smoke
 run workspace-continuity --crash
 run sdk-playground
+run timing-lab
+run animated-media
+run preview-still
 (cd apps/web && NODE_ENV=production NITRO_PRESET=bun bun run build)
 CHROMIUM_PATH=$(bun --no-env-file -e 'import {chromium} from "playwright";console.log(chromium.executablePath())')
 export CHROMIUM_PATH

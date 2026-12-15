@@ -96,4 +96,11 @@ Use the [staging wall load harness](./WALL_LOAD.md) to compare per-screen HTTP c
 
 ## Shared storage
 
-See [Shared media and SeaweedFS](./SHARED_STORAGE.md) for production placement, local testing, migration, and the 64-screen burst test. S3 mode removes the shared filesystem and image Martin requirement for deep zoom. Keep upload requests for each resumable transfer on its original gateway.
+See [Shared media and SeaweedFS](./SHARED_STORAGE.md) for production placement, local testing, migration, and the 64-screen burst test. S3 mode removes the shared filesystem and image Martin requirement for deep zoom. Shared storage also enables a Tus transfer to continue on another gateway before finalisation. File-only installations still require gateway affinity.
+
+## Playback and recovery checks
+
+1. Launch a test presentation through Gallery. Confirm that a new wall, controller reconnect and ordinary slide change display no diagnostic overlay. An administrator can start a five-minute probe for that launch under Administration → Walls. Compare the same 60 Hz reference across adjacent panels. Stop the probe, then relaunch with diagnostics previously enabled. Verify that the old grant does not carry over. See [timing measurements](PLAYBACK_TIMING.md).
+2. Run the [shared upload drill](WORKSPACE_MEDIA.md#upload-receipts-and-readiness). During a live staging trial, interrupt a gateway between acknowledged PATCH requests. Observe the resumed offset, exact output, processing state and cleanup after expiry. Test a missing output and a failed job. Check available disk on the gateway assembling the file.
+3. Run the [workspace acceptance suite](WORKSPACE_STAGING.md) using a disposable replica set. Check the twelve-owner race, stable operation key and rejection of stale checkpoints. A downstream service must honour that key for retry-safe external effects.
+4. Before production, exercise an upgrade and rollback on separate hosts, restore an offline backup into empty targets, replay a pinned release and measure a cold wall launch through both load balancers. Record frame skew, buffering, storage headroom, recovery time and any lost edits. A single-machine run cannot qualify physical synchronisation.
