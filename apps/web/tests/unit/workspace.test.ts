@@ -173,3 +173,17 @@ test('workspace applies independent editing, vendor, data and aggregate byte bud
     expect(() => validateTree([vendor, source, entry('shared/other.ts', 250_000)])).toThrow();
     expect(() => validateTree([entry('vendor/nested/foo.js', 256_001)])).toThrow();
 });
+
+test('component identity survives moving the source and paired controller', () => {
+    const slide = scaffold('slide', 'Original');
+    const files = new Map([
+        ['slides/New/screen.tsx', slide.text],
+        ['slides/New/controller.tsx', ''],
+        ['elements/New.tsx', scaffold('element', 'Card').text]
+    ]);
+    expect(
+        manifest(files).entries.map((e: { kind: string; name: string }) => e.kind + '/' + e.name)
+    ).toEqual(['element/Card', 'controller/Original', 'slide/Original']);
+    files.set(slide.path, slide.text);
+    expect(() => manifest(files)).toThrow('Duplicate workspace entry');
+});

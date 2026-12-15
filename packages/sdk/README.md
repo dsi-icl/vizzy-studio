@@ -297,3 +297,7 @@ In Code open **Tasks and feeds**, select the mode and contract version, save, re
 Local Vite simulation runs discovered services before each backend tick with fixture feeds. In tests use `simulation.service('Prices', event)` to advance it without a wall. Production activation, leases and provider connections require Vizzy.
 
 Use `timelineProgress(at, duration, serverNow(), coastMs)` with `interpolate(from, to, progress)` to sample the same motion on every screen. The default clamps at the target. A positive coast allows bounded overshoot while velocity decays to zero. Use zero for cuts, pauses and constrained coordinates.
+
+## Keeping an entry stable across renames
+
+New Studio slide and element templates start with `// @vizzy-id OriginalName`. Keep this first line when moving the file or renaming its directory. Existing projects can add the marker with the current entry name before moving it. A paired slide controller follows the slide identity. Change the marker when copying a component to create a distinct entry. IDs are unique within each kind. The build rejects duplicates. Files without the marker keep their path-derived names. Previously pinned releases stay immutable. The published 0.8.0 local preview still derives names from paths until the updated SDK is released.

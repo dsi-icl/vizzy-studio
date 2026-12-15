@@ -95,3 +95,7 @@ Studio presents one action with step-by-step progress and retry feedback. Offer 
 3. Exercise stage and controller preview, repeated mounts, cleanup and wall projection across gateways. Verify one shared feed and two independent Globe instances.
 4. Enforce release validation and retries before enabling the new publication workflow. Test a missing entry, concurrent Git push, stale preview, failed pin, double click, code-only change, canvas-only change and rollback with a wall still running the previous release.
 ```
+
+## Keeping an entry stable across renames
+
+New Studio slide and element templates start with `// @vizzy-id OriginalName`. Keep this first line when moving the file or renaming its directory. Existing projects can add the marker with the current entry name before moving it. A paired slide controller follows the slide identity. Change the marker when copying a component to create a distinct entry. IDs are unique within each kind. The build rejects duplicates. Files without the marker keep their path-derived names. Previously pinned releases stay immutable. The published 0.8.0 local preview still derives names from paths until the updated SDK is released.

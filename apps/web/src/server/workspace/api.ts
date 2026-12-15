@@ -39,7 +39,10 @@ export function summary(head: Head) {
         commit: head.commit,
         dirty: head.dirty,
         files,
-        entries: discover(files.map((f) => f.path))
+        entries: discover(
+            files.map((f) => f.path),
+            new Map(head.files.map((f) => [f.path, f.identity]))
+        )
     };
 }
 export async function workspaceRequest(

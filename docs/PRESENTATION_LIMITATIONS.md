@@ -4,15 +4,15 @@ See the [integration record](INTEGRATION_STATUS.md) for the scope through Phase 
 
 ## Mixed-slide staging checks
 
-| ID  | Current limitation                                                                                                     | Evidence needed to close                                                                        |
-| --- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| P01 | One background per slide. Legacy programmable web layers remain separate.                                              | Check overlays and migrated projects on representative layouts.                                 |
-| P02 | Entry references use names. Renaming a file can invalidate placements.                                                 | Verify diagnostics for renamed entries and incompatible parameter changes across stages.        |
-| P03 | Freeze, pin and publish are separate durable steps behind one action.                                                  | Interrupt each step, retry and verify the previous publication survives conflicting publishers. |
-| P04 | Composed review approximates one screen. Wall preview temporarily replaces a binding and excludes production services. | Check aligned playback, interrupted previews, expiry and concurrent rebind on a physical wall.  |
-| P05 | A stage fork has independent source but shares project settings.                                                       | Exercise parallel Git pushes, schedule changes and republishing both forks.                     |
-| P06 | Schedules follow the published revision. Older walls can still run a previous backend.                                 | Decide overlapping schedule policy before enabling version-specific work for older walls.       |
-| P07 | Screen memory is local. Gallery navigation retains 128 transitions. Signage samples current state.                     | Measure timing and recovery under rapid navigation, lease loss and journal overflow.            |
+| ID  | Current limitation                                                                                                                     | Evidence needed to close                                                                        |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| P01 | One background per slide. Legacy programmable web layers remain separate.                                                              | Check overlays and migrated projects on representative layouts.                                 |
+| P02 | Unmarked entries still depend on paths. Keep the [entry ID](MIXED_SLIDES.md#keeping-an-entry-stable-across-renames) when moving files. | Verify diagnostics for renamed entries and incompatible parameter changes across stages.        |
+| P03 | Freeze, pin and publish are separate durable steps behind one action.                                                                  | Interrupt each step, retry and verify the previous publication survives conflicting publishers. |
+| P04 | Composed review approximates one screen. Wall preview temporarily replaces a binding and excludes production services.                 | Check aligned playback, interrupted previews, expiry and concurrent rebind on a physical wall.  |
+| P05 | A stage fork has independent source but shares project settings.                                                                       | Exercise parallel Git pushes, schedule changes and republishing both forks.                     |
+| P06 | Schedules follow the published revision. Older walls can still run a previous backend.                                                 | Decide overlapping schedule policy before enabling version-specific work for older walls.       |
+| P07 | Screen memory is local. Gallery navigation retains 128 transitions. Signage samples current state.                                     | Measure timing and recovery under rapid navigation, lease loss and journal overflow.            |
 
 ## Collaboration and operational follow-up
 

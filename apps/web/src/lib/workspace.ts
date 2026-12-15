@@ -1,6 +1,6 @@
 import { z } from '~/lib/zod';
 
-import { discover, type Kind } from '../../../../packages/sdk/discovery';
+import { entryId, discover, type Kind } from '../../../../packages/sdk/discovery';
 export { discover, kinds, type Kind } from '../../../../packages/sdk/discovery';
 export const workspaceSettings = z
     .object({
@@ -40,7 +40,10 @@ export function manifest(
     files: Map<string, string>,
     settings: Settings = { sdk: 1, schedules: {} }
 ) {
-    const entries = discover([...files.keys()]);
+    const entries = discover(
+        [...files.keys()],
+        new Map([...files].map(([path, text]) => [path, entryId(text)]))
+    );
     const names = new Set<string>();
     for (const e of entries) {
         const key = e.kind + '/' + e.name;
@@ -109,5 +112,8 @@ export function scaffold(kind: Kind, name: string) {
                       : 'import { defineElement, h } from \'@dsi-icl/vizzy-sdk\'\n\nexport default defineElement(() => (\n  <main style="display:grid;place-items:center;height:100vh;background:#153349;color:white;font:6vw system-ui">' +
                         name +
                         '</main>\n))\n';
-    return { path, text };
+    return {
+        path,
+        text: kind === 'slide' || kind === 'element' ? '// @vizzy-id ' + name + '\n' + text : text
+    };
 }

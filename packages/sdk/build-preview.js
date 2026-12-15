@@ -2,7 +2,7 @@
 import './compiler.js';
 import { join } from 'node:path';
 
-import { discover } from './discovery.ts';
+import { discover, entryId } from './discovery.ts';
 import { workspaceFiles } from './preview.js';
 const [root, entry, simulate] = process.argv.slice(2);
 const files = new Map();
@@ -11,7 +11,10 @@ for (const { path, size } of await workspaceFiles(root)) {
         continue;
     files.set(path, await Bun.file(join(root, path)).text());
 }
-const all = discover([...files.keys()]);
+const all = discover(
+    [...files.keys()],
+    new Map([...files].map(([path, text]) => [path, entryId(text)]))
+);
 const entries = all.filter((e) =>
     ['application', 'element', 'slide', 'controller'].includes(e.kind)
 );

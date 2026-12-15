@@ -9,7 +9,13 @@ export const kinds = [
     'task'
 ] as const;
 export type Kind = (typeof kinds)[number];
-export function discover(paths: string[]) {
+// Optional first-line identity travels with the source in Git.
+export function entryId(text: string) {
+    return /^\uFEFF?\/\/[ \t]*@vizzy-id[ \t]+([A-Za-z][A-Za-z0-9_-]*)[ \t]*(?:\r?\n|$)/.exec(
+        text
+    )?.[1];
+}
+export function discover(paths: string[], ids?: ReadonlyMap<string, string | undefined>) {
     const entries: { kind: Kind; name: string; path: string }[] = [];
     for (const path of paths.sort()) {
         const match =
@@ -45,6 +51,17 @@ export function discover(paths: string[]) {
                 name: 'Project',
                 path
             });
+        }
+    }
+    for (const e of entries) {
+        if (e.kind === 'slide' || e.kind === 'element') e.name = ids?.get(e.path) ?? e.name;
+    }
+    for (const e of entries) {
+        if (e.kind === 'controller' && e.path.startsWith('slides/')) {
+            const directory = e.path.slice(0, e.path.lastIndexOf('/') + 1);
+            e.name =
+                entries.find((other) => other.kind === 'slide' && other.path.startsWith(directory))
+                    ?.name ?? e.name;
         }
     }
     return entries;

@@ -4,8 +4,16 @@ import type { ClientSession, Collection, MongoClient } from 'mongodb';
 
 import type { ObjectStore } from '~/lib/assetStorage';
 
+import { entryId } from '../../../../../packages/sdk/discovery';
 export type InitialCommit = (session: ClientSession, commit: string) => Promise<void>;
-export type FileEntry = { path: string; hash: string; size: number; draft?: string; seed?: string };
+export type FileEntry = {
+    path: string;
+    hash: string;
+    size: number;
+    identity?: string;
+    draft?: string;
+    seed?: string;
+};
 export type Head = {
     refName?: string;
     _id: string;
@@ -117,7 +125,13 @@ export function repository(
         const data = Buffer.from(text);
         if (data.length > fileLimit(path) || text.includes('\0') || data.toString() !== text)
             throw new WorkspaceError('Use UTF-8 and respect the workspace file size limit');
-        return { path, hash: await put(data), size: data.length };
+        const identity = entryId(text);
+        return {
+            path,
+            hash: await put(data),
+            size: data.length,
+            ...(identity ? { identity } : {})
+        };
     }
     async function head() {
         const found = await db.heads.findOne(

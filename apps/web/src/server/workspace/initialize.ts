@@ -33,7 +33,8 @@ export default defineConfig({
     plugins: [vizzy({ entry: 'elements/Welcome.tsx' })]
 });
 `,
-        'elements/Welcome.tsx': `import { defineElement, h } from '@dsi-icl/vizzy-sdk';
+        'elements/Welcome.tsx': `// @vizzy-id Welcome
+import { defineElement, h } from '@dsi-icl/vizzy-sdk';
 
 const title = ${title};
 const organisation = ${org};

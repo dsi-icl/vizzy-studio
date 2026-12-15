@@ -115,7 +115,12 @@ async function advance(
             commit,
             pack,
             dirty: false,
-            files: files.map(({ path, hash, size }) => ({ path, hash, size }))
+            files: files.map(({ path, hash, size, identity }) => ({
+                path,
+                hash,
+                size,
+                ...(identity ? { identity } : {})
+            }))
         },
         initialize
     );
