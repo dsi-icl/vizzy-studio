@@ -209,7 +209,19 @@ git fetch vizzy
 git branch -r
 ```
 
-**Source and presentation history.** Git stores code ancestry, including merges you make locally. MongoDB stores slide revisions, parent edges and stage pointers. A Git push changes only a source head. In Code, create a named source branch from a clean commit or switch branches. In the presentation version viewer, select **Link feat/chart** and choose **Edit from this version** to create a presentation child attached to that source. Explicit links share one draft. Promotion changes the stage HEAD independently of Git. Without an explicit link, editing the current stage continues it. Forking an earlier version creates independent code, with the option to use its pin. Review and publish pins the source SHA and artifact. Restoring a pin leaves Git and already bound walls alone.
+### Source and presentation history
+
+| Operation                             | Source history                                               | Presentation history                                                              |
+| ------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Push a fast-forward or a local merge  | Update one branch tip and retain Git parents in its pack     | No new slide revision or deployment                                               |
+| Link a branch when editing a version  | Keep the same stable source branch ID                        | Create a presentation child with that link                                        |
+| Fork an older version without linking | Create an independent source branch from the selected source | Preserve the presentation parent edge                                             |
+| Publish a reviewed version            | Record the exact source SHA and built artifact               | Attach a release pin to the reviewed presentation                                 |
+| Promote or restore a version          | Leave Git refs unchanged                                     | Change the selected presentation or pin without silently upgrading a running wall |
+
+Treat the link as a choice of editable source. Treat the release pin as a reproducible selection. Two presentation children may deliberately share one source draft. Merging their Git branches cannot resolve the ordering, positions or conflicts of their slide layers. Review the presentation separately and publish again to pick up a new code tip. Keep slide undo local to presentation editing. A user undo must never rewind a shared Git ref.
+
+Git stores code ancestry, including merges you make locally. MongoDB stores slide revisions, parent edges and stage pointers. A Git push changes only a source head. In Code, create a named source branch from a clean commit or switch branches. In the presentation version viewer, select **Link feat/chart** and choose **Edit from this version** to create a presentation child attached to that source. Explicit links share one draft. Promotion changes the stage HEAD independently of Git. Without an explicit link, editing the current stage continues it. Forking an earlier version creates independent code, with the option to use its pin. Review and publish pins the source SHA and artifact. Restoring a pin leaves Git and already bound walls alone.
 
 **Compatibility.** The existing Mongo `workspaceBranch` value is the stable ID. A missing ID selects main. Existing forks keep their `stage-<32 hex digits>` names. Clone any branch through the same project remote using `git clone --branch <name> <url>`. Named branches store the Git name alongside a generated ID. Prefix branch-specific HTTP paths with `branches/<id>/`. Pass IDs to Studio links, never display names.
 

@@ -293,6 +293,8 @@ The notices are generated from tree-shaken modules detected in production bundle
 
 ## Security Considerations
 
+See [playback timing and animation](./docs/PLAYBACK_TIMING.md) for clock ownership, video drift, late joins and the [source and presentation history model](./docs/WORKSPACE_STAGING.md#source-and-presentation-history).
+
 Review [workspace permissions and Portal grants](./docs/WORKSPACE_STAGING.md#routing-permissions-and-audit) when changing controller routes. Each release makes its linked assets readable to all browser entries in that release. Review bindings before publication. See [workspace media](./docs/WORKSPACE_MEDIA.md) for the scope of library links.
 
 ### Access Control Audit Note (Public/Published vs Membership)
