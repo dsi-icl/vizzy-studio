@@ -986,12 +986,9 @@ function WallApp() {
                     transformOrigin: 'top left'
                 }}
             >
-                {previewing && (
-                    <div className="absolute top-4 right-4 z-[1000000] rounded bg-amber-300 px-4 py-2 text-xl font-bold text-black">
-                        Studio preview
-                    </div>
+                {engine && (
+                    <TimingOverlay previewing={previewing} engine={engine} col={col} row={row} />
                 )}
-                {engine && <TimingOverlay engine={engine} col={col} row={row} />}
                 {backgroundLayer && (
                     <WallBackgroundCanvas
                         layer={backgroundLayer}

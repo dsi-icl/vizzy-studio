@@ -2,6 +2,7 @@
 
 import { BusClient } from './busClient';
 import { PlaybackClock, syncVideo } from './playbackTiming';
+import { probeLease } from './timingProbe';
 import {
     GSMessageSchema,
     type GSMessage,
@@ -29,6 +30,7 @@ export class WallEngine {
     private playbackDriftRafs = new Map<number, number>();
 
     // Clock Sync State
+    private diagnosticLaunch?: string;
     private diagnosticUntil = 0;
     public showDiagnostics() {
         return performance.now() < this.diagnosticUntil;
@@ -206,9 +208,8 @@ export class WallEngine {
                 const t2 = view.getFloat64(17, true);
                 this.handlePong({ t0, t1, t2 });
                 this.diagnosticUntil =
-                    view.byteLength === 26 && view.getUint8(25) === 1
-                        ? performance.now() + 4500
-                        : 0;
+                    performance.now() +
+                    probeLease(view, this.diagnosticLaunch, this.getServerTime());
                 return;
             }
 
@@ -273,6 +274,8 @@ export class WallEngine {
             const data = GSMessageSchema.parse(JSON.parse(event.data));
 
             if (data.type === 'hydrate') {
+                if (this.diagnosticLaunch !== data.navigation?.launchId) this.diagnosticUntil = 0;
+                this.diagnosticLaunch = data.navigation?.launchId;
                 this.customRenderUrl = data.customRender?.url;
                 this.boundSource = data.boundSource;
             }

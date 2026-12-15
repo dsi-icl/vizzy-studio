@@ -34,7 +34,7 @@ import { reconcileCanvases } from '~/lib/busState.persistence';
 import { persistDirtyProjectContexts } from '~/lib/busState.projectContext';
 import { wallRevisions } from '~/lib/busState.state';
 import { markScopeDirty } from '~/lib/scopePersistence';
-import { probeActive } from '~/lib/timingProbe';
+import { probeActive, timingPong } from '~/lib/timingProbe';
 import { GSMessageSchema, makeScopeLabel, type GSMessage, type Layer } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
 import {
@@ -84,13 +84,17 @@ const OP = {
     VIDEO_SYNC: 0x15
 } as const;
 
-const probes = new Map<string, { readAt: number; until: number; verifiedAt: number }>();
+const probes = new Map<
+    string,
+    { readAt: number; until: number; verifiedAt: number; launch: string }
+>();
 function probing(wallId: string) {
     const now = Date.now();
     let state = probes.get(wallId);
     if (!state || now - state.readAt >= 2000) {
         const next = {
             readAt: now,
+            launch: state?.launch ?? '',
             until: state?.until ?? 0,
             verifiedAt: state?.verifiedAt ?? 0
         };
@@ -100,6 +104,7 @@ function probing(wallId: string) {
             .findOne({ wallId })
             .then((wall) => {
                 next.verifiedAt = Date.now();
+                next.launch = wall?.launchId ?? '';
                 next.until = probeActive(wall, Date.now()) ? wall!.timingProbe!.until : 0;
             })
             .catch(() => {
@@ -107,7 +112,7 @@ function probing(wallId: string) {
             });
         for (const [id, p] of probes) if (now - p.readAt > 30000) probes.delete(id);
     }
-    return state.until > now && now - state.verifiedAt < 5000;
+    return state.until > now && now - state.verifiedAt < 5000 ? state : null;
 }
 const pongBuf = new ArrayBuffer(25);
 const pongView = new DataView(pongBuf);
@@ -188,16 +193,11 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
         pongView.setFloat64(1, t0, true);
         pongView.setFloat64(9, t1, true);
         pongView.setFloat64(17, t2, true);
-        if (
-            senderEntry.meta.specimen === 'wall' &&
-            isWallDevice(senderEntry) &&
-            probing(senderEntry.meta.wallId)
-        ) {
-            const probe = new Uint8Array(26);
-            probe.set(new Uint8Array(pongBuf));
-            probe[25] = 1;
-            peer.send(probe.buffer);
-        } else peer.send(pongBuf);
+        const probe =
+            senderEntry.meta.specimen === 'wall' && isWallDevice(senderEntry)
+                ? probing(senderEntry.meta.wallId)
+                : null;
+        peer.send(probe ? timingPong(pongBuf, probe.launch, probe.until) : pongBuf);
         return;
     }
 

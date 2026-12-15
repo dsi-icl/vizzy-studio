@@ -4,10 +4,12 @@ import { frameStats } from '~/lib/timingProbe';
 import type { WallEngine } from '~/lib/wallEngine';
 
 export function TimingOverlay({
+    previewing,
     engine,
     col,
     row
 }: {
+    previewing: boolean;
     engine: WallEngine;
     col: number;
     row: number;
@@ -50,6 +52,7 @@ export function TimingOverlay({
             }
             if (output.current)
                 output.current.textContent =
+                    (previewing ? 'Studio preview · ' : '') +
                     'C' +
                     col +
                     ' R' +
@@ -62,7 +65,7 @@ export function TimingOverlay({
         };
         id = requestAnimationFrame(frame);
         return () => cancelAnimationFrame(id);
-    }, [engine, col, row, visible]);
+    }, [engine, col, row, visible, previewing]);
     return visible ? (
         <output
             aria-live="off"
