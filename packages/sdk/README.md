@@ -12,6 +12,7 @@ Paths are relative to the root of the Git branch pushed to Vizzy. Studio discove
 | ------------------------------------------- | ------------------------------------------------- |
 | `project/screen.tsx`                        | Project application rendered on each wall screen  |
 | `project/controller.tsx`                    | Optional project controller UI                    |
+| `server/services/Prices.ts`                 | Project service independent of a specific wall    |
 | `server/index.ts`                           | Project backend handling commands and feeds       |
 | `elements/Chart.tsx`                        | Reusable element for an editor slide              |
 | `slides/Map.tsx` or `slides/Map/screen.tsx` | Programmable slide named Map                      |
@@ -43,7 +44,7 @@ Start the usual Vite dev server and open its base URL. With a base of `/demo/`, 
 
 - `root` defaults to Vite's root. Set it to the directory containing the workspace folders above.
 - `entry` defaults to `project/screen.tsx`. Use forward slashes relative to the workspace.
-- The SDK detects backend, function and task entries automatically. Set `simulate: false` or pass `--mock` to the CLI for mock responses.
+- The SDK detects backend, service, function and task entries automatically. Set `simulate: false` or pass `--mock` to the CLI for mock responses.
 - Set `shell: false` to preserve an existing Vite homepage. The shared shell remains available at `__vizzy/` under the Vite base.
 - `bun` optionally specifies the Bun executable. Vite can run on Node. Each changed revision compiles in a short-lived Bun process. Tested with Bun 1.4.4.
 

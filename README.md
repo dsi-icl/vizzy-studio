@@ -19,6 +19,8 @@ Already have a Vizzy project? Use [the author workflow](./docs/DEVELOPMENT.md#cr
 
 ## Programmable presentations
 
+[Persistent services](./docs/PERSISTENT_SERVICES.md) can collect data before a wall launches. The published default stage selects one immutable VFS source for every service in a project.
+
 Start with the [workspace filesystem conventions](./packages/sdk/README.md#workspace-layout) and [local preview](./packages/sdk/README.md#local-preview). The SDK provides the wall simulator. Projects supply the screen, controller and backend code. See [workspace staging](./docs/WORKSPACE_STAGING.md) for Git, release review and deployment checks.
 
 Local previews and Studio share the [workspace compiler](./packages/sdk/compiler.js) and [SDK runtime](./packages/sdk/index.js).

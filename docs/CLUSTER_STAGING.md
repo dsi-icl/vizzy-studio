@@ -55,7 +55,7 @@ Phase 12 separates history by authenticated account and editor tab. Studio keeps
 | VIZZY_CLUSTER_SECRET | SERVER_AUTH_SECRET  | Prefer a separate, randomly generated shared cluster key managed by the deployment environment. |
 | VIZZY_TEST_MONGO     | Unset               | Disposable replica set URI for the local smoke test only                                        |
 
-The registry uses `vizzyClusterMembers` and `vizzyWallMonitors`. A refresh runs about every two seconds. Membership and leases expire after ten seconds according to MongoDB time. TTL cleanup is asynchronous. Restarted processes get new boot IDs. A single connection per pair carries health, presence, binding notifications and presentation updates. No Vizzy master is elected. Incomplete peer connectivity can delay counts until recovery. Expired monitor records remain to preserve epoch history.
+The registry uses `vizzyClusterMembers` and `vizzyWallMonitors`. A refresh runs about every second. Membership and monitor leases expire after five seconds according to MongoDB time. [Programmable service leases](PERSISTENT_SERVICES.md) have separate renewal and recovery timings. TTL cleanup is asynchronous. Restarted processes get new boot IDs. A single connection per pair carries health, presence, binding notifications and presentation updates. No Vizzy master is elected. Incomplete peer connectivity can delay counts until recovery. Expired monitor records remain to preserve epoch history.
 
 ## Repeatable local test
 

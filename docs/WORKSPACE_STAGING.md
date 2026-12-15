@@ -106,17 +106,18 @@ Studio review approximates a single screen. External embeds may appear as placeh
 
 ## Source layout and SDK v1
 
-| Role                                               | Default export                                                | Lifetime                                            |
-| -------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------- |
-| `elements/Clock.tsx` or `elements/Clock/index.tsx` | Render one element                                            | Mounted layer                                       |
-| `slides/Globe/screen.tsx`                          | Render a full-stage experience                                | Background or legacy slide layer                    |
-| `slides/Globe/controller.tsx`                      | Controller for that slide                                     | Active slide on the controller                      |
-| `project/screen.tsx`                               | Per-screen overlay with layout, column and row                | Wall presentation                                   |
-| `project/controller.tsx`                           | Project controller, also the fallback for slide controllers   | Controller binding                                  |
-| `server/index.ts`                                  | Reducer receiving previous state and an event                 | One leased guest per wall and pinned stage revision |
-| `server/functions/lookup.ts`                       | Function receiving input, checkpointed state and task outputs | Fresh guest per call                                |
-| `tasks/refresh.ts`                                 | Step receiving job metadata and the previous result           | While its published stage has a schedule            |
-| `shared/`                                          | Relative imports                                              | Included in the entry that imports them             |
+| Role                                               | Default export                                                   | Lifetime                                            |
+| -------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------- |
+| `elements/Clock.tsx` or `elements/Clock/index.tsx` | Render one element                                               | Mounted layer                                       |
+| `slides/Globe/screen.tsx`                          | Render a full-stage experience                                   | Background or legacy slide layer                    |
+| `slides/Globe/controller.tsx`                      | Controller for that slide                                        | Active slide on the controller                      |
+| `project/screen.tsx`                               | Per-screen overlay with layout, column and row                   | Wall presentation                                   |
+| `project/controller.tsx`                           | Project controller, also the fallback for slide controllers      | Controller binding                                  |
+| `server/services/Prices.ts`                        | Project service receiving its last checkpoint and approved feeds | Published default stage, always or on demand        |
+| `server/index.ts`                                  | Reducer receiving previous state and an event                    | One leased guest per wall and pinned stage revision |
+| `server/functions/lookup.ts`                       | Function receiving input, checkpointed state and task outputs    | Fresh guest per call                                |
+| `tasks/refresh.ts`                                 | Step receiving job metadata and the previous result              | While its published stage has a schedule            |
+| `shared/`                                          | Relative imports                                                 | Included in the entry that imports them             |
 
 Use TypeScript, JavaScript, TSX, JSX and JSON for local modules. The virtual compiler accepts relative imports and the injected `@vizzy/sdk` module. There is no npm install step, arbitrary package resolution, React runtime, or external SDK publication. JSX uses the SDK's DOM factory. Build checks syntax and imports. It does not perform semantic TypeScript checking.
 
@@ -166,7 +167,7 @@ export default (_job, previous) => {
 };
 ```
 
-A continuation yields until another scheduler pass. The last checkpoint, including an intermediate cursor, is visible in the third argument of functions. A failure can retry. Keep steps idempotent. A 15 second claim and unique attempt ID fence results. Backend leases renew on successful ticks and expire after 10 seconds. An owner change reconstructs the guest from the checkpoint. Guests stop when the binding disappears. A later launch of the same wall and stage revision resumes its saved state. Other walls have independent state.
+A continuation yields until another scheduler pass. The last checkpoint, including an intermediate cursor, is visible in the third argument of functions. A failure can retry. Keep steps idempotent. A 2.4 second lease and unique attempt ID fence results. In-flight invocations renew every 600 ms. See [persistent services](PERSISTENT_SERVICES.md) for deployment authority, checkpoint contracts and recovery. An owner change reconstructs the guest from the checkpoint. Wall guests stop when the binding disappears. A later launch of the same wall and stage revision resumes its saved state. Other walls have independent state.
 
 A scheduled invocation gets one `job.operation` across continuation, retry, worker takeover and store contention. The next recurring invocation gets a new identifier. `job.run` identifies the schedule. Report integer progress from 0 to 100 on a continuation. Store the final result under the operation ID if callers need a stable result address. The guest can run more than once. Only the current owner can commit a checkpoint and staged store writes. This guarantee does not cover arbitrary external effects.
 
