@@ -107,3 +107,14 @@ export function uploadCollections<Session extends Document = Document>(db: Db) {
         sessions: db.collection<Session>('sharedUploads')
     };
 }
+
+// Offline retention checks must include every presentation revision and branch.
+export function retentionCollections(db: Db) {
+    return {
+        ...projectLibraryCollections(db),
+        settings: db.collection('config'),
+        walls: db.collection('walls'),
+        drafts: db.collection('ydocs'),
+        receipts: db.collection('assetPurgeReceipts')
+    };
+}

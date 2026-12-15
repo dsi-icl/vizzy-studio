@@ -44,3 +44,22 @@ The acceptance harness runs `apps/web/tools/media-readiness.ts` against a dispos
 Media workers sweep unused temporary objects after 24 hours of inactivity. Successful finalisation shortens this to one minute. Cleanup excludes permanent library objects, workspace objects and release pins. General retention of historical versions still needs a full reachability check across drafts, releases and backups. Interrupted finalisation needs operator review if the media already appears in the library.
 
 Run `bun --no-env-file --conditions=production apps/web/tools/shared-uploads.ts` with VIZZY_TEST_MONGO and the VIZZY_S3 settings pointed at disposable loopback MongoDB and S3 services. The harness creates a temporary database, races two Tus servers, resumes on a fresh instance and verifies cleanup.
+
+## Offline upload retention
+
+Standard indexed project uploads have a 30-day minimum retention period after soft deletion. Nothing expires automatically. This maintenance command handles one upload ID at a time. Run from the repository root in the same resolved database and storage environment as the gateway. The first command is read-only.
+
+```sh
+bun --conditions=production apps/web/tools/retire-upload.ts ASSET_ID
+```
+
+Check the database, destination, project, file list and blockers. The scan reads all canvas revisions, branches, current workspace sources, Yjs records, signage, walls, other uploads, unfinished jobs and the project's immutable release bundles. It verifies each indexed file in 1 MiB parts. A missing bundle or mismatched file stops processing. A literal reference can conservatively block retirement even in comments or an inactive branch. Any current wall preview blocks removal. Expect substantial I/O.
+
+Stop **all** gateways, workers, scheduled writers and other maintenance before changing anything. Keep them stopped through completion or recovery. The command cannot enforce this externally. Run the report again and choose one operation.
+
+- To undo a soft deletion, use `bun --conditions=production apps/web/tools/retire-upload.ts ASSET_ID --offline-restore PLAN_TOKEN`. This preserves the original ID and works during the retention period and with references. It refuses a partially removed upload.
+- For permanent removal, first confirm that no retained backup, external consumer, detached Git history or other database needs the files. Ensure exclusive use of the storage namespace. These dependencies cannot be discovered automatically. Use `bun --conditions=production apps/web/tools/retire-upload.ts ASSET_ID --offline-backups-cleared PLAN_TOKEN` only after that review. The token binds the database name, destination, upload, deletion timestamp and manifest. The command repeats the checks. It removes the original, poster and indexed variants, then transactionally removes the library row and OCR and records completion. After an interruption repeat the same command with the same environment. Only an existing matching pending receipt permits missing files.
+
+The command excludes tiled, public, hidden, failed, unindexed and legacy nonstandard uploads. It retains workspace objects including manifest metadata, Git history, audit and purge receipts. It does not clean replicas, old bucket versions, backups, external caches or worker scratch files. Treat those as separate retention domains.
+
+Run `bun --conditions=production apps/web/tools/test-retirement.ts` with a disposable loopback VIZZY_TEST_MONGO replica set. Providing loopback VIZZY_S3 settings additionally exercises shared storage and interrupted removal. Test data uses unique IDs.

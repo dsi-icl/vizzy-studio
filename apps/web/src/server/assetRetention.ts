@@ -1,0 +1,264 @@
+import { unlink } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+
+import {
+    operationsCollections,
+    retentionCollections,
+    workspaceCollections
+} from '@repo/db/project-library';
+import { BSON, ObjectId, type Db } from 'mongodb';
+
+import { assetKey, assetReader, type ObjectStore } from '../lib/assetStorage';
+import type { WorkspaceDocuments } from './collections';
+import { digest, repository } from './workspace/store';
+
+const grace = 30 * 86400000;
+const hash = /^[a-f0-9]{64}$/;
+type Location = { directory: string; store: ObjectStore | null };
+
+// Run with gateways, jobs and other writers stopped. Database isolation alone
+// cannot protect a concurrent publication while external storage is changing.
+export async function inspectRetirement(db: Db, location: Location, id: string) {
+    if (!/^[a-f0-9]{24}$/.test(id)) throw Error('Expected an upload ID');
+    const _id = new ObjectId(id);
+    const rows = retentionCollections(db);
+    const asset = await rows.assets.findOne({ _id });
+    if (!asset || !Number.isSafeInteger(asset.deletedAt) || asset.deletedAt <= 0)
+        throw Error('Expected a soft-deleted upload');
+    if (
+        asset.public ||
+        asset.hidden ||
+        asset.deepZoom ||
+        asset.deepZoomJobId ||
+        asset.mediaProcessing ||
+        asset.mediaFailed ||
+        asset.mediaIndexOwner ||
+        !hash.test(asset.mediaIndex?.index) ||
+        !hash.test(asset.mediaIndex?.version)
+    )
+        throw Error('Requires a finished, indexed, standard project upload');
+    const stem = /^([a-f0-9]{32})\.[a-z0-9]+$/.exec(asset.url)?.[1];
+    if (!stem) throw Error('Unknown storage naming scheme');
+    const workspace = workspaceCollections<WorkspaceDocuments>(db);
+    const repo = repository(workspace, location.store, asset.projectId);
+    const manifest = JSON.parse((await repo.read(asset.mediaIndex.index)).toString());
+    const { version, ...snapshot } = manifest;
+    if (
+        manifest.id !== id ||
+        version !== asset.mediaIndex.version ||
+        digest(JSON.stringify(snapshot)) !== version ||
+        manifest.original.file !== asset.url ||
+        (manifest.poster?.file ?? null) !==
+            (asset.previewUrl === asset.url ? null : (asset.previewUrl ?? null)) ||
+        (manifest.poster && manifest.poster.file !== stem + '.jpg') ||
+        manifest.zoom
+    )
+        throw Error('Inconsistent upload manifest');
+    const files = new Map<string, number>();
+    for (const part of [
+        manifest.original,
+        ...manifest.variants,
+        ...(manifest.poster ? [manifest.poster] : [])
+    ]) {
+        if (
+            part.file !== asset.url &&
+            part.file !== manifest.poster?.file &&
+            !new RegExp('^' + stem + '_[1-9][0-9]*[.]webp$').test(part.file)
+        )
+            throw Error('Unexpected derivative');
+        if (!Number.isSafeInteger(part.info.size) || part.info.size <= 0)
+            throw Error('Invalid file size');
+        files.set(part.file, part.info.size);
+    }
+    for (const width of asset.sizes ?? []) {
+        if (asset.url.endsWith('.webp') && width === manifest.original.info.width) continue;
+        if (!files.has(stem + '_' + width + '.webp')) throw Error('Unindexed derivative');
+    }
+
+    const blocked = new Set<string>();
+    if (asset.deletedAt > Date.now() - grace) blocked.add('30 day retention period');
+    const references = (bytes: Buffer) =>
+        bytes.includes(id) ||
+        bytes.includes(stem) ||
+        bytes.includes(asset.mediaIndex.index) ||
+        bytes.includes(Buffer.from(_id.id));
+    const bundles = new Set<string>();
+    for (const collection of [
+        rows.assets,
+        rows.projects,
+        rows.commits,
+        rows.signage,
+        rows.settings,
+        rows.walls,
+        rows.drafts,
+        operationsCollections(db).jobs
+    ]) {
+        const filter =
+            collection === rows.assets
+                ? { _id: { $ne: _id } }
+                : collection === rows.settings
+                  ? { scope: 'workspace' }
+                  : collection.collectionName === 'jobs'
+                    ? { status: { $ne: 'completed' } }
+                    : {};
+        for await (const row of collection.find(filter)) {
+            if (references(Buffer.from(BSON.serialize(row))))
+                blocked.add(collection.collectionName);
+            if (
+                collection === rows.commits &&
+                row.projectId === asset.projectId &&
+                row.releaseArtifact &&
+                row.releaseArtifact !== 'canvas'
+            )
+                bundles.add(row.releaseArtifact);
+            if (collection === rows.walls && row.programPreview?.until > Date.now())
+                blocked.add('active wall preview');
+        }
+    }
+    for await (const release of workspace.releases.find({ project: asset.projectId }))
+        bundles.add(release.artifact);
+    for (const artifact of bundles) {
+        if (!hash.test(artifact)) throw Error('Invalid release hash');
+        const bytes = await repo.read(artifact);
+        const bundle = JSON.parse(bytes.toString());
+        if (!Array.isArray(bundle.programs)) throw Error('Invalid release bundle');
+        if (references(bytes)) blocked.add('published release');
+    }
+    for await (const head of workspace.heads.find({})) {
+        if (head._id.endsWith('#refs')) continue;
+        const source = repository(workspace, location.store, head._id.split(':')[0]);
+        for (const file of head.files) {
+            if (references(await source.read(file.hash))) {
+                blocked.add('workspace source');
+                break;
+            }
+        }
+    }
+    const destination = location.store?.namespace ?? resolve(location.directory);
+    const plan = {
+        database: db.databaseName,
+        destination,
+        id,
+        project: asset.projectId,
+        deletedAt: asset.deletedAt,
+        index: asset.mediaIndex.index,
+        files: [...files]
+    };
+    const token = digest(JSON.stringify(plan));
+    const receipt = await rows.receipts.findOne({ _id });
+    if (receipt && receipt.token !== token) throw Error('Existing retirement plan differs');
+    const reader = assetReader(location.directory, location.store);
+    for (const [name, size] of files) {
+        const actual = await reader.size(name);
+        if (actual === null && receipt?.status === 'pending') continue;
+        if (actual !== size) throw Error('Storage is missing or changed');
+        const part = [manifest.original, ...manifest.variants, manifest.poster].find(
+            (p) => p?.file === name
+        );
+        const chunk = 1024 * 1024;
+        for (let start = 0; start < size; start += chunk) {
+            const end = Math.min(size, start + chunk) - 1;
+            const bytes = Buffer.from(
+                await new Response(await reader.stream(name, { start, end })).arrayBuffer()
+            );
+            if (bytes.length !== end - start + 1 || digest(bytes) !== part.hashes[start / chunk])
+                throw Error('Storage hash mismatch');
+        }
+    }
+    return { ...plan, blocked: [...blocked], token };
+}
+
+export async function retireUpload(
+    db: Db,
+    location: Location,
+    id: string,
+    confirmation: string,
+    actor: string
+) {
+    const plan = await inspectRetirement(db, location, id);
+    if (plan.blocked.length || plan.token !== confirmation || !actor.trim())
+        throw Error('Blocked or unconfirmed retirement');
+    const _id = new ObjectId(id);
+    const rows = retentionCollections(db);
+    const filter = { _id, deletedAt: plan.deletedAt, 'mediaIndex.index': plan.index };
+    const majority = { writeConcern: { w: 'majority' as const } };
+    await rows.receipts.updateOne(
+        { _id, token: plan.token, status: 'pending' },
+        { $setOnInsert: { actor, project: plan.project, started: new Date() } },
+        { upsert: true, ...majority }
+    );
+    if (!(await rows.assets.findOne(filter))) throw Error('Upload changed');
+    for (const [name] of plan.files) {
+        if (location.store) await location.store.remove(assetKey(name));
+        else
+            await unlink(join(location.directory, name)).catch((error: NodeJS.ErrnoException) => {
+                if (error.code !== 'ENOENT') throw error;
+            });
+        if ((await assetReader(location.directory, location.store).size(name)) !== null)
+            throw Error('Removal incomplete');
+    }
+    await db.client.withSession((session) =>
+        session.withTransaction(async () => {
+            if (!(await rows.assets.deleteOne(filter, { session })).deletedCount)
+                throw Error('Upload changed');
+            await rows.imageText.deleteOne({ _id }, { session });
+            await operationsCollections(db).audits.insertOne(
+                {
+                    action: 'ASSET_PURGED',
+                    actorId: actor,
+                    projectId: plan.project,
+                    resourceType: 'asset',
+                    resourceId: id,
+                    createdAt: Date.now(),
+                    outcome: 'success'
+                },
+                { session }
+            );
+            await rows.receipts.updateOne(
+                { _id, token: plan.token },
+                { $set: { status: 'completed', completed: new Date(), completedBy: actor } },
+                { session }
+            );
+        }, majority)
+    );
+}
+
+export async function restoreUpload(
+    db: Db,
+    location: Location,
+    id: string,
+    confirmation: string,
+    actor: string
+) {
+    const plan = await inspectRetirement(db, location, id);
+    if (plan.token !== confirmation || !actor.trim()) throw Error('Unconfirmed restoration');
+    const rows = retentionCollections(db);
+    const _id = new ObjectId(id);
+    await db.client.withSession((session) =>
+        session.withTransaction(
+            async () => {
+                if (await rows.receipts.findOne({ _id }, { session }))
+                    throw Error('Retirement already started');
+                const restored = await rows.assets.updateOne(
+                    { _id, deletedAt: plan.deletedAt, 'mediaIndex.index': plan.index },
+                    { $unset: { deletedAt: '', deletedBy: '' }, $set: { updatedAt: Date.now() } },
+                    { session }
+                );
+                if (!restored.matchedCount) throw Error('Upload changed');
+                await operationsCollections(db).audits.insertOne(
+                    {
+                        action: 'ASSET_RESTORED',
+                        actorId: actor,
+                        projectId: plan.project,
+                        resourceType: 'asset',
+                        resourceId: id,
+                        createdAt: Date.now(),
+                        outcome: 'success'
+                    },
+                    { session }
+                );
+            },
+            { writeConcern: { w: 'majority' } }
+        )
+    );
+}
