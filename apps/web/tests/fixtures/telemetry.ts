@@ -1,4 +1,4 @@
-import type { BackendEvent } from '@vizzy/sdk';
+import type { BackendEvent } from '@dsi-icl/vizzy-sdk';
 
 export default function backend(
     previous: { public?: { paused?: boolean; metric?: string } },

@@ -4,7 +4,7 @@
         "types": ["bun"],
         "jsx": "react",
         "jsxFactory": "h",
-        "paths": { "@vizzy/sdk": ["./index.d.ts"] }
+        "paths": { "@dsi-icl/vizzy-sdk": ["./index.d.ts"] }
     },
     "include": ["index.d.ts", "playground.ts", "testing.d.ts", "example"]
 }

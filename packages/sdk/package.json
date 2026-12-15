@@ -1,7 +1,13 @@
 {
-    "name": "@vizzy/sdk",
-    "version": "0.7.0",
+    "name": "@dsi-icl/vizzy-sdk",
+    "version": "0.8.0",
     "description": "Vizzy programmable presentation SDK and local screen preview",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/dsi-icl/vizzy-studio.git",
+        "directory": "packages/sdk"
+    },
     "bin": {
         "vizzy-playground": "./playground.ts",
         "vizzy-vendor": "./vendor.ts"
@@ -38,6 +44,9 @@
             "types": "./vite.d.ts",
             "default": "./vite.js"
         }
+    },
+    "publishConfig": {
+        "access": "public"
     },
     "scripts": {
         "dev": "bun playground.ts example/project/screen.tsx"

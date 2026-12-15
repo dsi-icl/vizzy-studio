@@ -12,7 +12,7 @@ const map = resolve(workspace, 'slides/Map');
 await mkdir(map, { recursive: true });
 await writeFile(
     resolve(map, 'screen.tsx'),
-    `import {h,dispatch,publicState} from '@vizzy/sdk';
+    `import {h,dispatch,publicState} from '@dsi-icl/vizzy-sdk';
 export default ({col,row})=>{
  const label=<p></p>;
  setInterval(async()=>{label.textContent=col+','+row+' '+(await publicState()).votes},200);
@@ -40,7 +40,7 @@ await writeFile(resolve(root, 'index.html'), '<h1>Existing application</h1>');
 await writeFile(
     resolve(root, 'vite.config.mjs'),
     `
-import { vizzy } from '@vizzy/sdk/vite';
+import { vizzy } from '@dsi-icl/vizzy-sdk/vite';
 export default {plugins:[vizzy({root:'presentation',shell:true})]};
 `
 );
@@ -101,7 +101,7 @@ try {
         await writeFile(path, "import 'node:fs';\n" + original);
         await page
             .locator('#log')
-            .filter({ hasText: 'Use relative imports or @vizzy/sdk' })
+            .filter({ hasText: 'Use relative imports or @dsi-icl/vizzy-sdk' })
             .waitFor();
         await writeFile(path, original.replace('votes{report}', 'reloaded{report}'));
         await screen.getByText('reloaded', { exact: false }).waitFor();

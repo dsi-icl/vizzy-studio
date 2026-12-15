@@ -18,7 +18,8 @@ export function starterFiles(
                     type: 'module',
                     scripts: { dev: 'vite' },
                     devDependencies: {
-                        '@vizzy/sdk': new URL('/sdk/vizzy-sdk-' + version + '.tgz', origin).href,
+                        '@dsi-icl/vizzy-sdk': new URL('/sdk/vizzy-sdk-' + version + '.tgz', origin)
+                            .href,
                         vite: '^8.0.0'
                     }
                 },
@@ -26,13 +27,13 @@ export function starterFiles(
                 2
             ) + '\n',
         'vite.config.ts': `import { defineConfig } from 'vite';
-import { vizzy } from '@vizzy/sdk/vite';
+import { vizzy } from '@dsi-icl/vizzy-sdk/vite';
 
 export default defineConfig({
     plugins: [vizzy({ entry: 'elements/Welcome.tsx' })]
 });
 `,
-        'elements/Welcome.tsx': `import { defineElement, h } from '@vizzy/sdk';
+        'elements/Welcome.tsx': `import { defineElement, h } from '@dsi-icl/vizzy-sdk';
 
 const title = ${title};
 const organisation = ${org};

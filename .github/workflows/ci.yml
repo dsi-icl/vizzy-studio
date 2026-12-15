@@ -73,16 +73,7 @@ jobs:
               run: bun run test:unit
 
             - name: Verify the SDK as an external dependency
-              working-directory: packages/sdk
-              run: |
-                  bunx tsc --noEmit
-                  mkdir -p dist "$RUNNER_TEMP/consumer"
-                  bun pm pack --destination dist
-                  cd "$RUNNER_TEMP/consumer"
-                  echo '{"name":"sdk-consumer","private":true,"type":"module"}' > package.json
-                  bun add --ignore-scripts "$GITHUB_WORKSPACE"/packages/sdk/dist/*.tgz
-                  bun -e 'import {defineElement} from "@vizzy/sdk"; if(defineElement(()=>42)()!==42) throw Error()'
-                  test -x node_modules/.bin/vizzy-playground
+              run: bash tooling/testing/sdk-package.sh
 
             - name: Save SDK for staging
               uses: actions/upload-artifact@v4

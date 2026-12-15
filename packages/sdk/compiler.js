@@ -12,7 +12,7 @@ globalThis.invoke = async ({ sources, entries, sdk }) => {
             (client
                 ? 'Promise.resolve(run(globalThis.vizzyContext||{})).then(node=>{if(node!=null)document.body.replaceChildren(node)})'
                 : entry.kind === 'backend' || entry.kind === 'task'
-                  ? 'import {bindStorage} from "@vizzy/sdk";globalThis.invoke=bindStorage(run,' +
+                  ? 'import {bindStorage} from "@dsi-icl/vizzy-sdk";globalThis.invoke=bindStorage(run,' +
                     (entry.kind === 'backend') +
                     ');'
                   : 'globalThis.invoke=run;');
@@ -32,10 +32,11 @@ globalThis.invoke = async ({ sources, entries, sdk }) => {
                         build.onResolve({ filter: /.*/ }, (args) => {
                             if (!args.importer && args.path === 'vizzy:root')
                                 return { namespace: 'code', path: 'root' };
-                            if (args.path === '@vizzy/sdk')
+                            // Pre-registry projects used the installation-only package name.
+                            if (args.path === '@dsi-icl/vizzy-sdk' || args.path === '@vizzy/sdk')
                                 return { namespace: 'code', path: 'sdk' };
                             if (!args.path.startsWith('./') && !args.path.startsWith('../'))
-                                throw Error('Use relative imports or @vizzy/sdk');
+                                throw Error('Use relative imports or @dsi-icl/vizzy-sdk');
                             const base = posix.join(posix.dirname(args.importer), args.path);
                             const path = [
                                 base,

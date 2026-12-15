@@ -161,7 +161,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
         data: {
             version: tree.version,
             text: [
-                "import {defineElement,h,onSlideChange} from '@vizzy/sdk'",
+                "import {defineElement,h,onSlideChange} from '@dsi-icl/vizzy-sdk'",
                 "export const parameters = {title:{default:'City',label:'Destination'}} as const;",
                 "export default defineElement(()=>{const el=<div/>;const canvas=document.createElement('canvas');const g=canvas.getContext('2d');g.fillStyle='#ab37d1';g.fillRect(0,0,300,150);onSlideChange(({current})=>{el.textContent=current.parameters.title+' '+current.cue});return <main>{canvas}{el}</main>})"
             ].join('\n')

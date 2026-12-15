@@ -2,8 +2,8 @@
 import { mkdir, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const version = '0.7.0';
-const revision = '7bc5905321ccf74edbc9d19840fd7b31e920cea2';
+const version = '0.8.0';
+const revision = 'sdk-v' + version;
 const files = [
     'build-preview.js',
     'compiler.js',
@@ -52,12 +52,12 @@ async function reader() {
 async function checked(read) {
     const { name, version, type, bin, exports } = JSON.parse(await read('package.json'));
     const manifest = { name, version, type, bin, exports };
-    if (hash(manifest) !== '8eb8f85993f9dd7525bb4d7cd7c561030132488d5c500166d1097d8d674d141d')
+    if (hash(manifest) !== '1d1c105bd928bb82a6d358eba552ac8cd467110d9851b5089609b03b524a31bd')
         throw Error('Unexpected SDK package definition');
     const entries = await Promise.all(
         files.map(async (path) => [path, (await read(path)).replaceAll('\r\n', '\n')])
     );
-    if (hash(entries) !== 'c5146aab050042af2adcfdbb5325951e880c4bdb3d548d6d1ddb9ba6e1be77ff')
+    if (hash(entries) !== 'deedee272f69ccd8cbeb099caf4a99faac167f08b5e7f984fd7d89af6cbc9b6c')
         throw Error('SDK content differs from the pinned build');
     return [...entries, ['package.json', JSON.stringify(manifest, null, 2)]];
 }
@@ -69,4 +69,4 @@ if (!cached) {
     for (const [path, text] of entries) await Bun.write(join(folder, path), text);
     for (const bin of ['playground.ts', 'vendor.ts']) await chmod(join(folder, bin), 0o755);
 }
-console.log('Verified @vizzy/sdk ' + version);
+console.log('Verified @dsi-icl/vizzy-sdk ' + version);

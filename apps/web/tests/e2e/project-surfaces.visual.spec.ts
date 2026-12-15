@@ -88,7 +88,7 @@ test.describe('Project management', () => {
         await waitForFonts(page);
         await expect(page).toHaveScreenshot('studio-code.png', { stylePath });
         await page.getByRole('button', { name: 'vite.config.ts' }).click();
-        await expect(editor).toContainText('@vizzy/sdk/vite');
+        await expect(editor).toContainText('@dsi-icl/vizzy-sdk/vite');
         await page.getByRole('button', { name: 'Git access' }).click();
         await expect(commands).toContainText('bun run dev');
         await expect(panel.getByRole('button', { name: 'Create starter in Studio' })).toHaveCount(

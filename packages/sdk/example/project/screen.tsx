@@ -1,4 +1,4 @@
-import { h, defineElement, subscribe } from '@vizzy/sdk';
+import { h, defineElement, subscribe } from '@dsi-icl/vizzy-sdk';
 export default defineElement(() => {
     const count = document.createElement('strong');
     subscribe<number>('count', (countValue) => {

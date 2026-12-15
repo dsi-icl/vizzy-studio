@@ -87,7 +87,7 @@ The disposable HTTP harness checks guest and signed-in requests against a runnin
 Declare controls as a static literal in the screen entry. The editor reads the declaration without running the entry. Values and cues belong to the placement. For example, use two slides with different destinations and zoom levels.
 
 ```tsx
-import { defineElement, h, onSlideChange } from '@vizzy/sdk';
+import { defineElement, h, onSlideChange } from '@dsi-icl/vizzy-sdk';
 export const parameters = { zoom: { default: 2, min: 0, max: 9, label: 'Zoom' } } as const;
 export default defineElement(() => {
     const label = <div />;
@@ -119,11 +119,11 @@ Studio review approximates a single screen. External embeds may appear as placeh
 | `tasks/refresh.ts`                                 | Step receiving job metadata and the previous result              | While its published stage has a schedule            |
 | `shared/`                                          | Relative imports                                                 | Included in the entry that imports them             |
 
-Use TypeScript, JavaScript, TSX, JSX and JSON for local modules. The virtual compiler accepts relative imports and the injected `@vizzy/sdk` module. There is no npm install step, arbitrary package resolution, React runtime, or external SDK publication. JSX uses the SDK's DOM factory. Build checks syntax and imports. It does not perform semantic TypeScript checking.
+Use TypeScript, JavaScript, TSX, JSX and JSON for local modules. The virtual compiler accepts relative imports and the injected `@dsi-icl/vizzy-sdk` module. There is no npm install step, arbitrary package resolution, React runtime, or external SDK publication. JSX uses the SDK's DOM factory. Build checks syntax and imports. It does not perform semantic TypeScript checking.
 
 ```tsx
 // elements/Counter.tsx
-import { defineElement, h, call } from '@vizzy/sdk';
+import { defineElement, h, call } from '@dsi-icl/vizzy-sdk';
 
 export default defineElement(async () => {
     const value = await call('count', {});
@@ -133,7 +133,7 @@ export default defineElement(async () => {
 
 ```tsx
 // project/controller.tsx
-import { defineElement, h, dispatch } from '@vizzy/sdk';
+import { defineElement, h, dispatch } from '@dsi-icl/vizzy-sdk';
 
 export default defineElement(() => (
     <button onClick={() => dispatch({ action: 'increment' })}>Increment</button>

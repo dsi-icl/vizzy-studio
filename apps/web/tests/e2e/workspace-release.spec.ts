@@ -115,13 +115,13 @@ test('link an external Git branch, compare builds and restore a pin without movi
             await mkdir(join(root, dir));
         await writeFile(
             join(root, 'elements', 'Chart.tsx'),
-            `import {defineElement,h} from '@vizzy/sdk';
+            `import {defineElement,h} from '@dsi-icl/vizzy-sdk';
 export const parameters={title:{label:'Heading',default:'Chart'},bars:{label:'Recent samples',default:32,min:4,max:64}} as const;
 export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sample count</strong>);`
         );
         await writeFile(
             join(root, 'project', 'controller.tsx'),
-            `import {defineElement,h} from '@vizzy/sdk';export default defineElement(()=><button>Pause</button>);`
+            `import {defineElement,h} from '@dsi-icl/vizzy-sdk';export default defineElement(()=><button>Pause</button>);`
         );
         await writeFile(
             join(root, 'server', 'index.ts'),

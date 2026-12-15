@@ -1,4 +1,4 @@
-import { defineElement, h, dispatch } from '@vizzy/sdk';
+import { defineElement, h, dispatch } from '@dsi-icl/vizzy-sdk';
 export default defineElement(() => {
     const status = document.createElement('p');
     async function vote() {

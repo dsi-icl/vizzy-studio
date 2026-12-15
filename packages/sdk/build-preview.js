@@ -39,7 +39,7 @@ if (simulation) {
         groups.push(kind + 's:{' + fields.join(',') + '}');
     }
     files.set('__vizzy/testing.js', await Bun.file(join(import.meta.dir, 'testing.js')).text());
-    files.set('__vizzy/index.js', "export {bindStorage} from '@vizzy/sdk';");
+    files.set('__vizzy/index.js', "export {bindStorage} from '@dsi-icl/vizzy-sdk';");
     files.set(
         '__service.js',
         imports.join('\n') +

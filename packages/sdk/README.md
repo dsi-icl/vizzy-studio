@@ -1,5 +1,7 @@
 # Vizzy SDK
 
+Install a published release with `npm install --save-dev --save-exact @dsi-icl/vizzy-sdk@0.8.0` or `bun add -d --exact @dsi-icl/vizzy-sdk@0.8.0`. Install Vite in the host project for the preview plugin. Both the Vite plugin and standalone commands need Bun on PATH. The [release guide](https://github.com/dsi-icl/vizzy-studio/blob/main/docs/SDK_RELEASE.md) covers npm provenance and the GitHub Packages mirror.
+
 Open **Clone repository** in Studio and copy the command. The [first clone](../../docs/WORKSPACE_STAGING.md#first-clone) of an untouched project creates a Vite workspace with this SDK and a Welcome element. Run `bun install` and `bun run dev` in the clone. To import an existing application instead, push it before any clone, fetch or `git ls-remote`.
 
 A Vizzy-generated workspace points to the versioned SDK archive on the installation that created it. Keep that host running during installation. Bun 1.4.4 and Node 26 are the tested toolchain. A registry release is unnecessary for a first clone. For contributors running the full server see [local setup](../../docs/DEVELOPMENT.md).
@@ -29,11 +31,11 @@ Use only the entries you need. Named entries start with a letter and may contain
 
 ### Existing Vite application
 
-Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.7.0.tgz` from the Vite project. The generated project keeps its Vite setup at the branch root. Keep host-only dependencies out of programmable entry points. Add the plugin to the existing Vite configuration.
+Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/dsi-icl-vizzy-sdk-0.8.0.tgz` from the Vite project. The generated project keeps its Vite setup at the branch root. Keep host-only dependencies out of programmable entry points. Add the plugin to the existing Vite configuration.
 
 ```ts
 import { defineConfig } from 'vite';
-import { vizzy } from '@vizzy/sdk/vite';
+import { vizzy } from '@dsi-icl/vizzy-sdk/vite';
 
 export default defineConfig({
     plugins: [vizzy()]
@@ -69,7 +71,7 @@ The Vite plugin and CLI hold per-wall simulation snapshots in memory. Browser fr
 
 Choose one screen, 2×2, 3×2 or 3×3. For 16×4 choose one tile at a time. When a matching controller exists, select one or two instances. Both instances share the same simulated wall. Editing a file rebuilds the preview and resets local state. Reapply commands, recorded feeds and ticks as needed.
 
-The local compiler uses the same virtual import resolver, JSX settings, browser entry wrapper and injected SDK as Studio. Use relative modules in the workspace directories above and `@vizzy/sdk`. Arbitrary npm imports from the Vite host are unavailable inside presentation code. Preview trusted workspaces only. Local simulation runs inside a browser frame and does not exercise production leases, live feeds, server isolation or release validation. Push to the Git URL shown in Code, check the linked stage and source hash, then review and publish from Stages.
+The local compiler uses the same virtual import resolver, JSX settings, browser entry wrapper and injected SDK as Studio. Use relative modules in the workspace directories above and `@dsi-icl/vizzy-sdk`. Arbitrary npm imports from the Vite host are unavailable inside presentation code. Preview trusted workspaces only. Local simulation runs inside a browser frame and does not exercise production leases, live feeds, server isolation or release validation. Push to the Git URL shown in Code, check the linked stage and source hash, then review and publish from Stages.
 
 - Import `h` for JSX and export a render function with `defineElement`.
 - Use `call(name, input)` for server functions and `dispatch(input)` for backend commands. Acknowledgement means queued.
@@ -79,7 +81,7 @@ The local compiler uses the same virtual import resolver, JSX settings, browser 
 Use SDK 0.4 or later. Rebuild and publish a new release for the new exports. Already published code keeps its bundled SDK.
 
 ```ts
-import { subscribe, subscribeEvents, subscribeCue } from '@vizzy/sdk';
+import { subscribe, subscribeEvents, subscribeCue } from '@dsi-icl/vizzy-sdk';
 
 const stop = subscribe<number>('votes', (votes) => {
     counter.textContent = String(votes ?? 0);
@@ -129,7 +131,7 @@ A task receives `job.run` for the schedule and `job.operation` for one invocatio
 A backend receives `event.store` and a scheduled task receives `job.store`. The default scope is the project, shared across releases and stages. A backend can use `'wall'` for the current wall. The example below saves the last destination per wall.
 
 ```ts
-import type { BackendEvent } from '@vizzy/sdk';
+import type { BackendEvent } from '@dsi-icl/vizzy-sdk';
 
 export default function backend(state: unknown, event: BackendEvent) {
     const views = event.store.collection<{ slide: string }>('views', 'wall');
@@ -149,10 +151,10 @@ The package is available in the repository. No registry release is required for 
 
 The simulator runs when a backend, function or task is present. Reloading a tab reconnects it to the current wall state.
 
-Use `@vizzy/sdk/testing` in local tests outside your project source tree. The playground discovers `server/index.ts`, functions under `server/functions/` and tasks under `tasks/` under the project root. Tasks run on demand.
+Use `@dsi-icl/vizzy-sdk/testing` in local tests outside your project source tree. The playground discovers `server/index.ts`, functions under `server/functions/` and tasks under `tasks/` under the project root. Tasks run on demand.
 
 ```ts
-import { createSimulation } from '@vizzy/sdk/testing';
+import { createSimulation } from '@dsi-icl/vizzy-sdk/testing';
 
 const sim = createSimulation({
     backend: (_, event) => ({ public: { value: event.feeds.ticker?.messages[0]?.data } })
@@ -176,7 +178,7 @@ Uploads do not appear in Git. Committing a file under `assets/` does not create 
 Use **Code → Code assets** to link a project upload to a stable name on the selected branch. Enter `branding/logo` to expose `library/branding/logo`. Click a path to copy its SDK reference. The same panel lists repository files under `assets/`. Only project uploads you explicitly link are available. All browser programs in the release can read them.
 
 ```tsx
-import { asset, Asset, defineElement, h } from '@vizzy/sdk';
+import { asset, Asset, defineElement, h } from '@dsi-icl/vizzy-sdk';
 
 export default defineElement(async () => {
     const logo = await asset('library/branding/logo');
@@ -256,14 +258,14 @@ A backend tick receives `event.now` in epoch milliseconds. Use it to stamp simul
 
 ## Independent Bun projects
 
-Copy `setup.mjs` into the project root, ignore `.vizzy-sdk/` and depend on `"@vizzy/sdk": "link:./.vizzy-sdk"`. Run `bun setup.mjs` before the first install. Commit the lockfile. Subsequent setups verify the local copy. The default source is a pinned GitHub revision. Set `VIZZY_SDK_SOURCE` to a Vizzy origin or a local SDK tarball for an offline SDK install. All sources must match the same package and content hashes. Update the revision, file list and pins together when adopting a new release.
+Copy `setup.mjs` into the project root, ignore `.vizzy-sdk/` and depend on `"@dsi-icl/vizzy-sdk": "link:./.vizzy-sdk"`. Run `bun setup.mjs` before the first install. Commit the lockfile. Subsequent setups verify the local copy. The default source is the matching SDK release tag on GitHub. Before that tag exists, use a local tarball or Vizzy origin. Set `VIZZY_SDK_SOURCE` to a Vizzy origin or a local SDK tarball for an offline SDK install. All sources must match the same package and content hashes. Update the revision, file list and pins together when adopting a new release.
 
 ## Persistent services in SDK 0.7
 
 Create `server/services/Prices.ts`. The host calls its default export as a bounded reducer. Return JSON. The entire result is the next private checkpoint and only `public` reaches presentation backends. Use approved project inputs. Keep checkpoints small enough for the guest response budget (64,012 bytes including framing).
 
 ```ts
-import type { ServiceEvent } from '@vizzy/sdk';
+import type { ServiceEvent } from '@dsi-icl/vizzy-sdk';
 
 export default function prices(state: { last?: number }, event: ServiceEvent) {
     const last = event.feeds.prices?.updated || state.last || 0;

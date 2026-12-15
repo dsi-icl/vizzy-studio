@@ -7,7 +7,7 @@ import type { Release } from '../../apps/web/src/server/workspace/runs';
 import type { Repository } from '../../apps/web/src/server/workspace/store';
 import { discover } from '../../packages/sdk/discovery';
 
-const chart = `import { defineElement, serverNow } from '@vizzy/sdk';
+const chart = `import { defineElement, serverNow } from '@dsi-icl/vizzy-sdk';
 
 export default defineElement(() => {
     const canvas = document.createElement('canvas');
@@ -34,7 +34,7 @@ export default defineElement(() => {
     return canvas;
 });
 `;
-const backdrop = `import { defineElement, onSlideChange, serverNow } from '@vizzy/sdk';
+const backdrop = `import { defineElement, onSlideChange, serverNow } from '@dsi-icl/vizzy-sdk';
 
 export default defineElement(({ col = 0, row = 0, layout }) => {
     const field = document.createElement('div');

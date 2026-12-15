@@ -1,4 +1,4 @@
-import { defineElement, h, onSlideChange, subscribe, call } from '@vizzy/sdk';
+import { defineElement, h, onSlideChange, subscribe, call } from '@dsi-icl/vizzy-sdk';
 
 export default defineElement(({ col, row }) => {
     const count = document.createElement('strong');

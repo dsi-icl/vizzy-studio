@@ -147,7 +147,7 @@ test.describe('media asset persistence', () => {
         await writeFile(resolve(dir, 'assets/data.json'), '{"ok":true}');
         await writeFile(
             file,
-            `import {asset,Asset,h} from '@vizzy/sdk';
+            `import {asset,Asset,h} from '@dsi-icl/vizzy-sdk';
             export default async()=>{
                 const file=await asset('library/${path}');
                 const data=await asset('assets/data.json');

@@ -264,8 +264,10 @@ try {
             assert.equal(await proc.exited, 0);
             const read = (file: string) => Bun.file(join(dir, file)).text();
             assert.ok((await read('elements/Welcome.tsx')).includes(JSON.stringify(name)));
-            assert.ok((await read('vite.config.ts')).includes('@vizzy/sdk/vite'));
-            const sdk = JSON.parse(await read('package.json')).devDependencies['@vizzy/sdk'];
+            assert.ok((await read('vite.config.ts')).includes('@dsi-icl/vizzy-sdk/vite'));
+            const sdk = JSON.parse(await read('package.json')).devDependencies[
+                '@dsi-icl/vizzy-sdk'
+            ];
             assert.equal(new URL(sdk).origin, origin);
             assert.ok((await fetch(sdk)).ok);
             return (await read('.git/refs/heads/main')).trim();

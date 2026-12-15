@@ -1,18 +1,20 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import { chromium } from 'playwright';
 const source = resolve(import.meta.dir, '../../../packages/sdk');
 const temp = await mkdtemp(resolve(tmpdir(), 'vizzy-sdk-test-'));
-const sdk = resolve(temp, 'node_modules/@vizzy/sdk');
+const sdk = resolve(temp, 'node_modules/@dsi-icl/vizzy-sdk');
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
-    execFileSync(process.execPath, ['pm', 'pack', '--filename', resolve(temp, 'sdk.tgz')], {
-        cwd: source
-    });
+    if (process.argv[2]) await copyFile(resolve(process.argv[2]), resolve(temp, 'sdk.tgz'));
+    else
+        execFileSync(process.execPath, ['pm', 'pack', '--filename', resolve(temp, 'sdk.tgz')], {
+            cwd: source
+        });
     execFileSync(process.execPath, [resolve(source, 'setup.mjs')], {
         cwd: temp,
         env: { ...process.env, VIZZY_SDK_SOURCE: resolve(temp, 'sdk.tgz') }
@@ -20,7 +22,7 @@ try {
     assert.ok(await Bun.file(resolve(temp, '.vizzy-sdk/vite.js')).exists());
     await writeFile(
         resolve(temp, 'package.json'),
-        JSON.stringify({ private: true, dependencies: { '@vizzy/sdk': 'file:./sdk.tgz' } })
+        JSON.stringify({ private: true, dependencies: { '@dsi-icl/vizzy-sdk': 'file:./sdk.tgz' } })
     );
     execFileSync(process.execPath, ['install', '--ignore-scripts'], {
         cwd: temp,
@@ -85,7 +87,7 @@ try {
             if (!simulate) {
                 await writeFile(
                     resolve(example, 'project/screen.tsx'),
-                    `import {asset} from '@vizzy/sdk';
+                    `import {asset} from '@dsi-icl/vizzy-sdk';
 import {vec2} from '../vendor/geometry.js';
 export default async ()=>{
 const large=await asset('assets/large.txt');

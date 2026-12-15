@@ -1,4 +1,4 @@
-import type { BackendEvent } from '@vizzy/sdk';
+import type { BackendEvent } from '@dsi-icl/vizzy-sdk';
 
 export default function pulse(previous: { votes?: number }, event: BackendEvent) {
     const store = event.store.collection<number>('pulse');
