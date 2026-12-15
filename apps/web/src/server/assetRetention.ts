@@ -10,11 +10,12 @@ import { BSON, ObjectId, type Db } from 'mongodb';
 
 import { assetKey, assetReader, type ObjectStore } from '../lib/assetStorage';
 import type { WorkspaceDocuments } from './collections';
+import { pyramidPlan, maintainPyramid } from './tileRetention';
 import { digest, repository } from './workspace/store';
 
 const grace = 30 * 86400000;
 const hash = /^[a-f0-9]{64}$/;
-type Location = { directory: string; store: ObjectStore | null };
+type Location = { directory: string; dataDir?: string; store: ObjectStore | null };
 
 // Run with gateways, jobs and other writers stopped. Database isolation alone
 // cannot protect a concurrent publication while external storage is changing.
@@ -28,20 +29,26 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
     if (
         asset.public ||
         asset.hidden ||
-        asset.deepZoom ||
-        asset.deepZoomJobId ||
         asset.mediaProcessing ||
         asset.mediaFailed ||
         asset.mediaIndexOwner ||
         !hash.test(asset.mediaIndex?.index) ||
         !hash.test(asset.mediaIndex?.version)
     )
-        throw Error('Requires a finished, indexed, standard project upload');
+        throw Error('Requires a finished, indexed project upload');
     const stem = /^([a-f0-9]{32})\.[a-z0-9]+$/.exec(asset.url)?.[1];
     if (!stem) throw Error('Unknown storage naming scheme');
     const workspace = workspaceCollections<WorkspaceDocuments>(db);
     const repo = repository(workspace, location.store, asset.projectId);
     const manifest = JSON.parse((await repo.read(asset.mediaIndex.index)).toString());
+    const pyramid = pyramidPlan(
+        id,
+        asset.deepZoomJobId,
+        asset.deepZoom,
+        manifest.zoom,
+        location.store,
+        location.dataDir
+    );
     const { version, ...snapshot } = manifest;
     if (
         manifest.id !== id ||
@@ -50,8 +57,9 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
         manifest.original.file !== asset.url ||
         (manifest.poster?.file ?? null) !==
             (asset.previewUrl === asset.url ? null : (asset.previewUrl ?? null)) ||
-        (manifest.poster && manifest.poster.file !== stem + '.jpg') ||
-        manifest.zoom
+        (pyramid
+            ? manifest.poster?.file !== pyramid.sourceId + '.webp' || manifest.variants.length !== 0
+            : manifest.poster && manifest.poster.file !== stem + '.jpg')
     )
         throw Error('Inconsistent upload manifest');
     const files = new Map<string, number>();
@@ -142,6 +150,7 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
         project: asset.projectId,
         deletedAt: asset.deletedAt,
         index: asset.mediaIndex.index,
+        pyramid,
         files: [...files]
     };
     const token = digest(JSON.stringify(plan));
@@ -165,6 +174,12 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
                 throw Error('Storage hash mismatch');
         }
     }
+    if (pyramid)
+        await maintainPyramid(
+            pyramid,
+            location.store,
+            receipt?.status === 'pending' ? 'resume' : 'inspect'
+        );
     return { ...plan, blocked: [...blocked], token };
 }
 
@@ -188,6 +203,7 @@ export async function retireUpload(
         { upsert: true, ...majority }
     );
     if (!(await rows.assets.findOne(filter))) throw Error('Upload changed');
+    if (plan.pyramid) await maintainPyramid(plan.pyramid, location.store, 'remove');
     for (const [name] of plan.files) {
         if (location.store) await location.store.remove(assetKey(name));
         else

@@ -1,13 +1,23 @@
+import { Database } from 'bun:sqlite';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 
 import { retentionCollections, workspaceCollections } from '@repo/db/project-library';
 import { MongoClient, ObjectId } from 'mongodb';
+import sharp from 'sharp';
 
-import { assetKey, assetReader, objectStore, type ObjectStore } from '../src/lib/assetStorage';
+import {
+    assetKey,
+    tileKey,
+    assetReader,
+    objectStore,
+    type ObjectStore
+} from '../src/lib/assetStorage';
 import { inspectRetirement, retireUpload, restoreUpload } from '../src/server/assetRetention';
 import type { WorkspaceDocuments } from '../src/server/collections';
 import { digest, repository } from '../src/server/workspace/store';
@@ -149,11 +159,174 @@ async function verify(store: ObjectStore | null) {
     }
 }
 try {
+    const { vectorTile } = await import('../src/server/tileArchive');
+    const file = join(directory, 'vector.mbtiles');
+    const archive = new Database(file, { create: true });
+    const compressed = gzipSync('compressed tile');
+    archive.run(
+        'CREATE TABLE tiles (zoom_level INTEGER,tile_column INTEGER,tile_row INTEGER,tile_data BLOB)'
+    );
+    const insert = archive.query('INSERT INTO tiles VALUES(1,0,?,?)');
+    insert.run(0, compressed);
+    insert.run(1, Buffer.from('plain tile'));
+    archive.close();
+    const plain = vectorTile(file, 1, 0, 0);
+    assert.equal(await plain.text(), 'plain tile');
+    assert.equal(plain.headers.get('content-encoding'), null);
+    const encoded = vectorTile(file, 1, 0, 1);
+    assert.equal(encoded.headers.get('content-encoding'), 'gzip');
+    assert.deepEqual(Buffer.from(await encoded.arrayBuffer()), compressed);
+    assert.equal(vectorTile(file, 1, 1, 0).status, 204);
+    console.log('Local vector tiles passed');
     await verify(null);
+    await tiled(null);
     const store = objectStore();
-    if (store) await verify(store);
+    if (store) {
+        await verify(store);
+        await tiled(store);
+    }
 } finally {
     await db.dropDatabase();
     await client.close();
     await rm(directory, { recursive: true, force: true });
+}
+async function tiled(store: ObjectStore | null) {
+    const { readArchiveTile } = await import('../src/server/tileArchive');
+    const { indexUpload } = await import('../src/server/workspace/library');
+    const projectId = new ObjectId().toString(),
+        _id = new ObjectId(),
+        id = _id.toString();
+    const sourceId = 'img_' + id + '_v1',
+        url = randomUUID().replaceAll('-', '') + '.png',
+        previewUrl = sourceId + '.webp';
+    const source = join(directory, url),
+        config = join(directory, 'request.json');
+    const original = await sharp({
+        create: { width: 1100, height: 700, channels: 3, background: '#ce7630' }
+    })
+        .png()
+        .toBuffer();
+    await writeFile(source, original);
+    await writeFile(
+        config,
+        JSON.stringify({ source, dataDir: directory, sourceId, maxPixels: 2000000 })
+    );
+    const output = execFileSync(
+        'node',
+        [join(import.meta.dir, '../src/lib/jobs/imageTileWorker.mjs'), config],
+        { encoding: 'utf8' }
+    );
+    const manifest = JSON.parse(output.trim().split('\n').at(-1)!);
+    const preview = await readFile(manifest.preview);
+    await writeFile(join(directory, previewUrl), preview);
+    const deepZoom = {
+        schemaVersion: 1 as const,
+        width: 1100,
+        height: 700,
+        status: 'ready' as const,
+        tiles: { sourceId, tileSize: 512 as const, maxZoom: 2, format: 'webp' as const }
+    };
+    const row = {
+        id,
+        projectId,
+        name: 'pyramid',
+        url,
+        previewUrl,
+        deepZoom,
+        deepZoomJobId: id,
+        createdBy: 'test',
+        createdAt: 1,
+        size: original.length
+    };
+    const location = { directory, dataDir: directory, store };
+    const keys: string[] = [];
+    const dir = join(directory, 'image-tiles');
+    const read = (z: number, x: number, y: number) =>
+        readArchiveTile(dir, { sourceId, z, x, y }, AbortSignal.timeout(5000));
+    try {
+        for (const [name, bytes] of [
+            [url, original],
+            [previewUrl, preview]
+        ] as const) {
+            keys.push(assetKey(name));
+            await store?.put(assetKey(name), new Blob([new Uint8Array(bytes)]));
+        }
+        const tiles: string[] = [];
+        for (const [z, cols, rows] of [
+            [0, 1, 1],
+            [1, 2, 1],
+            [2, 3, 2]
+        ] as const) {
+            for (let x = 0; x < cols; x++)
+                for (let y = 0; y < rows; y++) {
+                    const key = tileKey({ sourceId, z, x, y });
+                    const data = await read(z, x, y);
+                    assert.equal((await sharp(data).metadata()).width, 512);
+                    tiles.push(key);
+                    keys.push(key);
+                    await store?.put(key, new Blob([data], { type: 'image/webp' }));
+                }
+        }
+        assert.equal(manifest.tileCount, tiles.length);
+        await assert.rejects(read(2, 0, 2));
+        const snapshot = await indexUpload(row, assetReader(directory, store));
+        const repo = repository(ws, store, projectId);
+        const index = await repo.put(Buffer.from(JSON.stringify(snapshot)));
+        keys.push('workspaces/' + projectId + '/objects/' + index);
+        await rows.assets.insertOne({
+            ...row,
+            _id,
+            mediaIndex: { index, version: snapshot.version },
+            deletedAt: Date.now() - 31 * 86400000
+        });
+        const inspect = () => inspectRetirement(db, location, id);
+        const plan = await inspect();
+        assert.equal(plan.pyramid?.count, tiles.length);
+        await rows.assets.updateOne(
+            { _id },
+            { $set: { 'deepZoom.tiles.sourceId': 'img_' + id + '_v2' } }
+        );
+        await assert.rejects(inspect, /changed tile source/);
+        await rows.assets.updateOne({ _id }, { $set: { 'deepZoom.tiles.sourceId': sourceId } });
+        const other = tileKey({ sourceId: 'img_' + id + '_v2', z: 0, x: 0, y: 0 });
+        if (store) {
+            keys.push(other);
+            await store.put(other, new Blob(['another version']));
+            await store.remove(tiles[0]);
+            await assert.rejects(inspect, /Missing or invalid tile/);
+            await store.put(
+                tiles[0],
+                new Blob([new Uint8Array(await read(0, 0, 0))], { type: 'image/webp' })
+            );
+        }
+        await rows.commits.insertOne({ _id, content: { slides: [{ tiles: { sourceId } }] } });
+        await assert.rejects(retireUpload(db, location, id, plan.token, 'tester'), /Blocked/);
+        await rows.commits.deleteOne({ _id });
+        if (store) {
+            const broken = {
+                ...store,
+                remove: async (key: string) => {
+                    if (key === tiles[1]) throw Error('interrupted pyramid');
+                    await store.remove(key);
+                }
+            };
+            await assert.rejects(
+                retireUpload(db, { ...location, store: broken }, id, plan.token, 'tester'),
+                /interrupted pyramid/
+            );
+        }
+        await retireUpload(db, location, id, plan.token, 'tester');
+        if (store) {
+            for (const key of tiles) assert.equal(await store.size(key), null);
+            assert.equal(await store.size(other), 15);
+        } else {
+            await assert.rejects(readFile(manifest.output), { code: 'ENOENT' });
+            await assert.rejects(readFile(manifest.preview), { code: 'ENOENT' });
+        }
+        assert.equal(await assetReader(directory, store).size(previewUrl), null);
+        assert.equal(await assetReader(directory, store).size(url), null);
+        console.log(store ? 'S3' : 'local', tiles.length, 'generated tiles verified and retired');
+    } finally {
+        if (store) for (const key of keys) await store.remove(key);
+    }
 }
