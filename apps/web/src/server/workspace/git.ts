@@ -295,6 +295,10 @@ export function gitHttp(repo: Repository, base: Head, request: Request, path: st
             );
         if (advertise || service !== 'git-receive-pack')
             return result(service, advertise, await execute());
+        // Git probes the HTTP connection with a flush-only POST before streaming
+        // packs larger than http.postBuffer. It carries no ref update.
+        if (input.length === 4 && input.equals(Buffer.from('0000')))
+            return result(service, false, Buffer.alloc(0));
         const { refs, capabilities } = commands(input);
         function reject(reason: string) {
             if (!capabilities.some((c) => c === 'report-status' || c === 'report-status-v2'))

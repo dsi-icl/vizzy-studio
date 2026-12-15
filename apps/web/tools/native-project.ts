@@ -39,7 +39,22 @@ async function verify(path: string) {
         await git('init', '-b', 'main');
         await git('fetch', '--no-tags', resolve(path), 'HEAD');
         const sha = await git('rev-parse', 'FETCH_HEAD');
-        await git('push', server.url.href, 'FETCH_HEAD:refs/heads/main');
+        const probe = await fetch(new URL('git-receive-pack', server.url), {
+            method: 'POST',
+            body: '0000',
+            headers: { 'content-type': 'application/x-git-receive-pack-request' }
+        });
+        assert.equal(probe.status, 200);
+        assert.equal(probe.headers.get('content-type'), 'application/x-git-receive-pack-result');
+        assert.equal(await probe.text(), '');
+        assert.equal((await repo.head()).version, 0);
+        await git(
+            '-c',
+            'http.postBuffer=65536',
+            'push',
+            server.url.href,
+            'FETCH_HEAD:refs/heads/main'
+        );
         const head = await repo.head();
         assert.equal(head.commit, sha);
         const files = await repo.source(head.files);
