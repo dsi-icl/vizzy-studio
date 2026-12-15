@@ -337,10 +337,17 @@ function dispatchJsonMessage(
 
 // ── WebSocket Hooks ─────────────────────────────────────────────────────────
 
+let retiring = false;
+const openPeers = new Map<string, import('crossws').Peer>();
 const pendingHandshakeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 const hooks = defineHooks({
     open(peer) {
+        if (retiring) {
+            peer.close(1012, 'Gateway restarting');
+            return;
+        }
+        openPeers.set(peer.id, peer);
         // crossws exposes a WebSocket facade whose native Bun binaryType setter
         // cannot be called through its proxy. message() already normalizes both
         // ArrayBuffer and Buffer/Uint8Array, so no setter is necessary here.
@@ -369,6 +376,7 @@ const hooks = defineHooks({
     },
 
     close(peer) {
+        openPeers.delete(peer.id);
         const handshakeTimer = pendingHandshakeTimers.get(peer.id);
         if (handshakeTimer) {
             clearTimeout(handshakeTimer);
@@ -385,6 +393,8 @@ const hooks = defineHooks({
         }
 
         const meta = unregisterPeer(peer.id);
+        // A rolling restart is not a wall unbind or a user leaving the editor.
+        if (retiring) return;
         const disconnectedDeviceId = meta?.authContext?.device?.id;
         if (typeof disconnectedDeviceId === 'string') {
             void markDeviceDisconnectedById(disconnectedDeviceId);
@@ -409,6 +419,7 @@ const hooks = defineHooks({
     },
 
     message(peer, message) {
+        if (retiring) return;
         const raw = message.rawData;
         const knownPeer = peers.get(peer.id);
         if (knownPeer) {
@@ -730,6 +741,17 @@ process.__REAPER_INTERVAL__ = setInterval(() => {
 
 const lifecycle = process as typeof process & { __stopVizzyBus?: () => Promise<void> };
 lifecycle.__stopVizzyBus = async () => {
+    retiring = true;
+    for (const timer of pendingHandshakeTimers.values()) clearTimeout(timer);
+    pendingHandshakeTimers.clear();
+    for (const peer of openPeers.values()) {
+        try {
+            peer.close(1012, 'Gateway restarting');
+        } catch {
+            console.warn('[WS] Peer already closing during shutdown');
+        }
+    }
+    openPeers.clear();
     clearInterval(canvasTimers.__canvasTimer);
     clearInterval(process.__VSYNC_INTERVAL__);
     clearInterval(process.__AUTO_SAVE_INTERVAL__);
