@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 // Disposable loopback-only fixture. Supply a verified SeaweedFS 4.57 weed executable.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
@@ -68,7 +69,13 @@ async function stop(child: ChildProcess) {
     if (child.exitCode !== null || child.signalCode !== null) return;
     const done = once(child, 'exit');
     child.kill();
-    await done;
+    // A Bun gateway can close HTTP but retain bus or database handles.
+    const deadline = setTimeout(() => child.kill('SIGKILL'), 8000);
+    try {
+        await done;
+    } finally {
+        clearTimeout(deadline);
+    }
 }
 async function wait(check: () => Promise<boolean>) {
     const end = Date.now() + 30000;
