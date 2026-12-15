@@ -8,27 +8,47 @@ export TEST_BASE_URL=http://localhost:29486 TEST_SECOND_GATEWAY=http://localhost
 export VITE_BASE_URL="$TEST_BASE_URL" ALLOWED_HOSTS="$TEST_BASE_URL" TRUSTED_ORIGINS="$TEST_BASE_URL"
 export SERVER_AUTH_SECRET="$(openssl rand -hex 32)" SERVER_CONFIG_ENCRYPTION_KEY="$(openssl rand -hex 32)"
 export NODE_ENV=test
-SERVER_DATABASE_URL=$(bun --no-env-file -e '
+new_database(){ bun --no-env-file -e '
 const u=new URL(process.env.VIZZY_TEST_MONGO);
 if(u.protocol!=="mongodb:"||!["localhost","127.0.0.1"].includes(u.hostname))throw Error("Use local replica set");
 u.pathname="/vizzy_ui_disposable_"+crypto.randomUUID().replaceAll("-","");
-console.log(u.href)')
+console.log(u.href)'
+}
+SERVER_DATABASE_URL=$(new_database)
+initial=$SERVER_DATABASE_URL
+weed_pid=''
 export SERVER_DATABASE_URL
 tmp=$(mktemp -d)
 pids=()
 monitor=''
-cleanup(){
+stop_servers(){
     if [[ -n "$monitor" ]]; then
         kill "$monitor" 2>/dev/null || true
         for pid in "${pids[@]}"; do kill -CONT "$pid" 2>/dev/null || true; done
     fi
     for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
-    # Let gateways finish draining before dropping their database.
+    # Nitro may close its listener while background timers keep Bun alive.
+    local deadline=$((SECONDS+10))
+    for pid in "${pids[@]}"; do
+        while kill -0 "$pid" 2>/dev/null && ((SECONDS < deadline)); do sleep 0.2; done
+        if kill -0 "$pid" 2>/dev/null; then
+            echo "Test gateway $pid still alive after drain, forcing exit" >&2
+            kill -KILL "$pid" 2>/dev/null || true
+        fi
+    done
     for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
-    bun --no-env-file -e '
+    pids=()
+}
+cleanup(){
+    stop_servers
+    if [[ -n "$weed_pid" ]]; then kill "$weed_pid" 2>/dev/null || true; wait "$weed_pid" || true; fi
+    for uri in "$initial" "$SERVER_DATABASE_URL"; do
+    SERVER_DATABASE_URL="$uri" bun --no-env-file -e '
     import {MongoClient} from "mongodb";
     const c=await MongoClient.connect(process.env.SERVER_DATABASE_URL);
     try {if(/^vizzy_ui_disposable_[a-f0-9]{32}$/.test(c.db().databaseName))await c.db().dropDatabase()}finally{await c.close()}'
+    if [[ "$initial" == "$SERVER_DATABASE_URL" ]]; then break; fi
+    done
     rm -rf -- "$tmp"
 }
 trap cleanup EXIT
@@ -41,6 +61,18 @@ if [[ "${1:-}" == --application ]]; then
     : "${VIZZY_PORT_COMMAND:?set a JSON command}"
     : "${VIZZY_PORT_EXPECT:?set the expected public state subset}"
     specs=(workspace-application)
+elif [[ "${1:-}" == --restore ]]; then
+    specs=(workspace-release)
+    export VIZZY_S3_BUCKET=vizzy-source VIZZY_S3_ENDPOINT=http://127.0.0.1:29482 VIZZY_S3_REGION=us-east-1
+    export VIZZY_S3_ACCESS_KEY="$(openssl rand -hex 12)" VIZZY_S3_SECRET_KEY="$(openssl rand -hex 24)"
+    mkdir "$tmp/weed"
+    AWS_ACCESS_KEY_ID="$VIZZY_S3_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$VIZZY_S3_SECRET_KEY" \
+        weed mini -dir="$tmp/weed" -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3.port=29482 \
+        -master.port=29483 -volume.port=29484 -filer.port=29485 -admin.ui=false \
+        -bucket=vizzy-source,vizzy-target >"$tmp/weed.log" 2>&1 &
+    weed_pid=$!
+    curl -sS --retry 30 --retry-connrefused --retry-delay 1 "$VIZZY_S3_ENDPOINT" >/dev/null || { tail "$tmp/weed.log"; exit 1; }
+    kill -0 "$weed_pid"
 else
     run media-readiness
     run test-retirement
@@ -51,6 +83,7 @@ else
     run workspace-services
     run sdk-playground
     run timing-lab
+    run playback-drift
     run animated-media
     run preview-still
 fi
@@ -58,7 +91,7 @@ fi
 CHROMIUM_PATH=$(bun --no-env-file -e 'import {chromium} from "playwright";console.log(chromium.executablePath())')
 export CHROMIUM_PATH
 test -x "$CHROMIUM_PATH"
-if [[ "${1:-}" != --application ]]; then run workspace-http; fi
+if [[ -z "${1:-}" ]]; then run workspace-http; fi
 bun --no-env-file tooling/testing/seed.mjs
 if [[ "${1:-}" == --application && -n "${VIZZY_PORT_CATALOG:-}" ]]; then
     bun --no-env-file --conditions=production - <<'JS'
@@ -70,12 +103,15 @@ await setConfigValue({key:'workspace-inputs.catalog',updatedBy:'application-rehe
 await db.client.close()
 JS
 fi
+start_servers(){
 for port in 29486 29487; do
     NODE_ENV=production VIZZY_NODE_ID="test-$port" PORT="$port" bun --no-env-file apps/web/.output/server/index.mjs &
     pids+=("$!")
     curl -fsS --retry 20 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/" >/dev/null
     kill -0 "$!"
 done
+}
+start_servers
 # The release test pushes through the second gateway and uses Studio through the first.
 if [[ "${1:-}" == --application && -n "${VIZZY_PORT_SERVICE:-}" ]]; then
     export VIZZY_TEST_SUSPEND_REQUEST="$tmp/suspend"
@@ -99,3 +135,33 @@ for spec in "${specs[@]}"; do
     if grep -Eq '[1-9][0-9]* skipped' "$tmp/report"; then exit 1; fi
 done
 if [[ -n "$monitor" ]]; then test -f "$tmp/resumed"; fi
+if [[ "${1:-}" == --restore ]]; then
+    stop_servers
+    # Simulate one missed interval while the installation is offline.
+    export TEST_RESTORED_STATE
+    TEST_RESTORED_STATE=$(bun --no-env-file - <<'JS'
+import {MongoClient,ObjectId} from 'mongodb'
+const client=await MongoClient.connect(process.env.SERVER_DATABASE_URL)
+const db=client.db()
+const {fixtures}=await Bun.file('apps/web/tests/.fixtures/seed-manifest.json').json()
+const project=await db.collection('projects').findOne({_id:new ObjectId(fixtures.workspaceRelease.project)})
+await db.collection('projects').updateOne({_id:project._id},{$set:{visibility:'public'}})
+const stage=project.stages.find(s=>s.id===project.defaultStageId)
+const release=stage.publishedCommitId.toString()
+const row=await db.collection('workspaceRuns').findOneAndUpdate({_id:release+':task:Bound'},{$set:{due:new Date(0)}})
+if (!row?.state) throw Error('Missing scheduled task checkpoint')
+await db.collection('walls').updateOne({wallId:fixtures.galleryWallId},{$set:{layoutTemplate:stage.layout}})
+console.log(JSON.stringify({release,count:Number(row.state)}))
+await client.close()
+JS
+)
+    digest=$(VIZZY_WRITERS_STOPPED=yes run storage-archive backup "$tmp/archive" | awk '/^backup / {print $2}')
+    [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+    SERVER_DATABASE_URL=$(new_database)
+    export VIZZY_S3_BUCKET=vizzy-target APP_DATA_DIR="$tmp/recovered"
+    mkdir "$APP_DATA_DIR"
+    VIZZY_WRITERS_STOPPED=yes run storage-archive restore "$tmp/archive" "$digest"
+    start_servers
+    bun run test:e2e --project=chromium --retries=0 --reporter=list workspace-restored.spec.ts | tee "$tmp/recovered-report"
+    grep -Eq '1 passed' "$tmp/recovered-report"
+fi

@@ -139,3 +139,17 @@ bun --no-env-file apps/web/tools/storage-archive.ts restore /secure/vizzy-copy "
 Restore verifies the manifest and payloads before writes, re-reads each restored object, and checks collection counts. The encrypted storage.s3 record, if present, is re-encrypted with destination settings. Other encrypted configuration entries must decrypt with the original key. A failure after writes can leave partial data. Start over with fresh empty targets. Before directing traffic there, provision isolated gateways, inspect restored schedules, external feed grants and pending tasks, and verify representative releases, Git refs, media and wall checkpoints. Reconcile external side effects separately.
 
 This is a logical offline backup of ordinary application collections and current object bytes. It does not preserve S3 versions, object metadata, bucket policies, database users, custom host files, in-progress local uploads or SeaweedFS internals. Views, capped collections, time-series collections and text indexes require separate procedures. The database snapshot must fit the available MongoDB snapshot window. Storage is checked against a second listing. There is no distributed point-in-time transaction spanning S3 and MongoDB.
+
+## Restart a disposable installation
+
+Run from an isolated Linux checkout with the [workspace acceptance prerequisites](WORKSPACE_STAGING.md) and SeaweedFS 4.57 with `weed mini` on PATH. Use the local replica set URI for your disposable test host.
+
+```sh
+VIZZY_TEST_MONGO='mongodb://127.0.0.1:37018/?directConnection=true' bash tooling/testing/workspace-acceptance.sh --restore
+```
+
+The script builds Vizzy, starts temporary loopback SeaweedFS with two buckets and seeds a random database. It publishes and rolls back a release through two gateways. Both gateways exit before the script marks one scheduled task overdue and makes the fixture visible to the test Gallery. The archive digest is passed to the offline restore into another random database, an empty bucket and a fresh application directory. The script starts two new gateways without reseeding and requires checkpoint advancement, readable pinned source, a Gallery launch of the original commit, rendered slide content and its embedded controller. It removes the test databases and temporary storage on exit.
+
+The harness allows ten seconds for gateway drain, then forces exit and waits for the test processes. In the local rehearsal Bun stayed alive after Nitro closed the listeners. Treat a forced exit as an outstanding graceful-shutdown issue when evaluating production rollout.
+
+Use an exclusive checkout because the UI seed replaces local harness manifests. Reserve ports 29482–29487 and the SeaweedFS companion ports. This checks application recovery with the original keys, binaries and local replica set available. It does not exercise key loss, failure of the entire host, replicated volume recovery or a production-size archive.
