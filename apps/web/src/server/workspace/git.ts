@@ -306,12 +306,13 @@ export function gitHttp(repo: Repository, base: Head, request: Request, path: st
         (service !== 'git-upload-pack' && service !== 'git-receive-pack')
     )
         throw new WorkspaceError('Invalid Git request');
+    if (base.gitHidden) throw new WorkspaceError('Branch unavailable in Git', 404);
     return withRepo(repo, base, async (git) => {
         // The project URL exposes committed refs only. A scoped repository is used only by the internal smoke harness.
         const others = repo.branch ? [] : (await repo.refs()).filter((row) => row.key);
         const loaded = new Set([base.pack]);
         for (const row of others) {
-            if (!row.commit) continue;
+            if (!row.commit || row.gitHidden) continue;
             if (!loaded.has(row.pack)) {
                 await git(['index-pack', '--stdin'], await repo.read(row.pack));
                 loaded.add(row.pack);
@@ -363,6 +364,7 @@ export function gitHttp(repo: Repository, base: Head, request: Request, path: st
         if (repo.branch && name !== branchName(repo, base))
             return reject('Use the project Git URL for other branches');
         const existing = others.find((r) => r.name === name);
+        if (existing?.gitHidden) return reject('Restore this branch in Studio before pushing');
         const target = existing ? repo.at(existing.key) : repo;
         const current = existing ? await target.head() : base;
         const creating = !existing && name !== branchName(repo, base);

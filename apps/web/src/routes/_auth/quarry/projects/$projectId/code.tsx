@@ -237,6 +237,18 @@ function Code() {
             setBusy(false);
         }
     }
+    function changeRef(change: { name: string } | { hidden: boolean }) {
+        if (!tree) return;
+        void action(async () => {
+            const next = await workspace<Tree>(id, 'branch-ref', 'PUT', {
+                version: tree.version,
+                ...change
+            });
+            setTree(next);
+            setNewRef('');
+            setRefs(await workspace<SourceBranch[]>(projectId, 'branches'));
+        });
+    }
     const preview = tree?.entries.find(
         (e) => e.path === path && ['slide', 'application', 'element', 'controller'].includes(e.kind)
     );
@@ -306,6 +318,29 @@ function Code() {
                 >
                     Branch from commit
                 </Button>
+                {tree?.namedRef && (
+                    <>
+                        <Button
+                            variant="outline"
+                            disabled={blocked || !newRef || newRef === tree.refName}
+                            onClick={() => changeRef({ name: newRef })}
+                        >
+                            Rename branch
+                        </Button>
+                        <Button
+                            variant="outline"
+                            disabled={blocked}
+                            onClick={() => changeRef({ hidden: !tree.gitHidden })}
+                        >
+                            {tree.gitHidden ? 'Restore in Git' : 'Hide from Git'}
+                        </Button>
+                        {tree.gitHidden && (
+                            <span className="text-sm">
+                                Hidden from Git. Studio and pinned releases keep this source.
+                            </span>
+                        )}
+                    </>
+                )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
                 <select

@@ -43,7 +43,7 @@ Use the [workspace guide](WORKSPACE_STAGING.md) for supported paths and limits. 
 
 ## Deferred Git work
 
-The [current Git limits](WORKSPACE_STAGING.md#git-and-http) are accepted for now. Revisit branch deletion or renaming, tags, forced rewrites and multi-ref pushes when a real authoring workflow requires them. Before changing a ref lifecycle, account for linked presentation branches, drafts and immutable releases. Preserve the MongoDB presentation DAG and existing branch IDs.
+The [current Git limits](WORKSPACE_STAGING.md#git-and-http) are accepted for now. Studio supports [renaming and hiding named refs](WORKSPACE_STAGING.md#rename-or-retire-a-git-branch). Physical deletion, tags, forced rewrites and multi-ref pushes remain deferred. Before changing a ref lifecycle, account for linked presentation branches, drafts and immutable releases. Preserve the MongoDB presentation DAG and existing branch IDs.
 
 Keep the 10 MB push and pack limits and the 128 named branches per project for now. If a port hits a limit or fetch latency becomes a problem, measure representative histories, ref counts and pack reconstruction costs before changing storage. This work does not block execution testing.
 

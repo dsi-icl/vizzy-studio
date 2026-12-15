@@ -16,6 +16,7 @@ export type FileEntry = {
 };
 export type Head = {
     refName?: string;
+    gitHidden?: boolean;
     _id: string;
     version: number;
     commit: string;
@@ -197,7 +198,15 @@ export function repository(
             .find(
                 { _id: { $regex: '^' + id + '(?::[a-f0-9]{32})?$' } },
                 {
-                    projection: { _id: 1, commit: 1, pack: 1, version: 1, dirty: 1, refName: 1 },
+                    projection: {
+                        _id: 1,
+                        commit: 1,
+                        pack: 1,
+                        version: 1,
+                        dirty: 1,
+                        refName: 1,
+                        gitHidden: 1
+                    },
                     readConcern: { level: 'majority' }
                 }
             )
@@ -206,6 +215,7 @@ export function repository(
             const key = row._id === id ? undefined : row._id.slice(25);
             return {
                 key,
+                gitHidden: row.gitHidden,
                 name: row.refName ?? (key ? 'stage-' + key : 'main'),
                 commit: row.commit,
                 pack: row.pack,
@@ -231,35 +241,62 @@ export function repository(
         await db.client.withSession((session) =>
             session.withTransaction(
                 async () => {
-                    await db.heads.updateOne(
-                        { _id: id + '#refs' },
-                        { $inc: { version: 1 } },
-                        { session, upsert: true }
-                    );
-                    const names = await db.heads
-                        .find(
-                            { _id: { $regex: '^' + id + ':' }, refName: { $exists: true } },
-                            { session, projection: { refName: 1 } }
-                        )
-                        .toArray();
-                    if (names.length >= 128)
-                        throw new WorkspaceError('Project branch limit reached', 409);
-                    const normalized = name.toLowerCase();
-                    for (const row of names) {
-                        const n = row.refName!.toLowerCase();
-                        if (
-                            n === normalized ||
-                            n.startsWith(normalized + '/') ||
-                            normalized.startsWith(n + '/')
-                        )
-                            throw new WorkspaceError('Conflicting branch name', 409);
-                    }
+                    await reserveRef(name, session);
                     await db.heads.insertOne(created, { session });
                 },
                 { ...majority, readConcern: { level: 'snapshot' } }
             )
         );
         return created;
+    }
+    async function reserveRef(name: string, session: ClientSession, exclude?: string) {
+        await db.heads.updateOne(
+            { _id: id + '#refs' },
+            { $inc: { version: 1 } },
+            { session, upsert: true }
+        );
+        const names = await db.heads
+            .find(
+                { _id: { $regex: '^' + id + ':' }, refName: { $exists: true } },
+                { session, projection: { refName: 1 } }
+            )
+            .toArray();
+        if (!exclude && names.length >= 128)
+            throw new WorkspaceError('Project branch limit reached', 409);
+        const normalized = name.toLowerCase();
+        for (const row of names) {
+            if (row._id === exclude) continue;
+            const n = row.refName!.toLowerCase();
+            if (
+                n === normalized ||
+                n.startsWith(normalized + '/') ||
+                normalized.startsWith(n + '/')
+            )
+                throw new WorkspaceError('Conflicting branch name', 409);
+        }
+    }
+    async function changeRef(
+        base: Head,
+        change: { name: string } | { hidden: boolean },
+        session: ClientSession
+    ) {
+        if (!branch || !base.refName || base._id !== headId)
+            throw new WorkspaceError('Main and stage refs are protected', 409);
+        const name = 'name' in change ? change.name : base.refName;
+        await reserveRef(name, session, headId);
+        const next = {
+            ...base,
+            refName: name,
+            ...('hidden' in change ? { gitHidden: change.hidden } : {}),
+            version: base.version + 1
+        };
+        const result = await db.heads.replaceOne(
+            { _id: headId, version: base.version, refName: base.refName },
+            next,
+            { session }
+        );
+        if (!result.matchedCount) throw conflict();
+        return next;
     }
     async function source(files: FileEntry[]) {
         const tree = new Map<string, string>();
@@ -271,6 +308,6 @@ export function repository(
             );
         return tree;
     }
-    return { id, branch, head, save, put, read, entry, source, refs, createNamed, at };
+    return { id, branch, head, save, put, read, entry, source, refs, createNamed, changeRef, at };
 }
 export type Repository = ReturnType<typeof repository>;

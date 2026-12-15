@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
@@ -157,6 +158,43 @@ export async function smokeWorkspace(store: ObjectStore | null = null) {
         );
         assert.equal((await b.refs()).length, 3);
         const source = a.at(chart.key);
+        {
+            const change = async (
+                repo: typeof a,
+                base: Awaited<ReturnType<typeof a.head>>,
+                input: { name: string } | { hidden: boolean }
+            ) =>
+                client.withSession((session) =>
+                    session.withTransaction(() => repo.changeRef(base, input, session))
+                );
+            const initial = await source.head();
+            await assert.rejects(change(a, await a.head(), { hidden: true }), /protected/);
+            await assert.rejects(
+                change(a.at(stage), await a.at(stage).head(), { name: 'feat/invalid' }),
+                /protected/
+            );
+            const renamed = await change(source, initial, { name: 'feat/moved' });
+            assert.equal(renamed._id, initial._id);
+            assert.equal(renamed.commit, initial.commit);
+            await assert.rejects(change(source, initial, { name: 'feat/stale' }), /changed/);
+            assert.match(await git('ls-remote', '--heads', 'origin'), /refs\/heads\/feat\/moved/);
+            const hidden = await change(source, renamed, { hidden: true });
+            assert.doesNotMatch(
+                await git('ls-remote', '--heads', 'origin'),
+                /refs\/heads\/feat\/moved/
+            );
+            await assert.rejects(git('push', 'origin', 'HEAD:refs/heads/feat/moved'), /Restore/);
+            await assert.rejects(
+                git('push', 'origin', 'HEAD:refs/heads/feat/moved/nested'),
+                /Conflicting/
+            );
+            const visible = await change(source, hidden, { hidden: false });
+            const restored = await change(source, visible, { name: 'feat/chart' });
+            assert.equal(restored.pack, initial.pack);
+            console.log(
+                'PASS stable ref identity, protected refs, rename, hide, push rejection and restore'
+            );
+        }
         const updated = await commitFiles(
             source,
             await editFile(source, await source.head(), 'demo.ts', 'studio branch'),

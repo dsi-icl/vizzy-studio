@@ -2,6 +2,8 @@ import type { discover } from './workspace';
 export type SourceBranch = { key: string; name: string; commit: string; dirty: boolean };
 export type Tree = {
     refName?: string;
+    namedRef?: boolean;
+    gitHidden?: boolean;
     version: number;
     commit: string;
     dirty: boolean;

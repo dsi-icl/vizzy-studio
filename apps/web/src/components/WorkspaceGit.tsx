@@ -50,6 +50,12 @@ export function WorkspaceGit({
             toast.error('Select the text and copy it manually.');
         }
     }
+    if (tree.gitHidden)
+        return (
+            <p>
+                Restore this branch in Git to clone it. Its commit and Studio history are preserved.
+            </p>
+        );
     return (
         <section
             aria-label="Git repository"

@@ -15,7 +15,15 @@ import { actorFromAuthContext, canEditProject, canPublishProject } from '~/serve
 import { buildRevision } from './build';
 import { deployment, serviceControl } from './deployment';
 import { document, editFile, merge } from './drafts';
-import { pinnedFiles, createSourceBranch, commitFiles, gitHttp, history, limitedBody } from './git';
+import {
+    validateBranch,
+    pinnedFiles,
+    createSourceBranch,
+    commitFiles,
+    gitHttp,
+    history,
+    limitedBody
+} from './git';
 import { publicationImpact } from './impact';
 import { initializeWorkspace } from './initialize';
 import { inputSettings } from './inputs';
@@ -34,6 +42,8 @@ export function summary(head: Head) {
         .sort((a, b) => a.path.localeCompare(b.path));
     return {
         version: head.version,
+        namedRef: !!head.refName,
+        gitHidden: !!head.gitHidden,
         refName:
             head.refName ?? (head._id.includes(':') ? 'stage-' + head._id.split(':')[1] : 'main'),
         commit: head.commit,
@@ -576,6 +586,31 @@ async function handleRequest(
                             new URL(env.VITE_BASE_URL).origin,
                             (session, source) =>
                                 audit.record(session, { source, trigger: 'studio' })
+                        )
+                    )
+                );
+            }
+            if (path === 'branch-ref' && method === 'PUT') {
+                if (!branch || auth.user?.impersonatedBy || !canPublishProject(actor))
+                    return json({ error: 'Publisher access required' }, 403);
+                const change = z
+                    .union([
+                        z.object({ version: z.number(), name: z.string() }).strict(),
+                        z.object({ version: z.number(), hidden: z.boolean() }).strict()
+                    ])
+                    .parse(JSON.parse(raw));
+                if ('name' in change) validateBranch(change.name);
+                return json(
+                    summary(
+                        await mutate(
+                            {
+                                branch: branch[1],
+                                previous: base.refName ?? '',
+                                ...('name' in change
+                                    ? { name: change.name }
+                                    : { hidden: change.hidden })
+                            },
+                            (session) => repo.changeRef(base, change, session)
                         )
                     )
                 );
