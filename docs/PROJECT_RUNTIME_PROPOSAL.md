@@ -1,6 +1,10 @@
 # Project runtime and revision history
 
-Design proposal for Studio. No schema, permission or runtime behaviour changes have shipped with this document.
+## Implementation status
+
+The Runtime tab now reads stage publications and bound walls separately from recent activity. Stages and Runtime link to archived Git packs. Code review shows service impact and persistent pauses. Stage writes guard against competing publication and default-stage changes. Publisher checks cover unpublishing, switching the default and controlling services. The [operator guide](WORKSPACE_STAGING.md) describes pause, resume and restart.
+
+The rest of this document describes the target design. The project overview summary, full impact comparison for every non-code action, distinction between missing pins and canvas-only releases, historical metrics and standby acknowledgements remain open. A service control response confirms a durable request. Verify the resulting generation or lease after the next refresh.
 
 ## Start with the publication decision
 
@@ -64,7 +68,7 @@ Use one server-side impact calculation for review, ordinary publication, restore
 
 Show a before/after summary for the stage and project service authority. List service starts, stops, contract changes, schedule changes, pinned walls and incompatible consumers. A non-default stage can change its own future launches without replacing project services. A default switch to an unpublished stage can stop all services. Restoring a release leaves Git refs and wall bindings in place. It does not restore historical data. A contract change can discard the previous checkpoint on the first successful write. Require a specific acknowledgement for this risk.
 
-Recheck expected publication, default stage, relevant revision and settings at mutation time. For a default switch compare both stages' published pointers. Update only intended fields or guard whole-array stage writes with a version check. The current replaceStages writes the whole array by project ID. An in-process queue cannot serialize two gateways. On conflict return a refreshed preview and require a new decision. Keep publish operations retryable.
+Recheck expected publication, default stage, relevant revision and settings at mutation time. For a default switch compare both stages' published pointers. Update only intended fields or guard whole-array stage writes with a version check. The guarded replaceStages compares the prior snapshot and matches the raw stages and default ID in its write. An in-process queue cannot serialize two gateways. On conflict return a refreshed preview and require a new decision. Keep publish operations retryable.
 
 ## Permissions and service controls
 
@@ -78,7 +82,7 @@ Proposed policy uses existing roles. These changes need explicit agreement becau
 | Grant or revoke an external input                                                            | Administrator outside impersonation                                                    |
 | Read project audit history                                                                   | Existing administrator or operator rule                                                |
 
-Today the project publish handler checks publisher authority for non-null targets only. Default stage selection checks edit permission. Align server handlers and UI together. Derive capabilities on the server. Keep the existing custom-render and signage flows in the regression suite.
+The publish handler checks publisher authority for both publication and withdrawal. Default stage selection requires publisher authority and project edit access. Align server handlers and UI together. Derive capabilities on the server. Keep the existing custom-render and signage flows in the regression suite.
 
 Add a project-scoped service control endpoint. Carry the expected publication, service name, control version and idempotency key. Store desired pause state on the service run, creating a control record even if no worker has claimed it. Atomically fence the old attempt, preserve the checkpoint and record an audit event. Recheck the control version on claims and writes. Return pending until the scheduler confirms the result. Repeating a request must not restart a second time.
 

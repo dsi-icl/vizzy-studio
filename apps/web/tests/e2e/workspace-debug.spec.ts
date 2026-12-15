@@ -40,6 +40,10 @@ test('server dry run maps an exception and keeps test logs out of live history',
     await expect(output).toContainText('warn test only');
     await expect(output).toContainText('sample failure');
     await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Published stages' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Project services' })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole('heading', { name: 'Bound walls' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Runtime activity' })).not.toContainText(
         'test only'
     );

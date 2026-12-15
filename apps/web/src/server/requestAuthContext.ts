@@ -216,6 +216,9 @@ async function resolveDeviceContextFromRequest(request: Request) {
 
 export async function resolveAuthContextFromRequest(request: Request) {
     const raw = await auth.api.getSession({
+        ...(request.method === 'POST' && new URL(request.url).pathname.includes('/workspace/')
+            ? { query: { disableCookieCache: true } }
+            : {}),
         headers: request.headers
     });
     const session =

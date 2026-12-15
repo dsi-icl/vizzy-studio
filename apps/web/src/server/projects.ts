@@ -439,9 +439,10 @@ async function createStageSerialized(
     const updated = await dbCol.projects.replaceStages(
         projectId,
         [...project.stages, stage],
-        project.defaultStageId
+        project.defaultStageId,
+        project
     );
-    if (!updated) throw new Error('Project not found');
+    if (!updated) throw new Error('Stages changed. Refresh before saving.');
 
     await logAuditSuccess({
         action: 'STAGE_CREATED',
@@ -482,8 +483,13 @@ async function updateStageSerialized(
     const stages = project.stages.map((stage) =>
         stage.id === stageId ? { ...stage, name, layout } : stage
     );
-    const updated = await dbCol.projects.replaceStages(projectId, stages, project.defaultStageId);
-    if (!updated) throw new Error('Project not found');
+    const updated = await dbCol.projects.replaceStages(
+        projectId,
+        stages,
+        project.defaultStageId,
+        project
+    );
+    if (!updated) throw new Error('Stages changed. Refresh before saving.');
     if (!stageLayoutsEqual(existingStage.layout, layout)) {
         updateRuntimeStageLayout(projectId, stageId, layout);
     }
@@ -505,14 +511,23 @@ async function setDefaultStageSerialized(
     projectId: string,
     stageId: string,
     userEmail: string,
-    auditContext?: ProjectAuditContext
+    auditContext?: ProjectAuditContext,
+    expected?: { stage: string; published: string | null; target: string | null }
 ) {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
     const stage = getProjectStage(project, stageId);
     if (stage.archivedAt) throw new Error('Archived stages cannot be the default');
-    const updated = await dbCol.projects.replaceStages(projectId, project.stages, stageId);
-    if (!updated) throw new Error('Project not found');
+    if (
+        expected &&
+        (project.defaultStageId !== expected.stage ||
+            (getProjectStage(project, project.defaultStageId).publishedCommitId ?? null) !==
+                expected.published ||
+            (stage.publishedCommitId ?? null) !== expected.target)
+    )
+        throw Error('Publication changed. Review the default stage again.');
+    const updated = await dbCol.projects.replaceStages(projectId, project.stages, stageId, project);
+    if (!updated) throw new Error('Stages changed. Refresh before saving.');
 
     await logAuditSuccess({
         action: 'PROJECT_DEFAULT_STAGE_CHANGED',
@@ -549,8 +564,13 @@ async function archiveStageSerialized(
     const stages = project.stages.map((candidate) =>
         candidate.id === stageId ? { ...candidate, archivedAt } : candidate
     );
-    const updated = await dbCol.projects.replaceStages(projectId, stages, project.defaultStageId);
-    if (!updated) throw new Error('Project not found');
+    const updated = await dbCol.projects.replaceStages(
+        projectId,
+        stages,
+        project.defaultStageId,
+        project
+    );
+    if (!updated) throw new Error('Stages changed. Refresh before saving.');
 
     await logAuditSuccess({
         action: 'STAGE_ARCHIVED',
@@ -642,7 +662,8 @@ export async function publishCommit(
     commitId: string | null,
     userEmail: string,
     auditContext?: ProjectAuditContext,
-    expectedPublished?: string | null
+    expectedPublished?: string | null,
+    expectedPrimary?: boolean
 ) {
     const existing = await dbCol.projects.findById(projectId);
     if (!existing) throw new Error('Project not found');
@@ -712,7 +733,8 @@ export async function publishCommit(
         projectId,
         stageId,
         commitId,
-        expectedPublished === undefined ? (stage.publishedCommitId ?? null) : expectedPublished
+        expectedPublished === undefined ? (stage.publishedCommitId ?? null) : expectedPublished,
+        expectedPrimary ?? existing.defaultStageId === stageId
     );
 
     await logAuditSuccess({

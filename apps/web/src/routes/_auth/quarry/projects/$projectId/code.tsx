@@ -1,5 +1,5 @@
 import { Button } from '@repo/ui/components/button';
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -13,7 +13,6 @@ import { WorkspaceSchedules } from '~/components/WorkspaceSchedules';
 import { kinds, scaffold, type Kind } from '~/lib/workspace';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions, commitsQueryOptions } from '~/server/projects.queries';
-import type { diagnostics } from '~/server/workspace/diagnostics';
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/code')({ component: Code });
 const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -24,181 +23,6 @@ function encode(bytes: Uint8Array) {
     return btoa(str);
 }
 
-type RuntimeReport = Awaited<ReturnType<typeof diagnostics>> & {
-    media?: { processing: number; queued: number; indexing: number; retry: number; failed: number };
-};
-function RuntimePanel({ id }: { id: string }) {
-    const { data, error, refetch } = useQuery({
-        queryKey: ['workspace-runtime', id],
-        queryFn: () => workspace<RuntimeReport>(id, 'runtime'),
-        refetchInterval: 5000
-    });
-    if (error) return <p role="alert">Could not load runtime activity.</p>;
-    if (!data) return <p>Loading runtime activity…</p>;
-    const { limits, recent } = data;
-    const time = (value: number | null) =>
-        value === null ? '—' : new Date(value).toLocaleString();
-    return (
-        <section
-            aria-label="Runtime activity"
-            className="space-y-2 overflow-x-auto rounded border p-3 text-sm"
-        >
-            <h3 className="font-medium">Runtime activity · latest 50 leases</h3>
-            <p>
-                Per project on each gateway · {limits.backend} wall backends and {limits.request}{' '}
-                concurrent tasks or function calls. Each guest gets up to one CPU and 256 MiB, with{' '}
-                {limits.budgetMs / 1000} seconds per exchange. Requests allow {limits.input} bytes
-                in and {limits.output} bytes out. Guests have no direct network access.
-            </p>
-            <h3 className="font-medium">Guest console · latest 32 calls with output</h3>
-            <p>Shared with project editors for up to one hour. Avoid logging sensitive data.</p>
-            <div className="max-h-64 overflow-auto rounded bg-muted p-2 font-mono text-xs">
-                {!data.events.length
-                    ? 'No guest output yet.'
-                    : data.events.map((event, i) => (
-                          <div className="border-b py-1" key={event.at + '-' + i}>
-                              <div>
-                                  {time(event.at)} · {event.path} · {event.target} ·{' '}
-                                  {event.artifact.slice(0, 12)}
-                              </div>
-                              <pre className="break-all whitespace-pre-wrap">
-                                  {event.logs.join('\n')}
-                              </pre>
-                              {event.exception && (
-                                  <p className="break-all text-destructive">
-                                      {event.location} {event.exception}
-                                  </p>
-                              )}
-                          </div>
-                      ))}
-            </div>
-            {data.media && (
-                <section aria-label="Media processing">
-                    <h3 className="font-medium">Unindexed project uploads</h3>
-                    <p>
-                        {data.media.processing} processing · {data.media.queued} queued ·{' '}
-                        {data.media.indexing} indexing · {data.media.retry} waiting to retry ·{' '}
-                        {data.media.failed} failed tiling
-                    </p>
-                </section>
-            )}
-            <h3 className="font-medium">Leases</h3>
-            {!recent.length ? (
-                <p>No leases recorded yet.</p>
-            ) : (
-                <table className="w-full text-left text-xs">
-                    <thead>
-                        <tr>
-                            {[
-                                'Release / service',
-                                'Lease',
-                                'Last checkpoint',
-                                'Resumes',
-                                'Last failure'
-                            ].map((h) => (
-                                <th key={h} className="p-2">
-                                    {h}
-                                </th>
-                            ))}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {recent.map((r) => (
-                            <tr key={r.id} className="border-t">
-                                <td className="p-2 font-mono">
-                                    {r.id}
-                                    {r.source && (
-                                        <div>
-                                            VFS {r.source} · Release {r.release} · Generation{' '}
-                                            {r.generation}
-                                        </div>
-                                    )}
-                                    {r.controlVersion && (
-                                        <div>
-                                            {r.status} · {r.progress ?? 0}%{' '}
-                                            <Button
-                                                size="xs"
-                                                variant="outline"
-                                                onClick={async () => {
-                                                    const action =
-                                                        r.status === 'cancelled'
-                                                            ? 'restart'
-                                                            : 'cancel';
-                                                    if (
-                                                        action === 'cancel' &&
-                                                        !window.confirm(
-                                                            'Discard this task checkpoint and stop this schedule until restarted? Saved records remain.'
-                                                        )
-                                                    )
-                                                        return;
-                                                    try {
-                                                        await workspace(
-                                                            id,
-                                                            'runtime/tasks',
-                                                            'POST',
-                                                            {
-                                                                run: r.id,
-                                                                controlVersion: r.controlVersion,
-                                                                action
-                                                            }
-                                                        );
-                                                    } catch (e) {
-                                                        window.alert((e as Error).message);
-                                                    } finally {
-                                                        void refetch();
-                                                    }
-                                                }}
-                                            >
-                                                {r.status === 'cancelled'
-                                                    ? 'Restart'
-                                                    : 'Cancel schedule'}
-                                            </Button>
-                                        </div>
-                                    )}
-                                </td>
-                                <td>
-                                    {r.status === 'cancelled'
-                                        ? 'Stopped'
-                                        : r.active
-                                          ? 'Held'
-                                          : r.error
-                                            ? 'Retry due ' + time(r.due)
-                                            : r.id.includes(':task:')
-                                              ? 'Next due ' + time(r.due)
-                                              : 'Inactive'}
-                                    {r.active && (
-                                        <div>
-                                            {r.workerNode ?? 'Unnamed worker'} · expires{' '}
-                                            {time(r.expires)}
-                                        </div>
-                                    )}
-                                    {r.pending > 0 && <div>{r.pending} pending commands</div>}
-                                </td>
-                                <td>
-                                    {time(r.updated)}{' '}
-                                    {r.durationMs !== null && '· ' + r.durationMs + ' ms'}
-                                </td>
-                                <td>
-                                    {r.recoveries} {r.resumed && time(r.resumed)}
-                                </td>
-                                <td>
-                                    {r.lastFailure
-                                        ? r.lastFailure +
-                                          ' · ' +
-                                          time(r.failedAt) +
-                                          ' (' +
-                                          r.failures +
-                                          ' total)'
-                                        : '—'}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
-        </section>
-    );
-}
 const names = {
     element: 'Element',
     slide: 'Slide',
@@ -348,7 +172,7 @@ function Code() {
     const [message, setMessage] = useState('');
     const [sync, setSync] = useState<Sync>('Opening');
     const [generation, setGeneration] = useState(0);
-    const [runtime, setRuntime] = useState(false);
+
     const [history, setHistory] = useState<string[]>([]);
     const [busy, setBusy] = useState(false);
     const [artifact, setArtifact] = useState('');
@@ -550,8 +374,7 @@ function Code() {
                 </Button>
                 <Button
                     variant="outline"
-                    aria-expanded={runtime}
-                    onClick={() => setRuntime(!runtime)}
+                    onClick={() => window.location.assign('/quarry/projects/' + id + '/runtime')}
                 >
                     Runtime
                 </Button>
@@ -564,7 +387,7 @@ function Code() {
                     changed={() => setArtifact('')}
                 />
             )}
-            {runtime && <RuntimePanel key={'runtime:' + id} id={id} />}
+
             {showGit && tree && (
                 <WorkspaceGit
                     refs={refs}

@@ -13,9 +13,9 @@ import { collections, dbCol } from '~/server/collections';
 import { actorFromAuthContext, canEditProject, canPublishProject } from '~/server/projectAuthz';
 
 import { buildRevision } from './build';
-import { diagnostics } from './diagnostics';
+import { deployment, serviceControl } from './deployment';
 import { document, editFile, merge } from './drafts';
-import { createSourceBranch, commitFiles, gitHttp, history, limitedBody } from './git';
+import { pinnedFiles, createSourceBranch, commitFiles, gitHttp, history, limitedBody } from './git';
 import { initializeWorkspace } from './initialize';
 import { inputSettings } from './inputs';
 import { parameters } from './parameters';
@@ -80,7 +80,7 @@ export async function workspaceRequest(
             (!audit.readOnly &&
                 ((request.method !== 'GET' && operation !== 'review') || operation === 'program'))
         ) {
-            const action = /^[a-z-]{1,32}(?:\/tasks)?$/.test(audit.action)
+            const action = /^[a-z-]{1,32}(?:\/(?:tasks|services))?$/.test(audit.action)
                 ? audit.action
                 : 'unknown';
             const query = new URL(request.url).searchParams;
@@ -278,15 +278,70 @@ async function handleRequest(
                 )
             );
         }
+        if (method === 'GET' && path === 'pinned-source') {
+            const url = new URL(request.url);
+            const commit = z
+                .string()
+                .regex(/^[a-f0-9]{24}$/)
+                .parse(url.searchParams.get('commit'));
+            const pin = await collections.workspace.releases.findOne({ _id: commit, project: id });
+            if (!pin) throw new WorkspaceError('Unknown project release', 404);
+            return json(await pinnedFiles(repo, pin, url.searchParams.get('path')));
+        }
         if (method === 'GET' && path === 'runtime')
-            return json({
-                ...(await diagnostics(
-                    collections.workspace.runs,
-                    id,
-                    collections.workspace.journal
-                )),
-                media: await dbCol.assets.mediaIndexStatus(id)
-            });
+            return json(
+                await deployment(id, canPublishProject(actor) && !auth.user?.impersonatedBy)
+            );
+        if (path === 'runtime/services' && method === 'POST') {
+            if (!canPublishProject(actor) || auth.user?.impersonatedBy)
+                return json({ error: 'Publisher access required' }, 403);
+            const input = z
+                .object({
+                    release: z.string().regex(/^[a-f0-9]{24}$/),
+                    name: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
+                    version: z.uuid().nullable(),
+                    requestId: z.uuid(),
+                    action: z.enum(['pause', 'resume', 'restart'])
+                })
+                .strict()
+                .parse(JSON.parse((await limitedBody(request, 1024)).toString()));
+            const db = collections.workspace;
+            const changed = await db.client.withSession((session) =>
+                session.withTransaction(
+                    async () => {
+                        const release = await db.releases.findOne(
+                            { _id: input.release, project: id },
+                            { session }
+                        );
+                        if (
+                            !release ||
+                            !Object.hasOwn(release.services ?? {}, input.name) ||
+                            !(await dbCol.projects.taskStage(
+                                id,
+                                release.stage,
+                                input.release,
+                                false,
+                                session,
+                                true
+                            ))
+                        )
+                            throw conflict();
+                        const applied = await serviceControl(db.runs, id, input, session);
+                        if (applied)
+                            await audit.record(session, {
+                                service: input.name,
+                                release: input.release,
+                                action: input.action,
+                                requestId: input.requestId
+                            });
+                        return applied;
+                    },
+                    { writeConcern: { w: 'majority' } }
+                )
+            );
+            if (!changed) audit.readOnly = true;
+            return json({ changed }, changed ? 202 : 200);
+        }
         const mutate = <T>(
             details: Record<string, string | boolean>,
             write: (session: ClientSession) => Promise<T>

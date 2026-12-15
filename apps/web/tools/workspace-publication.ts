@@ -86,6 +86,7 @@ try {
     await persistRelease(fixture, commits, right);
     const publish = (target: string, expected: string | null) =>
         projects.setStagePublishedCommit(project, stage, target, expected);
+    const beforePublication = (await projects.findById(project))!;
     const race = await Promise.allSettled([publish(left._id, null), publish(right._id, null)]);
     assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
     const winner = race[0].status === 'fulfilled' ? left._id : right._id;
@@ -99,6 +100,14 @@ try {
         .collection('projects')
         .updateOne({ _id: p }, { $set: { defaultStageId: 'elsewhere' } });
     assert.ok(!(await current(winner)));
+    await assert.rejects(
+        projects.setStagePublishedCommit(project, stage, other, winner, true),
+        /published revision changed/
+    );
+    await assert.rejects(
+        projects.replaceStages(project, beforePublication.stages, stage, beforePublication),
+        /Stages changed/
+    );
     await fixtureDb
         .collection('projects')
         .updateOne({ _id: p }, { $set: { defaultStageId: stage } });

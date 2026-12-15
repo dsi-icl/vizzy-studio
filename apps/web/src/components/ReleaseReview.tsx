@@ -25,6 +25,13 @@ type Plan = {
     source: string;
     artifact: string;
     programs: (ProgramInfo & { path?: string; dependencies?: string[]; uses: string[] })[];
+    impact?: {
+        primary: boolean;
+        walls: number;
+        paused: string[];
+        incompatible: string[];
+        stopped: string[];
+    };
     published: string | null;
     comparison?: {
         artifact: string | null;
@@ -369,6 +376,16 @@ export function ReleaseReview({
     }
     async function publish() {
         if (!plan) return;
+        if (
+            plan.impact?.primary &&
+            plan.impact.incompatible.length &&
+            !window.confirm(
+                'Replace incompatible checkpoints for ' +
+                    plan.impact.incompatible.join(', ') +
+                    '? Restoring an earlier release will not restore the old checkpoint.'
+            )
+        )
+            return;
         setError('');
         try {
             const id = await snapshot(plan);
@@ -387,7 +404,8 @@ export function ReleaseReview({
                     projectId: project,
                     stageId: stage.id,
                     commitId: id,
-                    expectedPublished: plan.published
+                    expectedPublished: plan.published,
+                    expectedPrimary: plan.impact?.primary
                 }
             });
             onClose();
@@ -412,6 +430,30 @@ export function ReleaseReview({
                 </DialogDescription>
                 {plan && (
                     <>
+                        {plan.impact && (
+                            <section className="rounded-md border p-3 text-sm">
+                                <h3 className="font-medium">Publication impact</h3>
+                                <p>
+                                    {plan.impact.walls} bound walls keep their presentation
+                                    revisions.{' '}
+                                    {plan.impact.primary
+                                        ? 'This default stage determines project services for all walls, including older releases. Services omitted here will stop.'
+                                        : 'Project services continue to use the default stage.'}
+                                </p>
+                                {plan.impact.primary && plan.impact.stopped.length > 0 && (
+                                    <p>Stop · {plan.impact.stopped.join(', ')}</p>
+                                )}
+                                {plan.impact.primary && plan.impact.incompatible.length > 0 && (
+                                    <p>
+                                        Incompatible checkpoints ·{' '}
+                                        {plan.impact.incompatible.join(', ')}
+                                    </p>
+                                )}
+                                {plan.impact.primary && plan.impact.paused.length > 0 && (
+                                    <p>Remain paused · {plan.impact.paused.join(', ')}</p>
+                                )}
+                            </section>
+                        )}
                         {plan.comparison && (
                             <section className="space-y-1 rounded-md border p-3 text-sm">
                                 <h3 className="font-medium">

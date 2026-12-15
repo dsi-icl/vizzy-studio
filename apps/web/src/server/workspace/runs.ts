@@ -35,6 +35,7 @@ export type Run = {
     operation?: string;
     status?: 'running' | 'pending' | 'retry' | 'complete' | 'cancelled' | 'ready';
     progress?: number;
+    paused?: boolean;
     control?: string;
     controlVersion?: string;
     owner: string;
@@ -96,6 +97,7 @@ export async function claim(
                         $cond: [
                             {
                                 $and: [
+                                    { $ne: [{ $ifNull: ['$paused', false] }, true] },
                                     { $ne: [{ $ifNull: ['$status', 'ready'] }, 'cancelled'] },
                                     { $lte: [{ $ifNull: ['$due', new Date(0)] }, '$$NOW'] },
                                     {

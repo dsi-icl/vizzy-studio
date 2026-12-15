@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
 import {
+    editorLimit,
     checkPath,
     conflict,
     validateTree,
@@ -154,7 +155,7 @@ export function history(repo: Repository, base: Head) {
         (await git(['log', '-50', '--format=%H %s', ref(repo, base)])).toString().trim().split('\n')
     );
 }
-async function importTree(repo: Repository, git: Git, commit: string) {
+async function treeBlobs(git: Git, commit: string) {
     const lines = (await git(['ls-tree', '-rz', '-l', commit]))
         .toString()
         .split('\0')
@@ -167,6 +168,38 @@ async function importTree(repo: Repository, git: Git, commit: string) {
     if (blobs.some((b) => b.path.toLowerCase() === 'vizzy.json'))
         throw new WorkspaceError('Remove vizzy.json and configure schedules in Studio', 422);
     validateTree(blobs);
+    return blobs;
+}
+export async function pinnedFiles(
+    repo: Repository,
+    pin: { source: string; pack?: string },
+    path: string | null
+) {
+    if (!pin.pack || !/^[a-f0-9]{40}$/.test(pin.source))
+        throw new WorkspaceError('This release has no archived Git pack', 404);
+    return withRepo(
+        repo,
+        { ...(await repo.head()), commit: pin.source, pack: pin.pack },
+        async (git) => {
+            const blobs = await treeBlobs(git, pin.source);
+            const file = blobs.find((f) => f.path === path);
+            if (path !== null && !file) throw new WorkspaceError('Missing source file', 404);
+            if (file && file.size > editorLimit)
+                throw new WorkspaceError('File exceeds the preview limit', 413);
+            return {
+                source: pin.source,
+                files: blobs.map((f) => ({
+                    path: f.path,
+                    size: f.size,
+                    preview: f.size <= editorLimit
+                })),
+                text: file ? (await git(['cat-file', 'blob', file.hash])).toString() : null
+            };
+        }
+    );
+}
+async function importTree(repo: Repository, git: Git, commit: string) {
+    const blobs = await treeBlobs(git, commit);
     const files = [];
     for (const blob of blobs) {
         const data = await git(['cat-file', 'blob', blob.hash]);

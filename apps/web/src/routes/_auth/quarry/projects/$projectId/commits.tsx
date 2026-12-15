@@ -10,7 +10,7 @@ import {
     PlusIcon,
     StarIcon
 } from '@phosphor-icons/react';
-import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import { authSessionQueryOptions, authQueryOptions } from '@repo/auth/tanstack/queries';
 import type { PublicDoc } from '@repo/db/collections';
 import type { CommitDocument, ProjectStage } from '@repo/db/documents';
 import { stageLayoutKey, stageLayoutsEqual, type StageLayout } from '@repo/db/schema';
@@ -150,6 +150,10 @@ export const Route = createFileRoute('/_auth/quarry/projects/$projectId/commits'
 function StagesTab() {
     const { projectId } = Route.useParams();
     const { data: user } = useSuspenseQuery(authQueryOptions());
+    const { data: session } = useSuspenseQuery(authSessionQueryOptions());
+    const mayPublish =
+        canPublishProject(user) &&
+        !(session?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy;
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const [selectedStageId, setSelectedStageId] = useState(project.defaultStageId);
     const selectedStage =
@@ -181,8 +185,9 @@ function StagesTab() {
                         projectId={projectId}
                         stage={selectedStage}
                         stages={project.stages}
+                        defaultId={project.defaultStageId}
                         isDefault={selectedStage.id === project.defaultStageId}
-                        canPublish={canPublishProject(user)}
+                        canPublish={mayPublish}
                     />
                 </Suspense>
             </div>
@@ -325,12 +330,14 @@ function StageDetail({
     projectId,
     stage,
     stages,
+    defaultId,
     isDefault,
     canPublish
 }: {
     projectId: string;
     stage: ProjectStage;
     stages: ProjectStage[];
+    defaultId: string;
     isDefault: boolean;
     canPublish: boolean;
 }) {
@@ -364,7 +371,19 @@ function StageDetail({
         onError: (error) => toast.error(error.message)
     });
     const defaultMutation = useMutation({
-        mutationFn: () => $setDefaultStage({ data: { projectId, stageId: stage.id } }),
+        mutationFn: () =>
+            $setDefaultStage({
+                data: {
+                    projectId,
+                    stageId: stage.id,
+                    expected: {
+                        stage: defaultId,
+                        published:
+                            stages.find((s) => s.id === defaultId)?.publishedCommitId ?? null,
+                        target: stage.publishedCommitId ?? null
+                    }
+                }
+            }),
         onSuccess: () => {
             invalidate();
             toast.success('Default stage updated');
@@ -386,7 +405,8 @@ function StageDetail({
                     projectId,
                     stageId: stage.id,
                     commitId,
-                    expectedPublished: stage.publishedCommitId ?? null
+                    expectedPublished: stage.publishedCommitId ?? null,
+                    expectedPrimary: isDefault
                 }
             }),
         onSuccess: (published) => {
@@ -458,11 +478,24 @@ function StageDetail({
                                 Edit stage
                             </Button>
                         )}
-                        {!isDefault && !stage.archivedAt && (
+                        {canPublish && !isDefault && !stage.archivedAt && (
                             <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => defaultMutation.mutate()}
+                                onClick={() => {
+                                    if (
+                                        window.confirm(
+                                            'Use ' +
+                                                stage.name +
+                                                ' as the service source for every wall? ' +
+                                                (stage.publishedCommitId
+                                                    ? 'Its published project services will take over.'
+                                                    : 'This stage is unpublished. Project services will stop.') +
+                                                ' Current wall presentations stay pinned.'
+                                        )
+                                    )
+                                        defaultMutation.mutate();
+                                }}
                             >
                                 <StarIcon /> Make default
                             </Button>
@@ -554,7 +587,17 @@ function StageDetail({
                                         {commit.message}
                                         {commit.pinnedBuild && (
                                             <div className="font-mono text-xs text-muted-foreground">
-                                                Pinned · {commit.pinnedBuild}
+                                                <a
+                                                    className="underline"
+                                                    href={
+                                                        '/quarry/projects/' +
+                                                        projectId +
+                                                        '/runtime?revision=' +
+                                                        commit.id
+                                                    }
+                                                >
+                                                    Pinned · {commit.pinnedBuild}
+                                                </a>
                                             </div>
                                         )}
                                         {commit.workspaceBranch && (
@@ -634,7 +677,15 @@ function StageDetail({
                                                 <Button
                                                     variant="outline"
                                                     size="xs"
-                                                    onClick={() => publishMutation.mutate(null)}
+                                                    onClick={() => {
+                                                        if (
+                                                            !isDefault ||
+                                                            window.confirm(
+                                                                'Unpublishing the default stage stops its project services. Bound walls keep their presentations. Continue?'
+                                                            )
+                                                        )
+                                                            publishMutation.mutate(null);
+                                                    }}
                                                 >
                                                     <GlobeXIcon /> Unpublish
                                                 </Button>
@@ -646,7 +697,17 @@ function StageDetail({
                                                         commit.pinnedBuild ||
                                                         requiresPrograms(commit.content)
                                                             ? setReview(commit.id)
-                                                            : publishMutation.mutate(commit.id)
+                                                            : (!isDefault ||
+                                                                  !commits.some(
+                                                                      (c) =>
+                                                                          c.id ===
+                                                                              stage.publishedCommitId &&
+                                                                          c.pinnedBuild
+                                                                  ) ||
+                                                                  window.confirm(
+                                                                      'Publishing without code replaces the default code release and stops its project services. Continue?'
+                                                                  )) &&
+                                                              publishMutation.mutate(commit.id)
                                                     }
                                                 >
                                                     <GlobeIcon />{' '}

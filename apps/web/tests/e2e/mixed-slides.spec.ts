@@ -263,6 +263,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
             data: { version: later.version, stageCommit: String(published) }
         });
         expect((await pinned.json()).source).toBe((await committed.json()).commit);
+        page.once('dialog', (dialog) => void dialog.accept());
         await page.getByRole('button', { name: 'Unpublish', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Unpublish', exact: true })).toBeHidden();
         await page.goto('/quarry/view/' + project + '/' + String(published));

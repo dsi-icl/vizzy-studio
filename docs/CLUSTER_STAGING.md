@@ -57,6 +57,21 @@ Phase 12 separates history by authenticated account and editor tab. Studio keeps
 
 The registry uses `vizzyClusterMembers` and `vizzyWallMonitors`. A refresh runs about every second. Membership and monitor leases expire after five seconds according to MongoDB time. [Programmable service leases](PERSISTENT_SERVICES.md) have separate renewal and recovery timings. TTL cleanup is asynchronous. Restarted processes get new boot IDs. A single connection per pair carries health, presence, binding notifications and presentation updates. No Vizzy master is elected. Incomplete peer connectivity can delay counts until recovery. Expired monitor records remain to preserve epoch history.
 
+## Service takeover during a database election
+
+The Linux `apps/web/tools/workspace-services.ts` rehearsal normally suspends the service owner while checking checkpoint continuity on the other gateway. To force a simultaneous primary election, use a **dedicated disposable** three-member MongoDB replica set named `vizzyCompare` at 127.0.0.1 ports 29479, 29480 and 29481. Wait for both secondaries to be healthy. This test steps down the primary and affects every database on that replica set. Keep development, staging and production databases separate.
+
+From the repository root with the Linux runner prerequisites installed, run the isolated service test.
+
+```sh
+export VIZZY_TEST_MONGO='mongodb://127.0.0.1:29479/?replicaSet=vizzyCompare'
+export SERVER_AUTH_SECRET="$(openssl rand -hex 32)"
+export SERVER_CONFIG_ENCRYPTION_KEY="$(openssl rand -hex 32)"
+TEST_WORKSPACE_ELECTION=1 TEST_WORKSPACE_RUNNER=1 NODE_ENV=test BOOT_NETWORK_CHECK_ENABLED=false bun --no-env-file --conditions=production apps/web/tools/workspace-services.ts
+```
+
+The test requires a changed primary and a new service owner, resumes the old process, and compares the application count with the durable sequence. It then checks drain, cold recovery, service control retries and pause across worker loss. Process suspension freezes all work on that gateway. An asymmetric network partition can leave both gateways running and needs its own staging test.
+
 ## Repeatable local test
 
 With `VIZZY_TEST_MONGO` pointing to a disposable MongoDB replica set, run from the repository root.

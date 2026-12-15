@@ -355,6 +355,15 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await git('push', 'origin', 'feat/chart');
         const advanced = await tree();
         expect(advanced.commit).not.toBe(sha);
+        const archived = await page.request.get(
+            '/api/projects/' +
+                project +
+                '/workspace/pinned-source?commit=' +
+                live.published +
+                '&path=elements%2FChart.tsx'
+        );
+        expect(archived.ok()).toBeTruthy();
+        expect(await archived.json()).toMatchObject({ source: sha, text: expect.any(String) });
         const file = 'files/elements/Chart.tsx';
         const old = await (await page.request.get(base + file)).json();
         const edit = await page.request.put(base + file, {

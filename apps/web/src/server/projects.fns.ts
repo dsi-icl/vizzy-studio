@@ -466,15 +466,38 @@ export const $updateStage = createServerFn({ method: 'POST' })
     });
 
 export const $setDefaultStage = createServerFn({ method: 'POST' })
-    .validator(z.object({ projectId: z.string(), stageId: z.string() }))
-    .middleware([authMiddleware])
+    .validator(
+        z.object({
+            projectId: z.string(),
+            stageId: z.string(),
+            expected: z.object({
+                stage: z.string(),
+                published: z.string().nullable(),
+                target: z.string().nullable()
+            })
+        })
+    )
+    .middleware([freshAuthMiddleware])
     .handler(async ({ context, data }) => {
         await requireProjectEdit(context, data.projectId, '$setDefaultStage');
+        const actor = actorFromAuthContext(context);
+        if (!actor || !canPublishProject(actor) || context.authContext.user.impersonatedBy) {
+            await denyProjectFn({
+                context,
+                operation: '$setDefaultStage',
+                reasonCode: 'PROJECT_PUBLISH_FORBIDDEN',
+                projectId: data.projectId,
+                resourceType: 'project',
+                resourceId: data.projectId
+            });
+            throw new Error('Publish access denied');
+        }
         return setDefaultStage(
             data.projectId,
             data.stageId,
             context.user.email,
-            buildProjectFnAuditContext(context, '$setDefaultStage')
+            buildProjectFnAuditContext(context, '$setDefaultStage'),
+            data.expected
         );
     });
 
@@ -670,7 +693,8 @@ export const $publishCommit = createServerFn({ method: 'POST' })
             projectId: z.string(),
             stageId: z.string(),
             commitId: z.string().nullable(),
-            expectedPublished: z.string().nullable().optional()
+            expectedPublished: z.string().nullable().optional(),
+            expectedPrimary: z.boolean().optional()
         })
     )
     .middleware([freshAuthMiddleware])
@@ -699,7 +723,7 @@ export const $publishCommit = createServerFn({ method: 'POST' })
             });
             throw new Error('Access denied');
         }
-        if (data.commitId !== null && !canPublishProject(actor)) {
+        if (!canPublishProject(actor) || context.authContext.user.impersonatedBy) {
             await denyProjectFn({
                 context,
                 operation: '$publishCommit',
@@ -716,7 +740,8 @@ export const $publishCommit = createServerFn({ method: 'POST' })
             data.commitId,
             context.user.email,
             buildProjectFnAuditContext(context, '$publishCommit'),
-            data.expectedPublished
+            data.expectedPublished,
+            data.expectedPrimary
         );
     });
 
@@ -748,7 +773,7 @@ export const $publishCustomRenderProject = createServerFn({ method: 'POST' })
             });
             throw new Error('Access denied');
         }
-        if (!canPublishProject(actor)) {
+        if (!canPublishProject(actor) || context.authContext.user.impersonatedBy) {
             await denyProjectFn({
                 context,
                 operation: '$publishCustomRenderProject',

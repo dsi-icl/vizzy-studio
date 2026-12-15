@@ -71,6 +71,7 @@ import { Route as ApiProjectsProjectIdWorkspaceSplatRouteImport } from './routes
 import { Route as ApiProjectsProjectIdGitSplatRouteImport } from './routes/api/projects/$projectId/git/$'
 import { Route as ApiPortalV1ControllersProjectIdRouteImport } from './routes/api/portal/v1/controllers/$projectId'
 import { Route as AuthQuarryViewProjectIdCommitIdRouteImport } from './routes/_auth/quarry/view/$projectId/$commitId'
+import { Route as AuthQuarryProjectsProjectIdRuntimeRouteImport } from './routes/_auth/quarry/projects/$projectId/runtime'
 import { Route as AuthQuarryProjectsProjectIdPermissionsRouteImport } from './routes/_auth/quarry/projects/$projectId/permissions'
 import { Route as AuthQuarryProjectsProjectIdController_editorRouteImport } from './routes/_auth/quarry/projects/$projectId/controller_editor'
 import { Route as AuthQuarryProjectsProjectIdCommitsRouteImport } from './routes/_auth/quarry/projects/$projectId/commits'
@@ -397,6 +398,12 @@ const AuthQuarryViewProjectIdCommitIdRoute =
     path: '/quarry/view/$projectId/$commitId',
     getParentRoute: () => AuthRouteRoute,
   } as any)
+const AuthQuarryProjectsProjectIdRuntimeRoute =
+  AuthQuarryProjectsProjectIdRuntimeRouteImport.update({
+    id: '/runtime',
+    path: '/runtime',
+    getParentRoute: () => AuthQuarryProjectsProjectIdRouteRoute,
+  } as any)
 const AuthQuarryProjectsProjectIdPermissionsRoute =
   AuthQuarryProjectsProjectIdPermissionsRouteImport.update({
     id: '/permissions',
@@ -520,6 +527,7 @@ export interface FileRoutesByFullPath {
   '/quarry/projects/$projectId/commits': typeof AuthQuarryProjectsProjectIdCommitsRoute
   '/quarry/projects/$projectId/controller_editor': typeof AuthQuarryProjectsProjectIdController_editorRoute
   '/quarry/projects/$projectId/permissions': typeof AuthQuarryProjectsProjectIdPermissionsRoute
+  '/quarry/projects/$projectId/runtime': typeof AuthQuarryProjectsProjectIdRuntimeRoute
   '/quarry/view/$projectId/$commitId': typeof AuthQuarryViewProjectIdCommitIdRoute
   '/api/portal/v1/controllers/$projectId': typeof ApiPortalV1ControllersProjectIdRoute
   '/api/projects/$projectId/git/$': typeof ApiProjectsProjectIdGitSplatRoute
@@ -588,6 +596,7 @@ export interface FileRoutesByTo {
   '/quarry/projects/$projectId/commits': typeof AuthQuarryProjectsProjectIdCommitsRoute
   '/quarry/projects/$projectId/controller_editor': typeof AuthQuarryProjectsProjectIdController_editorRoute
   '/quarry/projects/$projectId/permissions': typeof AuthQuarryProjectsProjectIdPermissionsRoute
+  '/quarry/projects/$projectId/runtime': typeof AuthQuarryProjectsProjectIdRuntimeRoute
   '/quarry/view/$projectId/$commitId': typeof AuthQuarryViewProjectIdCommitIdRoute
   '/api/portal/v1/controllers/$projectId': typeof ApiPortalV1ControllersProjectIdRoute
   '/api/projects/$projectId/git/$': typeof ApiProjectsProjectIdGitSplatRoute
@@ -663,6 +672,7 @@ export interface FileRoutesById {
   '/_auth/quarry/projects/$projectId/commits': typeof AuthQuarryProjectsProjectIdCommitsRoute
   '/_auth/quarry/projects/$projectId/controller_editor': typeof AuthQuarryProjectsProjectIdController_editorRoute
   '/_auth/quarry/projects/$projectId/permissions': typeof AuthQuarryProjectsProjectIdPermissionsRoute
+  '/_auth/quarry/projects/$projectId/runtime': typeof AuthQuarryProjectsProjectIdRuntimeRoute
   '/_auth/quarry/view/$projectId/$commitId': typeof AuthQuarryViewProjectIdCommitIdRoute
   '/api/portal/v1/controllers/$projectId': typeof ApiPortalV1ControllersProjectIdRoute
   '/api/projects/$projectId/git/$': typeof ApiProjectsProjectIdGitSplatRoute
@@ -737,6 +747,7 @@ export interface FileRouteTypes {
     | '/quarry/projects/$projectId/commits'
     | '/quarry/projects/$projectId/controller_editor'
     | '/quarry/projects/$projectId/permissions'
+    | '/quarry/projects/$projectId/runtime'
     | '/quarry/view/$projectId/$commitId'
     | '/api/portal/v1/controllers/$projectId'
     | '/api/projects/$projectId/git/$'
@@ -805,6 +816,7 @@ export interface FileRouteTypes {
     | '/quarry/projects/$projectId/commits'
     | '/quarry/projects/$projectId/controller_editor'
     | '/quarry/projects/$projectId/permissions'
+    | '/quarry/projects/$projectId/runtime'
     | '/quarry/view/$projectId/$commitId'
     | '/api/portal/v1/controllers/$projectId'
     | '/api/projects/$projectId/git/$'
@@ -879,6 +891,7 @@ export interface FileRouteTypes {
     | '/_auth/quarry/projects/$projectId/commits'
     | '/_auth/quarry/projects/$projectId/controller_editor'
     | '/_auth/quarry/projects/$projectId/permissions'
+    | '/_auth/quarry/projects/$projectId/runtime'
     | '/_auth/quarry/view/$projectId/$commitId'
     | '/api/portal/v1/controllers/$projectId'
     | '/api/projects/$projectId/git/$'
@@ -1366,6 +1379,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthQuarryViewProjectIdCommitIdRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/_auth/quarry/projects/$projectId/runtime': {
+      id: '/_auth/quarry/projects/$projectId/runtime'
+      path: '/runtime'
+      fullPath: '/quarry/projects/$projectId/runtime'
+      preLoaderRoute: typeof AuthQuarryProjectsProjectIdRuntimeRouteImport
+      parentRoute: typeof AuthQuarryProjectsProjectIdRouteRoute
+    }
     '/_auth/quarry/projects/$projectId/permissions': {
       id: '/_auth/quarry/projects/$projectId/permissions'
       path: '/permissions'
@@ -1464,6 +1484,7 @@ interface AuthQuarryProjectsProjectIdRouteRouteChildren {
   AuthQuarryProjectsProjectIdCommitsRoute: typeof AuthQuarryProjectsProjectIdCommitsRoute
   AuthQuarryProjectsProjectIdController_editorRoute: typeof AuthQuarryProjectsProjectIdController_editorRoute
   AuthQuarryProjectsProjectIdPermissionsRoute: typeof AuthQuarryProjectsProjectIdPermissionsRoute
+  AuthQuarryProjectsProjectIdRuntimeRoute: typeof AuthQuarryProjectsProjectIdRuntimeRoute
   AuthQuarryProjectsProjectIdIndexRoute: typeof AuthQuarryProjectsProjectIdIndexRoute
 }
 
@@ -1480,6 +1501,8 @@ const AuthQuarryProjectsProjectIdRouteRouteChildren: AuthQuarryProjectsProjectId
       AuthQuarryProjectsProjectIdController_editorRoute,
     AuthQuarryProjectsProjectIdPermissionsRoute:
       AuthQuarryProjectsProjectIdPermissionsRoute,
+    AuthQuarryProjectsProjectIdRuntimeRoute:
+      AuthQuarryProjectsProjectIdRuntimeRoute,
     AuthQuarryProjectsProjectIdIndexRoute:
       AuthQuarryProjectsProjectIdIndexRoute,
   }

@@ -196,9 +196,36 @@ if (worker) {
         const first = workers.get(original.workerNode!)!;
         // A suspended owner loses both peer connectivity and renewal. It can resume
         // with a stale cached guest and must still be fenced by MongoDB.
+        const election = process.env.TEST_WORKSPACE_ELECTION === '1';
+        const adminDb = db.client.db('admin');
+        let priorPrimary = '';
+        if (election) {
+            const status = await adminDb.command({ replSetGetStatus: 1 });
+            assert.equal(status.set, 'vizzyCompare');
+            assert.deepEqual(
+                status.members.map((m: { name: string }) => m.name).sort(),
+                [29479, 29480, 29481].map((p) => '127.0.0.1:' + p)
+            );
+            assert.equal(status.members.filter((m: { state: number }) => m.state === 2).length, 2);
+            priorPrimary = (await adminDb.command({ hello: 1 })).primary;
+        }
         first.kill('SIGSTOP');
         const start = Date.now();
         try {
+            if (election) {
+                await adminDb
+                    .command({ replSetStepDown: 20, secondaryCatchUpPeriodSecs: 5 })
+                    .catch(() => {});
+                await wait(
+                    async () => {
+                        const current = await adminDb.command({ hello: 1 }).catch(() => null);
+                        return !!current?.primary && current.primary !== priorPrimary;
+                    },
+                    'No new MongoDB primary',
+                    30000
+                );
+                console.log('PASS MongoDB election while the service owner was suspended');
+            }
             await wait(async () => {
                 const r = await row();
                 return !!r && r.owner !== original.owner && r.sequence! > original.sequence!;
@@ -236,6 +263,101 @@ if (worker) {
         const cold = (await row())!;
         assert.equal(JSON.parse(cold.state!).count, cold.sequence);
         assert.equal(replacement.exitCode, null);
+        const { deployment, serviceControl } = await import('../src/server/workspace/deployment');
+        const control = (
+            action: 'pause' | 'resume' | 'restart',
+            version: string | null,
+            requestId = randomUUID()
+        ) =>
+            collections.workspace.client.withSession((session) =>
+                session.withTransaction(async () => {
+                    assert(
+                        await dbCol.projects.taskStage(
+                            String(project),
+                            'main',
+                            String(commit),
+                            false,
+                            session,
+                            true
+                        )
+                    );
+                    return serviceControl(
+                        collections.workspace.runs,
+                        String(project),
+                        { action, version, name: 'Stream', release: String(commit), requestId },
+                        session
+                    );
+                })
+            );
+        const request = randomUUID();
+        const { workspaceRequest } = await import('../src/server/workspace/api');
+        const command = (user: Record<string, unknown>, release = String(commit)) =>
+            workspaceRequest(
+                new Request(
+                    'http://localhost/api/projects/' + project + '/workspace/runtime/services',
+                    {
+                        method: 'POST',
+                        headers: { 'x-vizzy-workspace': '1', 'content-type': 'application/json' },
+                        body: JSON.stringify({
+                            release,
+                            name: 'Stream',
+                            requestId: request,
+                            action: 'pause',
+                            version: null
+                        })
+                    }
+                ),
+                { authContext: { user } },
+                String(project),
+                'runtime/services'
+            );
+        const admin = { role: 'admin', email: 'admin@example.test' };
+        assert.equal((await command({ ...admin, impersonatedBy: 'fixture' })).status, 403);
+        assert.equal((await command(admin, String(old))).status, 409);
+        assert.equal((await command(admin)).status, 202);
+        assert.equal((await command(admin)).status, 200);
+        assert.equal(
+            await fixtureDb
+                .collection('audits')
+                .countDocuments({ action: 'workspace.runtime.services', outcome: 'success' }),
+            1
+        );
+        const paused = (await row())!;
+        assert.equal(await control('pause', null, request), false);
+        await collections.workspace.runs.insertMany(
+            Array.from({ length: 55 }, (_, i) => ({
+                _id: 'old-' + i,
+                project: String(project),
+                claimed: new Date(),
+                attempt: '',
+                owner: '',
+                due: new Date(0),
+                until: new Date(0)
+            }))
+        );
+        const report = await deployment(String(project), true);
+        assert.equal(report.services[0].status, 'Paused');
+        assert.equal(report.walls[0].commit, String(old));
+        assert(!report.recent.some((r) => r.id === id));
+        replacement.kill('SIGKILL');
+        await replacement.exited;
+        spawn('d');
+        await Bun.sleep(3000);
+        assert.equal((await row())!.sequence, paused.sequence);
+        await assert.rejects(control('resume', null));
+        assert(await control('resume', paused.controlVersion!));
+        await wait(async () => ((await row())?.sequence ?? 0) > paused.sequence!, 'Resume failed');
+        const running = (await row())!;
+        const retry = randomUUID();
+        assert(await control('restart', running.controlVersion!, retry));
+        assert.equal(await control('restart', running.controlVersion!, retry), false);
+        await wait(
+            async () => ((await row())?.generation ?? 0) > running.generation!,
+            'Restart failed'
+        );
+        const restarted = (await row())!;
+        assert.equal(JSON.parse(restarted.state!).count, restarted.sequence);
+        console.log('PASS service pause across failure, history, replay and restart');
         await dbCol.projects.setStagePublishedCommit(String(project), 'main', null, String(commit));
         await Bun.sleep(2500);
         const disabled = (await row())!;

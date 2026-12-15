@@ -172,11 +172,16 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         projectId: string,
         stageId: string,
         commitId: string | null,
-        expected?: string | null
+        expected?: string | null,
+        expectedPrimary?: boolean
     ): Promise<void> {
         const result = await this.raw.updateOne(
             {
                 _id: new OID(projectId),
+                deletedAt: null,
+                ...(expectedPrimary === undefined
+                    ? {}
+                    : { defaultStageId: expectedPrimary ? stageId : { $ne: stageId } }),
                 stages: {
                     $elemMatch: {
                         id: stageId,
@@ -218,10 +223,25 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
     async replaceStages(
         projectId: string,
         stages: ProjectStage[],
-        defaultStageId: string
+        defaultStageId: string,
+        expected: Pick<ProjectDocument, 'stages' | 'defaultStageId'>
     ): Promise<PublicDoc<ProjectDocument> | null> {
+        // Compare the exact stored snapshot in the write, including publication and head pointers.
+        const raw = await this.raw.findOne({ _id: new OID(projectId), deletedAt: null });
+        if (!raw) return null;
+        const current = this.fromDB({ ...raw });
+        if (
+            current.defaultStageId !== expected.defaultStageId ||
+            JSON.stringify(current.stages) !== JSON.stringify(expected.stages)
+        )
+            throw Error('Stages changed. Refresh before saving.');
         const result = await this.raw.findOneAndUpdate(
-            { _id: new OID(projectId) },
+            {
+                _id: new OID(projectId),
+                deletedAt: null,
+                stages: raw.stages,
+                defaultStageId: raw.defaultStageId
+            },
             {
                 $set: {
                     stages: stages.map(stageToRaw),

@@ -65,6 +65,27 @@ export async function review(repo: Repository, base: Head, id: string) {
     const project = await dbCol.projects.findById(repo.id);
     const published =
         project?.stages.find((stage) => stage.id === commit.stageId)?.publishedCommitId ?? null;
+    const primary = project?.defaultStageId === commit.stageId;
+    const walls = await dbCol.walls.find({
+        boundProjectId: repo.id,
+        boundSource: { $in: ['gallery', 'signage'] },
+        boundCommitId: { $ne: null }
+    });
+    const names = Object.keys(bundle.services ?? {});
+    const runs = await collections.workspace.runs
+        .find(
+            { project: repo.id, _id: { $in: names.map((name) => repo.id + ':service:' + name) } },
+            { projection: { _id: 1, paused: 1, contract: 1 } }
+        )
+        .toArray();
+    const runFor = (name: string) => runs.find((r) => r._id === repo.id + ':service:' + name);
+    const paused = names.filter((name) => runFor(name)?.paused);
+    const incompatible = names.filter(
+        (name) =>
+            runFor(name)?.contract !== undefined &&
+            runFor(name)?.contract !== bundle.services?.[name].version
+    );
+    let stopped: string[] = [];
     let comparison;
     if (published) {
         const current = await dbCol.commits.findById(published);
@@ -75,6 +96,7 @@ export async function review(repo: Repository, base: Head, id: string) {
             project: repo.id,
             stage: commit.stageId
         });
+        stopped = Object.keys(pin?.services ?? {}).filter((name) => !names.includes(name));
         const prior = pin ? await readBundle(repo, pin.artifact) : undefined;
         comparison = {
             artifact: pin?.artifact ?? null,
@@ -84,6 +106,7 @@ export async function review(repo: Repository, base: Head, id: string) {
     }
     return {
         published,
+        impact: { primary, walls: walls.length, paused, incompatible, stopped },
         comparison,
         version: base.version,
         commit: id,

@@ -6,6 +6,7 @@ import {
     GitBranchIcon,
     ImageIcon,
     UsersIcon,
+    PulseIcon,
     CodeIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions, authSessionQueryOptions } from '@repo/auth/tanstack/queries';
@@ -51,7 +52,8 @@ const TAB_ORDER = {
     audits: 3,
     assets: 4,
     controller: 5,
-    code: 6
+    code: 6,
+    runtime: 7
 } as const;
 type TabKey = keyof typeof TAB_ORDER;
 
@@ -62,6 +64,7 @@ const ALL_TABS: { key: TabKey; label: string; to: string; icon: any }[] = [
     { key: 'audits', label: 'Audits', to: './audits', icon: ActivityIcon },
     { key: 'assets', label: 'Assets', to: './assets', icon: ImageIcon },
     { key: 'code', label: 'Code', to: './code', icon: CodeIcon },
+    { key: 'runtime', label: 'Runtime', to: './runtime', icon: PulseIcon },
     { key: 'controller', label: 'Controller', to: './controller_editor', icon: CodeIcon }
 ];
 
@@ -92,6 +95,10 @@ const TAB_SUBHEADERS: Record<TabKey, { title: string; description?: string }> = 
         title: 'Code',
         description: 'Create reusable elements, slides and application services.'
     },
+    runtime: {
+        title: 'Runtime',
+        description: 'Inspect published revisions, wall bindings and project services.'
+    },
     controller: {
         title: 'Controller Editor',
         description: 'Edit the custom controller for this project.'
@@ -119,6 +126,7 @@ function getTabFromPath(pathname: string): TabKey {
     if (pathname.endsWith('/audits')) return 'audits';
     if (pathname.endsWith('/assets')) return 'assets';
     if (pathname.endsWith('/controller_editor')) return 'controller';
+    if (pathname.endsWith('/runtime')) return 'runtime';
     if (pathname.endsWith('/code')) return 'code';
     return 'info';
 }
@@ -141,7 +149,7 @@ function ProjectLayout() {
     )
         .filter(
             (t) =>
-                t.key !== 'code' ||
+                (t.key !== 'code' && t.key !== 'runtime') ||
                 isAdmin(user?.role) ||
                 project.collaborators.some(
                     (c) => c.email === user?.email && ['owner', 'editor'].includes(c.role)

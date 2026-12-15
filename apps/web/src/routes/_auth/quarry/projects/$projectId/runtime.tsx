@@ -1,0 +1,431 @@
+import { Button } from '@repo/ui/components/button';
+import { useQuery } from '@tanstack/react-query';
+import { useLocation, createFileRoute } from '@tanstack/react-router';
+import { useState } from 'react';
+import { toast } from 'sonner';
+
+import { workspace } from '~/lib/workspaceClient';
+import type { deployment } from '~/server/workspace/deployment';
+
+export const Route = createFileRoute('/_auth/quarry/projects/$projectId/runtime')({
+    component: Runtime
+});
+type RuntimeReport = Awaited<ReturnType<typeof deployment>>;
+function Runtime() {
+    const { projectId } = Route.useParams();
+    return <RuntimePanel id={projectId} key={projectId} />;
+}
+function Deployment({
+    data,
+    id,
+    refresh
+}: {
+    data: RuntimeReport;
+    id: string;
+    refresh: () => void;
+}) {
+    const [busy, setBusy] = useState(false);
+    const primary = data.stages.find((s) => s.primary);
+    function revision(commit: string | null) {
+        if (!commit) return <span className="text-muted-foreground">Unpublished</span>;
+        const pin = data.pins.find((p) => p.commit === commit);
+        return (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                <span title={commit}>
+                    Presentation <code>{commit.slice(-8)}</code>
+                </span>
+                {pin ? (
+                    <>
+                        <a
+                            className="underline"
+                            href={'/quarry/projects/' + id + '/runtime?revision=' + commit}
+                            title={pin.source}
+                        >
+                            Git <code>{pin.source.slice(0, 10)}</code>
+                        </a>
+                        <span title={pin.artifact}>
+                            Build <code>{pin.artifact.slice(0, 10)}</code>
+                        </span>
+                        <span>Settings {pin.settings ?? '—'}</span>
+                    </>
+                ) : (
+                    <span>No code pin</span>
+                )}
+            </div>
+        );
+    }
+    async function control(
+        service: RuntimeReport['services'][number],
+        action: 'pause' | 'restart' | 'resume'
+    ) {
+        if (!primary?.commit || busy) return;
+        if (
+            !window.confirm(
+                action === 'pause'
+                    ? 'Pause ' +
+                          service.name +
+                          ' across the project? The pause persists across publication. Other consumers can still use shared feeds.'
+                    : action === 'restart'
+                      ? 'Restart ' + service.name + ' from its last compatible checkpoint?'
+                      : 'Resume ' + service.name + '?'
+            )
+        )
+            return;
+        setBusy(true);
+        try {
+            await workspace(id, 'runtime/services', 'POST', {
+                release: primary.commit,
+                name: service.name,
+                version: service.run?.controlVersion ?? null,
+                requestId: crypto.randomUUID(),
+                action
+            });
+            toast.success('Service control recorded');
+        } catch (e) {
+            toast.error((e as Error).message);
+        } finally {
+            refresh();
+            setBusy(false);
+        }
+    }
+    return (
+        <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="text-base font-semibold">Published stages</h3>
+                <div className="flex gap-4 underline">
+                    <a href={'/quarry/projects/' + id + '/commits'}>Stages</a>
+                    <a href={'/quarry/projects/' + id + '/code'}>Code</a>
+                </div>
+            </div>
+            <div className="divide-y rounded-lg border">
+                {data.stages.map((s) => (
+                    <div key={s.id} className="space-y-1 p-3">
+                        <strong>{s.name}</strong>
+                        {s.primary && (
+                            <span className="ml-2 text-muted-foreground">
+                                Default · project service source
+                            </span>
+                        )}
+                        {revision(s.commit)}
+                    </div>
+                ))}
+            </div>
+            <h3 className="text-base font-semibold">Project services</h3>
+            {!data.services.length && (
+                <p className="text-muted-foreground">
+                    No services configured on the published default stage.
+                </p>
+            )}
+            {data.services.map((s) => (
+                <section key={s.name} className="space-y-2 rounded-lg border p-3">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <strong>{s.name}</strong>
+                        <span className="rounded bg-muted px-2 py-1">{s.status}</span>
+                        <span>
+                            {s.mode === 'always' ? 'Always on' : 'On demand'} · checkpoint v
+                            {s.version}
+                        </span>
+                        {data.canControl && (
+                            <div className="ml-auto flex gap-2">
+                                <Button
+                                    size="xs"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => control(s, s.run?.paused ? 'resume' : 'pause')}
+                                >
+                                    {s.run?.paused ? 'Resume' : 'Pause'}
+                                </Button>
+                                {!s.run?.paused && (
+                                    <Button
+                                        disabled={busy}
+                                        size="xs"
+                                        variant="outline"
+                                        onClick={() => control(s, 'restart')}
+                                    >
+                                        Restart
+                                    </Button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                    <p>
+                        Owner {s.run?.active ? s.run.workerNode || 'unknown' : '—'} · Generation{' '}
+                        {s.run?.generation ?? 0} · Recoveries {s.run?.recoveries ?? 0} · Pending{' '}
+                        {s.run?.pending ?? 0}
+                    </p>
+                    <p className="text-muted-foreground">
+                        {s.run?.updated
+                            ? 'Last checkpoint ' +
+                              new Date(s.run.updated).toLocaleString() +
+                              ' · Git ' +
+                              (s.run.source?.slice(0, 10) ?? 'unknown')
+                            : 'No checkpoint yet'}
+                    </p>
+                </section>
+            ))}
+            <h3 className="text-base font-semibold">Bound walls</h3>
+            {!data.walls.length && (
+                <p className="text-muted-foreground">No Gallery or signage bindings.</p>
+            )}
+            {data.walls.map((w) => (
+                <div className="space-y-1 rounded-lg border p-3" key={w.id}>
+                    <strong>{w.name || w.id}</strong> · {w.source} · {w.connected ?? 0} connected
+                    screens
+                    {!data.stages.some((s) => s.commit === w.commit) && (
+                        <span className="ml-2 text-amber-600">Earlier revision</span>
+                    )}
+                    {revision(w.commit)}
+                    {data.pins.some((p) => p.commit === w.commit && p.backend) && (
+                        <p className="text-muted-foreground">
+                            {(() => {
+                                const run = data.current.find(
+                                    (r) => r.id === w.commit + ':backend:' + w.id
+                                );
+                                return (
+                                    'Wall backend · ' +
+                                    (run?.active
+                                        ? 'Owner ' + (run.workerNode || 'unknown')
+                                        : run?.updated
+                                          ? 'Lease expired'
+                                          : 'Waiting for worker') +
+                                    ' · ' +
+                                    (run?.pending ?? 0) +
+                                    ' pending commands'
+                                );
+                            })()}
+                        </p>
+                    )}
+                </div>
+            ))}
+        </div>
+    );
+}
+function PinnedSource({ id, commit }: { id: string; commit: string }) {
+    const [path, setPath] = useState('');
+    const { data, error } = useQuery({
+        queryKey: ['pinned-source', id, commit, path],
+        queryFn: () =>
+            workspace<{
+                source: string;
+                files: { path: string; size: number; preview: boolean }[];
+                text: string | null;
+            }>(
+                id,
+                'pinned-source?commit=' + commit + (path ? '&path=' + encodeURIComponent(path) : '')
+            ),
+        retry: false
+    });
+    return (
+        <section className="space-y-2 rounded-lg border p-3">
+            <h3 className="font-semibold">Archived source · {commit.slice(-8)}</h3>
+            {error ? (
+                <p role="alert">{error.message}</p>
+            ) : data ? (
+                <>
+                    <p className="font-mono break-all">{data.source}</p>
+                    <select
+                        aria-label="Archived file"
+                        className="max-w-full rounded border bg-background p-2"
+                        value={path}
+                        onChange={(e) => setPath(e.target.value)}
+                    >
+                        <option value="">Choose a file</option>
+                        {data.files.map((f) => (
+                            <option key={f.path} disabled={!f.preview} value={f.path}>
+                                {f.path}
+                                {!f.preview ? ' (too large to preview)' : ''}
+                            </option>
+                        ))}
+                    </select>
+                    {data.text !== null && (
+                        <pre className="max-h-96 overflow-auto rounded bg-muted p-3">
+                            {data.text}
+                        </pre>
+                    )}
+                </>
+            ) : (
+                <p>Reading archived Git commit…</p>
+            )}
+        </section>
+    );
+}
+function RuntimePanel({ id }: { id: string }) {
+    const revision = useLocation({
+        select: (loc) => new URLSearchParams(loc.searchStr).get('revision')
+    });
+    const { data, error, refetch } = useQuery({
+        queryKey: ['workspace-runtime', id],
+        queryFn: () => workspace<RuntimeReport>(id, 'runtime'),
+        refetchInterval: 5000
+    });
+    if (error) return <p role="alert">Could not load runtime activity.</p>;
+    if (!data) return <p>Loading runtime activity…</p>;
+    const { limits, recent } = data;
+    const time = (value: number | null) =>
+        value === null ? '—' : new Date(value).toLocaleString();
+    return (
+        <section
+            aria-label="Runtime activity"
+            className="space-y-2 overflow-x-auto rounded border p-3 text-sm"
+        >
+            {revision && <PinnedSource key={revision} id={id} commit={revision} />}
+            <Deployment data={data} id={id} refresh={() => void refetch()} />
+            <h3 className="font-medium">Runtime activity · latest 50 leases</h3>
+            <p>
+                Per project on each gateway · {limits.backend} wall backends and {limits.request}{' '}
+                concurrent tasks or function calls. Each guest gets up to one CPU and 256 MiB, with{' '}
+                {limits.budgetMs / 1000} seconds per exchange. Requests allow {limits.input} bytes
+                in and {limits.output} bytes out. Guests have no direct network access.
+            </p>
+            <h3 className="font-medium">Guest console · latest 32 calls with output</h3>
+            <p>Shared with project editors for up to one hour. Avoid logging sensitive data.</p>
+            <div className="max-h-64 overflow-auto rounded bg-muted p-2 font-mono text-xs">
+                {!data.events.length
+                    ? 'No guest output yet.'
+                    : data.events.map((event, i) => (
+                          <div className="border-b py-1" key={event.at + '-' + i}>
+                              <div>
+                                  {time(event.at)} · {event.path} · {event.target} ·{' '}
+                                  {event.artifact.slice(0, 12)}
+                              </div>
+                              <pre className="break-all whitespace-pre-wrap">
+                                  {event.logs.join('\n')}
+                              </pre>
+                              {event.exception && (
+                                  <p className="break-all text-destructive">
+                                      {event.location} {event.exception}
+                                  </p>
+                              )}
+                          </div>
+                      ))}
+            </div>
+            {data.media && (
+                <section aria-label="Media processing">
+                    <h3 className="font-medium">Unindexed project uploads</h3>
+                    <p>
+                        {data.media.processing} processing · {data.media.queued} queued ·{' '}
+                        {data.media.indexing} indexing · {data.media.retry} waiting to retry ·{' '}
+                        {data.media.failed} failed tiling
+                    </p>
+                </section>
+            )}
+            <h3 className="font-medium">Leases</h3>
+            {!recent.length ? (
+                <p>No leases recorded yet.</p>
+            ) : (
+                <table className="w-full text-left text-xs">
+                    <thead>
+                        <tr>
+                            {[
+                                'Release / service',
+                                'Lease',
+                                'Last checkpoint',
+                                'Resumes',
+                                'Last failure'
+                            ].map((h) => (
+                                <th key={h} className="p-2">
+                                    {h}
+                                </th>
+                            ))}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {recent.map((r) => (
+                            <tr key={r.id} className="border-t">
+                                <td className="p-2 font-mono">
+                                    {r.id}
+                                    {r.source && (
+                                        <div>
+                                            VFS {r.source} · Release {r.release} · Generation{' '}
+                                            {r.generation}
+                                        </div>
+                                    )}
+                                    {data.canControl &&
+                                        r.id.includes(':task:') &&
+                                        r.controlVersion && (
+                                            <div>
+                                                {r.status} · {r.progress ?? 0}%{' '}
+                                                <Button
+                                                    size="xs"
+                                                    variant="outline"
+                                                    onClick={async () => {
+                                                        const action =
+                                                            r.status === 'cancelled'
+                                                                ? 'restart'
+                                                                : 'cancel';
+                                                        if (
+                                                            action === 'cancel' &&
+                                                            !window.confirm(
+                                                                'Discard this task checkpoint and stop this schedule until restarted? Saved records remain.'
+                                                            )
+                                                        )
+                                                            return;
+                                                        try {
+                                                            await workspace(
+                                                                id,
+                                                                'runtime/tasks',
+                                                                'POST',
+                                                                {
+                                                                    run: r.id,
+                                                                    controlVersion:
+                                                                        r.controlVersion,
+                                                                    action
+                                                                }
+                                                            );
+                                                        } catch (e) {
+                                                            window.alert((e as Error).message);
+                                                        } finally {
+                                                            void refetch();
+                                                        }
+                                                    }}
+                                                >
+                                                    {r.status === 'cancelled'
+                                                        ? 'Restart'
+                                                        : 'Cancel schedule'}
+                                                </Button>
+                                            </div>
+                                        )}
+                                </td>
+                                <td>
+                                    {r.status === 'cancelled'
+                                        ? 'Stopped'
+                                        : r.active
+                                          ? 'Held'
+                                          : r.error
+                                            ? 'Retry due ' + time(r.due)
+                                            : r.id.includes(':task:')
+                                              ? 'Next due ' + time(r.due)
+                                              : 'Inactive'}
+                                    {r.active && (
+                                        <div>
+                                            {r.workerNode ?? 'Unnamed worker'} · expires{' '}
+                                            {time(r.expires)}
+                                        </div>
+                                    )}
+                                    {r.pending > 0 && <div>{r.pending} pending commands</div>}
+                                </td>
+                                <td>
+                                    {time(r.updated)}{' '}
+                                    {r.durationMs !== null && '· ' + r.durationMs + ' ms'}
+                                </td>
+                                <td>
+                                    {r.recoveries} {r.resumed && time(r.resumed)}
+                                </td>
+                                <td>
+                                    {r.lastFailure
+                                        ? r.lastFailure +
+                                          ' · ' +
+                                          time(r.failedAt) +
+                                          ' (' +
+                                          r.failures +
+                                          ' total)'
+                                        : '—'}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
+        </section>
+    );
+}

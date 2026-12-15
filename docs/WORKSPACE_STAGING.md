@@ -323,7 +323,11 @@ Use a non-root Vizzy service account with a functioning systemd user manager, de
 
 ## Runtime activity
 
-In Project → Code, open Runtime activity. The latest 50 leases show active ownership using the configured `VIZZY_NODE_ID`, expiry, queued command count, checkpoint duration, resumes and last failure. Supply distinct node labels to distinguish gateways. A missing label appears as an unnamed worker. A released task can still show its most recent checkpoint. The report omits private state, command contents and lease tokens.
+Open **Project → Runtime**. Published stages and bound walls show independent presentation revisions. Follow a Git link here or a pin in Stages to inspect the immutable release pack. The archived source viewer is read-only and limits individual file previews to 256,000 bytes. A missing pack cannot fall back to the live branch. Changing Git branches does not change a published stage.
+
+The default stage selects the project service source. Review indicates how many walls remain pinned and which services remain paused. Project editors with publisher access can pause, resume or restart a service outside impersonation. Pause survives failover and publication under the same name. Restart preserves compatible checkpoints. A paused service does not revoke a feed. The confirmation records a requested change. Wait for the lease and generation to verify takeover. An on-demand service waits for a wall. Task cancellation has different semantics and discards the task checkpoint.
+
+Current services and wall backends are queried independently of the recent activity list. The latest 50 leases show active ownership using the configured `VIZZY_NODE_ID`, expiry, queued command count, checkpoint duration, resumes and last failure. Supply distinct node labels to distinguish gateways. A missing label appears as an unnamed worker. A released task can still show its most recent checkpoint. The report omits private state, command contents and lease tokens.
 
 The unindexed upload counts distinguish processing, waiting for a worker, active indexing, retry backoff and failed deep-zoom processing. These counts cover the project's eligible library uploads across branches. Inspect worker logs by upload ID for persistent retries. Runtime activity is a recent snapshot. It does not measure historical CPU, storage or end-to-end viewport latency.
 
