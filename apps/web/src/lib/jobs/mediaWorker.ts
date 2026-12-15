@@ -13,6 +13,7 @@ import { collections } from '~/server/collections';
 import { startLibraryMaintenance } from '~/server/libraryMaintenance';
 import { libraryReader } from '~/server/libraryStorage';
 
+import { settleCleanup } from '../../server/drain';
 import { objectStore, videoKey } from '../assetStorage';
 import { SharedUploads } from '../sharedUploads';
 import { drainImageTextQueue } from './imageTextWorker';
@@ -428,12 +429,12 @@ export async function startMediaWorker() {
     return async () => {
         shutdown.abort();
         for (const timer of timers) clearInterval(timer);
-        await Promise.all([
-            watcher.close(),
-            stopMediaIndexer(),
-            stopLibrary(),
-            leave(),
-            ...pending
+        await settleCleanup([
+            () => watcher.close(),
+            stopMediaIndexer,
+            stopLibrary,
+            leave,
+            ...Array.from(pending, (task) => () => task)
         ]);
     };
 }

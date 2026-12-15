@@ -33,7 +33,13 @@ const cluster = await startCluster({
 singleton.__vizzyCluster = { current: cluster };
 if (worker) {
     process.on('SIGUSR2', () => cluster.drain());
-    startWorkspaceRuntime();
+    const stop = startWorkspaceRuntime();
+    process.once('SIGTERM', async () => {
+        cluster.drain();
+        await stop();
+        await cluster.stop();
+        await db.client.close();
+    });
 } else {
     const workers = new Map<string, ReturnType<typeof Bun.spawn>>();
     function spawn(node: string) {
@@ -256,6 +262,14 @@ if (worker) {
         const active = (await row())!;
         assert.equal(JSON.parse(active.state!).count, active.sequence);
         console.log('PASS planned drain', Date.now() - since, 'ms');
+        draining.kill('SIGTERM');
+        await wait(async () => draining.exitCode !== null, 'Drained owner did not terminate');
+        assert.equal(await draining.exited, 0);
+        await wait(async () => {
+            const r = await row();
+            return r?.owner === active.owner && r.sequence! > active.sequence!;
+        }, 'Service stalled after retiring previous owner');
+        console.log('PASS graceful owner termination with continued delivery');
         const cycles = Number(process.env.VIZZY_COLD_CYCLES ?? 1);
         assert(Number.isInteger(cycles) && cycles >= 1 && cycles <= 50);
         let cold = active;

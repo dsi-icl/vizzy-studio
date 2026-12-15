@@ -17,6 +17,7 @@ import { flushLastSeen } from '~/server/user-last-seen';
 import { startWorkspaceRuntime } from '~/server/workspace/runtime';
 
 import { verifyDestination } from '../../../packages/db/src/storageDestination';
+import { drainGateway } from './server/drain';
 
 const bootIssues: string[] = [...bootHealth.issues];
 try {
@@ -200,14 +201,18 @@ async function shutdownGateway() {
     shuttingDown = true;
     await startupChecksPromise?.catch(() => {});
     getCluster()?.drain();
-    const background = Promise.allSettled(stops.map((stop) => stop()));
-    while (requests) await new Promise((resolve) => setTimeout(resolve, 25));
-    const bus = (process as typeof process & { __stopVizzyBus?: Stop }).__stopVizzyBus;
-    const results = await Promise.allSettled([bus?.(), flushLastSeen()]);
-    results.push(...(await background), ...(await Promise.allSettled([stopCluster?.()])));
-    if (db.client) await db.client.close();
-    if (results.some((r) => r.status === 'rejected'))
-        throw Error('One or more gateway resources failed to close');
+    await drainGateway({
+        workers: stops,
+        requests: async () => {
+            while (requests) await new Promise((resolve) => setTimeout(resolve, 25));
+        },
+        flush: [
+            () => (process as typeof process & { __stopVizzyBus?: Stop }).__stopVizzyBus?.(),
+            flushLastSeen
+        ],
+        leave: () => stopCluster?.(),
+        disconnect: () => db.client?.close()
+    });
     console.log('[Gateway] Shutdown complete');
 }
 function shutdown() {
