@@ -16,6 +16,7 @@ type Props = {
     context?: Record<string, unknown>;
     slide?: SlideEvent;
     ready?: () => void;
+    stillPreview?: boolean;
 };
 export function WorkspaceFrame({
     project,
@@ -27,6 +28,7 @@ export function WorkspaceFrame({
     portalToken,
     context,
     slide,
+    stillPreview,
     ready
 }: Props) {
     const frame = useRef<HTMLIFrameElement>(null);
@@ -160,6 +162,7 @@ export function WorkspaceFrame({
                 frame.current?.contentWindow?.postMessage(
                     {
                         code,
+                        stillPreview: Boolean(stillPreview && preview && !wall),
                         context: {
                             ...refs.current.context,
                             ...(entry.startsWith('element/')

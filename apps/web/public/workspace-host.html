@@ -22,6 +22,41 @@
                 removeEventListener('message', launch);
                 window.vizzyContext = event.data.context;
                 window.vizzyPort = event.ports[0];
+                if (event.data.stillPreview) {
+                    addEventListener('message', (request) => {
+                        if (
+                            request.source !== parent ||
+                            request.origin !== location.origin ||
+                            request.data !== 'capture-background' ||
+                            !request.ports[0]
+                        )
+                            return;
+                        const reply = request.ports[0];
+                        requestAnimationFrame(() => {
+                            try {
+                                const canvas = document.querySelector('canvas');
+                                if (!canvas?.width || !canvas.height) throw Error();
+                                const scale = Math.min(1, 1280 / canvas.width, 720 / canvas.height);
+                                const copy = new OffscreenCanvas(
+                                    Math.max(1, Math.round(canvas.width * scale)),
+                                    Math.max(1, Math.round(canvas.height * scale))
+                                );
+                                copy.getContext('2d').drawImage(
+                                    canvas,
+                                    0,
+                                    0,
+                                    copy.width,
+                                    copy.height
+                                );
+                                const image = copy.transferToImageBitmap();
+                                reply.postMessage(image, [image]);
+                            } catch {
+                                reply.postMessage(null);
+                            }
+                            reply.close();
+                        });
+                    });
+                }
                 const script = document.createElement('script');
                 script.textContent = event.data.code;
                 document.body.append(script);

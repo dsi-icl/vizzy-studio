@@ -14,6 +14,7 @@ import {
 import {
     Stage,
     FastLayer,
+    Image as KonvaImage,
     Layer as KonvaLayer,
     Transformer,
     Rect,
@@ -24,6 +25,7 @@ import {
 import { toast } from 'sonner';
 
 import { getAssetDragMimeType, type AssetLibraryAsset } from '~/components/AssetLibrary';
+import { BackgroundStill } from '~/components/BackgroundStill';
 import { EditorMapOverlay } from '~/components/EditorMapOverlay';
 import { EditorToolbar } from '~/components/EditorToolbar';
 import { KonvaBackgroundLayer } from '~/components/KonvaBackgroundLayer';
@@ -1933,6 +1935,22 @@ export function EditorSlate() {
         transformer.getLayer()?.batchDraw();
     }, [hoverHintLayerId, layers]);
 
+    const program = useEditorStore(
+        (s) => s.slides.find((slide) => slide.id === s.activeSlideId)?.program
+    );
+    const branch = useEditorStore((s) => s.workspaceBranch);
+    const slideId = useEditorStore((s) => s.activeSlideId);
+    const stillKey = JSON.stringify([
+        slideScopeKey,
+        branch,
+        program,
+        columns,
+        rows,
+        screenWidth,
+        screenHeight
+    ]);
+    const [still, setStill] = useState<{ key: string; image: ImageBitmap }>();
+    useEffect(() => () => still?.image.close(), [still]);
     const stagePixelWidth = columns * screenWidth * stageScaleFactor;
     const stagePixelHeight = rows * screenHeight * stageScaleFactor;
     const visibleMapLayers = foregroundLayers
@@ -1957,6 +1975,18 @@ export function EditorSlate() {
                 onScrollTo={handlePreviewScrollTo}
                 onWheel={handleStageWheel}
             />
+            {program && projectId && slideId && (
+                <BackgroundStill
+                    key={stillKey}
+                    source={branch ? projectId + ':' + branch : projectId}
+                    program={program}
+                    slideId={slideId}
+                    width={columns * screenWidth}
+                    height={rows * screenHeight}
+                    captured={still?.key === stillKey}
+                    onChange={(image) => setStill(image ? { key: stillKey, image } : undefined)}
+                />
+            )}
             <div ref={stageWrapper} className="flex min-h-0 grow flex-col overflow-hidden">
                 <div
                     ref={stageSlot}
@@ -2025,7 +2055,15 @@ export function EditorSlate() {
                             }}
                         >
                             <FastLayer listening={false}>
-                                {backgroundLayer ? (
+                                {still?.key === stillKey ? (
+                                    <KonvaImage
+                                        image={still.image}
+                                        width={columns * screenWidth}
+                                        height={rows * screenHeight}
+                                        listening={false}
+                                    />
+                                ) : null}
+                                {backgroundLayer && still?.key !== stillKey ? (
                                     <KonvaBackgroundLayer
                                         key={`bg_${backgroundLayer.numericId}`}
                                         layer={backgroundLayer}

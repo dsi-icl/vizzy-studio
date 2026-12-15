@@ -2,6 +2,12 @@
 
 **Phase 10 design.** The integration branch implements 10A–10D for staging. The guide takes precedence over proposed details below. See the [decision record](PHASE_10_DECISIONS.md) for approved scope and unresolved choices. The [staging guide](WORKSPACE_STAGING.md) describes the shipped workflow. [Open limitations](PRESENTATION_LIMITATIONS.md) tracks the gaps.
 
+## Composing over a programmable background
+
+With a programmable slide selected in Studio, choose **Preview background**. Studio builds the committed source on the linked branch and opens the same sandbox used in release review. Wait until the desired frame appears and choose **Use canvas still**. The sandbox transfers a bounded bitmap from its first canvas and closes. Konva places the image behind the editable layers in place of the ordinary slide background. Use **Refresh still** after code or media changes and **Clear still** to remove it.
+
+The still lives in the local editor session. It creates no library asset, shared edit, undo operation or release change. The preview renders one overview with the current parameters and cue. It cannot reproduce the physical perspectives of every panel. HTML overlays, video elements and secondary canvases are omitted. Some WebGL surfaces clear after presentation. Use release review to check the running program on individual panels. A gateway with an isolated build runner is required.
+
 ## One running order per stage
 
 Studio owns the ordered list of slide instances. The workspace supplies reusable entries. Adding a source file makes it available to authors. It never inserts a slide, changes a running order or launches a task. A project can use the same workspace for a 64-screen wall and a signage stage with different slide selections.
