@@ -71,7 +71,9 @@ jobs:
               run: bun run test:unit
 
             - name: Verify the SDK as an external dependency
-              run: bash tooling/testing/sdk-package.sh
+              run: |
+                  bash tooling/testing/sdk-package.sh
+                  bash tooling/testing/sdk-release-test.sh
 
             - name: Save SDK for staging
               uses: actions/upload-artifact@v4

@@ -1,34 +1,12 @@
 # Releasing @dsi-icl/vizzy-sdk
 
-[Publish Vizzy SDK](../.github/workflows/publish-sdk.yml) runs in the public `dsi-icl/vizzy-studio` repository. npm is the public distribution channel. GitHub Packages is an optional mirror. Studio still serves its own matching archive for new clones. Existing presentations may use the legacy compiler import `@vizzy/sdk`. Use `@dsi-icl/vizzy-sdk` for new code.
+[Publish Vizzy SDK](../.github/workflows/publish-sdk.yml) runs in `dsi-icl/vizzy-studio`. npm is public. GitHub Packages is an authenticated mirror. Studio serves its own matching archive for new clones.
 
-## One-time setup
+[SDK 0.8.0](https://github.com/dsi-icl/vizzy-studio/releases/tag/sdk-v0.8.0) shipped from a standalone branch. Its original tag workflow is frozen. Use the process below for subsequent stable SDK releases once this workflow is on the default branch.
 
-1. Merge the workflow to main. In GitHub, restrict creation of `sdk-v*` tags to release maintainers and block updates and deletions. Configure the `npm-sdk` and `github-sdk` environments to admit only tags matching `sdk-v*`. Enable required reviewers if desired. Allow this repository to publish npm packages in the GitHub organisation.
-2. Use an npm account with 2FA and permission to create public packages in `@dsi-icl`. If the package already exists, skip the reservation below. Otherwise run the following once in a **new empty directory outside the repository**, using Node 26 and npm 11.21.3. [npm staged publishing](https://docs.npmjs.com/staged-publishing/) creates a public `0.0.0-stage` placeholder for a new name. Leave the local bootstrap submission pending. **Never approve the bootstrap version.**
+## Maintainer steps
 
-```sh
-npm login --registry=https://registry.npmjs.org
-node -e "require('fs').writeFileSync('package.json',JSON.stringify({name:'@dsi-icl/vizzy-sdk',version:'0.0.0-bootstrap.0',repository:'git+https://github.com/dsi-icl/vizzy-studio.git'}))"
-npm stage publish . --access public --tag bootstrap --ignore-scripts --registry=https://registry.npmjs.org
-```
-
-3. In the [npm package settings](https://www.npmjs.com/package/@dsi-icl/vizzy-sdk/access), grant the release team write access. Configure a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) just before release. If settings are unavailable for the placeholder, pause and check with the npm organisation owner before proceeding.
-
-| npm field            | Value                                                       |
-| -------------------- | ----------------------------------------------------------- |
-| Provider             | GitHub Actions                                              |
-| Organization or user | `dsi-icl`                                                   |
-| Repository           | `vizzy-studio`                                              |
-| Workflow filename    | `publish-sdk.yml`                                           |
-| Environment          | `npm-sdk`                                                   |
-| Allowed actions      | Stage only. Disable direct publish and dist-tag management. |
-
-4. Complete the first successful publish within **two days** of creating the trust relationship. If it expires, delete and recreate it. After verifying the first release, reject the pending bootstrap submission on npm and require 2FA with token publishing disallowed. No npm token or personal access token belongs in Actions secrets.
-
-## Release
-
-Update the SDK version, setup file list and integrity pins, examples and lockfile together. Verify the package locally from the repository root with Bun 1.4.4, Node 26 and Chromium installed.
+1. Merge the reviewed SDK changes into `main`. Update the version, lockfile, example commands and setup pins together. Test from the repository root with Bun 1.4.4, Node 26 and Chromium installed.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -36,25 +14,39 @@ bash tooling/testing/sdk-package.sh
 bun --no-env-file apps/web/tools/sdk-playground.ts packages/sdk/dist/vizzy-sdk.tgz
 ```
 
-After merge, use a signing key registered with GitHub. In these examples `dsi` points to `https://github.com/dsi-icl/vizzy-studio.git`. Check the target commit before pushing. Pushing the tag starts staging.
+2. Check the target commit. Sign an annotated tag with a key registered with GitHub. The example assumes the upstream remote is called `dsi` and the package version is 0.8.1. Only push a tag when ready to submit it to npm.
 
 ```sh
 git fetch dsi main
 git log -1 FETCH_HEAD
-git tag -s sdk-v0.8.0 FETCH_HEAD -m "Vizzy SDK 0.8.0"
-git push dsi refs/tags/sdk-v0.8.0
+git tag -s sdk-v0.8.1 FETCH_HEAD -m "Vizzy SDK 0.8.1"
+git push dsi refs/tags/sdk-v0.8.1
 ```
 
-CI requires a GitHub-verified annotated tag directly targeting a main commit with a matching stable package version. The read-only job checks the archive in a fresh consumer and in Chromium. The npm job checks its digest and uses GitHub OIDC to stage the archive with provenance. In npm's staged packages, review the version, contents and source, then approve only the CI submission with 2FA. Check the public version and provenance link to the expected commit. GitHub's tag verification and npm's build provenance are separate checks.
+3. Review the CI submission in [npm staged packages](https://docs.npmjs.com/staged-publishing/). Check the exact package name, version and source. Approve it with 2FA. Never approve an old bootstrap submission. Release versions in order.
 
-## Optional GitHub Packages mirror
+## Automatic publication
 
-After npm approval, run the workflow against the **same tag**.
+The tag must be GitHub-verified and point directly to a commit on the history of `main`. The package version must match the tag. CI builds one archive, verifies a fresh installation, runs the browser tests and uses OIDC to stage the package with provenance. The staging job alone has permission to request an identity token.
+
+CI checks for public availability every 20 seconds for three minutes. If approval takes longer the job exits and a scheduled check at 00:23, 06:23, 12:23 and 18:23 UTC resumes approved versions missing a release page. GitHub can delay scheduled runs. The check only dispatches the mirror operation and excludes the standalone 0.8.0 tag. Unapproved versions stay unpublished.
+
+Before mirroring, CI verifies the npm digest, registry signature, attestation, repository, workflow, tag and source commit. It publishes to GitHub Packages using the built-in GitHub token, downloads the package again and compares the bytes. A matching existing version is reused. The release job only runs after successful comparison.
+
+[Generated notes](../tooling/testing/sdk-release-notes.mjs) compare SDK files and exported declarations with the preceding stable annotated SDK tag. They include installation commands and source, package and provenance links. Review the notes for breaking changes that keep the same symbol names. The workflow preserves existing release text and leaves Studio's Latest designation alone.
+
+## Recovery
+
+To resume immediately after approval or retry a failed mirror or release page, run the following against the original tag.
 
 ```sh
-gh workflow run publish-sdk.yml --repo dsi-icl/vizzy-studio --ref sdk-v0.8.0 -f operation=mirror
+gh workflow run publish-sdk.yml --repo dsi-icl/vizzy-studio --ref sdk-v0.8.1 -f operation=mirror
 ```
 
-CI compares the rebuilt archive's SHA-512 against the public npm version, requires provenance and runs `npm audit signatures` before the GitHub job can publish with its short-lived `GITHUB_TOKEN`. Check package visibility, linked repository and Actions access after the first upload. [GitHub Packages](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry) requires authenticated installation. Only consumers using the mirror should map `@dsi-icl` to `https://npm.pkg.github.com` in their project configuration.
+Use `operation=verify` for a read-only check. Use `operation=stage` only after confirming that a failed submission left nothing pending on npm. Never move a tag or reuse a published version. Resolve mismatched archives or provenance before retrying. A deleted release page can be regenerated by the next scheduled check.
 
-Use `operation=verify` to retest a tag or `operation=stage` to retry a failed submission after checking the npm queue. A mirror failure leaves npm intact. Retry only the mirror after resolving permission or registry propagation errors. Investigate digest differences before retrying. Never move a release tag or reuse a published version.
+## Repository and npm settings
+
+- GitHub's SDK tag ruleset restricts creation, updates and deletion of `sdk-v*` to repository administrators. The `npm-sdk` and `github-sdk` environments accept only matching tags. Ordinary branches cannot deploy. Keep the ruleset and environment filters aligned.
+- The npm [trusted publisher](https://docs.npmjs.com/trusted-publishers/) uses organisation `dsi-icl`, repository `vizzy-studio`, workflow `publish-sdk.yml` and environment `npm-sdk`. Leave direct publish and dist-tag management disabled. No npm token is required.
+- Only consumers using the [GitHub Packages mirror](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry) need to map `@dsi-icl` to `https://npm.pkg.github.com` and authenticate.
