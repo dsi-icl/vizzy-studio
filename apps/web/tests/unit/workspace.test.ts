@@ -18,7 +18,13 @@ test('workspace entries, schedules and file boundaries', () => {
         })
     );
     const config = { sdk: 1 as const, schedules: { Demo: 120 } };
-    expect(manifest(files, config).entries).toHaveLength(7);
+    const entries = manifest(files, config).entries;
+    expect(entries.map(({ kind }) => kind).sort()).toEqual([...kinds].sort());
+    expect(entries).toContainEqual({
+        kind: 'service',
+        name: 'Demo',
+        path: 'server/services/Demo.ts'
+    });
     expect(manifest(files).schedules).toEqual({});
     files.delete('tasks/Demo.ts');
     expect(() => manifest(files, config)).toThrow();
