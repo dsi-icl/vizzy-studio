@@ -99,6 +99,7 @@ export function startWorkspaceRuntime() {
     const sampling = new Set<string>();
     const inputs = new Map<string, FeedSamples>();
     const jobs = new Map<string, () => Promise<void>>();
+    const jobProjects = new Map<string, string>();
     const inFlight = new Set<string>();
     const warm = new Map<string, string>();
     const standby = new Map<string, { sequence: number; raw: string; state: unknown }>();
@@ -144,6 +145,7 @@ export function startWorkspaceRuntime() {
                 return;
             if (standby.size >= 64) standby.delete(standby.keys().next().value!);
             standby.set(id, { raw, sequence, state: JSON.parse(raw) });
+            routing.acknowledge(id, release, sequence);
         },
         wake(id: string) {
             seenRemote.delete(id);
@@ -166,6 +168,7 @@ export function startWorkspaceRuntime() {
     routing.onWake(launch);
     async function discover() {
         const active = new Map<string, () => Promise<void>>();
+        const nextJobProjects = new Map<string, string>();
         const nextProjects = new Set<string>();
         const nextSelected = new Map<string, string>();
         const candidates = await db.releases
@@ -205,6 +208,7 @@ export function startWorkspaceRuntime() {
                 run: () => Promise<void>
             ) {
                 const id = runKey(release, kind, key);
+                if (kind !== 'task') nextJobProjects.set(id, release.project);
                 active.set(id, async () => {
                     const list = routing.candidates(id);
                     const boot = getCluster()?.boot;
@@ -316,6 +320,8 @@ export function startWorkspaceRuntime() {
         for (const id of warm.keys()) if (!selected.has(id)) warm.delete(id);
         for (const id of inputs.keys()) if (!projects.has(id)) inputs.delete(id);
         jobs.clear();
+        jobProjects.clear();
+        for (const [id, project] of nextJobProjects) jobProjects.set(id, project);
         for (const [id, fn] of active) jobs.set(id, fn);
         runner.prune(new Set(active.keys()));
         feeds.prune(projects);
@@ -343,6 +349,7 @@ export function startWorkspaceRuntime() {
     }
     function clear() {
         jobs.clear();
+        jobProjects.clear();
         seenRemote.clear();
         projects.clear();
         inputs.clear();
@@ -371,9 +378,11 @@ export function startWorkspaceRuntime() {
             checking = true;
             void executionAvailable()
                 .then((ok) => {
-                    if (ok && !eligible) lastDiscovery = 0;
+                    const newlyReady = ok && !eligible;
+                    if (newlyReady) lastDiscovery = 0;
                     eligible = ok;
                     checkedUntil = Date.now() + (ok ? 15000 : 2000);
+                    if (newlyReady && !stopped) pulse();
                 })
                 .finally(() => {
                     checking = false;
@@ -386,7 +395,11 @@ export function startWorkspaceRuntime() {
             void import('./wallPreview').then((m) => m.expirePreviews()).catch(() => {});
             if (eligible) {
                 discovering = true;
+                const starting = !jobs.size;
                 void discover()
+                    .then(() => {
+                        if (starting && jobs.size && !stopped) pulse();
+                    })
                     .catch(() => console.warn('[Workspace] Runtime reconciliation delayed'))
                     .finally(() => {
                         discovering = false;
@@ -403,7 +416,12 @@ export function startWorkspaceRuntime() {
                 void feeds
                     .sample(project)
                     .then((samples) => {
-                        if (projects.has(project)) inputs.set(project, samples);
+                        if (!projects.has(project)) return;
+                        const first = !inputs.has(project);
+                        inputs.set(project, samples);
+                        if (first)
+                            for (const [id, ownerProject] of jobProjects)
+                                if (ownerProject === project) launch(id);
                     })
                     .catch(() => inputs.delete(project))
                     .finally(() => sampling.delete(project));

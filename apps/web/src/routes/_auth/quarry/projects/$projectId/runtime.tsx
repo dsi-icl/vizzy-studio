@@ -15,6 +15,53 @@ function Runtime() {
     const { projectId } = Route.useParams();
     return <RuntimePanel id={projectId} key={projectId} />;
 }
+function History({ run }: { run?: RuntimeReport['current'][number] }) {
+    const rows = run?.history;
+    if (!rows?.length) return null;
+    const total = rows.reduce((n, r) => n + r.writes, 0);
+    return (
+        <details className="mt-2 text-sm">
+            <summary className="cursor-pointer">
+                Last hour · {total} attempts · {Math.max(...rows.map((r) => r.peakMs))} ms peak ·{' '}
+                {rows.reduce((n, r) => n + r.errors, 0)} errors
+            </summary>
+            <div className="max-h-60 overflow-auto">
+                <table className="w-full text-right tabular-nums">
+                    <thead>
+                        <tr>
+                            {[
+                                'Minute',
+                                'Generation',
+                                'Attempts',
+                                'Errors',
+                                'Mean ms',
+                                'Peak ms',
+                                'Queue peak'
+                            ].map((h) => (
+                                <th className="p-2" key={h}>
+                                    {h}
+                                </th>
+                            ))}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {[...rows].reverse().map((r) => (
+                            <tr key={r.at} className="border-t">
+                                <td>{new Date(r.at).toLocaleTimeString()}</td>
+                                <td>{r.generation}</td>
+                                <td>{r.writes}</td>
+                                <td>{r.errors}</td>
+                                <td>{(r.totalMs / r.writes).toFixed(1)}</td>
+                                <td>{r.peakMs}</td>
+                                <td>{r.backlog}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    );
+}
 function Deployment({
     data,
     id,
@@ -27,7 +74,7 @@ function Deployment({
     const [busy, setBusy] = useState(false);
     const primary = data.stages.find((s) => s.primary);
     function revision(commit: string | null) {
-        if (!commit) return <span className="text-muted-foreground">Unpublished</span>;
+        if (!commit) return <span className="block text-muted-foreground">Unpublished</span>;
         const pin = data.pins.find((p) => p.commit === commit);
         return (
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -89,7 +136,7 @@ function Deployment({
         }
     }
     return (
-        <div className="space-y-5">
+        <section aria-label="Current deployment" className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <h3 className="text-base font-semibold">Published stages</h3>
                 <div className="flex gap-4 underline">
@@ -111,6 +158,11 @@ function Deployment({
                 ))}
             </div>
             <h3 className="text-base font-semibold">Project services</h3>
+            <p className="text-muted-foreground">
+                {data.workers.length
+                    ? data.workers.map((w) => w.node + ' · ' + w.free + ' free slots').join(' / ')
+                    : 'No execution workers advertising capacity'}
+            </p>
             {!data.services.length && (
                 <p className="text-muted-foreground">
                     No services configured on the published default stage.
@@ -161,6 +213,17 @@ function Deployment({
                               (s.run.source?.slice(0, 10) ?? 'unknown')
                             : 'No checkpoint yet'}
                     </p>
+                    {s.warm && (
+                        <p>
+                            {s.standby
+                                ? 'Standby ' +
+                                  s.standby.node +
+                                  ' acknowledged checkpoint ' +
+                                  s.standby.sequence
+                                : 'No recent standby acknowledgement'}
+                        </p>
+                    )}
+                    <History run={s.run} />
                 </section>
             ))}
             <h3 className="text-base font-semibold">Bound walls</h3>
@@ -175,6 +238,9 @@ function Deployment({
                         <span className="ml-2 text-amber-600">Earlier revision</span>
                     )}
                     {revision(w.commit)}
+                    <History
+                        run={data.current.find((r) => r.id === w.commit + ':backend:' + w.id)}
+                    />
                     {data.pins.some((p) => p.commit === w.commit && p.backend) && (
                         <p className="text-muted-foreground">
                             {(() => {
@@ -184,7 +250,8 @@ function Deployment({
                                 return (
                                     'Wall backend · ' +
                                     (run?.active
-                                        ? 'Owner ' + (run.workerNode || 'unknown')
+                                        ? (run.ready ? 'Owner ' : 'Starting on ') +
+                                          (run.workerNode || 'unknown')
                                         : run?.updated
                                           ? 'Lease expired'
                                           : 'Waiting for worker') +
@@ -197,7 +264,7 @@ function Deployment({
                     )}
                 </div>
             ))}
-        </div>
+        </section>
     );
 }
 function PinnedSource({ id, commit }: { id: string; commit: string }) {

@@ -31,6 +31,12 @@ export type Snapshot = z.infer<typeof checkpoint>;
 const frame = z.discriminatedUnion('type', [
     checkpoint,
     z.object({
+        type: z.literal('cached'),
+        id: z.string().max(256),
+        release: z.string().max(64),
+        sequence: z.number().int().positive()
+    }),
+    z.object({
         type: z.literal('standby'),
         id: z.string(),
         release: z.string(),
@@ -55,6 +61,26 @@ const frame = z.discriminatedUnion('type', [
 type Message = z.infer<typeof frame>;
 export function createRouter() {
     const pressure = pressureMonitor();
+    const copies = new Map<
+        string,
+        { release: string; sequence: number; at: number; boot: string }
+    >();
+    function cached(id: string, release: string, sequence: number, boot: string) {
+        if (copies.size >= 256) copies.delete(copies.keys().next().value!);
+        copies.set(id, { release, sequence, boot, at: performance.now() });
+    }
+    function standby(id: string, release: string) {
+        const copy = copies.get(id);
+        if (!copy || copy.release !== release || performance.now() - copy.at > 3000) return;
+        const node = candidates(id).find((m) => m.boot === copy.boot)?.node;
+        if (node) return { node, sequence: copy.sequence };
+    }
+    function acknowledge(id: string, release: string, sequence: number) {
+        const boot = getCluster()?.boot;
+        if (!boot) return;
+        cached(id, release, sequence, boot);
+        send({ type: 'cached', id, release, sequence });
+    }
     const peers = new Map<
         string,
         { pressure?: boolean; capacity: number; free: number; seen: number }
@@ -126,6 +152,9 @@ export function createRouter() {
             case 'slots':
                 peers.set(peer, { ...msg, seen: performance.now() });
                 return;
+            case 'cached':
+                cached(msg.id, msg.release, msg.sequence, peer);
+                return;
             case 'standby':
                 try {
                     hooks.standby(msg.id, msg.release, msg.sequence, msg.state);
@@ -192,6 +221,8 @@ export function createRouter() {
         route,
         advertise,
         candidates,
+        standby,
+        acknowledge,
         onWake(fn?: (id: string) => void) {
             wake = fn;
         }

@@ -2,7 +2,7 @@ import type { Collection } from 'mongodb';
 
 import { budgetMs } from '../../../../../packages/runtime-protocol';
 import { limits } from './budget';
-import type { Run } from './runs';
+import type { Minute, Run } from './runs';
 import { recentEvents, type Journal } from './trace';
 
 export async function diagnostics(
@@ -18,6 +18,8 @@ export async function diagnostics(
                 source?: string;
                 release?: string;
                 paused?: boolean;
+                history?: Minute[];
+                ready: boolean;
                 sequence?: number;
                 generation?: number;
                 controlVersion?: string;
@@ -48,6 +50,30 @@ export async function diagnostics(
                             source: 1,
                             release: 1,
                             paused: 1,
+                            ready: {
+                                $and: [
+                                    { $gt: ['$until', '$$NOW'] },
+                                    { $eq: ['$error', false] },
+                                    { $eq: ['$generation', '$completedGeneration'] },
+                                    { $gt: ['$updated', { $subtract: ['$$NOW', 5000] }] }
+                                ]
+                            },
+                            ...(current
+                                ? {
+                                      history: {
+                                          $filter: {
+                                              input: { $ifNull: ['$history', []] },
+                                              as: 'bucket',
+                                              cond: {
+                                                  $gt: [
+                                                      '$$bucket.at',
+                                                      { $subtract: [{ $toLong: '$$NOW' }, 3600000] }
+                                                  ]
+                                              }
+                                          }
+                                      }
+                                  }
+                                : {}),
                             sequence: 1,
                             generation: 1,
                             status: 1,

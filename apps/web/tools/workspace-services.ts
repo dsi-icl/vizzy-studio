@@ -192,7 +192,11 @@ if (worker) {
             }
         );
         assert.equal(result, 42);
+        await wait(() => !!routing.standby(id, String(commit)), 'No fresh standby acknowledgement');
         const original = (await row())!;
+        assert(original.history?.length);
+        assert(original.history.length <= 60);
+        assert.equal(original.completedGeneration, original.generation);
         const first = workers.get(original.workerNode!)!;
         // A suspended owner loses both peer connectivity and renewal. It can resume
         // with a stale cached guest and must still be fenced by MongoDB.
@@ -252,17 +256,51 @@ if (worker) {
         const active = (await row())!;
         assert.equal(JSON.parse(active.state!).count, active.sequence);
         console.log('PASS planned drain', Date.now() - since, 'ms');
-        const stopped = workers.get(active.workerNode!)!;
-        stopped.kill('SIGKILL');
-        await stopped.exited;
-        const replacement = spawn('c');
-        await wait(async () => {
-            const r = await row();
-            return r?.workerNode === 'c' && r.sequence! > active.sequence!;
-        }, 'Cold recovery failed');
-        const cold = (await row())!;
-        assert.equal(JSON.parse(cold.state!).count, cold.sequence);
-        assert.equal(replacement.exitCode, null);
+        const cycles = Number(process.env.VIZZY_COLD_CYCLES ?? 1);
+        assert(Number.isInteger(cycles) && cycles >= 1 && cycles <= 50);
+        let cold = active;
+        let replacement = workers.get(active.workerNode!)!;
+        for (let i = 0; i < cycles; i++) {
+            const previous = cold;
+            replacement.kill('SIGKILL');
+            await replacement.exited;
+            const node = 'cold-' + i;
+            const start = performance.now();
+            replacement = spawn(node);
+            const timings: Record<string, number> = {};
+            try {
+                await wait(async () => {
+                    assert.equal(replacement.exitCode, null, 'Replacement exited');
+                    const r = await row();
+                    const elapsed = Math.round(performance.now() - start);
+                    if (cluster.status().members.some((m) => m.node === node))
+                        timings.member ??= elapsed;
+                    if (routing.candidates(id).some((m) => m.node === node))
+                        timings.capacity ??= elapsed;
+                    if (r?.workerNode === node) timings.claim ??= elapsed;
+                    return r?.workerNode === node && r.sequence! > previous.sequence!;
+                }, 'Cold recovery failed');
+            } finally {
+                const r = await row();
+                console.log(
+                    'Cold recovery',
+                    JSON.stringify({
+                        node,
+                        ...timings,
+                        elapsed: Math.round(performance.now() - start),
+                        exit: replacement.exitCode,
+                        worker: r?.workerNode,
+                        sequence: r?.sequence,
+                        lease: r?.until,
+                        error: r?.lastFailure,
+                        candidates: routing.candidates(id).map((m) => [m.node, m.free])
+                    })
+                );
+            }
+            cold = (await row())!;
+            assert.equal(JSON.parse(cold.state!).count, cold.sequence);
+            assert(cold.generation! > previous.generation!);
+        }
         const { deployment, serviceControl } = await import('../src/server/workspace/deployment');
         const control = (
             action: 'pause' | 'resume' | 'restart',

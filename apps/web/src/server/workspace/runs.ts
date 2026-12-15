@@ -26,8 +26,81 @@ export type Release = {
     tasks: string[];
     backend: boolean;
 };
+export type Minute = {
+    at: number;
+    writes: number;
+    errors: number;
+    peakMs: number;
+    totalMs: number;
+    backlog: number;
+    generation: number;
+};
+// Update the latest minute atomically with the fenced checkpoint. Keep a
+// bounded window on each run without adding a polling writer or another lease.
+function historySample(error: boolean) {
+    const last = (field: string) => ({ $ifNull: ['$$last.' + field, 0] });
+    const previous = (field: string) => ({ $cond: ['$$same', last(field), 0] });
+    const duration = { $max: [0, { $subtract: ['$$NOW', { $ifNull: ['$claimed', '$$NOW'] }] }] };
+    return {
+        $let: {
+            vars: {
+                last: { $arrayElemAt: [{ $ifNull: ['$history', []] }, -1] },
+                minute: { $toLong: { $dateTrunc: { date: '$$NOW', unit: 'minute' } } }
+            },
+            in: {
+                $let: {
+                    vars: { same: { $eq: ['$$last.at', '$$minute'] } },
+                    in: {
+                        $slice: [
+                            {
+                                $concatArrays: [
+                                    {
+                                        $filter: {
+                                            input: { $ifNull: ['$history', []] },
+                                            as: 'bucket',
+                                            cond: {
+                                                $and: [
+                                                    { $lt: ['$$bucket.at', '$$minute'] },
+                                                    {
+                                                        $gt: [
+                                                            '$$bucket.at',
+                                                            { $subtract: ['$$minute', 3600000] }
+                                                        ]
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    },
+                                    [
+                                        {
+                                            at: '$$minute',
+                                            writes: { $add: [previous('writes'), 1] },
+                                            errors: { $add: [previous('errors'), error ? 1 : 0] },
+                                            totalMs: { $add: [previous('totalMs'), duration] },
+                                            peakMs: { $max: [previous('peakMs'), duration] },
+                                            backlog: {
+                                                $max: [
+                                                    previous('backlog'),
+                                                    { $size: { $ifNull: ['$commands', []] } }
+                                                ]
+                                            },
+                                            generation: { $ifNull: ['$generation', 0] }
+                                        }
+                                    ]
+                                ]
+                            },
+                            -60
+                        ]
+                    }
+                }
+            }
+        }
+    };
+}
 export type Run = {
+    history?: Minute[];
     _id: string;
+    completedGeneration?: number;
     generation?: number;
     source?: string;
     release?: string;
@@ -264,6 +337,7 @@ export async function checkpoint(
                               progress: error || pending ? (progress ?? run.progress ?? 0) : 100
                           }
                         : {}),
+                    history: historySample(error),
                     state: { $literal: JSON.stringify(state ?? null) },
                     due: { $add: ['$$NOW', delay] },
                     until: '$$NOW',
@@ -562,6 +636,8 @@ export function scheduler(
                                 [
                                     {
                                         $set: {
+                                            completedGeneration: '$generation',
+                                            history: historySample(false),
                                             sequence: { $add: [{ $ifNull: ['$sequence', 0] }, 1] },
                                             state: { $literal: JSON.stringify(next ?? null) },
                                             ...(service
