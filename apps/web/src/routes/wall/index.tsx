@@ -980,15 +980,7 @@ function WallApp() {
                     />
                 )}
                 {placement?.name && projectId && workspaceCommit && wallId && !customRenderUrl && (
-                    <div
-                        className="pointer-events-none absolute overflow-hidden"
-                        style={{
-                            width: columns * screenWidth,
-                            height: rows * screenHeight,
-                            left: -col * screenWidth,
-                            top: -row * screenHeight
-                        }}
-                    >
+                    <div className="pointer-events-none absolute inset-0 overflow-hidden">
                         <WorkspaceFrame
                             key={placement.key}
                             project={projectId}

@@ -5,7 +5,8 @@ import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import { MongoClient, ObjectId } from 'mongodb';
-import { test, expect, type Page } from 'playwright/test';
+import { chromium, test, expect, type Browser, type Page } from 'playwright/test';
+import sharp from 'sharp';
 
 import { actorStorageState, installDeviceIdentity, readHarnessManifest } from '../support/harness';
 
@@ -20,12 +21,18 @@ const background = process.env.VIZZY_PORT_BACKGROUND
           ready?: string[];
       })
     : undefined;
-if (background)
-    test.use({
-        launchOptions: {
-            args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-features=Vulkan']
-        }
-    });
+const gpuOptions =
+    process.platform === 'win32'
+        ? { channel: 'msedge' }
+        : {
+              args: [
+                  '--enable-unsafe-webgpu',
+                  '--use-angle=swiftshader',
+                  '--enable-features=Vulkan',
+                  '--disable-vulkan-surface'
+              ]
+          };
+if (background) test.use({ launchOptions: gpuOptions });
 if (app)
     test('independent application can ship and receive a retried command', async ({
         page,
@@ -86,6 +93,7 @@ if (app)
         const original = await walls.findOne({ wallId: wall });
         if (!original) throw Error('Missing wall');
         let gallery: Page | undefined;
+        const clients: Browser[] = [];
         const [columns, rows, ...tiles] = (process.env.VIZZY_PORT_GRID ?? '16,4,0,0')
             .split(',')
             .map(Number);
@@ -307,10 +315,48 @@ if (app)
             const call = 'call?entry=controller/Project&wall=' + wall + '&commit=' + release;
             const state = async () => (await post(call, { name: '#public' })).result;
             await expect.poll(state, { timeout: 15000 }).toBeTruthy();
-            const devicePage = async (kind: 'wall' | 'controller', c = 0, r = 0) => {
+            async function checkElection(expected: Record<string, unknown>) {
+                const admin = client.db('admin');
+                const status = await admin.command({ replSetGetStatus: 1 });
+                expect(status.set).toBe('vizzyCompare');
+                expect(status.members.map((m: { name: string }) => m.name).sort()).toEqual([
+                    '127.0.0.1:29479',
+                    '127.0.0.1:29480',
+                    '127.0.0.1:29481'
+                ]);
+                const primary = async () => (await admin.command({ hello: 1 })).primary;
+                const before = await primary(),
+                    start = Date.now();
+                await admin
+                    .command({ replSetStepDown: 20, secondaryCatchUpPeriodSecs: 5 })
+                    .catch(() => {});
+                await expect
+                    .poll(
+                        async () => {
+                            const current = await primary().catch(() => null);
+                            return Boolean(current && current !== before);
+                        },
+                        { timeout: 30000 }
+                    )
+                    .toBe(true);
+                await expect
+                    .poll(async () => state().catch(() => null), { timeout: 25000 })
+                    .toMatchObject(expected);
+                console.log('State readable after election in', Date.now() - start, 'ms');
+            }
+            const devicePage = async (
+                kind: 'wall' | 'controller',
+                c = 0,
+                r = 0,
+                second = false
+            ) => {
                 const screen = kind === 'wall';
-                const p = await browser.newPage({
-                    baseURL: manifest.baseUrl,
+                // Each physical panel has a separate GPU process. Avoid sharing a software adapter.
+                const deviceBrowser =
+                    screen && background ? await chromium.launch(gpuOptions) : browser;
+                if (deviceBrowser !== browser) clients.push(deviceBrowser);
+                const p = await deviceBrowser.newPage({
+                    baseURL: second ? gateway.href : manifest.baseUrl,
                     storageState: { cookies: [], origins: [] },
                     viewport: screen ? { width: 1920, height: 1080 } : { width: 420, height: 850 }
                 });
@@ -330,6 +376,16 @@ if (app)
                 await expect(frame.locator(screen ? 'canvas' : 'button').first()).toBeVisible({
                     timeout: 15000
                 });
+                if (screen && background) {
+                    const bounds = await frame
+                        .locator('canvas')
+                        .first()
+                        .evaluate((canvas) => {
+                            const { width, height } = canvas.getBoundingClientRect();
+                            return [window.innerWidth, window.innerHeight, width, height];
+                        });
+                    expect(bounds).toEqual([1920, 1080, 1920, 1080]);
+                }
                 return { p, frame };
             };
             const control = await devicePage('controller');
@@ -339,7 +395,9 @@ if (app)
             ).toBeVisible();
             const screens: Awaited<ReturnType<typeof devicePage>>[] = [];
             for (let i = 0; i < tiles.length; i += 2)
-                screens.push(await devicePage('wall', tiles[i], tiles[i + 1]));
+                screens.push(
+                    await devicePage('wall', tiles[i], tiles[i + 1], Boolean(background && i % 4))
+                );
             if (background) {
                 const slides = background.cues;
                 const firstScreen = screens[0].frame;
@@ -373,9 +431,32 @@ if (app)
                         'yes'
                     );
                     console.log('Rendered', cue);
+                    if (i === 0 || i === slides.length - 1) {
+                        for (const [tile, { p }] of screens.entries()) {
+                            await expect
+                                .poll(
+                                    async () => {
+                                        const image = await p.screenshot({
+                                            path: info.outputPath(
+                                                'stop-' + i + '-panel-' + tile + '.png'
+                                            )
+                                        });
+                                        const stats = await sharp(image).stats();
+                                        return stats.channels.some((channel) => channel.stdev > 2);
+                                    },
+                                    {
+                                        timeout: 30000,
+                                        message: 'Expected visible detail on panel ' + tile
+                                    }
+                                )
+                                .toBe(true);
+                        }
+                    }
+                    if (i === 0 && process.env.TEST_WORKSPACE_ELECTION === '1')
+                        await checkElection(await state());
                 }
                 for (const { p } of [...screens, control]) await p.close();
-                console.log('Published', sha, 'as', release);
+                console.log(restored ? 'Restored' : 'Published', sha, 'as', release);
                 return;
             }
             const capture = async (suffix: string) => {
@@ -408,27 +489,7 @@ if (app)
             await post(call, command);
             await post(call, command);
             await expect.poll(state, { timeout: 15000 }).toMatchObject(expected);
-            if (process.env.TEST_WORKSPACE_ELECTION === '1') {
-                const admin = client.db('admin');
-                const status = await admin.command({ replSetGetStatus: 1 });
-                expect(status.set).toBe('vizzyCompare');
-                expect(status.members.map((m: { name: string }) => m.name).sort()).toEqual([
-                    '127.0.0.1:29479',
-                    '127.0.0.1:29480',
-                    '127.0.0.1:29481'
-                ]);
-                const primary = async () => (await admin.command({ hello: 1 })).primary;
-                const before = await primary(),
-                    start = Date.now();
-                await admin
-                    .command({ replSetStepDown: 20, secondaryCatchUpPeriodSecs: 5 })
-                    .catch(() => {});
-                await expect.poll(primary, { timeout: 30000 }).not.toBe(before);
-                await expect
-                    .poll(async () => state().catch(() => null), { timeout: 25000 })
-                    .toMatchObject(expected);
-                console.log('State readable after election in', Date.now() - start, 'ms');
-            }
+            if (process.env.TEST_WORKSPACE_ELECTION === '1') await checkElection(expected);
             const conflict = await page.request.post(base + call, {
                 headers,
                 data: { ...command, input: { key: 'retry', value: null } }
@@ -515,6 +576,7 @@ if (app)
                         .toBeNull();
                 }
             } finally {
+                await Promise.allSettled(clients.map((client) => client.close()));
                 await walls.updateOne(
                     { _id: original._id },
                     { $set: { layoutTemplate: original.layoutTemplate } }
