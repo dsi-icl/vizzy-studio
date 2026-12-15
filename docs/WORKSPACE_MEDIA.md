@@ -53,6 +53,8 @@ Indexed standard and ready tiled project uploads have a 30-day minimum retention
 bun --conditions=production apps/web/tools/retire-upload.ts ASSET_ID
 ```
 
+For a read-only inventory run `bun --conditions=production apps/web/tools/retire-upload.ts --inventory`. Append the last upload ID to resume after that ID. The output is one JSON record per tombstone. Records younger than 30 days show `retained`. Older records show `blocked`, `review` or `inspection-failed`. An inspection failure also sets a nonzero exit code. The media byte count excludes pyramid tiles. A review result is only a candidate for the per-upload procedure. The inventory never issues a removal token or deletes data. It scans serially and can be expensive on a large library.
+
 Check the database, destination, project, file list and blockers. The scan reads all canvas revisions, branches, current workspace sources, Yjs records, signage, walls, other uploads, unfinished jobs and the project's immutable release bundles. It verifies each indexed file in 1 MiB parts. A missing bundle or mismatched file stops processing. A literal reference can conservatively block retirement even in comments or an inactive branch. Any current wall preview blocks removal. Expect substantial I/O.
 
 Stop **all** gateways, workers, scheduled writers and other maintenance before changing anything. Keep them stopped through completion or recovery. The command cannot enforce this externally. Run the report again and choose one operation.

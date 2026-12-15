@@ -19,6 +19,40 @@ const grace = 30 * 86400000;
 const hash = /^[a-f0-9]{64}$/;
 type Location = { directory: string; dataDir?: string; store: ObjectStore | null };
 
+// Walk tombstones serially. Inspection can read large builds, source files
+// and entire media objects. Never turn a partial scan into permission to delete.
+export async function* retirementInventory(db: Db, location: Location, after?: string) {
+    if (after && !/^[a-f0-9]{24}$/.test(after)) throw Error('Expected an upload cursor');
+    const rows = retentionCollections(db);
+    const cursor = rows.assets
+        .find(
+            { deletedAt: { $gt: 0 }, ...(after ? { _id: { $gt: new ObjectId(after) } } : {}) },
+            { projection: { _id: 1, deletedAt: 1 } }
+        )
+        .sort({ _id: 1 })
+        .batchSize(10);
+    for await (const row of cursor) {
+        const id = String(row._id);
+        const eligibleAt = Number(row.deletedAt) + grace;
+        if (Number.isSafeInteger(eligibleAt) && eligibleAt > Date.now()) {
+            yield { id, status: 'retained', eligibleAt };
+            continue;
+        }
+        try {
+            const plan = await inspectRetirement(db, location, id);
+            yield {
+                id,
+                status: plan.blocked.length ? 'blocked' : 'review',
+                blocked: plan.blocked,
+                mediaBytes: plan.files.reduce((sum, [, bytes]) => sum + bytes, 0),
+                tiled: !!plan.pyramid
+            };
+        } catch {
+            yield { id, status: 'inspection-failed' };
+        }
+    }
+}
+
 // Index only a known, finished legacy upload. Its tombstone never leaves Mongo.
 export async function indexDeletedUpload(db: Db, location: Location, id: string, actor: string) {
     if (!/^[a-f0-9]{24}$/.test(id) || !actor.trim()) throw Error('Invalid indexing request');
@@ -59,7 +93,7 @@ export async function indexDeletedUpload(db: Db, location: Location, id: string,
     const repo = repository(
         workspaceCollections<WorkspaceDocuments>(db),
         location.store,
-        asset.projectId
+        String(asset.projectId)
     );
     const index = await repo.put(Buffer.from(JSON.stringify(snapshot)));
     const result = await rows.assets.updateOne(
@@ -105,7 +139,10 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
     const stem = /^([a-f0-9]{32})\.[a-z0-9]+$/.exec(asset.url)?.[1];
     if (!stem) throw Error('Unknown storage naming scheme');
     const workspace = workspaceCollections<WorkspaceDocuments>(db);
-    const repo = repository(workspace, location.store, asset.projectId);
+    // Assets and presentation commits can store BSON IDs. Workspace releases
+    // use hex strings, so a raw ID lookup would miss protected builds.
+    const project = String(asset.projectId);
+    const repo = repository(workspace, location.store, project);
     const manifest = JSON.parse((await repo.read(asset.mediaIndex.index)).toString());
     const pyramid = pyramidPlan(
         id,
@@ -180,7 +217,7 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
                 blocked.add(collection.collectionName);
             if (
                 collection === rows.commits &&
-                row.projectId === asset.projectId &&
+                String(row.projectId) === project &&
                 row.releaseArtifact &&
                 row.releaseArtifact !== 'canvas'
             )
@@ -189,8 +226,7 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
                 blocked.add('active wall preview');
         }
     }
-    for await (const release of workspace.releases.find({ project: asset.projectId }))
-        bundles.add(release.artifact);
+    for await (const release of workspace.releases.find({ project })) bundles.add(release.artifact);
     for (const artifact of bundles) {
         if (!hash.test(artifact)) throw Error('Invalid release hash');
         const bytes = await repo.read(artifact);
@@ -213,7 +249,7 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
         database: db.databaseName,
         destination,
         id,
-        project: asset.projectId,
+        project,
         deletedAt: asset.deletedAt,
         index: asset.mediaIndex.index,
         pyramid,

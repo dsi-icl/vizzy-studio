@@ -244,6 +244,15 @@ fixture: try {
     }
     if (process.argv.includes('--archive-only')) {
         if (!process.env.VIZZY_TEST_MONGO) throw Error('Set VIZZY_TEST_MONGO');
+        execFileSync(
+            process.execPath,
+            [
+                '--no-env-file',
+                '--conditions=production',
+                join(import.meta.dir, 'test-retirement.ts')
+            ],
+            { env: { ...process.env, ...env }, stdio: 'inherit' }
+        );
         break fixture;
     }
     assert.equal(await other.size('test.mp4'), data.length);

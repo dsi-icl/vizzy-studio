@@ -21,6 +21,7 @@ import {
 } from '../src/lib/assetStorage';
 import {
     indexDeletedUpload,
+    retirementInventory,
     inspectRetirement,
     retireUpload,
     restoreUpload
@@ -112,6 +113,12 @@ async function verify(store: ObjectStore | null) {
         await rows.assets.updateOne({ _id }, { $set: { deletedAt: Date.now() } });
         const fresh = await inspect();
         assert.ok(fresh.blocked.includes('30 day retention period'));
+        const inventory = async () => {
+            for await (const row of retirementInventory(db, location))
+                if (row.id === id) return row;
+            throw Error('Missing tombstone');
+        };
+        assert.equal((await inventory()).status, 'retained');
         await assert.rejects(retireUpload(db, location, id, fresh.token, 'tester'), /Blocked/);
         await restoreUpload(db, location, id, fresh.token, 'tester');
         assert.equal((await rows.assets.findOne({ _id }))?.deletedAt, undefined);
@@ -119,6 +126,7 @@ async function verify(store: ObjectStore | null) {
         await rows.imageText.insertOne({ _id, text: 'fixture' });
         const plan = await inspect();
         assert.deepEqual(plan.blocked, []);
+        assert.equal((await inventory()).status, 'review');
         await assert.rejects(retireUpload(db, location, id, 'wrong', 'tester'), /unconfirmed/);
         await rows.settings.insertOne({
             _id,
@@ -154,11 +162,30 @@ async function verify(store: ObjectStore | null) {
             artifact
         } as WorkspaceDocuments['releases']);
         assert.deepEqual((await inspect()).blocked, ['published release']);
+        assert.equal((await inventory()).status, 'blocked');
+        await rows.assets.updateOne({ _id }, { $set: { projectId: new ObjectId(project) } });
+        assert.deepEqual((await inspect()).blocked, ['published release']);
+        await assert.rejects(retireUpload(db, location, id, plan.token, 'tester'), /Blocked/);
+        const snapshotId = new ObjectId();
+        await rows.commits.insertOne({
+            _id: snapshotId,
+            projectId: new ObjectId(project),
+            releaseArtifact: artifact
+        });
+        await ws.releases.deleteOne({ _id: id });
+        assert.deepEqual((await inspect()).blocked, ['published release']);
+        await rows.commits.deleteOne({ _id: snapshotId });
+        await ws.releases.insertOne({
+            _id: id,
+            project,
+            artifact
+        } as WorkspaceDocuments['releases']);
         await ws.releases.updateOne({ _id: id }, { $set: { artifact: '0'.repeat(64) } });
         await assert.rejects(inspect);
         await ws.releases.deleteOne({ _id: id });
         await write(poster, 'oops');
         await assert.rejects(inspect, /hash mismatch/);
+        assert.equal((await inventory()).status, 'inspection-failed');
         await write(poster, 'data');
         if (store) {
             const broken = {
