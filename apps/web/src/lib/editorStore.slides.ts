@@ -64,13 +64,21 @@ export function createSlideSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
                     }
                 });
 
+                // The authoritative slide list may have arrived over the bus
+                // before the copy request returned.
+                const current = get();
+                if (
+                    current.commitId !== commitId ||
+                    current.slides.some((s) => s.id === newSlideId)
+                )
+                    return;
                 const newSlide: Slide = {
                     id: newSlideId,
                     order: slide.order + 0.5,
                     program: slide.program,
                     name: newSlideName
                 };
-                const newSlides = [...get().slides, newSlide]
+                const newSlides = [...current.slides, newSlide]
                     .sort((a, b) => a.order - b.order)
                     .map((s, i) => ({ ...s, order: i }));
                 set({ slides: newSlides });
@@ -81,7 +89,7 @@ export function createSlideSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
         },
 
         deleteSlide: async (slideId: string) => {
-            const { slides, commitId, activeSlideId } = get();
+            const { slides, commitId } = get();
             if (!commitId || slides.length <= 1) return;
 
             try {
@@ -89,15 +97,17 @@ export function createSlideSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
                     data: { commitId, historyId: editorHistoryId(), slideId }
                 });
                 if (!ok) return;
+                const current = get();
+                if (current.commitId !== commitId) return;
 
-                const newSlides = slides
+                const newSlides = current.slides
                     .filter((s) => s.id !== slideId)
                     .sort((a, b) => a.order - b.order)
                     .map((s, i) => ({ ...s, order: i }));
                 set({ slides: newSlides });
                 helpers.broadcastSlides(newSlides);
 
-                if (activeSlideId === slideId && newSlides.length > 0) {
+                if (current.activeSlideId === slideId && newSlides.length > 0) {
                     set({ activeSlideId: newSlides[0].id });
                 }
             } catch (err) {

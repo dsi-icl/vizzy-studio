@@ -365,9 +365,27 @@ test('slide copy and deletion can be replayed from another connection', async ({
         const undo = page.getByRole('button', { name: 'Undo slide change' });
         const redo = page.getByRole('button', { name: 'Redo slide change' });
         // Row controls are rename, copy, then delete when the slide can be removed.
+        // Hold just the HTTP acknowledgement so the bus can deliver the
+        // committed copy first. Verify the same row survives both paths.
+        let acknowledge!: () => void;
+        const acknowledged = new Promise<void>((resolve) => {
+            acknowledge = resolve;
+        });
+        await page.route('**/*', async (route) => {
+            if (
+                route.request().method() !== 'POST' ||
+                !route.request().postData()?.includes('newSlideId')
+            )
+                return route.continue();
+            const response = await route.fetch();
+            await duplicate.waitFor({ state: 'visible', timeout: 8000 });
+            await route.fulfill({ response });
+            acknowledge();
+        });
         await source.hover();
         await source.locator('..').getByRole('button').nth(1).click();
-        await expect(duplicate).toBeVisible();
+        await acknowledged;
+        await expect(duplicate).toHaveCount(1);
         await duplicate.hover();
         await duplicate.locator('..').getByRole('button').nth(2).click();
         await expect(duplicate).toHaveCount(0);
