@@ -28,6 +28,9 @@ export function BackgroundStill({
     captured,
     onChange
 }: Props) {
+    // EditorSlate keys this component by slide, branch, program and geometry.
+    // Equivalent bus snapshots must not restart the build and close an active capture port.
+    const [placement] = useState(program);
     const [open, setOpen] = useState(false);
     const [preview, setPreview] = useState<SlideEvent>();
     const [error, setError] = useState('');
@@ -60,7 +63,11 @@ export function BackgroundStill({
                     effectiveAt: Date.now(),
                     reason: 'mount',
                     previous: null,
-                    current: { id: slideId, cue: program.cue, parameters: program.parameters ?? {} }
+                    current: {
+                        id: slideId,
+                        cue: placement.cue,
+                        parameters: placement.parameters ?? {}
+                    }
                 });
         }
         void build().catch((e) => {
@@ -71,7 +78,7 @@ export function BackgroundStill({
             request.current?.close();
             request.current = null;
         };
-    }, [open, source, slideId, program]);
+    }, [open, source, slideId, placement]);
     function capture() {
         const target = host.current?.querySelector('iframe')?.contentWindow;
         if (!target) return;
@@ -81,12 +88,18 @@ export function BackgroundStill({
         const timeout = setTimeout(() => {
             if (request.current !== port1) return;
             port1.close();
+            request.current = null;
             setBusy(false);
             setError('Capture timed out. Wait for the canvas to render and try again.');
         }, 5000);
         port1.onmessage = ({ data }) => {
             clearTimeout(timeout);
             port1.close();
+            if (request.current !== port1) {
+                if (data instanceof ImageBitmap) data.close();
+                return;
+            }
+            request.current = null;
             setBusy(false);
             if (
                 !(data instanceof ImageBitmap) ||
