@@ -242,6 +242,7 @@ export function AssetLibrary({
                                 const isVideo =
                                     asset.mimeType?.startsWith('video/') ||
                                     /\.(mp4|mov|webm|avi|mkv)$/i.test(asset.name);
+                                const isData = asset.mimeType === 'application/octet-stream';
                                 const isFont = isFontAsset(asset);
                                 const canPlace = canPlaceAsset(asset, {
                                     allowProcessing: !isPicker
@@ -259,10 +260,10 @@ export function AssetLibrary({
 
                                 const cardContent = (
                                     <>
-                                        {isFont ? (
+                                        {isFont || isData ? (
                                             <div className="flex aspect-square flex-col items-center justify-center gap-1 bg-muted text-muted-foreground [--checker-size:10px]">
                                                 <span className="rounded bg-background px-1.5 py-0.5 text-[9px] font-semibold tracking-wide">
-                                                    WOFF2
+                                                    {isData ? 'DATA' : 'WOFF2'}
                                                 </span>
                                                 <span className="max-w-[90%] truncate text-[10px]">
                                                     {asset.name.replace(/\.woff2$/i, '')}
@@ -304,7 +305,7 @@ export function AssetLibrary({
                                             ) : null
                                         ) : (
                                             <div className="absolute top-0.5 right-0.5 z-20 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 touch-only:opacity-100 last-touch:opacity-100">
-                                                {!isFont ? (
+                                                {!isFont && !isData ? (
                                                     <button
                                                         onClick={(e) => {
                                                             e.stopPropagation();
@@ -354,7 +355,7 @@ export function AssetLibrary({
                                     </>
                                 );
 
-                                if (isFont) {
+                                if (isFont || isData) {
                                     return (
                                         <div
                                             key={asset.id}

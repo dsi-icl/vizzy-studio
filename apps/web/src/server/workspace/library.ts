@@ -146,6 +146,7 @@ export function describeUpload(s: Snapshot) {
     return {
         ...s.original.info,
         source: 'library',
+        partSize: blockSize,
         id: s.id,
         name: s.name,
         duration: s.duration,

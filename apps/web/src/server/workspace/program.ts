@@ -12,7 +12,7 @@ import { libraryCall } from './library';
 import { persistRelease } from './pin';
 import { publicSnapshot, readBundle, type Release } from './runs';
 import { settings } from './settings';
-import { digest, WorkspaceError, type Head, type Repository } from './store';
+import { editorLimit, digest, WorkspaceError, type Head, type Repository } from './store';
 import { observe } from './trace';
 
 const forbidden = () => new WorkspaceError('Program unavailable', 403);
@@ -187,6 +187,7 @@ export async function program(
         return {
             result: {
                 source: 'git',
+                partSize: editorLimit,
                 name: path.split('/').pop(),
                 size: bundle.assetSizes[path],
                 version: hash

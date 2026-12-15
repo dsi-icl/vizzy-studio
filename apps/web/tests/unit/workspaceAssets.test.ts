@@ -97,3 +97,43 @@ test('asset metadata is lazy and immutable, exact and preferred widths share URL
         root.vizzyPort = old;
     }
 });
+
+test('pinned byte ranges share blocks, preserve boundaries and retry short reads', async () => {
+    const { port1, port2 } = new MessageChannel();
+    const root = globalThis as typeof globalThis & { vizzyPort?: MessagePort };
+    const old = root.vizzyPort;
+    root.vizzyPort = port1;
+    const reads: number[] = [];
+    let truncated = true;
+    port2.onmessage = ({ data: { name, input, id } }) => {
+        if (name === '#assetInfo') {
+            port2.postMessage({
+                id,
+                result: { source: 'library', size: 10, partSize: 4, version: 'pinned' }
+            });
+            return;
+        }
+        if (input.version !== 'pinned') return port2.postMessage({ id, error: 'stale' });
+        reads.push(input.index);
+        const data = ['abcd', 'efgh', truncated ? 'i' : 'ij'][input.index];
+        port2.postMessage({ id, result: { data: btoa(data), more: input.index < 2 } });
+    };
+    try {
+        const file = await asset('library/data');
+        await rejects(file.range(-1, 1), RangeError);
+        await rejects(file.range(0, 11), RangeError);
+        expect((await file.range(10, 10)).byteLength).toBe(0);
+        const [a, b] = await Promise.all([file.range(4, 8), file.range(5, 7)]);
+        new Uint8Array(a).fill(0);
+        expect(new TextDecoder().decode(b)).toBe('fg');
+        expect(reads).toEqual([1]);
+        await rejects(file.range(7, 10), /Invalid asset block/);
+        truncated = false;
+        expect(new TextDecoder().decode(await file.range(3, 10))).toBe('defghij');
+        expect(reads).toEqual([1, 2, 0, 2]);
+    } finally {
+        root.vizzyPort = old;
+        port1.close();
+        port2.close();
+    }
+});

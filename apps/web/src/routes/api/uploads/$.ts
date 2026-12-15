@@ -12,7 +12,7 @@ import {
     SUPPORTED_IMAGE_EXTS,
     SUPPORTED_VIDEO_EXTS
 } from '~/lib/assetMime';
-import { publishAsset, objectStore, videoKey, assetReader } from '~/lib/assetStorage';
+import { assetKey, publishAsset, objectStore, videoKey, assetReader } from '~/lib/assetStorage';
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
 import { readImageTileUploadSettings } from '~/lib/jobs/imageTileRuntime';
 import { mediaPool, videoInput } from '~/lib/jobs/mediaPool';
@@ -138,6 +138,11 @@ const tusServer = new Server({
         if (!tokenData) {
             throw { status_code: 401, body: 'Invalid or expired upload token' };
         }
+        if (
+            upload.metadata?.kind === 'data' &&
+            (tokenData.projectId === PUBLIC_ASSET_PROJECT_ID || !upload.size)
+        )
+            throw { status_code: 400, body: 'Data files require a project and nonempty content' };
         return { metadata: upload.metadata };
     },
     async onUploadFinish(req, upload) {
@@ -214,20 +219,25 @@ const tusServer = new Server({
             // source was cleaned or the new-upload gate has since been closed.
             if (await findAcceptedImageTileUpload(projectId, upload.id, userEmail)) return {};
 
+            const isData = upload.metadata?.kind === 'data';
+            if (isData && (projectId === PUBLIC_ASSET_PROJECT_ID || !upload.size))
+                throw Error('Invalid project data file');
             // Detect type via magic bytes
             const headerBytes = await readHeaderBytes(tusFilePath, 48);
             const detectedType = detectMediaType(headerBytes);
 
             const isImage =
-                detectedType === 'image' ||
-                (detectedType === null &&
-                    SUPPORTED_IMAGE_EXTS.has(ext) &&
-                    !SUPPORTED_VIDEO_EXTS.has(ext));
+                !isData &&
+                (detectedType === 'image' ||
+                    (detectedType === null &&
+                        SUPPORTED_IMAGE_EXTS.has(ext) &&
+                        !SUPPORTED_VIDEO_EXTS.has(ext)));
             const isVideo =
-                detectedType === 'video' ||
-                (detectedType === null &&
-                    SUPPORTED_VIDEO_EXTS.has(ext) &&
-                    !SUPPORTED_IMAGE_EXTS.has(ext));
+                !isData &&
+                (detectedType === 'video' ||
+                    (detectedType === null &&
+                        SUPPORTED_VIDEO_EXTS.has(ext) &&
+                        !SUPPORTED_IMAGE_EXTS.has(ext)));
             const isFontWoff2 =
                 detectedType === 'woff2' || (detectedType === null && SUPPORTED_FONT_EXTS.has(ext));
 
@@ -238,7 +248,13 @@ const tusServer = new Server({
             let sizes: number[] = [];
             let tiledAsset: Awaited<ReturnType<typeof finalizeImageTileUpload>> | null = null;
 
-            if (isImage) {
+            if (isData) {
+                assetFilename = upload.id + '.bin';
+                mimeType = 'application/octet-stream';
+                const store = objectStore();
+                if (store) await store.file(assetKey(assetFilename), tusFilePath);
+                else await copyFile(tusFilePath, join(ASSET_DIR, assetFilename));
+            } else if (isImage) {
                 // ── Image: copy with upload.id-based name ──
                 assetFilename = `${upload.id}${ext}`;
                 const finalPath = join(ASSET_DIR, assetFilename);

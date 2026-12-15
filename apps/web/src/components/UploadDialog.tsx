@@ -18,6 +18,7 @@ import QRCode from 'qrcode';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
 import { scrubInsecureTusResumeEntries } from '~/lib/tusClient';
 import { $createUploadToken, $revokeUploadToken } from '~/server/projects.fns';
 
@@ -158,7 +159,7 @@ export function UploadDialog({
     }, [tokenExpiresAt]);
 
     const uploadFiles = useCallback(
-        (selectedFiles: File[]) => {
+        (selectedFiles: File[], data = false) => {
             if (selectedFiles.length === 0) return;
             if (!token) {
                 toast.error('Upload token missing or expired. Reopen the dialog to refresh it.');
@@ -170,7 +171,7 @@ export function UploadDialog({
             const shouldAttachHandlers = !uppy;
             if (!uppy) {
                 uppy = new Uppy({
-                    restrictions: { allowedFileTypes: ['image/*', '.svg', 'video/*', '.woff2'] }
+                    restrictions: { minFileSize: 1 }
                 }).use(Tus, {
                     endpoint: '/api/uploads/',
                     chunkSize: 5 * 1024 * 1024,
@@ -229,11 +230,19 @@ export function UploadDialog({
 
             for (const file of selectedFiles) {
                 try {
+                    if (
+                        !data &&
+                        !file.type.startsWith('image/') &&
+                        !file.type.startsWith('video/') &&
+                        !isSvgFile(file) &&
+                        !isWoff2File(file)
+                    )
+                        throw Error('Select Upload data files for other formats');
                     uppy.addFile({
                         name: file.name,
                         type: file.type,
                         data: file,
-                        meta: { projectId, uploadToken: token }
+                        meta: { projectId, uploadToken: token, ...(data ? { kind: 'data' } : {}) }
                     });
                     newEntries.push({ name: file.name, progress: 0, status: 'uploading' });
                 } catch (e: any) {
@@ -264,10 +273,17 @@ export function UploadDialog({
         [uploadFiles]
     );
 
+    function chooseFiles(data: boolean) {
+        const field = fileInputRef.current;
+        if (!field) return;
+        field.accept = data ? '' : 'image/*,.svg,video/*,.woff2';
+        field.click();
+    }
+
     const handleFileInput = useCallback(
         (e: React.ChangeEvent<HTMLInputElement>) => {
             if (e.target.files?.length) {
-                uploadFiles(Array.from(e.target.files));
+                uploadFiles(Array.from(e.target.files), e.target.accept === '');
                 e.target.value = '';
             }
         },
@@ -349,7 +365,7 @@ export function UploadDialog({
                         />
 
                         <button
-                            onClick={() => fileInputRef.current?.click()}
+                            onClick={() => chooseFiles(false)}
                             onDragOver={(e) => {
                                 e.preventDefault();
                                 setDragOver(true);
@@ -371,6 +387,18 @@ export function UploadDialog({
                             </span>
                         </button>
 
+                        {projectId !== PUBLIC_ASSET_PROJECT_ID && (
+                            <button
+                                type="button"
+                                className="mt-3 cursor-pointer rounded-md border p-3 text-center text-sm hover:bg-muted"
+                                onClick={() => chooseFiles(true)}
+                            >
+                                Upload data files
+                                <span className="block text-xs text-muted-foreground">
+                                    Any format · up to 2 GiB each · for code
+                                </span>
+                            </button>
+                        )}
                         {files.length > 0 && (
                             <div className="mt-3 max-h-32 space-y-1.5 overflow-y-auto">
                                 {files.map((f, i) => (

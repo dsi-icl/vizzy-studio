@@ -28,7 +28,7 @@ Use only the entries you need. Named entries start with a letter and may contain
 
 ### Existing Vite application
 
-Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.5.0.tgz` from the Vite project. The generated project keeps its Vite setup at the branch root. Keep host-only dependencies out of programmable entry points. Add the plugin to the existing Vite configuration.
+Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/vizzy-sdk-0.6.0.tgz` from the Vite project. The generated project keeps its Vite setup at the branch root. Keep host-only dependencies out of programmable entry points. Add the plugin to the existing Vite configuration.
 
 ```ts
 import { defineConfig } from 'vite';
@@ -220,8 +220,21 @@ if (tiles) {
 
 **Local preview.** Git files work immediately. For uploads, start the local preview, open **Code → Code assets → Prepare preview** in Studio, enter the loopback URL printed by Bun and choose **Open local preview**. Keep Studio open. Only connect a trusted local project. Reconnect after changing bindings. A fresh clone in a different project needs its own library links.
 
-**Migration.** Replace `await asset(path)` in text consumers with `await (await asset(path)).text()`, or use `json()` for structured data. Update the SDK dependency and lockfile to 0.5.0 and rebuild. Existing published releases keep the embedded SDK they were built with.
+**Migration.** Replace `await asset(path)` in text consumers with `await (await asset(path)).text()`, or use `json()` for structured data. Update the SDK dependency and lockfile to 0.6.0 and rebuild. Existing published releases keep the embedded SDK they were built with.
 
 **Workspace limits.** Up to 200 regular UTF-8 files are allowed. Ordinary source files and Studio edits are capped at 256,000 bytes per file. Git accepts up to 1,500,000 bytes per vendor bundle and 8,000,000 bytes per file under `assets/`. All non-asset files together must fit in 2,000,000 bytes. The tree must fit in 9,000,000 bytes. Library media remains outside Git.
 
 In simulation mode, enter `{"sensor":[{"value":3},{"value":5}]}` under Recorded feeds and choose Replay feeds. Put oldest messages first. The backend sees the newest first with sequence numbers starting at one. Tick reuses the same snapshot. Replay repeats those numbers with a new update time, so test your app's deduplication. The simulator caps snapshots at 64 messages and 24576 encoded bytes per input. The preview does not open an upstream connection. Live input approval remains operator controlled.
+
+## Binary data and random access
+
+In the project asset library choose **Upload assets → Upload data files**. The project stores the original bytes under an opaque filename. Link the upload in Code as, for example, `library/terrain/vertices`. Replacing the binding takes effect on the next build and publication. Keep large datasets outside Git.
+
+```ts
+const data = await asset('library/terrain/vertices');
+const header = await data.range(0, Math.min(data.size, 512));
+```
+
+SDK 0.6 exposes `range(start, end)` on originals, variants and posters, including Git files. The end byte is exclusive. Pass safe integers between zero and the representation size. Empty ranges return an empty ArrayBuffer. Reads over 16 MiB are rejected. Use `chunks()` for sequential access. Reuse a handle to share up to 16 recently requested blocks per representation within a frame. Overlapping reads share requests and return independent buffers. Failed blocks can be retried. The first range on a legacy preview provider may also read block zero to determine the stride.
+
+Project data uploads use the existing 2 GiB Tus limit. They support chunk retries during an active upload. Temporary upload data and tokens are gateway-local, so route one upload to one gateway. A new browser session or gateway loss requires a fresh upload. Finalization streams the temporary file to configured object storage. The browser never receives S3 credentials. Studio indexes the completed file before publication.
