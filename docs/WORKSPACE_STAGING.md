@@ -348,3 +348,20 @@ Start the original from a clean revision of its own repository. Capture its scre
 Run `apps/web/tools/workspace-smoke.ts` on Linux and the SeaweedFS fixture described in [Shared storage](SHARED_STORAGE.md). The restore check saves one immutable head, its Git pack and referenced source objects, advances the original branch, then reads the earlier commit and history from separate MongoDB collections without access to the original object store. For paired MongoDB and object storage checks, also run the [offline archive fixture](SHARED_STORAGE.md#restoring-a-programmable-project-in-a-disposable-fixture). Neither test verifies full installation playback after restore.
 
 For a rolling change, run the previous and candidate gateway against the same disposable replica set, push to the previous gateway and publish on the candidate. Stop the previous process and verify the candidate can still read the source and eventually review the same SHA. Record the duration of blocked reviews separately from read availability. For execution ownership run the Linux continuity check with `--crash`. A local process loss, a browser going offline and an election on one machine cannot establish network partition tolerance, multi-host throughput or synchronized physical display timing.
+
+### External background acceptance
+
+For a project with a canvas slide, controller and backend, set `VIZZY_PORT_PATH` to a clean source-only checkout. In the disposable two-gateway environment described above, set `VIZZY_PORT_GRID=1,1,0,0` and supply `VIZZY_PORT_BACKGROUND` as JSON. For example:
+
+```json
+{
+    "name": "Tour",
+    "files": { "library/model": "/absolute/path/model.bin" },
+    "cues": ["overview", "detail"],
+    "ready": ["canvas[data-stop='0']", "canvas[data-stop='1']"]
+}
+```
+
+Run `bun run test:e2e --project=chromium workspace-application.spec.ts`. This optional test uses software WebGPU. It uploads project data through Studio, sets the branch bindings via the workspace API and supplies the ordered slide placements through a disposable fixture. It reviews and publishes through Studio, loads the release via Gallery, navigates with the controller engine and checks that the wall canvas survives. Use distinct filenames and provide one readiness selector per cue to check application state.
+
+Stop all writers, archive Mongo and object storage, restore to empty destinations and restart the gateways with the restored settings. Retain the fixture manifest and session files. Repeat with `VIZZY_PORT_RESTORED=1` to require an existing matching Git tip and launch the existing published commit without uploading or publishing.

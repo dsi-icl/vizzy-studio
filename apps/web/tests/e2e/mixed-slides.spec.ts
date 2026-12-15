@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { MongoClient, ObjectId, type Document } from 'mongodb';
 import { test, expect } from 'playwright/test';
 
+import { createObjectStore } from '../../src/lib/assetStorage';
 import { actorStorageState, installDeviceIdentity, readHarnessManifest } from '../support/harness';
 
 // Read raw persisted state from the isolated Playwright database, independently of gateway caches.
@@ -56,11 +57,14 @@ test('review keeps a background alive, previews on a test wall and restores its 
     const marker = 'Preview ' + id;
     const initial = await fixtureCollection(db, 'walls').findOne({ wallId: wall });
     try {
-        await objects.updateOne(
-            { _id: key },
-            { $setOnInsert: { data: bundle.toString('base64') } },
-            { upsert: true }
-        );
+        const storage = createObjectStore(process.env);
+        if (storage) await storage.put(key, new Blob([new Uint8Array(bundle)]));
+        else
+            await objects.updateOne(
+                { _id: key },
+                { $setOnInsert: { data: bundle.toString('base64') } },
+                { upsert: true }
+            );
         await fixtureCollection(db, 'commits').insertOne({
             _id: commit,
             stageId: 'main',
