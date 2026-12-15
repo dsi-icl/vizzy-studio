@@ -6,7 +6,7 @@ import { MongoClient } from 'mongodb';
 import type { ObjectStore } from '../../apps/web/src/lib/assetStorage';
 import { developmentCollections } from '../../packages/db/src/collections/development.collection';
 import { uri, ports } from './catalog';
-import { seed } from './seed';
+import { seed, grantDevInputs } from './seed';
 const client = new MongoClient(uri);
 const name = 'vizzy_dev_test_' + randomBytes(12).toString('hex');
 const db = client.db(name);
@@ -52,6 +52,20 @@ try {
                 ] as const
             ).map((n) => records[n].find().sort({ _id: 1 }).toArray())
         );
+    const project = (await records.projects.findOne({ devSeed: 1 }))!._id;
+    const sample = [{ name: 'ticker', url: 'wss://example.invalid' }];
+    await grantDevInputs(client, db, project, sample);
+    await assert.rejects(
+        grantDevInputs(client, db, project, [
+            { name: 'other', url: 'wss://example.invalid' },
+            { name: 'ticker', url: 'wss://changed.invalid' }
+        ]),
+        /Conflicting/
+    );
+    assert.equal(
+        await records.config.countDocuments({ key: 'workspace-input.' + project + '.other' }),
+        0
+    );
     const before = await snapshot();
     assert.deepEqual(await seed(client, db, store, key), {
         users: 0,
@@ -59,7 +73,13 @@ try {
         projects: 0,
         workspaces: 0
     });
+    await grantDevInputs(client, db, project, sample);
     assert.deepEqual(await snapshot(), before);
+    await records.config.updateOne(
+        { key: 'workspace-input.' + project + '.ticker' },
+        { $set: { value: false } }
+    );
+    await assert.rejects(grantDevInputs(client, db, project, sample), /revoked/);
     if (process.argv.includes('--imports'))
         for (const k of Object.keys(ports) as (keyof typeof ports)[]) {
             console.log(k, await seed(client, db, store, key, k));

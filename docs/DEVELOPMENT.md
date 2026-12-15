@@ -55,7 +55,7 @@ Seven published examples have separate editable drafts. They include a media fol
 
 Stop Studio and the worker before switching stacks. Each switch prints the previous stack name. Save it to restore that stack. The selection lives in `.vizzy-dev/stack`. Stacks share local service credentials but have independent database and SeaweedFS volumes. Mailpit messages are ephemeral. Use the stack name with `docker compose -p NAME -f compose.dev.yaml ps` when inspecting an alternate stack.
 
-**Optional Git imports.** From this checkout run `bun run dev:import bitcoin`, `bun run dev:import starter` or `bun run dev:import microlod`. These read sibling repositories do-bitcoin-vizzy and do-starter-vizzy at feat/vizzy-port, and do-micrlod-playground at vizzy. They send the committed Git pack through the workspace receive-pack implementation. The first import creates a private project. Existing projects are skipped. Subsequent changes use the Git URL in Code. No remote is modified. External media, feed approvals and runtime settings remain separate. MicroLOD needs its two library bindings. Use `bun run test:dev --imports` when all three checkouts are present.
+**Optional Git imports.** From this checkout run `bun run dev:import bitcoin`, `bun run dev:import starter` or `bun run dev:import microlod`. These read sibling repositories do-bitcoin-vizzy and do-micrlod-playground at feat/native-project, and do-starter-vizzy at feat/vizzy-port. They send the committed Git pack through the workspace receive-pack implementation. The first import creates a private project. Existing projects are skipped. Subsequent changes use the Git URL in Code. No remote is modified. External media, feed approvals and runtime settings remain separate. MicroLOD needs its two library bindings. Use `bun run test:dev --imports` when all three checkouts are present.
 
 ### First administrator
 
@@ -113,3 +113,9 @@ Copy [the sample](../apps/web/.env.sample) to `apps/web/.env` only in an unconfi
 ## Validation
 
 Run `bun run test:unit` and `bun run lint`. Install Chromium with `bunx playwright install chromium` before browser tests. Run `bun --no-env-file apps/web/tools/sdk-playground.ts` to test a fresh SDK installation. For full acceptance see [integration status](INTEGRATION_STATUS.md) and [workspace checks](WORKSPACE_STAGING.md#repeatable-checks). The [test stack](../docker-compose.test.yml) has separate disposable databases and fixtures. Never target the development installation with a test seeder.
+
+## Live inputs for local imports
+
+For the managed development database only, pass an explicit array of approved public WSS bindings over stdin with **bun run dev:import bitcoin --inputs**. The Bitcoin README contains the transaction and relay array. In PowerShell copy only that JSON array to the clipboard and run **Get-Clipboard -Raw | bun run dev:import bitcoin --inputs**. No input is enabled by a normal import. Never paste API keys into the catalogue. Only enable sources you trust the gateway to reach.
+
+The command merges into the normal configuration collection and grants only the named development project access. It refuses conflicting definitions, revoked grants and more than four total inputs. An identical rerun leaves grants unchanged. Project import and feed setup are separate transactions. A feed conflict leaves the imported private draft intact. Review or revoke grants in Tasks and feeds. Import does not publish the project or launch a wall.

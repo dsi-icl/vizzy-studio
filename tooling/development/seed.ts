@@ -6,6 +6,7 @@ import { MongoClient, ObjectId, type Db, type ClientSession } from 'mongodb';
 
 import { parse } from '../../apps/agent/src/deployment';
 import { assetKey, createObjectStore, type ObjectStore } from '../../apps/web/src/lib/assetStorage';
+import { inputCatalog, bindingDigest, inputKey } from '../../apps/web/src/lib/workspaceInputs';
 import { commitFiles, gitHttp } from '../../apps/web/src/server/workspace/git';
 import { repository, type WorkspaceDB } from '../../apps/web/src/server/workspace/store';
 import {
@@ -469,6 +470,53 @@ export async function seed(
     }
     return counters;
 }
+// Only an explicit operator action may grant feeds on a seeded dev project.
+export async function grantDevInputs(client: MongoClient, db: Db, project: ObjectId, raw: unknown) {
+    const { projects, config } = developmentCollections(db);
+    const inputs = inputCatalog.parse(raw);
+    if (!inputs.length) throw Error('Supply at least one input');
+    await client.withSession((session) =>
+        session.withTransaction(async () => {
+            const row = await projects.findOne({ _id: project, devSeed: 1 }, { session });
+            if (!row) throw Error('Expected a seeded development project');
+            const key = 'workspace-inputs.catalog';
+            const existing = await config.findOne({ key }, { session });
+            if (existing?.encrypted) throw Error('Cannot merge encrypted catalogue');
+            const catalog = inputCatalog.parse(existing?.value ?? []);
+            const stamp = {
+                updatedAt: new Date().toISOString(),
+                updatedBy: 'dev:import',
+                encrypted: false
+            };
+            const count = catalog.length;
+            for (const input of inputs) {
+                const old = catalog.find((item) => item.name === input.name);
+                const digest = bindingDigest(input);
+                if (old && bindingDigest(old) !== digest)
+                    throw Error('Conflicting input ' + input.name);
+                if (!old) catalog.push(input);
+                const grant = inputKey(project.toHexString(), input.name);
+                const prior = await config.findOne({ key: grant }, { session });
+                if (prior && prior.value !== digest)
+                    throw Error('Existing grant changed or revoked. Use Tasks and feeds.');
+                if (!prior)
+                    await config.insertOne(
+                        { ...stamp, key: grant, value: digest, version: 1 },
+                        { session }
+                    );
+            }
+            if (count !== catalog.length)
+                await config.updateOne(
+                    { key },
+                    {
+                        $set: { ...stamp, value: inputCatalog.parse(catalog) },
+                        $inc: { version: 1 }
+                    },
+                    { session, upsert: true }
+                );
+        })
+    );
+}
 export function local() {
     const env = parse(readFileSync('.vizzy-dev/bootstrap.env', 'utf8'));
     if (
@@ -488,9 +536,23 @@ if (import.meta.main) {
     const key = process.argv[2] as keyof typeof ports | undefined;
     if (key !== undefined && !Object.hasOwn(ports, key))
         throw Error('Choose bitcoin, starter or microlod');
+    const inputs =
+        process.argv[3] === '--inputs' && key
+            ? inputCatalog.parse(JSON.parse(readFileSync(0, 'utf8')))
+            : null;
     const { client, store, secret } = local();
     try {
         console.log('Added', await seed(client, client.db(), store, secret, key));
+        if (inputs) {
+            const project = id('project/' + key);
+            await grantDevInputs(client, client.db(), project, inputs);
+            console.log(
+                'Granted',
+                inputs.map((i) => i.name),
+                'to',
+                project.toHexString()
+            );
+        }
     } finally {
         await client.close();
     }

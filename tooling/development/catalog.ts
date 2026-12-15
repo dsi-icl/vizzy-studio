@@ -30,7 +30,7 @@ export const examples = [
 ] as const;
 export const emails = ['admin', 'editor', 'collaborator', 'viewer'].map((n) => n + '@example.test');
 export const ports = {
-    bitcoin: ['do-bitcoin-vizzy', 'feat/vizzy-port'],
+    bitcoin: ['do-bitcoin-vizzy', 'feat/native-project'],
     starter: ['do-starter-vizzy', 'feat/vizzy-port'],
-    microlod: ['do-micrlod-playground', 'vizzy']
+    microlod: ['do-micrlod-playground', 'feat/native-project']
 } as const;

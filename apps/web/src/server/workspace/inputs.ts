@@ -1,47 +1,17 @@
-import { createHash } from 'node:crypto';
-
 import { getConfigValue, setConfigValue } from '@repo/db/config';
 import type { ClientSession } from 'mongodb';
 
-import { z } from '~/lib/zod';
-
+import { inputCatalog, bindingDigest, inputKey } from '../../lib/workspaceInputs';
 import type { Binding } from './feed';
 import { WorkspaceError } from './store';
 
 // Provisioned only by operators. The project API never accepts URLs or subscription payloads.
-const schema = z
-    .array(
-        z
-            .object({
-                name: z
-                    .string()
-                    .regex(/^[a-z][a-z0-9-]{0,39}$/)
-                    .refine((n) => n !== 'constructor'),
-                url: z
-                    .string()
-                    .max(2048)
-                    .refine((raw) => {
-                        try {
-                            const u = new URL(raw);
-                            return u.protocol === 'wss:' && !u.username && !u.password && !u.hash;
-                        } catch {
-                            return false;
-                        }
-                    }),
-                subscribe: z.string().max(4096).optional()
-            })
-            .strict()
-    )
-    .max(4)
-    .refine((rows) => new Set(rows.map((row) => row.name)).size === rows.length);
-
-const key = (id: string, name: string) => 'workspace-input.' + id + '.' + name;
 export async function catalog() {
-    const result = schema.safeParse((await getConfigValue('workspace-inputs.catalog')) ?? []);
+    const result = inputCatalog.safeParse((await getConfigValue('workspace-inputs.catalog')) ?? []);
     if (!result.success) throw new WorkspaceError('Invalid operator input catalogue', 503);
     return result.data.map((input) => ({
         ...input,
-        digest: createHash('sha256').update(JSON.stringify(input)).digest('hex')
+        digest: bindingDigest(input)
     }));
 }
 export async function inputSettings(
@@ -55,7 +25,7 @@ export async function inputSettings(
         if (!input) throw new WorkspaceError('Unknown input', 404);
         await setConfigValue(
             {
-                key: key(id, input.name),
+                key: inputKey(id, input.name),
                 value: change.enabled ? input.digest : false,
                 updatedBy: change.email
             },
@@ -68,7 +38,7 @@ export async function inputSettings(
             enabled:
                 change?.name === input.name
                     ? change.enabled
-                    : (await getConfigValue(key(id, input.name))) === input.digest
+                    : (await getConfigValue(inputKey(id, input.name))) === input.digest
         }))
     );
 }
