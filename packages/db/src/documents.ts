@@ -166,6 +166,7 @@ export interface WallDocument {
     bindingTime?: number;
     layoutTemplate?: (StageLayout & { configuredAt: number; configuredBy: string }) | null;
     allowLivePreview?: boolean;
+    timingProbe?: { launch: string; until: number } | null;
     site?: string | null;
     notes?: string | null;
     createdAt: number;

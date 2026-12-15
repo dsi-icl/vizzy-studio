@@ -80,7 +80,11 @@ test('link an external Git branch, compare builds and restore a pin without movi
                 mimeType: 'image/png',
                 buffer: await readFile(join(process.cwd(), 'apps/web/public/favicon-96x96.png'))
             });
-        await expect(page.getByText('Upload complete', { exact: true }).first()).toBeVisible({
+        await expect(
+            page
+                .getByText('Transfer complete. Check Media for processing status.', { exact: true })
+                .first()
+        ).toBeVisible({
             timeout: 30000
         });
         const uploads = db.db().collection('assets');

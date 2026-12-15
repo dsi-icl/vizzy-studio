@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 
 import {
     $adminDeleteWall,
+    $adminTimingProbe,
     $adminUpdateWallLayoutTemplate,
     $adminUpdateWallMetadata
 } from '~/server/admin.fns';
@@ -40,7 +41,16 @@ function WallInfoTab() {
     const { wallId } = Route.useParams();
     const navigate = useNavigate();
     const queryClient = useQueryClient();
-    const { data: wall } = useSuspenseQuery(adminWallQueryOptions(wallId));
+    const { data: wall } = useSuspenseQuery({
+        ...adminWallQueryOptions(wallId),
+        refetchInterval: (q) => (q.state.data?.timingUntil ? 5000 : false)
+    });
+    const timing = useMutation({
+        mutationFn: (enabled: boolean) => $adminTimingProbe({ data: { wallId, enabled } }),
+        onSuccess: () =>
+            queryClient.invalidateQueries({ queryKey: adminWallQueryOptions(wallId).queryKey }),
+        onError: (e) => toast.error(e.message)
+    });
     const wallSlug = useMemo(() => String(wall.wallId ?? ''), [wall.wallId]);
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const [layout, setLayout] = useState(
@@ -129,6 +139,24 @@ function WallInfoTab() {
                 <Label htmlFor="wall-slug">Slug</Label>
                 <Input id="wall-slug" value={wallSlug} readOnly />
             </div>
+            <section className="space-y-2 rounded-lg border p-4">
+                <h3 className="font-medium">Playback diagnostics</h3>
+                <p className="text-sm text-muted-foreground">
+                    Shows timing on every screen for this launch for up to five minutes. Allow a few
+                    seconds for changes.
+                </p>
+                <Button
+                    type="button"
+                    variant="outline"
+                    disabled={timing.isPending || !wall.timingAvailable}
+                    onClick={() => timing.mutate(!wall.timingUntil)}
+                >
+                    {wall.timingUntil ? 'Stop timing overlay' : 'Show timing for 5 minutes'}
+                </Button>
+                {!wall.timingAvailable && (
+                    <p className="text-xs">Launch a presentation to enable diagnostics.</p>
+                )}
+            </section>
             <div className="space-y-3 rounded-lg border p-4">
                 <div>
                     <h3 className="font-medium">Stage layout template</h3>

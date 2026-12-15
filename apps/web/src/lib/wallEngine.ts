@@ -29,6 +29,10 @@ export class WallEngine {
     private playbackDriftRafs = new Map<number, number>();
 
     // Clock Sync State
+    private diagnosticUntil = 0;
+    public showDiagnostics() {
+        return performance.now() < this.diagnosticUntil;
+    }
     private clock = new PlaybackClock();
 
     // Render State
@@ -54,6 +58,7 @@ export class WallEngine {
                 console.log('Wall Engine: Connected to Master Server');
                 // Reset clock sync on every (re)connect
                 this.clock.reset();
+                this.diagnosticUntil = 0;
                 if (this.pingTimer) clearTimeout(this.pingTimer);
                 this.startClockSync();
             },
@@ -200,6 +205,10 @@ export class WallEngine {
                 const t1 = view.getFloat64(9, true);
                 const t2 = view.getFloat64(17, true);
                 this.handlePong({ t0, t1, t2 });
+                this.diagnosticUntil =
+                    view.byteLength === 26 && view.getUint8(25) === 1
+                        ? performance.now() + 4500
+                        : 0;
                 return;
             }
 

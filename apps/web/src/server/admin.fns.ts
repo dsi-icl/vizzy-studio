@@ -12,6 +12,7 @@ import { z } from '~/lib/zod';
 
 import {
     adminCreateWall,
+    setTimingProbe,
     adminDeleteWall,
     adminDevicesEnrollBySignature,
     adminDeleteDevice,
@@ -426,3 +427,8 @@ export const $adminStopImpersonation = createServerFn({ method: 'POST' })
             currentRole: typeof context.user.role === 'string' ? context.user.role : undefined
         })
     );
+
+export const $adminTimingProbe = createServerFn({ method: 'POST' })
+    .middleware([adminMiddleware])
+    .validator(z.object({ wallId: z.string(), enabled: z.boolean() }))
+    .handler(({ data, context }) => setTimingProbe(data.wallId, data.enabled, context.user.email));

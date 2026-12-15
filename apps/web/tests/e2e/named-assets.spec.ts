@@ -72,7 +72,11 @@ test.describe('media asset persistence', () => {
                 mimeType: 'image/png',
                 buffer: readFileSync(resolve(process.cwd(), 'apps/web/public/favicon-96x96.png'))
             });
-        await expect(page.getByText('Upload complete', { exact: true }).first()).toBeVisible({
+        await expect(
+            page
+                .getByText('Transfer complete. Check Media for processing status.', { exact: true })
+                .first()
+        ).toBeVisible({
             timeout: 30000
         });
         await page.keyboard.press('Escape');
@@ -117,7 +121,11 @@ test.describe('media asset persistence', () => {
                 mimeType: 'image/png',
                 buffer: readFileSync(resolve(process.cwd(), 'apps/web/public/favicon-96x96.png'))
             });
-        await expect(page.getByText('Upload complete', { exact: true }).first()).toBeVisible({
+        await expect(
+            page
+                .getByText('Transfer complete. Check Media for processing status.', { exact: true })
+                .first()
+        ).toBeVisible({
             timeout: 30000
         });
         await page.keyboard.press('Escape');

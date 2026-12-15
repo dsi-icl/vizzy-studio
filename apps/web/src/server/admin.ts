@@ -18,6 +18,7 @@ import {
     unbindWall,
     wallsByWallId
 } from '~/lib/busState';
+import { probeActive } from '~/lib/timingProbe';
 import type { AuditExecutionContextInput } from '~/server/audit';
 import { logAuditSuccess } from '~/server/audit';
 import { broadcastGalleryStateSnapshot, releaseBinding } from '~/server/bus/bus.binding';
@@ -372,6 +373,8 @@ export async function adminGetWall(wallId: string) {
         notes: wall.notes ?? null,
         layoutTemplate: wall.layoutTemplate ?? null,
         allowLivePreview: wall.allowLivePreview === true,
+        timingUntil: probeActive(wall, Date.now()) ? wall.timingProbe!.until : 0,
+        timingAvailable: !!wall.launchId,
         observedLayout:
             observedColumns && observedRows
                 ? {
@@ -1145,4 +1148,21 @@ export async function adminSendSmtpTest(
     });
 
     return { ok: true };
+}
+
+export async function setTimingProbe(wallId: string, enabled: boolean, actor: string) {
+    const wall = await findWallById(wallId);
+    if (!wall) throw Error('Wall not found');
+    if (enabled && !wall.launchId)
+        throw Error('Launch a presentation before starting diagnostics.');
+    const timingProbe = enabled ? { launch: wall.launchId!, until: Date.now() + 300000 } : null;
+    if (!(await dbCol.walls.update(wall.id, { timingProbe }))) throw Error('Wall update failed');
+    await logAuditSuccess({
+        action: 'WALL_TIMING_PROBE_UPDATED',
+        actorId: actor,
+        resourceType: 'wall',
+        resourceId: String(wall.wallId),
+        changes: { enabled, until: timingProbe?.until ?? 0 }
+    });
+    return timingProbe?.until ?? 0;
 }

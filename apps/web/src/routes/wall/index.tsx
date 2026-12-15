@@ -8,6 +8,7 @@ import { useEffect, useState, useMemo, useRef, type CSSProperties } from 'react'
 
 import { MapWrapper, type WallMapRenderer } from '~/components/MapWrapper';
 import { TiledImage } from '~/components/TiledImage';
+import { TimingOverlay } from '~/components/TimingOverlay';
 import { WallBackgroundCanvas } from '~/components/WallBackgroundCanvas';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { useWallFonts } from '~/hooks/useWallFonts';
@@ -104,7 +105,6 @@ function WallApp() {
         if (!searchParams) return true;
         return !searchParams.has('w') || !searchParams.has('c') || !searchParams.has('r');
     }, [searchParams]);
-    const showVisualDebugger = useMemo(() => searchParams?.get('m') === 'dev', [searchParams]);
     const col = useMemo(() => Number.parseInt(searchParams?.get('c') || '0'), [searchParams]);
     const row = useMemo(() => Number.parseInt(searchParams?.get('r') || '0'), [searchParams]);
 
@@ -958,18 +958,7 @@ function WallApp() {
                         Studio preview
                     </div>
                 )}
-                {/* Visual Debugger: Shows the Screen ID in the corner */}
-                {showVisualDebugger ? (
-                    <div
-                        className="min-blend-plus-lighter absolute top-2 left-2 z-1000000 border-2 border-red-800 p-2 font-mono text-gray-500"
-                        style={{
-                            width: `${screenWidth - 2 * 10}px`,
-                            height: `${screenHeight - 2 * 10}px`
-                        }}
-                    >
-                        SCREEN&gt; C:{col} R:{row}
-                    </div>
-                ) : null}
+                {engine && <TimingOverlay engine={engine} col={col} row={row} />}
                 {backgroundLayer && (
                     <WallBackgroundCanvas
                         layer={backgroundLayer}

@@ -35,3 +35,9 @@ For animated image ingestion, preserve the original and inspect the frames befor
 2. Use a visible frame counter spanning two adjacent panels. Exercise cold cache, a late join, rapid pause and replay, seek near the loop seam, a slow decoder, and a gateway restart. Record skew percentiles, stalls and seek frequency separately.
 3. Repeat with mixed GPU speeds and independent hosts. Compare observed skew against one display interval. Measure the physical seam with a common high-speed camera before claiming frame lock.
 4. Keep playback running for healthy screens when one is unavailable. Evaluate a bounded readiness window for scheduled starts and resynchronise late screens at the current phase.
+
+## Running a timing check
+
+An administrator can open Administration → Walls, select a running wall and choose **Show timing for 5 minutes**. Stop early with **Stop timing overlay**. The grant belongs to the current launch. All gateways read it from the wall record. Devices renew a short display lease through the existing clock channel. Changes take several seconds to propagate. No URL option, presentation code or controller command enables the overlay. A missing grant, launch change or loss of the clock connection returns to clean playback.
+
+The label shows tile coordinates, a common 60 Hz reference number, recent animation frame intervals and local video positions. The reference is a time ruler, not a decoded frame counter. For a disposable two-panel lab run `bun apps/web/tools/timing-lab.ts` with Playwright Chromium installed. Set BROWSER_CHANNEL to msedge for Edge. One panel joins late and renders at a lower rate. The harness compares last rendered curve positions at the same observation instant. Reported pose skew excludes display scanout.
