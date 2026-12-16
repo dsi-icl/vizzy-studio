@@ -10,6 +10,7 @@ import { resolveWallMediaCookieAuthContext } from '~/server/wallMediaCookie';
 type Actor = {
     email: string;
     role?: string;
+    permissions?: NonNullable<AuthContext['user']>['permissions'];
     trustedPublisher?: boolean;
     canManageSignage?: boolean;
 };
@@ -79,6 +80,7 @@ export function actorFromAuthContext(authContext: {
     user?: {
         email?: string | null;
         role?: string | null;
+        permissions?: NonNullable<AuthContext['user']>['permissions'];
         trustedPublisher?: boolean | null;
         canManageSignage?: boolean | null;
     } | null;
@@ -88,6 +90,7 @@ export function actorFromAuthContext(authContext: {
     return {
         email,
         role: authContext.user?.role ?? undefined,
+        permissions: authContext.user?.permissions,
         trustedPublisher: authContext.user?.trustedPublisher === true,
         canManageSignage: authContext.user?.canManageSignage === true
     };

@@ -5,6 +5,7 @@ import { $getAuthSession, $getUser } from './functions';
 export const authQueryOptions = () =>
     queryOptions({
         queryKey: ['user'],
+        refetchInterval: 30000,
         queryFn: ({ signal }) => $getUser({ signal })
     });
 

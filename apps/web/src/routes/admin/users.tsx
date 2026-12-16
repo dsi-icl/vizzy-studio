@@ -25,7 +25,7 @@ import {
     SelectTrigger
 } from '@repo/ui/components/select';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, useHydrated, useNavigate, useRouter } from '@tanstack/react-router';
+import { Link, createFileRoute, useHydrated, useNavigate, useRouter } from '@tanstack/react-router';
 import { toast } from 'sonner';
 
 import { useAdminRows } from '~/components/ResourceTable';
@@ -190,6 +190,15 @@ function AdminUsers() {
                 Publishing and signage are separate grants. Admins and operators inherit both.
                 Individual grants remain when a role changes.
             </p>
+            {isAdminActor && (
+                <Link
+                    to="/admin/roles"
+                    search={{ account: '' }}
+                    className="my-3 inline-flex font-medium underline"
+                >
+                    Manage custom roles and permissions
+                </Link>
+            )}
             <div className="overflow-x-auto rounded-lg border border-border">
                 <table className="w-full text-sm">
                     <thead className="bg-muted/50 text-muted-foreground">
@@ -223,7 +232,19 @@ function AdminUsers() {
                                 user.id === currentUser.id;
                             return (
                                 <tr key={user.id} className="hover:bg-muted/30">
-                                    <td className="px-4 py-3 font-mono text-xs">{user.email}</td>
+                                    <td className="px-4 py-3 font-mono text-xs">
+                                        {isAdminActor ? (
+                                            <Link
+                                                className="underline decoration-muted-foreground/40 underline-offset-4"
+                                                to="/admin/roles"
+                                                search={{ account: user.email }}
+                                            >
+                                                {user.email}
+                                            </Link>
+                                        ) : (
+                                            user.email
+                                        )}
+                                    </td>
                                     <td className="px-4 py-3">
                                         {isAdminActor ? (
                                             <Select

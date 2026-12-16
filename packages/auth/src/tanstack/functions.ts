@@ -1,3 +1,5 @@
+import { db } from '@repo/db';
+import { RolesCollection } from '@repo/db/roles';
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start';
 import { getRequest, setResponseHeader } from '@tanstack/react-start/server';
 
@@ -71,5 +73,9 @@ export const _getAuthSession = createServerOnlyFn(async (query?: GetUserServerQu
         setResponseHeader('Set-Cookie', cookies);
     }
 
-    return session.response || null;
+    if (!session.response) return null;
+    return {
+        ...session.response,
+        user: await new RolesCollection(db).resolve(session.response.user)
+    };
 });

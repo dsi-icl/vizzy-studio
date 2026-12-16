@@ -36,6 +36,7 @@ import { Route as ApiReportCspRouteImport } from './routes/api/report-csp'
 import { Route as ApiProxyRouteImport } from './routes/api/proxy'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
 import { Route as AdminStatsRouteImport } from './routes/admin/stats'
+import { Route as AdminRolesRouteImport } from './routes/admin/roles'
 import { Route as AdminProjectsRouteImport } from './routes/admin/projects'
 import { Route as AdminProcessingRouteImport } from './routes/admin/processing'
 import { Route as AdminDevicesRouteImport } from './routes/admin/devices'
@@ -214,6 +215,11 @@ const AdminUsersRoute = AdminUsersRouteImport.update({
 const AdminStatsRoute = AdminStatsRouteImport.update({
   id: '/stats',
   path: '/stats',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminRolesRoute = AdminRolesRouteImport.update({
+  id: '/roles',
+  path: '/roles',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminProjectsRoute = AdminProjectsRouteImport.update({
@@ -482,6 +488,7 @@ export interface FileRoutesByFullPath {
   '/admin/devices': typeof AdminDevicesRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
+  '/admin/roles': typeof AdminRolesRoute
   '/admin/stats': typeof AdminStatsRoute
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
@@ -553,6 +560,7 @@ export interface FileRoutesByTo {
   '/admin/devices': typeof AdminDevicesRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
+  '/admin/roles': typeof AdminRolesRoute
   '/admin/stats': typeof AdminStatsRoute
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
@@ -627,6 +635,7 @@ export interface FileRoutesById {
   '/admin/devices': typeof AdminDevicesRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
+  '/admin/roles': typeof AdminRolesRoute
   '/admin/stats': typeof AdminStatsRoute
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
@@ -702,6 +711,7 @@ export interface FileRouteTypes {
     | '/admin/devices'
     | '/admin/processing'
     | '/admin/projects'
+    | '/admin/roles'
     | '/admin/stats'
     | '/admin/users'
     | '/api/proxy'
@@ -773,6 +783,7 @@ export interface FileRouteTypes {
     | '/admin/devices'
     | '/admin/processing'
     | '/admin/projects'
+    | '/admin/roles'
     | '/admin/stats'
     | '/admin/users'
     | '/api/proxy'
@@ -846,6 +857,7 @@ export interface FileRouteTypes {
     | '/admin/devices'
     | '/admin/processing'
     | '/admin/projects'
+    | '/admin/roles'
     | '/admin/stats'
     | '/admin/users'
     | '/api/proxy'
@@ -1132,6 +1144,13 @@ declare module '@tanstack/react-router' {
       path: '/stats'
       fullPath: '/admin/stats'
       preLoaderRoute: typeof AdminStatsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/roles': {
+      id: '/admin/roles'
+      path: '/roles'
+      fullPath: '/admin/roles'
+      preLoaderRoute: typeof AdminRolesRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/projects': {
@@ -1597,6 +1616,7 @@ interface AdminRouteRouteChildren {
   AdminDevicesRoute: typeof AdminDevicesRoute
   AdminProcessingRoute: typeof AdminProcessingRoute
   AdminProjectsRoute: typeof AdminProjectsRoute
+  AdminRolesRoute: typeof AdminRolesRoute
   AdminStatsRoute: typeof AdminStatsRoute
   AdminUsersRoute: typeof AdminUsersRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -1612,6 +1632,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminDevicesRoute: AdminDevicesRoute,
   AdminProcessingRoute: AdminProcessingRoute,
   AdminProjectsRoute: AdminProjectsRoute,
+  AdminRolesRoute: AdminRolesRoute,
   AdminStatsRoute: AdminStatsRoute,
   AdminUsersRoute: AdminUsersRoute,
   AdminIndexRoute: AdminIndexRoute,

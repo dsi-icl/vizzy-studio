@@ -12,6 +12,7 @@ import {
 import authClient from '@repo/auth/auth-client';
 import { useAuthSuspense } from '@repo/auth/tanstack/hooks';
 import { authQueryOptions, authSessionQueryOptions } from '@repo/auth/tanstack/queries';
+import { hasPermission } from '@repo/db/permissions';
 import { Button } from '@repo/ui/components/button';
 import {
     Dialog,
@@ -200,12 +201,15 @@ function HeaderAuthSection() {
             </Link>
             {(user.role === 'admin' ||
                 user.role === 'operator' ||
-                user.canManageSignage === true) && (
+                user.permissions?.some(
+                    (permission) =>
+                        permission !== 'project.publish' && permission !== 'project.audit.view'
+                )) && (
                 <Link
                     to={
-                        user.role === 'admin' || user.role === 'operator'
-                            ? '/admin'
-                            : '/admin/signage'
+                        hasPermission(user, 'signage.manage') && user.role === 'user'
+                            ? '/admin/signage'
+                            : '/admin'
                     }
                 >
                     <Button variant="outline" title="Administration" className={actionButtonClass}>

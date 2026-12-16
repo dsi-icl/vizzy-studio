@@ -1,5 +1,7 @@
 import { hostname } from 'node:os';
 
+import { db } from '@repo/db';
+import { RolesCollection } from '@repo/db/roles';
 import { env } from '@repo/env';
 
 import { allGalleries, wallsByWallId } from '~/lib/busState.state';
@@ -23,8 +25,33 @@ export function startGatewayCluster() {
             state.current?.drain();
         });
     const advertise = process.env.VIZZY_CLUSTER_HOST || hostname();
+    const roles = new RolesCollection(db);
+    let policyTimer: ReturnType<typeof setInterval> | undefined;
+    let checking = false;
+    let revision = -1;
+    async function refreshPolicy() {
+        if (checking || stopped) return;
+        checking = true;
+        try {
+            const next = await roles.revision();
+            if (next !== revision) {
+                await Promise.all([
+                    process.__BUS_RECOMPUTE_AUTH_CONTEXT__?.({}),
+                    process.__YJS_RECOMPUTE_AUTH_CONTEXT__?.({})
+                ]);
+                revision = next;
+            }
+        } catch {
+            console.warn('[Cluster] Permission refresh will retry');
+        } finally {
+            checking = false;
+        }
+    }
     const launch = async () => {
         try {
+            await roles.migrate();
+            if (!policyTimer && !stopped)
+                policyTimer = setInterval(() => void refreshPolicy(), 3000).unref();
             await dbCol.walls.upgradeLegacyBindings();
             state.current = await startCluster({
                 db: collections.cluster,
@@ -59,6 +86,7 @@ export function startGatewayCluster() {
     return async () => {
         stopped = draining = true;
         clearTimeout(retry);
+        clearInterval(policyTimer);
         await starting;
         state.current?.drain();
         await state.current?.stop();

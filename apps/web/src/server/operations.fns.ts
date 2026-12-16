@@ -1,5 +1,6 @@
-import { adminMiddleware, operatorMiddleware } from '@repo/auth/tanstack/middleware';
+import { requirePermission, operatorMiddleware } from '@repo/auth/tanstack/middleware';
 import { db } from '@repo/db';
+import { hasPermission } from '@repo/db/permissions';
 import { createServerFn } from '@tanstack/react-start';
 
 import { mediaPool } from '~/lib/jobs/mediaPool';
@@ -23,7 +24,7 @@ export const $timeline = createServerFn({ method: 'POST' })
     .validator(libraryId)
     .handler(({ context, data }) => recentActivity(db, data, context.user));
 export const $processing = createServerFn({ method: 'POST' })
-    .middleware([operatorMiddleware])
+    .middleware([requirePermission('processing.view')])
     .validator(
         z.object({
             job: libraryId.optional(),
@@ -33,10 +34,15 @@ export const $processing = createServerFn({ method: 'POST' })
         })
     )
     .handler(async ({ data, context }) =>
-        processingPage(db, await mediaPool(), data, context.user.role === 'admin')
+        processingPage(
+            db,
+            await mediaPool(),
+            data,
+            hasPermission(context.user, 'processing.manage')
+        )
     );
 export const $reencodeVideo = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('processing.manage')])
     .validator(libraryId)
     .handler(async ({ data, context }) => {
         const { reencodeVideo } = await import('../lib/jobs/reencodeVideo');
@@ -54,7 +60,7 @@ export const $reencodeVideo = createServerFn({ method: 'POST' })
         );
     });
 export const $retryJob = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('processing.manage')])
     .validator(libraryId)
     .handler(async ({ data, context }) => {
         await retryJob(db, data);
@@ -67,7 +73,7 @@ export const $retryJob = createServerFn({ method: 'POST' })
         return true;
     });
 export const $refreshIndex = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('processing.manage')])
     .handler(async ({ context }) => {
         await maintenance(db).updateOne(
             { _id: await mediaPool() },

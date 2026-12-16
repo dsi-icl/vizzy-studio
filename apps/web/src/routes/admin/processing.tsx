@@ -1,4 +1,5 @@
 import { ArrowClockwiseIcon, CpuIcon } from '@phosphor-icons/react';
+import { hasPermission } from '@repo/db/permissions';
 import { Button } from '@repo/ui/components/button';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
@@ -40,7 +41,7 @@ function Processing() {
 function JobList() {
     const { user } = Route.useRouteContext();
     const { job } = Route.useSearch();
-    const admin = user?.role === 'admin';
+    const admin = hasPermission(user, 'processing.manage');
     const [state, setState] = useAdminState<Job['status'] | undefined>(
         'jobs:status:' + job,
         undefined
@@ -72,7 +73,7 @@ function JobList() {
             <Link className="hover:underline" to="/admin">
                 Overview ↗
             </Link>
-            {admin && (
+            {hasPermission(user, 'cluster.view') && (
                 <Link className="hover:underline" to="/admin/stats">
                     Statistics ↗
                 </Link>

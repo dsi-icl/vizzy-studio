@@ -1,3 +1,4 @@
+import { ShieldCheckIcon } from '@phosphor-icons/react';
 import {
     ActivityIcon,
     SquaresFourIcon,
@@ -13,6 +14,7 @@ import {
     SlideshowIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import { hasPermission, type Account, type Permission } from '@repo/db/permissions';
 import { Tabs, TabsList, TabsTrigger } from '@repo/ui/components/tabs';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import {
@@ -22,7 +24,7 @@ import {
     useRouterState,
     useNavigate
 } from '@tanstack/react-router';
-import { Suspense, useLayoutEffect, useRef } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 
 import { SkeletonRows, ConnectionStatus } from '~/components/library/AdminFeedback';
 import { AdminMemory, useAdminScroll } from '~/components/library/AdminMemory';
@@ -43,27 +45,17 @@ export const Route = createFileRoute('/admin')({
                 ...authQueryOptions()
             });
         }
-        const role = user?.role;
-        const canManageSignage = user?.canManageSignage === true;
-        if (role !== 'admin' && role !== 'operator' && !canManageSignage) {
-            throw redirect({ to: '/quarry' });
-        }
-        if (role !== 'admin' && role !== 'operator') {
-            if (!location.pathname.startsWith('/admin/signage')) {
-                throw redirect({ to: '/admin/signage' });
-            }
-        }
-        if (role === 'operator') {
-            const pathname = location.pathname.replace(/\/+$/, '') || '/admin';
-            const allowed =
-                pathname === '/admin' ||
-                pathname === '/admin/processing' ||
-                pathname === '/admin/users' ||
-                pathname === '/admin/projects' ||
-                pathname === '/admin/assets' ||
-                pathname.startsWith('/admin/signage');
-            if (!allowed) throw redirect({ to: '/admin/users' });
-        }
+        const available = tabsFor(user);
+        if (!available.length) throw redirect({ to: '/quarry' });
+        const pathname = location.pathname.replace(/\/+$/, '') || '/admin';
+        if (
+            !available.some(
+                (tab) =>
+                    tab.to === pathname ||
+                    (tab.to !== '/admin' && pathname.startsWith(tab.to + '/'))
+            )
+        )
+            throw redirect({ to: available[0].to });
         return { user };
     },
     component: AdminLayout,
@@ -75,6 +67,7 @@ export const Route = createFileRoute('/admin')({
 const ADMIN_NAV = [
     { to: '/admin', label: 'Overview', icon: SquaresFourIcon },
     { to: '/admin/users', label: 'Users', icon: UsersIcon },
+    { to: '/admin/roles', label: 'Roles', icon: ShieldCheckIcon },
     { to: '/admin/projects', label: 'Projects', icon: FolderIcon },
     { to: '/admin/processing', label: 'Processing', icon: CpuIcon },
     { to: '/admin/signage', label: 'Signage', icon: SlideshowIcon },
@@ -96,7 +89,28 @@ const OPERATOR_NAV = ADMIN_NAV.filter(
         tab.to === '/admin/assets'
 );
 
+const tabPermissions: Partial<Record<string, Permission>> = {
+    '/admin/processing': 'processing.view',
+    '/admin/signage': 'signage.manage',
+    '/admin/walls': 'walls.manage',
+    '/admin/devices': 'devices.manage',
+    '/admin/stats': 'cluster.view',
+    '/admin/audits': 'audit.view',
+    '/admin/assets': 'media.public'
+};
+function tabsFor(user: Account | null | undefined) {
+    return ADMIN_NAV.filter((tab) => {
+        if (
+            user?.role === 'admin' ||
+            (user?.role === 'operator' && OPERATOR_NAV.some((t) => t.to === tab.to))
+        )
+            return true;
+        const grant = tabPermissions[tab.to];
+        return grant && hasPermission(user, grant);
+    });
+}
 const pages = {
+    roles: ['Roles', 'Define permissions and assign additional roles.'],
     '': ['Overview', 'Review project health, storage and recent bulk changes.'],
     processing: ['Processing', 'Track background work, worker availability and search coverage.'],
     users: ['Users', 'Manage roles, publishing and signage access.'],
@@ -117,16 +131,21 @@ function AdminLayout() {
     });
     const navigate = useNavigate();
     const staff = user?.role === 'admin' || user?.role === 'operator';
-    const nav =
-        user?.role === 'admin'
-            ? ADMIN_NAV
-            : user?.role === 'operator'
-              ? OPERATOR_NAV
-              : ADMIN_NAV.filter((t) => t.to === '/admin/signage');
+    const nav = tabsFor(user);
+    useEffect(() => {
+        if (
+            !nav.some(
+                (t) => t.to === pathname || (t.to !== '/admin' && pathname.startsWith(t.to + '/'))
+            )
+        )
+            void navigate({ to: nav[0]?.to ?? '/quarry' });
+    }, [pathname, user, navigate]);
     const current =
         nav.find(
             (t) => pathname === t.to || (t.to !== '/admin' && pathname.startsWith(t.to + '/'))
-        ) ?? nav[0]!;
+        ) ??
+        nav[0] ??
+        ADMIN_NAV[0];
     const [title, description] = pages[current.to.slice('/admin/'.length) as keyof typeof pages];
     const container = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {

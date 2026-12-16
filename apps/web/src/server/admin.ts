@@ -1,8 +1,10 @@
-import '@tanstack/react-start/server-only';
 import { auth } from '@repo/auth/auth';
 import { createSmtpTransport } from '@repo/auth/smtp';
+import '@tanstack/react-start/server-only';
+import { db as roleDb } from '@repo/db';
 import { getSmtpConfig, listConfigEntries, setConfigValue } from '@repo/db/config';
 import type { AuthContext } from '@repo/db/documents';
+import { RolesCollection } from '@repo/db/roles';
 import type { CollaboratorRole } from '@repo/db/schema';
 import { StageLayout } from '@repo/db/schema';
 import { getRequest, setResponseHeader } from '@tanstack/react-start/server';
@@ -664,6 +666,7 @@ export async function adminSetUserBanStatus(input: {
     }
 
     if (typeof user.email === 'string' && user.email.length > 0) {
+        await new RolesCollection(roleDb).accountChanged(user.email);
         await adminRecomputeBusAuthContext({ email: user.email });
     }
 
@@ -737,6 +740,7 @@ export async function adminSetUserRole(input: {
     }
 
     if (typeof user.email === 'string' && user.email.length > 0) {
+        await new RolesCollection(roleDb).accountChanged(user.email);
         await adminRecomputeBusAuthContext({ email: user.email });
     }
 
@@ -798,6 +802,7 @@ export async function adminSetUserTrustedPublisher(input: {
     }
 
     if (typeof user.email === 'string' && user.email.length > 0) {
+        await new RolesCollection(roleDb).accountChanged(user.email);
         await adminRecomputeBusAuthContext({ email: user.email });
     }
 
@@ -855,6 +860,7 @@ export async function adminSetUserCanManageSignage(input: {
     }
 
     if (typeof user.email === 'string' && user.email.length > 0) {
+        await new RolesCollection(roleDb).accountChanged(user.email);
         await adminRecomputeBusAuthContext({ email: user.email });
     }
     await logAuditSuccess({

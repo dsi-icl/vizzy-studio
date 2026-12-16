@@ -1,5 +1,7 @@
 import { auth } from '@repo/auth/auth';
+import { db } from '@repo/db';
 import type { AuthContext } from '@repo/db/documents';
+import { RolesCollection } from '@repo/db/roles';
 
 import { validatePortalToken } from '~/lib/portalTokens';
 import {
@@ -225,10 +227,13 @@ export async function resolveAuthContextFromRequest(request: Request) {
         raw && typeof raw === 'object' && 'response' in (raw as Record<string, unknown>)
             ? ((raw as { response?: unknown }).response ?? null)
             : raw;
-    const user =
+    const identity =
         session && typeof session === 'object'
             ? ((session as { user?: unknown }).user ?? null)
             : null;
+    const user = identity
+        ? await new RolesCollection(db).resolve(identity as { email: string })
+        : null;
     const authSession =
         session && typeof session === 'object'
             ? ((session as { session?: unknown }).session ?? null)
@@ -241,7 +246,8 @@ export async function resolveAuthContextFromRequest(request: Request) {
         authContext: {
             user: user
                 ? {
-                      email: (user as { email: string }).email,
+                      email: user.email,
+                      permissions: user.permissions,
                       role:
                           (user as { role?: unknown }).role === 'admin'
                               ? ('admin' as const)

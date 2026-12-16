@@ -1,5 +1,6 @@
 import {
     adminMiddleware,
+    requirePermission,
     authMiddleware,
     operatorMiddleware
 } from '@repo/auth/tanstack/middleware';
@@ -110,7 +111,7 @@ const AuditResourceTypeEnum = z.enum([
 const AuditSurfaceEnum = z.enum(['http', 'serverfn', 'ws', 'yjs', 'job', 'system', 'unknown']);
 
 export const $adminListAuditsPage = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('audit.view')])
     .validator(
         z.object({
             projectId: z.string().nullable().optional(),
@@ -145,39 +146,39 @@ export const $adminListAuditsPage = createServerFn({ method: 'GET' })
     );
 
 export const $adminGetStats = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('cluster.view')])
     .handler(async () => adminGetStats());
 
 export const $adminListWalls = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .handler(async () => adminListWalls());
 
 export const $adminListPublicAssets = createServerFn({ method: 'GET' })
-    .middleware([operatorMiddleware])
+    .middleware([requirePermission('media.public')])
     .handler(async () => adminListPublicAssets());
 
 export const $adminDeletePublicAsset = createServerFn({ method: 'POST' })
-    .middleware([operatorMiddleware])
+    .middleware([requirePermission('media.public')])
     .validator(z.object({ id: z.string() }))
     .handler(async ({ data, context }) => adminDeletePublicAsset(data.id, context.user.email));
 
 export const $adminUnbindWall = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(z.object({ wallId: z.string() }))
     .handler(async ({ data }) => adminUnbindWall(data.wallId));
 
 export const $adminCreateWall = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(z.object({ wallId: z.string(), name: z.string().optional().nullable() }))
     .handler(async ({ data }) => adminCreateWall({ wallId: data.wallId, name: data.name ?? null }));
 
 export const $adminGetWall = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(z.object({ wallId: z.string() }))
     .handler(async ({ data }) => adminGetWall(data.wallId));
 
 export const $adminUpdateWallMetadata = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(
         z.object({
             wallId: z.string(),
@@ -196,7 +197,7 @@ export const $adminUpdateWallMetadata = createServerFn({ method: 'POST' })
     );
 
 export const $adminUpdateWallLayoutTemplate = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(
         z.object({
             wallId: z.string(),
@@ -212,7 +213,7 @@ export const $adminUpdateWallLayoutTemplate = createServerFn({ method: 'POST' })
     );
 
 export const $adminUpdateWallAllowLivePreview = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(
         z.object({
             wallId: z.string(),
@@ -228,12 +229,12 @@ export const $adminUpdateWallAllowLivePreview = createServerFn({ method: 'POST' 
     );
 
 export const $adminDeleteWall = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(z.object({ wallId: z.string() }))
     .handler(async ({ data }) => adminDeleteWall(data.wallId));
 
 export const $adminGetUploadToken = createServerFn({ method: 'POST' })
-    .middleware([operatorMiddleware])
+    .middleware([requirePermission('media.public')])
     .handler(async ({ context }) => {
         const { createUploadToken } = await import('~/lib/uploadTokens');
         const { PUBLIC_ASSET_PROJECT_ID } = await import('~/lib/constants');
@@ -250,7 +251,7 @@ export const $adminGetUploadToken = createServerFn({ method: 'POST' })
     });
 
 export const $adminGetWallBindingMeta = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(
         z.object({
             boundProjectId: z.string().nullable().optional(),
@@ -296,16 +297,16 @@ export const $adminSendSmtpTest = createServerFn({ method: 'POST' })
     );
 
 export const $adminDevicesList = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('devices.manage')])
     .handler(async () => adminDevicesList());
 
 export const $adminDevicesForWall = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(z.object({ wallId: z.string() }))
     .handler(async ({ data }) => adminListDevicesForWall(data.wallId));
 
 export const $adminDevicesEnrollBySignature = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('devices.manage')])
     .validator(
         z.object({
             id: z.string(),
@@ -325,7 +326,7 @@ export const $adminDevicesEnrollBySignature = createServerFn({ method: 'POST' })
     );
 
 export const $adminDeleteDevice = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('devices.manage')])
     .validator(
         z.object({
             id: z.string()

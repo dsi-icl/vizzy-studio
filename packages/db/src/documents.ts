@@ -22,6 +22,8 @@ export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue
 // Timestamps remain as Date — Better Auth controls the format.
 
 export interface UserDocument {
+    roleIds?: string[];
+    permissionsVersion?: number;
     _id: ObjectId;
     id: string;
     email: string;
@@ -234,6 +236,7 @@ export interface AuthContext {
     user?: {
         email: string;
         role: 'admin' | 'operator' | 'user';
+        permissions?: import('./permissions').Permission[];
         trustedPublisher?: boolean;
         canManageSignage?: boolean;
         impersonatedBy?: string;

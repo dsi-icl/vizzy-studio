@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 
 import type { AuthContext } from '@repo/db/documents';
+import { hasPermission } from '@repo/db/permissions';
 import { env } from '@repo/env';
 import type { ClientSession } from 'mongodb';
 import * as Y from 'yjs';
@@ -387,11 +388,11 @@ async function handleRequest(
                 JSON.parse((await limitedBody(request, 32768)).toString())
             );
             if (
-                actor.role !== 'admin' &&
+                !hasPermission(actor, 'inputs.manage') &&
                 (body.action === 'sandbox' || body.action === 'reset' || body.action === 'renew') &&
                 (body.action === 'sandbox' || (await preview.status(source)).mode === 'sandbox')
             )
-                return json({ error: 'Administrator access required for approved inputs' }, 403);
+                return json({ error: 'Input management permission required' }, 403);
             if (body.action === 'renew') {
                 audit.readOnly = true;
                 return json(await preview.updateSession(source, body));
@@ -429,10 +430,10 @@ async function handleRequest(
             return json({ ok: true });
         }
         if (path === 'inputs') {
-            const admin = actor.role === 'admin' && !auth.user?.impersonatedBy;
+            const admin = hasPermission(actor, 'inputs.manage') && !auth.user?.impersonatedBy;
             let change;
             if (method === 'PUT') {
-                if (!admin) return json({ error: 'Administrator access required' }, 403);
+                if (!admin) return json({ error: 'Input management permission required' }, 403);
                 const { name, enabled } = z
                     .object({ name: z.string(), enabled: z.boolean() })
                     .strict()
