@@ -105,6 +105,8 @@ export async function program(
     const wall = query.get('wall') ?? '';
     const commit = query.get('commit') ?? '';
     const entry = query.get('entry');
+    let continuous = query.get('continuous') === '1' && !!query.get('preview');
+    let source = repo.branch ? repo.id + ':' + repo.branch : repo.id;
     let preview = query.get('preview');
     const actor = actorFromAuthContext(auth);
     let hash = '';
@@ -149,6 +151,10 @@ export async function program(
             ).liveArtifact(repo.id, commit, query.get('draft'));
             if (!current) return { code: null };
             preview = hash = current;
+            continuous = true;
+            const head = await dbCol.commits.liveSource(repo.id, commit);
+            if (!head) throw forbidden();
+            source = head.branch ? repo.id + ':' + head.branch : repo.id;
         } else {
             if (!['gallery', 'signage'].includes(bound.boundSource ?? '')) throw forbidden();
             const release = await db.releases.findOne({ _id: commit, project: repo.id });
@@ -242,6 +248,31 @@ export async function program(
         )
             throw new WorkspaceError('Unknown release asset', 404);
         return { result: (await repo.read(bundle.assets[input])).toString('utf8') };
+    }
+    if (
+        continuous &&
+        preview &&
+        (name === '#public' || name === '#dispatch' || name === '#dispatchOnce')
+    ) {
+        const target = query.has('preview') ? '@studio' : wall;
+        const runtime = await import('./previewSession');
+        if (name === '#public')
+            return { result: (await runtime.previewState(source, hash, target))?.value ?? null };
+        if (!bundle.programs.some((p) => p.kind === 'backend'))
+            throw new WorkspaceError('Launch a backend to send commands', 409);
+        if (name === '#dispatchOnce' && typeof input?.key !== 'string')
+            throw new WorkspaceError('Invalid command key');
+        return {
+            result: await runtime.previewCommand(
+                source,
+                hash,
+                target,
+                screen.kind + '/' + screen.name,
+                name === '#dispatchOnce' ? input.value : input,
+                name === '#dispatchOnce' ? input.key : undefined,
+                query.has('preview') ? (query.get('session') ?? '') : undefined
+            )
+        };
     }
     if (name === '#public') {
         if (preview || !bundle.programs.some((p) => p.kind === 'backend')) return { result: null };

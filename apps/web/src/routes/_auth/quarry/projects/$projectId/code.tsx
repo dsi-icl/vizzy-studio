@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 
+import { PreviewRuntime, usePreviewRuntime } from '~/components/PreviewRuntime';
 import { People, StudioLive, useDraft, useStudioLink } from '~/components/StudioLive';
 import { StudioPreview } from '~/components/StudioPreview';
 import { WorkspaceAssets } from '~/components/WorkspaceAssets';
@@ -36,12 +37,6 @@ import { projectQueryOptions, commitsQueryOptions } from '~/server/projects.quer
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/code')({ component: Code });
 const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-function encode(bytes: Uint8Array) {
-    let str = '';
-    for (let i = 0; i < bytes.length; i += 8192)
-        str += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    return btoa(str);
-}
 
 const names = {
     element: 'Element',
@@ -175,7 +170,7 @@ function Editor({
                 if (local !== saved) {
                     const batch = local;
                     const count = updates.length;
-                    const tree = await link.save(path, version, encode(Y.mergeUpdates(updates)));
+                    const tree = await link.save(path, version, Y.mergeUpdates(updates));
                     updates.splice(0, count);
                     if (disposed) return;
                     saved = batch;
@@ -372,6 +367,9 @@ function Code() {
     );
     const { link, people } = useStudioLink(id, () => void load().catch(() => {}));
     const draft = useDraft(id, tree?.entries.length ? tree.version : undefined);
+    const hasBackend =
+        tree?.entries.some((e) => e.kind === 'backend' || e.kind === 'service') ?? false;
+    const runtime = usePreviewRuntime(id, hasBackend);
     const [checkpoints] = useState(() => new Map<string, unknown>());
     const [session, setSession] = useState<Session>();
     const [auto, setAuto] = useState(true);
@@ -480,6 +478,15 @@ function Code() {
                     />
                     {tree.entries.length > 0 && (
                         <div className="flex items-center gap-2 text-xs">
+                            {hasBackend && (
+                                <PreviewRuntime
+                                    key={id}
+                                    runtime={runtime}
+                                    disabled={
+                                        blocked || !draft.hash || !!draft.error || draft.updating
+                                    }
+                                />
+                            )}
                             <output>
                                 {draft.updating
                                     ? 'Updating preview…'
@@ -788,7 +795,8 @@ function Code() {
                                         session={session}
                                         key={path}
                                         project={id}
-                                        preview={draft.hash}
+                                        continuous={runtime.data?.generation}
+                                        preview={runtime.data?.active ?? draft.hash}
                                         entry={preview.kind + '/' + preview.name}
                                     />
                                 </div>

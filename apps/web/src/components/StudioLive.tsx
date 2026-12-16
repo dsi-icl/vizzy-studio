@@ -99,6 +99,9 @@ export function StudioLive({
     entry?: string;
 }) {
     const id = link.source;
+    const [progress, setProgress] = useState<
+        Record<string, { at: number; ready: number; total: number; done: boolean }>
+    >({});
     const [targetWall, setTargetWall] = useState('');
     const [selected, setSelected] = useState('');
     const { data = [], refetch } = useQuery({
@@ -113,10 +116,30 @@ export function StudioLive({
         data.find((s) => entry && s.entries.includes(entry)) ??
         data[0];
     useEffect(() => {
+        const timers = new Map<string, ReturnType<typeof setTimeout>>();
+        link.onProgress = (p) => {
+            clearTimeout(timers.get(p.wall));
+            if (!p.done)
+                timers.set(
+                    p.wall,
+                    setTimeout(
+                        () =>
+                            setProgress((old) =>
+                                old[p.wall]?.at === p.at
+                                    ? { ...old, [p.wall]: { ...p, done: true } }
+                                    : old
+                            ),
+                        5000
+                    )
+                );
+            setProgress((old) => ((old[p.wall]?.at ?? 0) > p.at ? old : { ...old, [p.wall]: p }));
+        };
         link.onSessions = () => {
             void refetch();
         };
         return () => {
+            timers.forEach((timer) => clearTimeout(timer));
+            link.onProgress = undefined;
             link.onSessions = undefined;
         };
     }, [link, refetch]);
@@ -165,6 +188,11 @@ export function StudioLive({
                 </select>
             ) : (
                 wall && <strong className="text-emerald-700">Live · {wall}</strong>
+            )}
+            {wall && progress[wall] && !progress[wall].done && (
+                <output>
+                    Preparing · {progress[wall].ready}/{progress[wall].total} gateways ready
+                </output>
             )}
             <WallBindingBar
                 key={key(active)}

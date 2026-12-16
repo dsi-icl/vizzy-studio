@@ -86,7 +86,7 @@ trap cleanup EXIT
 export APP_DATA_DIR="$tmp/files"
 mkdir "$APP_DATA_DIR"
 run(){ bun --no-env-file --conditions=production "apps/web/tools/$1.ts" "${@:2}"; }
-specs=(workspace-release editor-convergence mixed-slides workspace-debug workspace-live workspace-views)
+specs=(workspace-release editor-convergence mixed-slides workspace-debug workspace-live workspace-views workspace-continuous)
 if [[ "${1:-}" == --application ]]; then
     : "${VIZZY_PORT_PATH:?set a local application checkout}"
     : "${VIZZY_PORT_COMMAND:?set a JSON command}"

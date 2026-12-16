@@ -35,6 +35,7 @@ import { reconcileCanvases } from '~/lib/busState.persistence';
 import { persistDirtyProjectContexts } from '~/lib/busState.projectContext';
 import { wallRevisions } from '~/lib/busState.state';
 import { markScopeDirty } from '~/lib/scopePersistence';
+import { STUDIO_READY, STUDIO_EDIT, readReady } from '~/lib/studioWire';
 import { probeActive, timingPong } from '~/lib/timingProbe';
 import { GSMessageSchema, makeScopeLabel, type GSMessage, type Layer } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
@@ -185,6 +186,41 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
     const senderEntry = peers.get(peer.id);
     if (!senderEntry) return;
 
+    if (opcode === STUDIO_READY) {
+        if (
+            rawData.byteLength === 17 &&
+            (senderEntry.meta.specimen === 'wall' || senderEntry.meta.specimen === 'controller')
+        )
+            void import('~/server/workspace/studioBus').then((m) =>
+                m.prepared(senderEntry, readReady(rawData))
+            );
+        return;
+    }
+    if (opcode === STUDIO_EDIT) {
+        if (
+            senderEntry.meta.specimen !== 'editor' ||
+            rawData.byteLength < 5 ||
+            rawData.byteLength > 50000
+        )
+            return;
+        const start = 3 + view.getUint16(1);
+        if (start > 1024 || start >= rawData.byteLength) return;
+        void enforceWsRateLimit(peer, 'studio', { entry: senderEntry })
+            .then(async (ok) => {
+                if (!ok) return;
+                const header = JSON.parse(
+                    new TextDecoder().decode(new Uint8Array(rawData, 3, start - 3))
+                );
+                await (
+                    await import('~/server/workspace/studioBus')
+                ).studioMessage(senderEntry, {
+                    ...header,
+                    update: Buffer.from(rawData, start).toString('base64')
+                });
+            })
+            .catch(() => {});
+        return;
+    }
     if (opcode === OP.CLOCK_PING) {
         if (!hasAnyAuthenticatedActor(senderEntry)) return;
         touchPing(peer.id);

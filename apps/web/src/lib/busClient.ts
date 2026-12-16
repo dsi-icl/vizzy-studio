@@ -4,6 +4,7 @@ import { buildInfo } from './buildInfo';
 import { getOrCreateDeviceIdentity, type DeviceIdentity } from './deviceIdentity';
 import { type ConnectionStatus, ReconnectingWebSocket } from './reconnectingWs';
 import { getWebSocketUrl } from './runtimeUrl';
+import { readyFrame } from './studioWire';
 import type { GSMessage } from './types';
 import { acceptSnapshot, clearSnapshot, type Snapshot } from './workspaceSnapshots';
 
@@ -275,7 +276,7 @@ export class BusClient {
                 const id = parsed.build.id;
                 let count = 1;
                 const done = () => {
-                    if (--count === 0) this.sendRaw(JSON.stringify({ type: 'studio_ready', id }));
+                    if (--count === 0) this.sendRaw(readyFrame(id));
                 };
                 const register = () => {
                     count++;

@@ -58,12 +58,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
         let socketWrites = 0;
         page.on('websocket', (socket) =>
             socket.on('framesent', ({ payload }) => {
-                if (
-                    typeof payload === 'string' &&
-                    payload.includes('"type":"studio"') &&
-                    payload.includes('"update":')
-                )
-                    socketWrites++;
+                if (typeof payload !== 'string' && payload[0] === 0x27) socketWrites++;
             })
         );
         await Promise.all([
@@ -131,6 +126,21 @@ test('live code survives a bad edit and follows two gateways without publishing'
             if ((await screen.locator('body').getAttribute('data-activated')) === 'yes')
                 activations++;
         expect(activations).toBe(2);
+        // The application explicitly defers readiness on tile two, beyond the wall deadline.
+        await page.keyboard.press('Control+a');
+        await page.keyboard.insertText(
+            "import {defineElement,h,waitUntilReady} from '@dsi-icl/vizzy-sdk'\nexport default defineElement(({col})=>{if(col===1)waitUntilReady(new Promise(done=>setTimeout(done,6500)));return <main>Late sunset</main>})"
+        );
+        await expect(displays[0].locator(frame)).toHaveCount(2);
+        await expect(
+            displays[0].frameLocator(frame + ':visible').getByText('Late sunset')
+        ).toBeVisible({ timeout: 6000 });
+        await expect(
+            displays[1].frameLocator(frame + ':visible').getByText('Green ocean')
+        ).toBeVisible({ timeout: 550 });
+        await expect(
+            displays[1].frameLocator(frame + ':visible').getByText('Late sunset')
+        ).toBeVisible({ timeout: 6000 });
         expect((await tree()).commit).toBe(start.commit);
         await visual.close();
         await expect(page.getByText('Live · ' + wall)).toBeVisible();

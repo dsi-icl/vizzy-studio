@@ -376,6 +376,32 @@ async function handleRequest(
                     { writeConcern: { w: 'majority' } }
                 )
             );
+
+        if (path === 'preview-runtime') {
+            const preview = await import('./previewSession');
+            const source = repo.branch ? id + ':' + repo.branch : id;
+            if (method === 'GET') return json(await preview.status(source));
+            if (method !== 'POST' || auth.user?.impersonatedBy || !canPublishProject(actor))
+                return json({ error: 'Publisher access required' }, 403);
+            const body = preview.control.parse(
+                JSON.parse((await limitedBody(request, 32768)).toString())
+            );
+            if (
+                actor.role !== 'admin' &&
+                (body.action === 'sandbox' || body.action === 'reset' || body.action === 'renew') &&
+                (body.action === 'sandbox' || (await preview.status(source)).mode === 'sandbox')
+            )
+                return json({ error: 'Administrator access required for approved inputs' }, 403);
+            if (body.action === 'renew') {
+                audit.readOnly = true;
+                return json(await preview.updateSession(source, body));
+            }
+            return json(
+                await mutate({ action: body.action, source }, (tx) =>
+                    preview.updateSession(source, body, tx)
+                )
+            );
+        }
         if (path === 'runtime/tasks' && method === 'POST') {
             if (!canPublishProject(actor) || auth.user?.impersonatedBy)
                 return json({ error: 'Publisher access required' }, 403);

@@ -21,7 +21,8 @@ const sent = new WeakMap<PeerEntry, string>();
 // Recheck the binding after the read, including peers which joined during it.
 export async function publishSnapshots(
     runs: Collection<Run>,
-    direct?: Pick<Run, '_id' | 'state' | 'project' | 'sequence' | 'updated'>
+    direct?: Pick<Run, '_id' | 'state' | 'project' | 'sequence' | 'updated'>,
+    previewGeneration?: string
 ) {
     const targets = new Map<
         string,
@@ -30,7 +31,9 @@ export async function publishSnapshots(
     for (const [wall, id] of wallBindings) {
         const source = wallBindingSources.get(wall);
         if (
-            (source !== 'gallery' && source !== 'signage') ||
+            (previewGeneration
+                ? source !== 'live'
+                : source !== 'gallery' && source !== 'signage') ||
             previewWalls.has(wall) ||
             (!wallsByWallId.get(wall)?.size && !controllersByWallId.get(wall)?.size)
         )
@@ -69,7 +72,7 @@ export async function publishSnapshots(
         )
             continue;
         const value = JSON.parse(run.state)?.public ?? null;
-        const generation = wallNavigation.get(wall)?.launchId ?? commit;
+        const generation = previewGeneration ?? wallNavigation.get(wall)?.launchId ?? commit;
         const signature = JSON.stringify([wall, commit, generation, value]);
         const payload = JSON.stringify({
             type: 'workspace_public',

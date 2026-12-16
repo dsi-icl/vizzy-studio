@@ -3,8 +3,16 @@ import type { Awareness } from 'y-protocols/awareness';
 import { BusClient } from './busClient';
 import { getDeterministicCursorColor } from './cursorColor';
 import type { EditorEngine } from './editorEngine';
+import { editFrame } from './studioWire';
 import { workspace, type Tree } from './workspaceClient';
+import { acceptSnapshot, clearSnapshot } from './workspaceSnapshots';
 
+function encode(bytes: Uint8Array) {
+    let str = '';
+    for (let i = 0; i < bytes.length; i += 8192)
+        str += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return btoa(str);
+}
 type Result = Parameters<EditorEngine['onBindOverrideResult']>[0];
 export type Session = {
     layout: import('@repo/db/schema').StageLayout;
@@ -40,6 +48,13 @@ export class StudioLink {
     private nextPeer = 0;
     private roster = '';
     private identity = new Map<string, number>();
+    onProgress?: (progress: {
+        wall: string;
+        at: number;
+        ready: number;
+        total: number;
+        done: boolean;
+    }) => void;
     onChange?: () => void;
     onSessions?: () => void;
     onPeers?: (list: Collaborator[]) => void;
@@ -50,6 +65,14 @@ export class StudioLink {
             onMessage: (e) => {
                 if (typeof e.data !== 'string') return;
                 const data = JSON.parse(e.data);
+                if (data.type === 'studio_public' && data.source === source)
+                    acceptSnapshot(this.bus, {
+                        ...data.data,
+                        project: source,
+                        commit: data.data.generation,
+                        wall: '@studio',
+                        type: 'workspace_public'
+                    });
                 if (data.type === 'studio_reply')
                     this.pending.get(data.request)?.(data.result, data.status);
                 if (data.type === 'bind_override_result') {
@@ -59,6 +82,7 @@ export class StudioLink {
                 if (data.type === 'wall_binding_status') this.onSessions?.();
                 if (data.type !== 'studio' || data.source !== source) return;
                 const ev = data.event;
+                if (ev.type === 'progress') this.onProgress?.(ev);
                 if (ev.type === 'change') {
                     if (ev.path === this.path) this.onDocument?.();
                     this.onChange?.();
@@ -198,9 +222,12 @@ export class StudioLink {
             this.onPeers?.(people);
         }
     }
-    save(path: string, version: number, update: string) {
+    save(path: string, version: number, update: Uint8Array) {
         if (!this.bus.ready || this.path !== path || update.length > 48000)
-            return workspace<Tree>(this.source, 'files/' + path, 'POST', { version, update });
+            return workspace<Tree>(this.source, 'files/' + path, 'POST', {
+                version,
+                update: encode(update)
+            });
         return new Promise<Tree>((resolve, reject) => {
             const request = crypto.randomUUID();
             const timer = setTimeout(() => {
@@ -213,12 +240,13 @@ export class StudioLink {
                 if (status === 200 && value) resolve(value);
                 else reject(Object.assign(Error('Save failed'), { status }));
             });
-            this.send({ request, version, update });
+            this.bus.sendRaw(editFrame(this.source, path, version, request, update));
         });
     }
     destroy() {
         clearInterval(this.pulse);
         clearTimeout(this.cursorTimer);
+        clearSnapshot(this.bus);
         this.bus.destroy();
         for (const done of this.pending.values()) done(undefined, 503);
     }

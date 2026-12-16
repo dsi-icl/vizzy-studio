@@ -32,8 +32,9 @@ const packet = z.object({
 });
 type Event =
     | { type: 'prepared'; id: string; boot: string }
+    | { type: 'progress'; wall: string; ready: number; total: number; at: number; done: boolean }
     | { type: 'activate'; id: string; at: number }
-    | { type: 'built'; id: string; hash: string; at: number; version: number }
+    | { type: 'built'; wall?: string; id: string; hash: string; at: number; version: number }
     | { type: 'change'; path: string; version: number }
     | {
           type: 'cursor';
@@ -53,19 +54,48 @@ const rounds = new Map<
     string,
     { waiting: Set<string>; notify: () => void; recipients: Set<string> }
 >();
-const coordinators = new Map<string, Set<string>>();
-export function coordinate(source: string, build: Extract<Event, { type: 'built' }>) {
-    const cluster = getCluster();
-    const waiting = new Set(
-        cluster
-            ?.status()
-            .members.filter((m) => m.connected && m.compatible)
-            .map((m) => m.boot)
-    );
-    waiting.add(cluster?.boot ?? 'local');
-    coordinators.set(build.id, waiting);
-    setTimeout(() => coordinators.delete(build.id), 4500);
-    announce(source, build);
+type Build = Extract<Event, { type: 'built' }>;
+const coordinators = new Map<
+    string,
+    { waiting: Set<string>; build: Build; ready: number; total: number }
+>();
+// One round per wall. A lost gateway cannot prevent a prepared screen's fallback.
+export async function coordinate(source: string, candidate: Build) {
+    const project = source.split(':')[0];
+    const walls = await dbCol.walls.find({ boundProjectId: project, boundSource: 'live' });
+    for (const wall of walls) {
+        if (!wall.boundCommitId || wall.programPreview) continue;
+        const head = await dbCol.commits.liveSource(project, wall.boundCommitId);
+        if (!head || (head.branch ?? '') !== (source.split(':')[1] ?? '')) continue;
+        const build = { ...candidate, wall: wall.wallId, id: crypto.randomUUID() };
+        const cluster = getCluster();
+        const waiting = new Set(
+            cluster
+                ?.status()
+                .members.filter((m) => m.connected && m.compatible)
+                .map((m) => m.boot)
+        );
+        waiting.add(cluster?.boot ?? 'local');
+        const round = { waiting, build, ready: 0, total: waiting.size };
+        coordinators.set(build.id, round);
+        const progress = (done: boolean) =>
+            announce(source, {
+                type: 'progress',
+                wall: wall.wallId,
+                at: build.at,
+                ready: round.ready,
+                total: round.total,
+                done
+            });
+        progress(false);
+        setTimeout(
+            () => {
+                if (coordinators.delete(build.id)) progress(true);
+            },
+            Math.max(0, build.at - Date.now())
+        );
+        announce(source, build);
+    }
 }
 export function prepared(entry: PeerEntry, id: unknown) {
     if (typeof id !== 'string') return;
@@ -74,10 +104,23 @@ export function prepared(entry: PeerEntry, id: unknown) {
 }
 export async function deliverStudio(source: string, event: Event) {
     if (event.type === 'prepared') {
-        const waiting = coordinators.get(event.id);
-        if (waiting?.delete(event.boot) && !waiting.size) {
-            coordinators.delete(event.id);
-            announce(source, { type: 'activate', id: event.id, at: Date.now() + 320 });
+        const round = coordinators.get(event.id);
+        if (round?.waiting.delete(event.boot)) {
+            round.ready++;
+            const { build, ready, total } = round;
+            const done = !round.waiting.size;
+            if (done) {
+                coordinators.delete(event.id);
+                announce(source, { type: 'activate', id: event.id, at: Date.now() + 320 });
+            }
+            announce(source, {
+                type: 'progress',
+                wall: build.wall!,
+                ready,
+                total,
+                at: build.at,
+                done
+            });
         }
         return;
     }
@@ -93,7 +136,7 @@ export async function deliverStudio(source: string, event: Event) {
     const now = Date.now();
     for (const entry of peers.values()) {
         if (
-            event.type !== 'cursor' &&
+            event.type === 'change' &&
             entry.meta.specimen === 'editor' &&
             entry.meta.scope?.projectId === source.split(':')[0]
         )
@@ -111,6 +154,7 @@ export async function deliverStudio(source: string, event: Event) {
     const recipients = new Set<string>();
     const toSend = new Map<string, string>();
     for (const [wall, scopeId] of wallBindings) {
+        if (wall !== event.wall) continue;
         const scope = scopedState.get(scopeId);
         if (
             !scope ||
@@ -200,4 +244,25 @@ export async function studioMessage(entry: PeerEntry, input: unknown) {
         seed,
         cursor
     });
+}
+
+const delivered = new WeakMap<PeerEntry['peer'], string>();
+export function studioSnapshot(
+    source: string,
+    data: { generation: string; sequence: number; value: unknown; updated: number }
+) {
+    const signature = JSON.stringify([source, data.generation, data.value]);
+    const payload = JSON.stringify({ type: 'studio_public', source, data });
+    for (const { peer, meta } of peers.values()) {
+        const sub = subscriptions.get(peer);
+        if (
+            meta.specimen !== 'editor' ||
+            sub?.source !== source ||
+            sub.expires < Date.now() ||
+            delivered.get(peer) === signature
+        )
+            continue;
+        peer.send(payload);
+        delivered.set(peer, signature);
+    }
 }

@@ -9,6 +9,7 @@ import { feedBroker, type FeedSamples } from './feed';
 import { approvedInputs } from './inputs';
 import { executionAvailable, invokeForProject } from './isolate';
 import { admission, servicePlan } from './placement';
+import { createPreviewRuntime } from './previewRuntime';
 import { snapshotPublisher, publishSnapshots } from './publicBus';
 import { routing, type Invocation, type Snapshot } from './routing';
 import { scheduler, runKey, readBundle } from './runs';
@@ -93,6 +94,7 @@ export function startWorkspaceRuntime() {
         checking = false,
         checkedUntil = 0;
     const available = () => !stopped && getCluster()?.readiness() === 'ready';
+    const previews = createPreviewRuntime(() => available() && eligible);
     const admit = admission();
     const seenRemote = new Map<string, number>();
     const views = new Map<string, Snapshot>();
@@ -312,6 +314,8 @@ export function startWorkspaceRuntime() {
                     schedule('task', task, () => runner.step(repo, release, 'task', task));
         }
         if (!available() || !eligible) return;
+        await previews.discover(active, nextProjects, inputs, views);
+        if (!available() || !eligible) return;
         projects = nextProjects;
         selected = nextSelected;
         for (const [id, s] of views) if (selected.get(id) !== s.release) views.delete(id);
@@ -348,6 +352,7 @@ export function startWorkspaceRuntime() {
         }
     }
     function clear() {
+        previews.clear();
         jobs.clear();
         jobProjects.clear();
         seenRemote.clear();
@@ -408,6 +413,7 @@ export function startWorkspaceRuntime() {
         }
         if (!eligible) {
             clear();
+            void previews.publish(true).catch(() => {});
             return;
         }
         for (const project of projects)
@@ -427,6 +433,7 @@ export function startWorkspaceRuntime() {
                     .finally(() => sampling.delete(project));
             }
         for (const id of jobs.keys()) launch(id);
+        void previews.publish().catch(() => {});
     }
     const timer = setInterval(pulse, 400).unref();
     pulse();

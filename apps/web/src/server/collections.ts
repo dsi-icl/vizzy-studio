@@ -30,6 +30,9 @@ export type WorkspaceDocuments = {
     access: Access;
 };
 export const collections = {
+    previewSessions: db.collection<import('./workspace/previewSession').PreviewSession>(
+        'workspacePreviewSessions'
+    ),
     draftPreviews: db.collection<import('./workspace/live').Draft>('workspaceDraftPreviews'),
     portalGrants: db.collection<PortalGrant>('vizzyPortalGrants'),
     workspace: workspaceCollections<WorkspaceDocuments>(db),

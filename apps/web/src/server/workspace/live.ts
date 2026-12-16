@@ -95,7 +95,12 @@ export async function compileDraft(repo: Repository, base: Head) {
             }
         );
         if (!won.matchedCount) throw conflict();
-        coordinate(_id, { type: 'built', hash, at, version, id: randomUUID() });
+        const staged = await collections.previewSessions.updateOne(
+            { _id, version: { $lte: version }, ...(await import('./previewSession')).valid },
+            { $set: { requested: hash, version }, $unset: { rejected: '' } }
+        );
+        if (!staged.matchedCount)
+            await coordinate(_id, { type: 'built', hash, at, version, id: randomUUID() });
         return { hash, version };
     }
     throw new WorkspaceError('Compiler busy', 409);
@@ -106,8 +111,13 @@ export async function liveArtifact(project: string, commit: string, requested: s
     if (!head) return;
     const row = await drafts.findOne({ _id: sourceKey(project, head.branch) });
     if (!row?.hash) return;
-    if (requested && requested !== row.hash && requested !== row.previous) return;
-    return requested || row.hash;
+    const preview = await collections.previewSessions.findOne(
+        { _id: row._id, ...(await import('./previewSession')).valid },
+        { projection: { active: 1 } }
+    );
+    const active = preview?.active ?? row.hash;
+    if (requested && requested !== active && requested !== row.previous) return;
+    return requested || active;
 }
 
 export async function sessions(repo: Repository) {
