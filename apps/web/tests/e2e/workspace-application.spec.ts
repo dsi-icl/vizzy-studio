@@ -282,6 +282,47 @@ if (app)
                 expect(await walls.countDocuments({ boundProjectId: project })).toBe(0);
                 offWall = observed(await serviceRow());
                 console.log('Off-wall observations', offWall, 'VFS', sha, 'release', release);
+                const previewCounter = process.env.VIZZY_PORT_PREVIEW_COUNTER;
+                if (previewCounter) {
+                    // Opt in for apps that forward their service counter through the backend.
+                    const latest = await (await page.request.get(base + 'tree')).json();
+                    await post('draft-build', { version: latest.version });
+                    await post('preview-runtime', { action: 'live' });
+                    const status = async () =>
+                        (await page.request.get(base + 'preview-runtime')).json();
+                    const { generation } = await status();
+                    try {
+                        const previews = client.db().collection<{
+                            _id: string;
+                            outputs?: { wall: string; value: string }[];
+                            checkpoint?: string;
+                        }>('workspacePreviewSessions');
+                        const counterValue = async () => {
+                            const p = await previews.findOne({ _id: project });
+                            const value = p?.outputs?.find((o) => o.wall === '@studio')?.value;
+                            expect(
+                                Object.keys(JSON.parse(p?.checkpoint ?? '{}').states ?? {}).some(
+                                    (k) => k.startsWith('service:')
+                                )
+                            ).toBe(false);
+                            return JSON.parse(value ?? '{}')[previewCounter] ?? 0;
+                        };
+                        await expect
+                            .poll(counterValue, { timeout: 20000 })
+                            .toBeGreaterThan(offWall);
+                        const count = await counterValue();
+                        await expect.poll(counterValue, { timeout: 20000 }).toBeGreaterThan(count);
+                        expect((await status()).waitingFor).toEqual([]);
+                        expect((await serviceRow())?.release).toBe(release);
+                        console.log(
+                            'Draft mirrored advancing published counter',
+                            count,
+                            await counterValue()
+                        );
+                    } finally {
+                        await post('preview-runtime', { action: 'stop', generation });
+                    }
+                }
             }
             await walls.updateOne(
                 { _id: original._id },
