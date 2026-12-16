@@ -4,7 +4,7 @@ import { env } from '@repo/env';
 
 import { allGalleries, wallsByWallId } from '~/lib/busState.state';
 import type { GSMessage } from '~/lib/types';
-import { collections } from '~/server/collections';
+import { collections, dbCol } from '~/server/collections';
 
 import { singleton } from './access';
 import { startCluster } from './runtime';
@@ -25,6 +25,7 @@ export function startGatewayCluster() {
     const advertise = process.env.VIZZY_CLUSTER_HOST || hostname();
     const launch = async () => {
         try {
+            await dbCol.walls.upgradeLegacyBindings();
             state.current = await startCluster({
                 db: collections.cluster,
                 tileNamespace:

@@ -167,6 +167,34 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         return result.modifiedCount;
     }
 
+    // Reconciliation scans raw revisions before any repository reads. Do this
+    // atomically, including when several gateways boot together. Live sessions
+    // belonged to an editor process that no longer exists after the upgrade.
+    async upgradeLegacyBindings() {
+        const restore = {
+            $and: [
+                { $in: ['$boundSource', ['gallery', 'signage']] },
+                { $ne: [{ $ifNull: ['$boundCommitId', null] }, null] },
+                { $ne: [{ $ifNull: ['$boundSlideId', null] }, null] }
+            ]
+        };
+        return this.raw.updateMany(
+            { bindingRevision: { $exists: false }, boundProjectId: { $ne: null } },
+            [
+                {
+                    $set: {
+                        bindingRevision: 1,
+                        boundSource: { $cond: [restore, '$boundSource', null] },
+                        boundProjectId: { $cond: [restore, '$boundProjectId', null] },
+                        boundCommitId: { $cond: [restore, '$boundCommitId', null] },
+                        boundSlideId: { $cond: [restore, '$boundSlideId', null] }
+                    }
+                }
+            ],
+            { writeConcern: { w: 'majority' } }
+        );
+    }
+
     async listBindingRevisions(wallId?: string) {
         return this.raw
             .find<{ wallId: string; bindingRevision: number }>(

@@ -1,0 +1,119 @@
+// Run on an offline snapshot with a read-only source account. No application services run.
+import assert from 'node:assert/strict';
+import { setTimeout as wait } from 'node:timers/promises';
+
+import { MongoClient, ObjectId, BSON } from 'mongodb';
+
+import { createCollections } from '../../packages/db/src/collections';
+
+const from = process.env.VIZZY_UPGRADE_SOURCE;
+const target = process.env.VIZZY_TEST_MONGO;
+assert(from && target && /^mongodb:\/\/127\.0\.0\.1:\d+\/\?directConnection=true$/.test(target));
+assert(new URL(from).pathname.length > 1 && new URL(from).host !== new URL(target).host);
+const source = new MongoClient(from);
+const client = new MongoClient(target);
+const db = client.db('vizzy_rc_' + crypto.randomUUID().replaceAll('-', ''));
+const repos = createCollections(db);
+const names = ['projects', 'commits', 'walls', 'assets', 'ydocs', 'signageSlideshows'] as const;
+const snapshot = async () =>
+    Promise.all(
+        names.map(async (n) =>
+            BSON.serialize({ docs: await db.collection(n).find().sort({ _id: 1 }).toArray() })
+        )
+    );
+try {
+    const ports = await source
+        .db()
+        .collection('projects')
+        .countDocuments({ customPort: { $ne: null } });
+    assert.equal(ports, 0, 'Review port-based Serve projects before upgrading');
+    for (const n of names) {
+        const rows = await source.db().collection(n).find().toArray();
+        if (rows.length) await db.collection(n).insertMany(rows);
+        console.log(
+            n,
+            rows.length,
+            'outdated',
+            rows.filter((r) => (r._version ?? 0) < repos[n].currentVersion).length
+        );
+        assert(!rows.some((r) => r._version > repos[n].currentVersion), 'Newer schema on ' + n);
+    }
+    const before = await snapshot();
+    const samples = ['gallery', 'signage', 'live', 'incomplete'].map((s, i) => ({
+        _id: new ObjectId(),
+        wallId: 'fixture-' + s,
+        _version: 2,
+        boundSource: i === 3 ? 'gallery' : s,
+        boundProjectId: 'p',
+        boundCommitId: 'c',
+        boundSlideId: i === 3 ? null : 's'
+    }));
+    await db.collection('walls').insertMany(samples);
+    const migrate = async () => {
+        const upgraded = await Promise.all([
+            repos.walls.upgradeLegacyBindings(),
+            repos.walls.upgradeLegacyBindings()
+        ]);
+        for (const n of names) {
+            await repos[n].find();
+            for (
+                let i = 0;
+                await db
+                    .collection(n)
+                    .countDocuments({ _version: { $ne: repos[n].currentVersion } });
+                i++
+            ) {
+                assert(i < 100, 'Migration writeback failed on ' + n);
+                await wait(50);
+            }
+        }
+        return upgraded.reduce((sum, r) => sum + r.modifiedCount, 0);
+    };
+    assert((await migrate()) >= 4);
+    for (const row of samples) {
+        const updated = await db.collection('walls').findOne({ _id: row._id });
+        assert.equal(updated?.bindingRevision, 1);
+        assert.equal(
+            updated?.boundProjectId,
+            row.boundSlideId && ['gallery', 'signage'].includes(row.boundSource) ? 'p' : null
+        );
+    }
+    const first = await snapshot();
+    assert.equal(await migrate(), 0);
+    assert(
+        (await snapshot()).every((bytes, i) => bytes.equals(first[i]!)),
+        'Second pass changed documents'
+    );
+    for (const [i, n] of names.entries()) {
+        const rows = BSON.deserialize(before[i]!).docs;
+        for (const doc of rows) {
+            if (n === 'projects' && doc._version === 2)
+                Object.assign(doc, { _version: 3, workspaceVersion: 1 });
+            if (
+                doc._version === repos[n].currentVersion &&
+                !(n === 'walls' && doc.boundProjectId && doc.bindingRevision === undefined)
+            ) {
+                assert(
+                    BSON.serialize(doc).equals(
+                        BSON.serialize((await db.collection(n).findOne({ _id: doc._id }))!)
+                    ),
+                    n + ' changed unexpectedly'
+                );
+            }
+        }
+        await db.collection(n).deleteMany({});
+        const original = BSON.deserialize(before[i]!).docs;
+        if (original.length) await db.collection(n).insertMany(original);
+    }
+    assert(
+        (await snapshot()).every((bytes, i) => bytes.equals(before[i]!)),
+        'Snapshot replay mismatch'
+    );
+    console.log('PASS binding races, repository reads, second pass and BSON document replay');
+} finally {
+    try {
+        await db.dropDatabase();
+    } finally {
+        await Promise.all([source.close(), client.close()]);
+    }
+}
