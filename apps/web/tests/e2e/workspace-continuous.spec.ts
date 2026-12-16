@@ -67,6 +67,8 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
         await second.getByText('Vote').click();
         await expect(second.locator('output')).toHaveText('First 42 1');
         const first = await status();
+        if (process.env.TEST_PREVIEW_SPILL === '1')
+            expect(first.delegated).toEqual(['wall:@studio']);
         // Force a lease loss only in the disposable two-gateway harness.
         const uri = new URL(process.env.SERVER_DATABASE_URL!);
         if (

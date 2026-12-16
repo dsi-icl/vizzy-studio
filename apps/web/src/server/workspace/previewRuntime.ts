@@ -4,11 +4,11 @@ import { objectStore } from '~/lib/assetStorage';
 
 import { collections, dbCol } from '../collections';
 import type { FeedSamples } from './feed';
-import { isolate, runtimeSlots } from './isolate';
+import { isolate, hasRuntimeCapacity } from './isolate';
 import { sessions } from './live';
 import { valid, type PreviewSession } from './previewSession';
 import { publishSnapshots } from './publicBus';
-import type { Snapshot } from './routing';
+import { routing, type Invocation, type Snapshot } from './routing';
 import { leaseMs, readBundle } from './runs';
 import { repository, WorkspaceError } from './store';
 import { coordinate, studioSnapshot } from './studioBus';
@@ -56,6 +56,81 @@ type Target = {
 export function createPreviewRuntime(available: () => boolean) {
     const owner = randomUUID();
     const guests = new Map<string, { guest: Guest; code: string }>();
+    const overflow = new Map<
+        string,
+        { guest: Guest; sequence: number; artifact: string; expires: number }
+    >();
+    const busy = new Set<string>();
+    function reap(all = false) {
+        for (const [key, slot] of overflow)
+            if (all || (slot.expires < Date.now() && !busy.has(key))) {
+                slot.guest.close();
+                overflow.delete(key);
+            }
+    }
+    // A peer can evaluate one step. Only the session lease holder commits output and writes.
+    async function remote(call: Invocation) {
+        const p = call.preview!;
+        const key = JSON.stringify([p.source, p.generation, p.epoch, call.name]);
+        if (!available() || busy.has(key) || p.source.split(':')[0] !== call.project)
+            throw new WorkspaceError('Preview unavailable', 503);
+        busy.add(key);
+        try {
+            const row = await rows.findOne(
+                {
+                    _id: p.source,
+                    owner: p.owner,
+                    generation: p.generation,
+                    epoch: p.epoch,
+                    sequence: p.sequence,
+                    $expr: { $and: [{ $gt: ['$expires', '$$NOW'] }, { $gt: ['$until', '$$NOW'] }] }
+                },
+                { projection: { active: 1, requested: 1, mode: 1 } }
+            );
+            if (!row || ![row.active, row.requested].includes(call.artifact))
+                throw new WorkspaceError('Expired preview', 503);
+            const bundle = await readBundle(
+                repository(
+                    collections.workspace,
+                    objectStore(),
+                    call.project,
+                    p.source.split(':')[1]
+                ),
+                call.artifact
+            );
+            const fn = bundle.programs.find((entry) =>
+                call.wall
+                    ? entry.kind === 'backend' && call.name === 'wall:' + call.wall
+                    : row.mode !== 'live' &&
+                      entry.kind === 'service' &&
+                      call.name === 'service:' + entry.name
+            );
+            if (!fn) throw new WorkspaceError('Invalid preview entry', 422);
+            let slot = overflow.get(key);
+            const args = call.args.slice(0, call.wall ? 3 : 2);
+            if (!slot || slot.sequence + 1 !== p.sequence || slot.artifact !== call.artifact) {
+                slot?.guest.close();
+                slot = {
+                    guest: await isolate(fn.code, call.project + ':preview', 'backend'),
+                    sequence: p.sequence,
+                    artifact: call.artifact,
+                    expires: 0
+                };
+                overflow.set(key, slot);
+                args[1] = { ...(args[1] as object), type: 'start' };
+            }
+            const result = await slot.guest.invoke(...args);
+            slot.sequence = p.sequence;
+            slot.expires = Date.now() + 2500;
+            return result;
+        } catch (error) {
+            overflow.get(key)?.guest.close();
+            overflow.delete(key);
+            throw error;
+        } finally {
+            busy.delete(key);
+        }
+    }
     const running = new Set<string>();
     const known = new Set<string>();
     const close = (prefix: string, except?: Set<string>) => {
@@ -142,6 +217,7 @@ export function createPreviewRuntime(available: () => boolean) {
                           : {};
                 const now = Date.now();
                 const waitingFor: string[] = [];
+                const delegated: string[] = [];
                 const commands = row.commands.map((s) => JSON.parse(s));
                 const outputs: PreviewSession['outputs'] = [];
                 async function execute(key: string, code: string, event: object, wall?: string) {
@@ -153,9 +229,7 @@ export function createPreviewRuntime(available: () => boolean) {
                     next.add(id);
                     let slot = guests.get(id);
                     const fresh = !slot;
-                    if (!slot) {
-                        if (runtimeSlots().free < 2)
-                            throw new WorkspaceError('Preview capacity unavailable', 503);
+                    if (!slot && hasRuntimeCapacity(project + ':preview', 'backend')) {
                         slot = {
                             code,
                             guest: await isolate(code, project + ':preview', 'backend')
@@ -167,7 +241,7 @@ export function createPreviewRuntime(available: () => boolean) {
                         {
                             ...event,
                             now,
-                            type: fresh ? 'start' : 'tick',
+                            type: slot && fresh ? 'start' : 'tick',
                             source: hash,
                             generation: epoch ?? 1,
                             feeds
@@ -175,7 +249,28 @@ export function createPreviewRuntime(available: () => boolean) {
                     ];
                     if (wall)
                         args.push(checkpoint.records.filter((r) => !r.wall || r.wall === wall));
-                    const out = await slot.guest.invoke(...args);
+                    if (!slot) delegated.push(key);
+                    const out = slot
+                        ? await slot.guest.invoke(...args)
+                        : await routing.route(
+                              {
+                                  project,
+                                  artifact: hash!,
+                                  name: key,
+                                  wall: wall ?? '',
+                                  args: wall ? args : [...args, null],
+                                  preview: {
+                                      source,
+                                      owner,
+                                      generation,
+                                      epoch: epoch ?? 1,
+                                      sequence: fence.sequence
+                                  }
+                              },
+                              async () => {
+                                  throw new WorkspaceError('Preview capacity unavailable', 503);
+                              }
+                          );
                     const state = wall ? (out as Output).result : out;
                     if (wall) applyChanges(checkpoint.records, wall, (out as Output).changes);
                     checkpoint.states[key] = state;
@@ -242,6 +337,7 @@ export function createPreviewRuntime(available: () => boolean) {
                         {
                             $set: {
                                 waitingFor: { $literal: waitingFor },
+                                delegated: { $literal: delegated },
                                 active: hash,
                                 updated: '$$NOW',
                                 checkpoint: { $literal: state },
@@ -338,12 +434,14 @@ export function createPreviewRuntime(available: () => boolean) {
         }
     }
     return {
+        remote,
         async discover(
             active: Map<string, () => Promise<void>>,
             projects: Set<string>,
             inputs: Map<string, FeedSamples>,
             views: Map<string, Snapshot>
         ) {
+            reap();
             const list = await rows.find(valid, { projection: { project: 1, mode: 1 } }).toArray();
             const sources = new Set<string>();
             for (const s of list) {
@@ -375,6 +473,7 @@ export function createPreviewRuntime(available: () => boolean) {
             sources.forEach((id) => known.add(id));
         },
         clear() {
+            reap(true);
             known.clear();
             close('');
         },

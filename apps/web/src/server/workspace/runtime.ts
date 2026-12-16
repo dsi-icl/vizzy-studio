@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
+import { getConfigValue } from '@repo/db/config';
+
 import { objectStore } from '~/lib/assetStorage';
 import { navigateSlide, type Placement, type SlideEvent } from '~/lib/slideNavigation';
 import { getCluster } from '~/server/cluster/access';
 import { collections, dbCol } from '~/server/collections';
 
+import { limits, defaults, budgetKeys, validBudget } from './budget';
 import { feedBroker, type FeedSamples } from './feed';
 import { approvedInputs } from './inputs';
 import { executionAvailable, invokeForProject } from './isolate';
@@ -155,6 +158,7 @@ export function startWorkspaceRuntime() {
         },
         async invoke(call: Invocation) {
             if (!available() || !eligible) throw Error('Unavailable');
+            if (call.preview) return previews.remote(call);
             const repo = repository(db, objectStore(), call.project);
             const bundle = await readBundle(repo, call.artifact);
             const fn = bundle.programs.find((p) => p.kind === 'function' && p.name === call.name);
@@ -381,8 +385,18 @@ export function startWorkspaceRuntime() {
         }
         if (!checking && now >= checkedUntil) {
             checking = true;
-            void executionAvailable()
-                .then((ok) => {
+            const budgets = Promise.all(
+                budgetKeys.map(async (key) => {
+                    const n = await getConfigValue('execution.' + key);
+                    return [key, validBudget(n) ? n : defaults[key]] as const;
+                })
+            )
+                .then((values) => {
+                    for (const [key, value] of values) limits[key] = value;
+                })
+                .catch(() => console.warn('[Workspace] Retaining last execution limits'));
+            void Promise.all([executionAvailable(), budgets])
+                .then(([ok]) => {
                     const newlyReady = ok && !eligible;
                     if (newlyReady) lastDiscovery = 0;
                     eligible = ok;

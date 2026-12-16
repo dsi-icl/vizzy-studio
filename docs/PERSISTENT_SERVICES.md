@@ -43,6 +43,23 @@ Use the [staging guide](WORKSPACE_STAGING.md) for input limits and provider back
 
 ## Limits and rehearsal
 
-Up to four enabled services per release share the per-project limit of four persistent guests per gateway with wall backends. Guest request and response limits remain 256,000 and 64,012 bytes including framing. The event, prior checkpoint, feed windows, storage and service projections all contribute to the combined request. Plan capacity for a lost node. Every service checkpoint uses a transaction on the project document. Measure MongoDB write rate and contention before increasing service counts or update frequency.
+Up to four enabled services per release share the project's configured production budget with wall backends. Guest request and response limits remain 256,000 and 64,012 bytes including framing. The event, prior checkpoint, feed windows, storage and service projections all contribute to the combined request. Plan capacity for a lost node. Every service checkpoint uses a transaction on the project document. Measure MongoDB write rate and contention before increasing service counts or update frequency.
 
 Run `bash tooling/testing/workspace-acceptance.sh` on the isolated Linux test host with `VIZZY_TEST_MONGO` pointing at a disposable local replica set. The service rehearsal starts separate gateway processes, exercises remote function routing, switches service source beneath a pinned wall, suspends and resumes the owner, drains the successor, kills a process, starts a replacement and unpublishes. The continuity rehearsal separately kills a live upstream subscriber. A process suspension approximates loss of reachability. Multi-host network partitions, replica-set elections under load, real load balancers, external provider replay and panel refresh timing still require staging.
+
+## Execution capacity
+
+Open **Administration → Configuration** and search for `execution.`. Values are whole numbers from 1 to 16. Each gateway refreshes settings during its execution checks, normally within 15 seconds. Changes apply on admission. Lowering a limit leaves existing processes running.
+
+| Key                 | Default | Scope                                                                              |
+| ------------------- | ------: | ---------------------------------------------------------------------------------- |
+| `execution.backend` |       8 | Persistent production services and wall backends per project on this worker        |
+| `execution.request` |       2 | Concurrent functions and tasks per project on this worker                          |
+| `execution.preview` |       6 | Draft services and wall backends across all branches of one project on this worker |
+| `execution.reserve` |       2 | Worker slots kept free of previews for production and other work                   |
+
+The supervisor's configured capacity remains the hard ceiling. On workers with more than one slot, persistent processes leave one slot for short work. Preview admission also considers the reported logical CPU count and total memory at 256 MiB per process. These are conservative allocation limits, not measurements of spare CPU or RAM. A reserve at or above worker capacity disables new local previews. Use the project's Runtime activity panel to check the responding gateway's free slots, project usage and effective preview ceiling. Behind a load balancer consecutive reads may refer to different gateways.
+
+For example, one draft service plus Studio and three live walls needs five preview processes. A published-data preview of the same project needs four since it reuses the production service's public output. The number of screens, slides and programmable elements does not change this calculation.
+
+The lease holder prefers local execution. When admission is full it can delegate individual service or wall steps to eligible peers over the existing cluster connection. Peers load the immutable artifact and reuse a process across consecutive ticks. Only the lease holder can commit a checkpoint, storage changes or command consumption. Studio lists delegated entries. Insufficient cluster capacity stalls preview advancement. Retry after capacity becomes available. Allow for peer latency and spare capacity during a worker outage. The preview still has a single coordinator and a combined checkpoint budget.

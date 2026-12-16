@@ -36,6 +36,7 @@ export type PreviewSession = {
     owner?: string;
     epoch?: number;
     waitingFor?: string[];
+    delegated?: string[];
     until?: Date;
     sequence: number;
     checkpoint?: string;
@@ -59,6 +60,7 @@ export async function status(source: string) {
                 updated: 1,
                 error: 1,
                 waitingFor: 1,
+                delegated: 1,
                 sequence: 1
             }
         }

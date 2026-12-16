@@ -1017,6 +1017,34 @@ type ConfigField = {
 
 export const ADMIN_CONFIG_FIELDS: ConfigField[] = [
     {
+        key: 'execution.backend',
+        label: 'Persistent backends and services per project per worker',
+        encrypted: false,
+        type: 'number',
+        placeholder: '8'
+    },
+    {
+        key: 'execution.preview',
+        label: 'Preview processes per project per worker',
+        encrypted: false,
+        type: 'number',
+        placeholder: '6'
+    },
+    {
+        key: 'execution.reserve',
+        label: 'Worker slots protected from previews',
+        encrypted: false,
+        type: 'number',
+        placeholder: '2'
+    },
+    {
+        key: 'execution.request',
+        label: 'Concurrent functions and tasks per project per worker',
+        encrypted: false,
+        type: 'number',
+        placeholder: '2'
+    },
+    {
         key: 'smtp.host',
         label: 'SMTP Host',
         encrypted: false,
@@ -1078,6 +1106,8 @@ export async function adminListConfig() {
 function normalizeConfigValue(field: ConfigField, value: string): unknown {
     if (field.type === 'number') {
         const num = Number(value);
+        if (field.key.startsWith('execution.') && (!Number.isInteger(num) || num < 1 || num > 16))
+            throw Error('Use a whole number from 1 to 16');
         if (!Number.isFinite(num)) throw new Error(`${field.label} must be a valid number`);
         return num;
     }

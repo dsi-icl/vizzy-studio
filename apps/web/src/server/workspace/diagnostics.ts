@@ -2,6 +2,7 @@ import type { Collection } from 'mongodb';
 
 import { budgetMs } from '../../../../../packages/runtime-protocol';
 import { limits } from './budget';
+import { localUsage } from './isolate';
 import type { Minute, Run } from './runs';
 import { recentEvents, type Journal } from './trace';
 
@@ -103,6 +104,6 @@ export async function diagnostics(
         current,
         events: journal ? await recentEvents(journal, project) : [],
         recent,
-        limits: { ...limits, budgetMs }
+        limits: { ...limits, budgetMs, ...localUsage(project) }
     };
 }

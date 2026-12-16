@@ -8,6 +8,7 @@ type Status = {
     mode: 'off' | 'live' | 'sandbox' | 'replay';
     error?: string;
     waitingFor?: string[];
+    delegated?: string[];
     active?: string;
     requested?: string;
     updated?: string;
@@ -93,6 +94,9 @@ export function PreviewRuntime({
                                 : 'Another tab started this preview.'}{' '}
                             Each live wall has separate test state.
                         </p>
+                        {!!data?.delegated?.length && (
+                            <p>Running on other workers · {data.delegated.join(', ')}</p>
+                        )}
                         {!!data?.waitingFor?.length && (
                             <p>
                                 Waiting for compatible published services ·{' '}

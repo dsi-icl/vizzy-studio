@@ -9,6 +9,15 @@ import { placement, pressureMonitor } from './placement';
 import { WorkspaceError } from './store';
 
 const call = z.object({
+    preview: z
+        .object({
+            source: z.string().regex(/^[a-f0-9]{24}(:[a-f0-9]{32})?$/),
+            owner: z.uuid(),
+            generation: z.uuid(),
+            epoch: z.number().int(),
+            sequence: z.number().int()
+        })
+        .optional(),
     project: z.string().regex(/^[a-f0-9]{24}$/),
     artifact: z.string().regex(/^[a-f0-9]{64}$/),
     name: z.string().max(256),
@@ -175,7 +184,7 @@ export function createRouter() {
             }
             case 'invoke': {
                 const { id, call } = msg;
-                if (!available || !hasRuntimeCapacity(call.project))
+                if (!available || (!call.preview && !hasRuntimeCapacity(call.project)))
                     return send({ type: 'reply', id, error: 503, result: null }, peer);
                 void hooks
                     .invoke(call)
@@ -196,14 +205,29 @@ export function createRouter() {
     }
     async function route(request: Invocation, local: () => Promise<unknown>) {
         const cluster = getCluster();
+        if (request.preview) {
+            if (!cluster || pending.size >= 64) return local();
+            for (const peer of candidates(request.preview.source + '/' + request.name)) {
+                if (peer.boot === cluster.boot || !peer.free) continue;
+                try {
+                    return await sendCall(request, peer.boot, 1700);
+                } catch (error) {
+                    if (!(error instanceof WorkspaceError && error.status === 503)) throw error;
+                }
+            }
+            return local();
+        }
         if (!cluster || (available && hasRuntimeCapacity(request.project))) return local();
         const target = candidates(request.project).find(
             (p) => p.boot !== cluster.boot && p.free > 0
         );
         if (!target || pending.size >= 64) return local();
+        return sendCall(request, target.boot, 28000);
+    }
+    function sendCall(request: Invocation, boot: string, deadline: number) {
         const id = randomUUID();
         return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => finish(null, 504), 28000);
+            const timer = setTimeout(() => finish(null, request.preview ? 503 : 504), deadline);
             function finish(value: unknown, error?: number) {
                 clearTimeout(timer);
                 pending.delete(id);
@@ -211,8 +235,8 @@ export function createRouter() {
                     reject(new WorkspaceError('Remote function unavailable or failed', error));
                 else resolve(value);
             }
-            pending.set(id, { peer: target.boot, finish });
-            if (!send({ type: 'invoke', call: request, id }, target.boot)) finish(null, 503);
+            pending.set(id, { peer: boot, finish });
+            if (!send({ type: 'invoke', call: request, id }, boot)) finish(null, 503);
         });
     }
     return {

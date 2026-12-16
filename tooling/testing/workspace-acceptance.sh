@@ -135,6 +135,16 @@ export CHROMIUM_PATH
 test -x "$CHROMIUM_PATH"
 if [[ -z "${1:-}" ]]; then run workspace-http; fi
 bun --no-env-file tooling/testing/seed.mjs
+# Force the replay service and its wall backend onto separate workers.
+if [[ -z "${1:-}" ]]; then
+    export TEST_PREVIEW_SPILL=1
+    bun --no-env-file --conditions=production - <<'JS'
+import {db} from '@repo/db'
+import {setConfigValue} from '@repo/db/config'
+await setConfigValue({key:'execution.preview',updatedBy:'workspace-acceptance',value:1})
+await db.client.close()
+JS
+fi
 if [[ "${1:-}" == --application && -n "${VIZZY_PORT_CATALOG:-}" ]]; then
     bun --no-env-file --conditions=production - <<'JS'
 import {db} from '@repo/db'

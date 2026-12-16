@@ -390,10 +390,17 @@ function RuntimePanel({ id }: { id: string }) {
             <Deployment data={data} id={id} refresh={() => void refetch()} />
             <h3 className="font-medium">Runtime activity · latest 50 leases</h3>
             <p>
-                Per project on each gateway · {limits.backend} wall backends and {limits.request}{' '}
-                concurrent tasks or function calls. Each guest gets up to one CPU and 256 MiB, with{' '}
-                {limits.budgetMs / 1000} seconds per exchange. Requests allow {limits.input} bytes
-                in and {limits.output} bytes out. Guests have no direct network access.
+                Per project on each gateway · {limits.backend} persistent backends or services,{' '}
+                {limits.preview} preview processes and {limits.request} concurrent tasks or function
+                calls. Each guest gets up to one CPU and 256 MiB, with {limits.budgetMs / 1000}{' '}
+                seconds per exchange. Requests allow {limits.input} bytes in and {limits.output}{' '}
+                bytes out. Guests have no direct network access.
+            </p>
+            <p>
+                Current gateway · {limits.free} of {limits.capacity} slots free · {limits.reserve}{' '}
+                protected from previews. This project uses {limits.projectProduction} production and{' '}
+                {limits.projectPreview} preview processes. Worker previews use {limits.previewCount}{' '}
+                of {limits.previewCapacity} slots.
             </p>
             <h3 className="font-medium">Guest console · latest 32 calls with output</h3>
             <p>Shared with project editors for up to one hour. Avoid logging sensitive data.</p>

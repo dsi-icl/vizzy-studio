@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 
 import { createSimulation } from '../../../../packages/sdk/testing.js';
 import { manifest, scaffold, kinds } from '../../src/lib/workspace';
-import { projectPool, limits, failure } from '../../src/server/workspace/budget';
+import {
+    projectPool,
+    limits,
+    failure,
+    previewCapacity,
+    validBudget
+} from '../../src/server/workspace/budget';
 import { compile } from '../../src/server/workspace/build';
 import { executionAvailable, invoke, isolate } from '../../src/server/workspace/isolate';
 import { WorkspaceError } from '../../src/server/workspace/store';
@@ -186,4 +192,13 @@ test('component identity survives moving the source and paired controller', () =
     ).toEqual(['element/Card', 'controller/Original', 'slide/Original']);
     files.set(slide.path, slide.text);
     expect(() => manifest(files)).toThrow('Duplicate workspace entry');
+});
+
+test('preview headroom is bounded by supervisor slots, memory and available CPUs', () => {
+    expect(previewCapacity(8, 16, 8 * 2 ** 30)).toBe(6);
+    expect(previewCapacity(8, 3, 8 * 2 ** 30)).toBe(3);
+    expect(previewCapacity(8, 8, 512 * 2 ** 20)).toBe(2);
+    expect(previewCapacity(1, 8, 2 ** 30)).toBe(0);
+    expect([0, 1.5, 17, Infinity, '1'].some(validBudget)).toBe(false);
+    expect(validBudget(6)).toBe(true);
 });

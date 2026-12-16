@@ -1,12 +1,30 @@
 import { WorkspaceError } from './store';
 
 // Persistent wall processes cannot consume the last slots for short-lived work.
-export const limits = { backend: 4, request: 2, input: 256000, output: 64012 } as const;
+export const defaults = { backend: 8, request: 2, preview: 6, reserve: 2 };
+export const limits = { ...defaults, input: 256000, output: 64012 };
+export const budgetKeys = Object.keys(defaults) as (keyof typeof defaults)[];
+export function validBudget(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 16;
+}
+export function previewCapacity(capacity: number, cores: number, memory: number) {
+    return Math.max(
+        0,
+        Math.min(
+            capacity - limits.reserve,
+            Math.floor(cores),
+            Math.floor(memory / (256 * 1024 * 1024))
+        )
+    );
+}
 type Pool = 'backend' | 'request';
 export function projectPool() {
     const usage = new Map<string, number>();
     function available(project: string, pool: Pool) {
-        return (usage.get(pool + ':' + project) ?? 0) < limits[pool];
+        return used(project, pool) < (project.endsWith(':preview') ? limits.preview : limits[pool]);
+    }
+    function used(project: string, pool: Pool) {
+        return usage.get(pool + ':' + project) ?? 0;
     }
     function reserve(project: string, pool: Pool) {
         if (!available(project, pool))
@@ -22,7 +40,7 @@ export function projectPool() {
             else usage.delete(key);
         };
     }
-    return { available, reserve };
+    return { available, reserve, used };
 }
 
 export function failure(error: unknown) {

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createConnection } from 'node:net';
+import { availableParallelism, totalmem } from 'node:os';
 
 import {
     exchangeChannel,
@@ -10,7 +11,7 @@ import {
     type GuestRequest
 } from '../../../../../packages/runtime-protocol';
 import { guest } from '../../../../../packages/runtime-protocol/guest';
-import { limits, projectPool } from './budget';
+import { limits, projectPool, previewCapacity } from './budget';
 import { WorkspaceError } from './store';
 import type { Observer } from './trace';
 
@@ -113,8 +114,29 @@ export function runtimeSlots() {
     const capacity = supervisor?.capacity ?? 16;
     return { capacity, free: Math.max(0, capacity - running) };
 }
+let previewCount = 0;
+export function localUsage(project: string) {
+    const slots = runtimeSlots();
+    return {
+        ...slots,
+        previewCapacity: previewCapacity(slots.capacity, availableParallelism(), totalmem()),
+        previewCount,
+        projectPreview: pool.used(project + ':preview', 'backend'),
+        projectProduction: pool.used(project, 'backend')
+    };
+}
 export function hasRuntimeCapacity(project?: string, kind: 'backend' | 'request' = 'request') {
     if (project && !pool.available(project, kind)) return false;
+    // Keep a slot for short calls and build jobs even if the backend budget is higher.
+    if (kind === 'backend' && runtimeSlots().capacity > 1 && runtimeSlots().free <= 1) return false;
+    if (project?.endsWith(':preview')) {
+        const slots = runtimeSlots();
+        if (
+            slots.free <= limits.reserve ||
+            previewCount >= previewCapacity(slots.capacity, availableParallelism(), totalmem())
+        )
+            return false;
+    }
     return (
         running <
         (supervisor && supervisor.path === process.env.VIZZY_SUPERVISOR_SOCKET
@@ -129,7 +151,8 @@ async function start(
 ) {
     if (project && !pool.available(project, kind))
         throw new WorkspaceError('Project ' + kind + ' capacity reached', 503);
-    if (!hasRuntimeCapacity()) throw new WorkspaceError('Local runtime capacity reached', 503);
+    if (!hasRuntimeCapacity(project, kind))
+        throw new WorkspaceError('Local runtime capacity reached', 503);
     const socket = process.env.VIZZY_SUPERVISOR_SOCKET;
     const remote = socket ? createConnection(socket) : null;
     const child = remote
@@ -141,12 +164,14 @@ async function start(
           });
     const release = project ? pool.reserve(project, kind) : undefined;
     running++;
+    if (project?.endsWith(':preview')) previewCount++;
     let timer: ReturnType<typeof setTimeout>;
     const channel = exchangeChannel(
         remote ?? child!.stdout,
         remote ?? child!.stdin,
         () => {
             running--;
+            if (project?.endsWith(':preview')) previewCount--;
             release?.();
             clearTimeout(timer);
             remote?.destroy();
