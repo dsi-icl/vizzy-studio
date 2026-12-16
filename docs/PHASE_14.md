@@ -4,7 +4,7 @@
 
 ## Studio
 
-Select a server file in Code, commit the changes and build. Choose **Run test** under the built revision. Each run starts a fresh isolated guest. It uses only the supplied sample and immutable artifact. No live backend, feed connection, task lease, project record or command queue is used.
+Select a server file in Code. Open the draft or committed preview and choose **Run test**. See [live editing](STUDIO_LIVE.md). Each run starts a fresh isolated guest. It uses only the supplied sample and immutable artifact. No live backend, feed connection, task lease, project record or command queue is used.
 
 For the [Pulse example](../packages/sdk/README.md#try-the-pulse-presentation), select server/index.ts and use this sample.
 

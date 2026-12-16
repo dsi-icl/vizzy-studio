@@ -90,6 +90,12 @@ test.describe('Project management', () => {
         expect((await (await page.request.get(base + 'tree')).json()).commit).toBe(tree.commit);
         await waitForFonts(page);
         await expect(page.getByText(tree.commit.slice(0, 8), { exact: true })).toBeVisible();
+        await expect(page.getByText('Preview ready', { exact: true })).toBeVisible({
+            timeout: 30000
+        });
+        await expect(
+            page.frameLocator('iframe[title="element/Welcome"]').getByText(title)
+        ).toBeVisible();
         await expect(page).toHaveScreenshot('studio-code.png', { stylePath });
         for (const width of [1280, 390]) {
             await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 });

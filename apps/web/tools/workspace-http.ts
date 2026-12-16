@@ -535,13 +535,13 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             await page.getByText('elements/Clock.tsx', { exact: true }).click({ timeout: 10000 });
             await page.locator('.cm-content').waitFor({ timeout: 6000 });
             if (eligible) {
-                await page.getByRole('button', { name: 'Build preview', exact: true }).click();
+                await page.getByText('Preview ready', { exact: true }).waitFor();
                 await page
                     .frameLocator('iframe[title="element/Clock"]')
                     .getByText('Clock')
                     .waitFor({ timeout: 10000 });
             }
-            if (eligible) await page.keyboard.press('Escape');
+
             const codeUrl = page.url();
             await page.getByRole('link', { name: /Task settings/ }).click();
             await page.getByRole('button', { name: 'Tasks and feeds' }).click();

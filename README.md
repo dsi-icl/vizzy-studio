@@ -1,5 +1,7 @@
 # Vizzy Studio
 
+[Live editing, programmable backgrounds and custom controllers](docs/STUDIO_LIVE.md)
+
 Collaborative, multi-tenant presentation system for large video walls.
 
 Vizzy Studio lets multiple users edit decks in real time and publish synchronized output to distributed wall nodes. The platform is optimized for low-latency editing, fast wall playback, and commit-based versioning.

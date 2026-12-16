@@ -64,16 +64,16 @@ test('server dry run maps an exception and keeps test logs out of live history',
             .fill('Document the diagnostic fixture');
         await author.getByRole('button', { name: 'Commit all' }).click({ timeout: 10000 });
         await expect(
-            author.getByRole('button', { name: 'Build preview', exact: true })
+            author.getByRole('button', { name: 'Test & release', exact: true })
         ).toBeEnabled();
     } finally {
         await author.close();
     }
     await page.goto(url);
-    await expect(page.getByRole('button', { name: 'Build preview', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Test & release', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Reload editor' }).click({ timeout: 15000 });
     await expect(page.locator('.cm-content')).toContainText('reviewed by project owner');
-    await page.getByRole('button', { name: 'Build preview', exact: true }).click();
+    await page.getByRole('button', { name: 'Test & release', exact: true }).click();
     await page.getByRole('button', { name: 'Run test' }).click();
     const output = page.getByRole('region', { name: 'Test server entry' });
     await expect(output).toContainText(path + ':3:');
