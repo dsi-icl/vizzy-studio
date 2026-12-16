@@ -4,9 +4,8 @@ import {
     ClockCounterClockwiseIcon,
     SidebarSimpleIcon,
     FilePlusIcon,
-    FilesIcon,
     ImagesIcon,
-    DotsThreeIcon,
+    TrashIcon,
     CodeIcon,
     TerminalWindowIcon,
     GitForkIcon,
@@ -24,6 +23,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 
 import { PreviewRuntime, usePreviewRuntime } from '~/components/PreviewRuntime';
+import { SourceExplorer, NewSource } from '~/components/SourceExplorer';
 import { People, StudioLive, useDraft, useStudioLink } from '~/components/StudioLive';
 import { StudioPreview } from '~/components/StudioPreview';
 import { WorkspaceAssets } from '~/components/WorkspaceAssets';
@@ -31,24 +31,12 @@ import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
 import type { Session } from '~/lib/studioLink';
 import type { StudioLink } from '~/lib/studioLink';
-import { kinds, scaffold, type Kind } from '~/lib/workspace';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions, commitsQueryOptions } from '~/server/projects.queries';
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/code')({ component: Code });
 const decode = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-const names = {
-    element: 'Element',
-    slide: 'Slide',
-    application: 'Project screen',
-    controller: 'Controller',
-    service: 'Persistent service',
-    backend: 'Backend',
-    function: 'Function',
-    task: 'Task',
-    file: 'Source file'
-};
 type Sync = 'Opening' | 'Saved draft' | 'Saving' | 'Offline' | 'Editor unavailable' | 'Conflict';
 function Editor({
     link,
@@ -226,11 +214,9 @@ function Editor({
 
 const panels = {
     branches: 'Source branches',
-    create: 'New file',
     clone: 'Develop locally',
     history: 'Commit history',
     commit: 'Commit changes',
-    file: 'File actions',
     assets: 'Linked media',
     build: 'Preview and release'
 };
@@ -287,8 +273,7 @@ function Code() {
     const [stageCommit, setStageCommit] = useState('');
     const [tree, setTree] = useState<Tree>();
     const [path, setPath] = useState('');
-    const [kind, setKind] = useState<Kind | 'file'>('element');
-    const [name, setName] = useState('');
+    const [startingFile, startFile] = useState(false);
     const [message, setMessage] = useState('');
     const [sync, setSync] = useState<Sync>('Opening');
     const [generation, setGeneration] = useState(0);
@@ -354,6 +339,7 @@ function Code() {
         try {
             await f();
         } catch (e) {
+            if (!panel) toast.error((e as Error).message);
             setProblem((e as Error).message);
             await load().catch(() => {});
         } finally {
@@ -403,7 +389,6 @@ function Code() {
         if (sync === 'Saving') setUnsaved(true);
         else if (sync === 'Saved draft') setUnsaved(false);
     }, []);
-    const singleton = ['application', 'controller', 'backend'].includes(kind);
 
     const mainStage = project.stages.find((s) => s.id === project.defaultStageId);
     const published = mainStage?.publishedCommitId;
@@ -443,12 +428,26 @@ function Code() {
             {tree?.gitHidden ? ' (hidden)' : ''}
         </Button>
     );
-    const createButton = (
-        <Button size="sm" variant="outline" disabled={blocked} onClick={() => setPanel('create')}>
-            <FilePlusIcon />
-            New file
-        </Button>
-    );
+    const openSource = (file: string) => {
+        setCollapsed(window.matchMedia('(max-width: 767px)').matches);
+        open(file);
+    };
+    const create = async (file: { path: string; text: string }) => {
+        setBusy(true);
+        try {
+            const next = await workspace<Tree>(id, 'files/' + file.path, 'PUT', {
+                version: tree.version,
+                text: file.text
+            });
+            setTree(next);
+            openSource(file.path);
+        } catch (e) {
+            await load().catch(() => {});
+            throw e;
+        } finally {
+            setBusy(false);
+        }
+    };
     const assetsButton = (
         <Button size="sm" variant="ghost" onClick={() => setPanel('assets')}>
             <ImagesIcon />
@@ -573,7 +572,24 @@ function Code() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="text-muted-foreground">Start without the example</span>
-                        {createButton}
+                        {startingFile ? (
+                            <NewSource
+                                tree={tree}
+                                blocked={blocked}
+                                create={create}
+                                cancel={() => startFile(false)}
+                            />
+                        ) : (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={blocked}
+                                onClick={() => startFile(true)}
+                            >
+                                <FilePlusIcon />
+                                New file
+                            </Button>
+                        )}
                         {assetsButton}
                     </div>
                 </div>
@@ -661,77 +677,27 @@ function Code() {
                                 <PlayIcon /> {preview ? 'Preview & release' : 'Test & release'}
                             </Button>
                         </div>
-                        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+                        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
                             {!collapsed && (
                                 <aside
-                                    className="flex max-h-52 shrink-0 flex-col border-b bg-muted/20 md:max-h-none md:w-64 md:border-r md:border-b-0"
+                                    className="flex max-h-72 shrink-0 flex-col border-b bg-muted/20 md:max-h-none md:w-64 md:border-r md:border-b-0"
                                     aria-label="File explorer"
                                 >
-                                    <div className="flex items-center justify-between p-2">
-                                        <strong className="flex items-center gap-2 pl-1">
-                                            <FilesIcon />
-                                            Files{' '}
-                                            <span className="text-xs font-normal text-muted-foreground">
-                                                {tree.files.length}
-                                            </span>
-                                        </strong>
-                                        {createButton}
-                                    </div>
-                                    <div className="min-h-0 flex-1 space-y-1 overflow-auto px-2 pb-2">
-                                        {tree?.files.map((f) => {
-                                            const entry = tree.entries.find(
-                                                (e) => e.path === f.path
-                                            );
-                                            return (
-                                                <button
-                                                    type="button"
-                                                    disabled={blocked || f.size > 256_000}
-                                                    title={
-                                                        f.size > 256_000
-                                                            ? 'Update large files through Git'
-                                                            : undefined
-                                                    }
-                                                    key={f.path}
-                                                    className="block w-full rounded p-2 text-left break-all hover:bg-muted aria-pressed:bg-muted aria-pressed:ring-1 aria-pressed:ring-border aria-pressed:ring-inset"
-                                                    aria-pressed={path === f.path}
-                                                    onClick={() => {
-                                                        open(f.path);
-                                                        if (
-                                                            window.matchMedia('(max-width: 767px)')
-                                                                .matches
-                                                        )
-                                                            setCollapsed(true);
-                                                    }}
-                                                >
-                                                    {entry && (
-                                                        <span className="block font-medium">
-                                                            {names[entry.kind]} · {entry.name}
-                                                        </span>
-                                                    )}
-                                                    <People
-                                                        list={people.filter(
-                                                            (p) => p.path === f.path
-                                                        )}
-                                                    />
-                                                    <code className="text-xs text-muted-foreground">
-                                                        {f.path}
-                                                    </code>
-                                                    {f.size > 256_000 && (
-                                                        <small className="block">
-                                                            Git only · {Math.ceil(f.size / 1000)} kB
-                                                        </small>
-                                                    )}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
+                                    <SourceExplorer
+                                        tree={tree}
+                                        path={path}
+                                        open={openSource}
+                                        people={people}
+                                        blocked={blocked}
+                                        create={create}
+                                    />
                                     <div className="flex flex-wrap items-start gap-1 border-t p-2 md:flex-col">
                                         {assetsButton}
                                         {tasks}
                                     </div>
                                 </aside>
                             )}
-                            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+                            <div className="relative flex min-h-64 min-w-0 flex-1 flex-col overflow-hidden md:min-h-0">
                                 {showError && (
                                     <div
                                         role="alert"
@@ -782,10 +748,32 @@ function Code() {
                                             <Button
                                                 size="icon-sm"
                                                 variant="ghost"
-                                                aria-label="File actions"
-                                                onClick={() => setPanel('file')}
+                                                aria-label="Delete file"
+                                                title="Delete file"
+                                                disabled={blocked}
+                                                onClick={() => {
+                                                    if (
+                                                        !confirm(
+                                                            'Delete ' +
+                                                                path +
+                                                                ' from the shared draft? Existing commits and releases keep the file.'
+                                                        )
+                                                    )
+                                                        return;
+                                                    void action(async () => {
+                                                        setTree(
+                                                            await workspace<Tree>(
+                                                                id,
+                                                                'files/' + path,
+                                                                'DELETE',
+                                                                { version: tree.version }
+                                                            )
+                                                        );
+                                                        open('');
+                                                    });
+                                                }}
                                             >
-                                                <DotsThreeIcon weight="bold" />
+                                                <TrashIcon />
                                             </Button>
                                         </div>
                                         {sync === 'Editor unavailable' && (
@@ -1000,101 +988,6 @@ function Code() {
                                 published releases intact.
                             </p>
                         </div>
-                    )}
-                    {panel === 'create' && (
-                        <div className="flex flex-col gap-3">
-                            <label htmlFor="entry-type">File type</label>
-                            <select
-                                id="entry-type"
-                                className="rounded border bg-background p-2"
-                                value={kind}
-                                onChange={(e) => setKind(e.target.value as typeof kind)}
-                            >
-                                {[...kinds, 'file' as const].map((k) => (
-                                    <option key={k} value={k}>
-                                        {names[k]}
-                                    </option>
-                                ))}
-                            </select>
-                            {!singleton && (
-                                <label className="grid gap-2">
-                                    {kind === 'file' ? 'File path' : 'Entry name'}
-                                    <input
-                                        className="rounded border p-2"
-
-                                        placeholder={
-                                            kind === 'file' ? 'shared/util.ts' : 'PopulationChart'
-                                        }
-                                        value={name}
-                                        onChange={(e) => setName(e.target.value)}
-                                    />
-                                </label>
-                            )}
-                            <p className="text-muted-foreground">
-                                This adds a file to the shared draft on{' '}
-                                <code className="break-all">{current}</code>. It will be included in
-                                your next commit.
-                            </p>
-                            <Button
-                                disabled={blocked || (!singleton && !name.trim())}
-                                onClick={() =>
-                                    action(async () => {
-                                        const entry =
-                                            kind === 'file'
-                                                ? { path: name, text: '' }
-                                                : scaffold(kind, singleton ? 'Project' : name);
-                                        if (tree!.files.some((f) => f.path === entry.path))
-                                            throw Error('This file already exists');
-                                        setTree(
-                                            await workspace<Tree>(
-                                                id,
-                                                'files/' + entry.path,
-                                                'PUT',
-                                                {
-                                                    version: tree!.version,
-                                                    text: entry.text
-                                                }
-                                            )
-                                        );
-                                        setName('');
-                                        close();
-                                        setCollapsed(
-                                            window.matchMedia('(max-width: 767px)').matches
-                                        );
-                                        open(entry.path);
-                                    })
-                                }
-                            >
-                                Create file
-                            </Button>
-                        </div>
-                    )}
-                    {panel === 'file' && (
-                        <>
-                            <code className="block break-all">{path}</code>
-                            <p>
-                                Deletion changes the shared draft. Existing commits and releases
-                                keep the file.
-                            </p>
-                            <Button
-                                variant="destructive"
-                                disabled={blocked}
-                                onClick={() =>
-                                    action(async () => {
-                                        if (!confirm('Delete ' + path + '?')) return;
-                                        setTree(
-                                            await workspace<Tree>(id, 'files/' + path, 'DELETE', {
-                                                version: tree!.version
-                                            })
-                                        );
-                                        open('');
-                                        close();
-                                    })
-                                }
-                            >
-                                Delete file
-                            </Button>
-                        </>
                     )}
                     {panel === 'assets' && (
                         <>

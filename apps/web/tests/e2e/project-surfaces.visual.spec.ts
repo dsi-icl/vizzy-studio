@@ -67,6 +67,13 @@ test.describe('Project management', () => {
         await page.keyboard.press('Escape');
         await expect(page.getByRole('button', { name: 'Develop locally' })).toBeVisible();
         await expect(page).toHaveScreenshot('studio-empty.png', { stylePath });
+        await page.getByRole('button', { name: 'New file', exact: true }).click();
+        await expect(page.getByLabel('File path')).toBeFocused();
+        await page.getByLabel('File path').fill('../outside.ts');
+        await page.keyboard.press('Enter');
+        await expect(page.getByText(/Use a relative path/)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByLabel('File path')).toHaveCount(0);
         await page.getByRole('button', { name: 'Edit in Studio' }).click();
         await expect(panel).toHaveCount(0);
         const editor = page.locator('.cm-content');
@@ -127,16 +134,40 @@ test.describe('Project management', () => {
         await expect(commands).toContainText('bun run dev');
         await expect(panel.getByRole('button', { name: 'Edit in Studio' })).toHaveCount(0);
         await page.keyboard.press('Escape');
-        await page.getByRole('button', { name: 'New file' }).click();
+        await page.getByRole('button', { name: 'New file', exact: true }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.getByLabel('File path')).toBeFocused();
+        await page.getByLabel('File path').fill('vite.config.ts');
+        await page.keyboard.press('Enter');
+        await expect(page.getByText('This file already exists.')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByLabel('File path')).toHaveCount(0);
+        const folder = page.getByRole('button', { name: 'elements', exact: true });
+        await folder.press('ArrowLeft');
+        await expect(folder).toHaveAttribute('aria-expanded', 'false');
+        await page.getByRole('button', { name: 'New file in elements/' }).click();
+        await expect(folder).toHaveAttribute('aria-expanded', 'true');
+        await expect(page.getByLabel('File path')).toBeFocused();
+        await page.getByLabel('File path').fill('shared/utility.ts');
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('button', { name: 'utility.ts' })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
+        await page.getByRole('button', { name: 'Collapse folders' }).click();
+        await expect(page.getByRole('button', { name: 'utility.ts' })).toHaveCount(0);
+        const filter = page.getByRole('searchbox', { name: 'Filter files' });
+        await filter.fill('welcome');
+        await filter.press('Enter');
+        await expect(editor).toContainText(title);
+        await filter.clear();
+        await page.getByRole('button', { name: 'New file', exact: true }).click();
+        await page.getByLabel('File type').selectOption('element');
         await page.getByLabel('Entry name').fill('OceanTemperatureAcrossTheContinentalShelf');
         await page.getByRole('button', { name: 'Create file' }).click();
         await expect(editor).toContainText('OceanTemperatureAcrossTheContinentalShelf');
         await expect(page.getByRole('button', { name: 'Commit changes' })).toBeEnabled();
         await page.setViewportSize({ width: 390, height: 844 });
-        await page.getByRole('button', { name: 'File actions' }).click();
-        await expect(page.getByRole('dialog')).toContainText(
-            'OceanTemperatureAcrossTheContinentalShelf.tsx'
-        );
         page.once('dialog', (dialog) => void dialog.accept());
         await page.getByRole('button', { name: 'Delete file' }).click();
         await expect(editor).toHaveCount(0);

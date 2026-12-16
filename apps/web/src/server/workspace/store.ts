@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ClientSession, Collection, MongoClient } from 'mongodb';
 
 import type { ObjectStore } from '~/lib/assetStorage';
+import { validWorkspacePath } from '~/lib/workspacePath';
 
 import { entryId } from '../../../../../packages/sdk/discovery';
 export type InitialCommit = (session: ClientSession, commit: string) => Promise<void>;
@@ -44,20 +45,7 @@ export const conflict = () => new WorkspaceError('Workspace changed. Refresh bef
 export const digest = (bytes: Uint8Array | string) =>
     createHash('sha256').update(bytes).digest('hex');
 export function checkPath(path: string) {
-    if (
-        !path ||
-        path.length > 220 ||
-        path
-            .split('/')
-            .some(
-                (part) =>
-                    !/^[-.a-zA-Z0-9_]+$/.test(part) ||
-                    part.endsWith('.') ||
-                    /^(\.git|\.gitmodules|\.gitattributes|\.env|node_modules|con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(
-                        part
-                    )
-            )
-    )
+    if (!validWorkspacePath(path))
         throw new WorkspaceError('Use a relative source path without reserved filenames');
     return path;
 }
