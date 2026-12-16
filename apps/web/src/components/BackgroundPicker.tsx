@@ -13,7 +13,7 @@ type Catalog = {
     usage: Array<{ entry: string; stage: string; commit: string; slide: string }>;
     entries: Array<{ name: string; path: string; fields: Definitions; error?: string }>;
 };
-const input = 'block w-full rounded-md border bg-background px-3 py-2 text-sm';
+const input = 'block w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm';
 export function BackgroundPicker({ project, id }: { project: string; id: string }) {
     const branch = useEditorStore((s) => s.workspaceBranch);
     const source = branch ? project + ':' + branch : project;
@@ -105,16 +105,18 @@ export function BackgroundPicker({ project, id }: { project: string; id: string 
                     if (!v) setMode(undefined);
                 }}
             >
-                <DialogContent className="max-h-[85vh] overflow-y-auto">
-                    <DialogTitle>
-                        {mode === 'add' ? 'Add slide from Code' : 'Slide background'}
-                    </DialogTitle>
-                    <DialogDescription>
-                        {mode === 'add'
-                            ? 'Insert a new slide after ' + slide.name + '.'
-                            : 'Choose what runs behind the layers on ' + slide.name + '.'}
-                    </DialogDescription>
-                    <label className="text-sm font-medium">
+                <DialogContent className="flex max-h-[85dvh] w-[calc(100vw-2rem)] max-w-md flex-col gap-4 overflow-y-auto p-5 wrap-anywhere sm:p-6">
+                    <div className="space-y-1">
+                        <DialogTitle>
+                            {mode === 'add' ? 'Add slide from Code' : 'Slide background'}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {mode === 'add'
+                                ? 'Insert a new slide after ' + slide.name + '.'
+                                : 'Choose what runs behind the layers on ' + slide.name + '.'}
+                        </DialogDescription>
+                    </div>
+                    <label className="flex flex-col gap-1.5 text-sm font-medium">
                         Screen program
                         <select
                             className={input}
@@ -244,7 +246,7 @@ export function BackgroundPicker({ project, id }: { project: string; id: string 
                         <summary className="cursor-pointer text-sm">
                             Create a new screen file
                         </summary>
-                        <div className="mt-2 flex gap-2">
+                        <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
                             <input
                                 aria-label="New screen name"
                                 className={input}
@@ -262,7 +264,7 @@ export function BackgroundPicker({ project, id }: { project: string; id: string 
                             {error || entry?.error}
                         </p>
                     )}
-                    <div className="flex justify-end gap-2">
+                    <div className="flex flex-wrap justify-end gap-2">
                         <Button variant="outline" onClick={() => setMode(undefined)}>
                             Cancel
                         </Button>
