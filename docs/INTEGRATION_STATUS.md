@@ -2,7 +2,7 @@
 
 **The seven requested workstreams have implementations on `feat/studio-integration`. Acceptance is still open.** The goal is to let projects combine designed slides, versioned code, on-demand backends and scheduled work. Vizzy still renders browser code in sandboxed frames.
 
-Start with [local setup](DEVELOPMENT.md), the [SDK](../packages/sdk/README.md) and [linked media](WORKSPACE_MEDIA.md). Studio serves a versioned SDK archive for new clones, so registry publication is optional.
+Start with [local setup](DEVELOPMENT.md), the [SDK](../packages/sdk/README.md) and [linked media](WORKSPACE_MEDIA.md). The [published SDK](SDK_RELEASE.md) is available on npm and GitHub Packages. Studio also serves a versioned SDK archive for new clones.
 
 See the [application boundary and Git workflow audit](WORKSPACE_BOUNDARY_AUDIT.md) for reproduced branch behaviour, test coverage and acceptance criteria.
 
@@ -77,7 +77,17 @@ Starter and Bitcoin were originally rehearsed using source-only ports. Bitcoin n
 4. **Recoverable presentations.** Launch the same pinned revision on two walls. Stop one owner, then restore it. Verify independent wall state, stale write rejection, feed takeover and time to usable controls. Repeat with an independent workload.
 5. **Capacity and rollout.** Exercise the [wall harness](WALL_LOAD.md) from separate machines with 64 screens × 12 tiles on the largest wall and simultaneous traffic on the other two. Collect raw cold, warm and failover results with the harness. Compare against on-screen recovery with the client retry enabled. Drill storage slowdown, replica election, restart, drain, upgrade and rollback. Decide on movement-aware subscriptions from the measurements.
 
-## Local validation
+## Software acceptance on 16 December 2026
+
+- [Cluster](CLUSTER_STAGING.md#test-a-worker-partition-and-two-round-robin-balancers) used two gateways and two independent HAProxy processes on one host. Both frontends alternated requests, excluded the draining gateway, recovered authenticated WebSockets at the same URL and reused the restarted gateway. Four Chromium collaboration tests passed. A separate MongoDB cut affected only the active worker. Publication transferred authority to the new revision, rollback restored the original source and an unchanged-source takeover took 2.43 seconds in one run.
+- [Native Git applications](WORKSPACE_STAGING.md#independent-application-acceptance) used signed application commits and SDK 0.8.1. Starter a740302 and Bitcoin 556e3ef passed their respective Gallery, controller, historical or map interaction and panel reconnect tests. MicroLOD 09ac3b2 passed Citadel, spire, terrace and relief on two adjacent 1920 × 1080 Edge panels with the same persistent canvas. Linux software WebGPU reported convergence but returned a blank panel screenshot. Keep the visible-detail assertion.
+- The opt-in Bitcoin provider rehearsal on 556e3ef observed data before launch. Draft preview followed the published service. Four late panels reported 61 observations each. After suspending the owner, the successor took over in 2.52 seconds and received another provider sample. All panels reached 69, and the count advanced from 125 to 127 after unbinding. Replaying a command, changing the publication and restoring the original release preserved the expected receipts and history. This single run cannot guarantee delivery of every upstream event.
+- Project Info links to Runtime and shows publication, bound walls and service counts. Revision diagnostics distinguish canvas-only presentations from missing releases using the immutable seal. The two-gateway browser checks exercise the link from a published project, the narrow Runtime view and publication rollback.
+- A clean [Ubuntu KVM guest](DEBIAN.md#disposable-ubuntu-2604-package-rehearsal) passed installation with both staged Ubuntu dependencies and online Ubuntu package retrieval, rootless Podman, Quadlet generation, package upgrade, downgrade and purge. This was a package rehearsal using placeholder image digests.
+- The restore rehearsal used a fresh MongoDB database and SeaweedFS bucket. After restart, the scheduled task advanced from its archived checkpoint. The Gallery loaded the original publication, its controller and the chart on the screen containing its saved centre. An offscreen element can be detached on tile zero.
+- [Shared motion timing](WALL_LOAD.md#movement-delivery-experiment) and settled geometry caching are enabled. Movement stays fully broadcast. The administrator-only shadow model measures the potential benefit and risks of filtering.
+
+## Earlier local validation
 
 - The two-wall telemetry drill recovered the shared input and backend in approximately 16 seconds after killing the owner. The restored project fixture read its Git history and indexed media from fresh MongoDB and SeaweedFS destinations. These are single-host checks.
 - The local development configuration passed Compose validation. Native services exercised the bootstrap script twice, signed S3 operations, the administration form and local delivery of the verification email. On Windows, `bun run dev:setup` started MongoDB, SeaweedFS and Mailpit with Docker Compose and verified a writable primary and signed storage access. `bun run dev:local` started Studio and the image worker. The Studio bootstrap page returned HTTP 200.
@@ -89,7 +99,7 @@ Starter and Bitcoin were originally rehearsed using source-only ports. Bitcoin n
 - Two gateway processes and three SeaweedFS volume servers exercised storage failover locally. The 768-request burst intermittently produced transport refusals. See [the recorded limits](SHARED_STORAGE.md#local-burst-test-limits) before interpreting a clean run.
 - Before the provider-specific integration was retired, a live opt-in subscription yielded 24 validated transaction summaries. Competing ownership, recovery and revocation were tested separately with controlled sockets and a MongoDB replica set.
 - Ubuntu 26.04.1 under WSL ran all three rootless images with a local replica set and SeaweedFS. The test upgraded the DEB, activated the revised image, rolled back to the previous image set and reactivated. HTTP, worker health, guest invocation and object storage passed after a supervisor restart.
-- The SDK tarball installed in fresh Windows and Linux consumers. The packaged playground served its example on Linux. CI is configured to produce the tarball. No registry publication has taken place.
+- The SDK tarball installed in fresh Windows and Linux consumers. The packaged playground served its example on Linux. SDK 0.8.1 was published to npm and GitHub Packages.
 
 ## Evidence boundary
 

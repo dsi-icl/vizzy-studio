@@ -34,9 +34,10 @@ Local previews and Studio share the [workspace compiler](./packages/sdk/compiler
 
 ## Architecture Docs
 
+- [Two-balancer rehearsal](./docs/CLUSTER_STAGING.md#test-a-worker-partition-and-two-round-robin-balancers) tests non-sticky routing, gateway retirement and service takeover on disposable infrastructure.
 - [Deploying Vizzy with APT](./docs/DEBIAN.md) covers signed releases, rootless Podman setup, activation and rollback.
 
-- [Staging the cluster prototype](./docs/CLUSTER_STAGING.md) covers discovery, wall routing, signage failover, shared Portal grants, Yjs and job recovery tests.
+- [Staging the cluster](./docs/CLUSTER_STAGING.md) covers discovery, wall routing, signage failover, shared Portal grants, Yjs and job recovery tests.
 
 - [Architecture Overview](./docs/ARCHITECTURE_OVERVIEW.md): high-level system structure, ownership boundaries, and onboarding path.
 - [Realtime Protocol](./docs/REALTIME_PROTOCOL.md): `/bus` and `/yjs` transport/message semantics.
