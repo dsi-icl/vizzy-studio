@@ -33,8 +33,13 @@ export function WorkspaceDebug({
                 sample: JSON.parse(sample)
             });
             if (persistent && response.output !== undefined) {
-                checkpoints.set(key, response.output);
-                setResume(true);
+                // bindStorage returns the proposed writes separately from the next wall state.
+                const next =
+                    path === 'server/index.ts'
+                        ? (response.output as { result?: unknown } | null)?.result
+                        : response.output;
+                if (next !== undefined) checkpoints.set(key, next);
+                setResume(checkpoints.has(key));
             }
             setResult(JSON.stringify(response, null, 2));
         } catch (e) {

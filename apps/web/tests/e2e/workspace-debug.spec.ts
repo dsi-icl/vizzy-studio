@@ -117,3 +117,41 @@ test('server dry run maps an exception and keeps test logs out of live history',
         'test only'
     );
 });
+
+test('draft backend and service tests restore only their isolated state', async ({ page }) => {
+    const uri = new URL(process.env.SERVER_DATABASE_URL ?? 'mongodb://localhost/test');
+    test.skip(
+        process.env.TEST_WORKSPACE_RUNNER !== '1' ||
+            !['localhost', '127.0.0.1'].includes(uri.hostname) ||
+            !uri.pathname.startsWith('/vizzy_ui_disposable_'),
+        'Requires a disposable workspace'
+    );
+    const id = readHarnessManifest().fixtures.convergenceProjectId;
+    const base = '/api/projects/' + id + '/workspace/';
+    const tree = async () => (await page.request.get(base + 'tree')).json();
+    const before = await tree();
+    for (const path of ['server/index.ts', 'server/services/Demo.ts']) {
+        const write = await page.request.put(base + 'files/' + path, {
+            headers: { 'x-vizzy-workspace': '1' },
+            data: {
+                version: (await tree()).version,
+                text: 'export default (state)=>({count:(state.count??0)+1})'
+            }
+        });
+        expect(write.ok(), await write.text()).toBeTruthy();
+        await page.goto('/quarry/projects/' + id + '/code?file=' + path);
+        await page.getByRole('button', { name: 'Test & release' }).click({ timeout: 20000 });
+        const run = page.getByRole('button', { name: 'Run test' });
+        await run.click();
+        await page.getByRole('button', { name: 'Load last test state' }).click();
+        const sample = JSON.parse(await page.getByLabel('Sample JSON').inputValue());
+        expect(sample.state).toEqual({ count: 1 });
+        await run.click();
+        await expect(page.getByRole('region', { name: 'Test server entry' })).toContainText(
+            '"count": 2'
+        );
+        await page.getByRole('button', { name: 'Forget checkpoint' }).click();
+        await expect(page.getByRole('button', { name: 'Load last test state' })).toHaveCount(0);
+    }
+    expect((await tree()).commit).toBe(before.commit);
+});
