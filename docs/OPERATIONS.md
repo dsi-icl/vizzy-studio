@@ -83,6 +83,14 @@ Run the [role migration rehearsal](ROLES.md#rehearse-an-upgrade) and verify the 
 3. Follow the [cutover checklist](STUDIO_RC.md#upgrade). Use setup once on new hosts or activation on previously configured hosts. Check one node before adding the rest. An active service can collect external inputs even with no viewers.
 4. Complete the [acceptance checks](#before-reopening-traffic) and record the chosen release, sign-off and recovery point.
 
+## Gateway readiness and maintenance
+
+Studio packages Chromium in the image. Browser installation requires internet access during the image build. The outbound connectivity diagnostic defaults to off. To enable it, set `BOOT_NETWORK_CHECK_ENABLED=true` and choose a reachable `BOOT_NETWORK_CHECK_HOST`.
+
+The agent requires HTTP 200 from `/api/ready` on port 3000. It also checks the peer listener, worker and configured supervisor. Remove the gateway from traffic before draining it. Send SIGUSR2 to the running Studio container and confirm readiness changes to HTTP 503. Allow in-flight work to finish before stopping the container. Quadlet allows 60 seconds for container shutdown and 90 seconds for the systemd stop operation. Check for the gateway shutdown completion message.
+
+For incompatible cluster protocols, schedule a maintenance window. Drain and stop all old gateways, wait for their discovery records to expire, then activate the matching set. Confirm readiness and membership before restoring traffic. Apply the same rule during rollback. An incompatible peer keeps readiness at HTTP 503.
+
 ## Routine update
 
 Use this path only when the release notes explicitly allow compatible updates. Drain one node at a time. Check the proposed version against the approved release before installing it.

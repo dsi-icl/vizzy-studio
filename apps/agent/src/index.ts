@@ -59,6 +59,8 @@ async function main() {
             throw Error('Use sudo vizzy start to run the supervisor under systemd');
         if (command === 'setup') {
             run('loginctl', 'enable-linger', 'vizzy');
+        }
+        if (command === 'setup' || command === 'uninstall-units') {
             run('systemctl', 'start', 'user@' + uid + '.service');
         }
         process.chdir('/');

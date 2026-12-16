@@ -184,6 +184,7 @@ Description=${name}
 [Container]
 Image=${refs[i]}
 ContainerName=${name}
+StopTimeout=60
 EnvironmentFile=${dir}/${i ? 'worker' : 'studio'}.env
 Volume=vizzy-data:/app/data
 ${ports}
@@ -193,6 +194,7 @@ ${mount}
 Restart=always
 RestartSec=5
 TimeoutStartSec=180
+TimeoutStopSec=90
 
 [Install]
 WantedBy=default.target
@@ -236,11 +238,16 @@ export async function install(dir: string, text?: string) {
     while (Date.now() < deadline) {
         try {
             for (const port of [3000, 43100]) {
-                const response = await fetch('http://' + address + ':' + port + '/', {
-                    redirect: 'manual',
-                    signal: AbortSignal.timeout(2000)
-                });
+                const response = await fetch(
+                    'http://' + address + ':' + port + (port === 3000 ? '/api/ready' : '/'),
+                    {
+                        redirect: 'manual',
+                        signal: AbortSignal.timeout(2000)
+                    }
+                );
                 await response.body?.cancel();
+                if (port === 3000 && response.status !== 200)
+                    throw Error('Studio readiness returned ' + response.status);
             }
             run(
                 'podman',

@@ -38,6 +38,8 @@ test('activation restores the previous pair, supports legacy releases and keeps 
         await activate(dir, legacy, apply, ensure);
         expect(existsSync(service)).toBeFalse();
         await activate(dir, first, apply, ensure);
+        expect(read(unit)).toContain('StopTimeout=60');
+        expect(read(unit)).toContain('TimeoutStopSec=90');
         expect(read(unit)).toContain('192.0.2.5:43100:43100');
         expect(read(unit)).toContain('/ipc:/run/vizzy:ro');
         expect(read(service)).toContain('/usr/bin/vizzy supervisor ' + refs[2]);

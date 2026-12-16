@@ -91,7 +91,7 @@ ENV NODE_ENV=production \
     UPLOAD_DIR=/app/data/uploads \
     TMP_DIR=/app/data/tmp \
     ASSET_DIR=/app/data/assets \
-    PLAYWRIGHT_BROWSERS_PATH=/app/data/playwright \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/vizzy-playwright \
     FFMPEG_PATH=/usr/bin/ffmpeg
 
 WORKDIR /app/apps/web
@@ -121,7 +121,7 @@ RUN set -eux; \
 # Layer browser shared-library dependencies used by Playwright Chromium.
 RUN set -eux; \
     PW_VERSION="$(cat /app/.playwright-version)"; \
-    bunx "playwright@$PW_VERSION" install-deps chromium; \
+    bunx "playwright@$PW_VERSION" install --with-deps chromium; \
     rm -rf /var/lib/apt/lists/*
 
 # Create dedicated non-root user.

@@ -224,8 +224,8 @@ function shutdown() {
 async function runStartupChecksOnce(): Promise<void> {
     if (!startupChecksPromise) {
         if (env.NODE_ENV === 'production') {
-            process.once('SIGTERM', shutdown);
-            process.once('SIGINT', shutdown);
+            process.on('SIGTERM', shutdown);
+            process.on('SIGINT', shutdown);
         }
         startupChecksPromise = (async () => {
             if (bootIssues.length > 0) return;
