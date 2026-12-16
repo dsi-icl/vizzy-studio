@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import { MongoClient, ObjectId, BSON } from 'mongodb';
+import * as Y from 'yjs';
 
 import { createCollections } from '../../packages/db/src/collections';
 
@@ -41,6 +42,41 @@ try {
         );
         assert(!rows.some((r) => r._version > repos[n].currentVersion), 'Newer schema on ' + n);
     }
+    // Fill two common gaps in small installations, only inside the scratch database.
+    const date = new Date('2023-01-02T03:04:05Z');
+    const scope = 'fixture-' + crypto.randomUUID();
+    const document = new Y.Doc();
+    document.getText('caption').insert(0, 'Opening slide');
+    const concurrent = new Y.Doc();
+    Y.applyUpdate(concurrent, Y.encodeStateAsUpdate(document));
+    document.getText('caption').insert(0, 'Welcome · ');
+    concurrent.getText('caption').insert(13, ' 🎥');
+    Y.applyUpdate(document, Y.encodeStateAsUpdate(concurrent));
+    const data = new BSON.Binary(Y.encodeStateAsUpdate(document));
+    const legacy = { _version: 0, createdAt: date, updatedAt: date };
+    await scratch('ydocs').insertOne({ ...legacy, scope, data, revision: 9 });
+    const playlist = {
+        ...legacy,
+        _id: new ObjectId(),
+        name: scope,
+        enabled: true,
+        deletedAt: null,
+        layout: { columns: 2, rows: 1, screenWidth: 1920, screenHeight: 1080 },
+        entries: ['first', 'second'].map((slideId, i) => ({
+            id: crypto.randomUUID(),
+            slideId,
+            projectId: 'p',
+            displayDurationMs: 5000 + i * 1000,
+            gapDurationMs: 400
+        })),
+        createdBy: 'fixture@example.invalid',
+        collaborators: [{ email: 'editor@example.invalid', role: 'editor' }],
+        targetWallIds: [scope],
+        defaultDisplayDurationMs: 5000,
+        defaultGapDurationMs: 200,
+        gapMode: 'hold'
+    };
+    await scratch('signageSlideshows').insertOne(playlist);
     const before = await snapshot();
     const samples = ['gallery', 'signage', 'live', 'incomplete'].map((s, i) => ({
         _id: new ObjectId(),
@@ -79,6 +115,21 @@ try {
             row.boundSlideId && ['gallery', 'signage'].includes(row.boundSource) ? 'p' : null
         );
     }
+    const migrated = await repos.ydocs.findByScope(scope);
+    assert.equal(migrated?.createdAt, date.getTime());
+    const bytes = await repos.ydocs.findDataByScope(scope);
+    assert(bytes);
+    const decoded = new Y.Doc();
+    Y.applyUpdate(decoded, bytes.buffer);
+    assert.equal(decoded.getText('caption').toString(), 'Welcome · Opening slide 🎥');
+    assert.deepEqual(Y.encodeStateVector(decoded), Y.encodeStateVector(document));
+    assert.equal((await scratch('ydocs').findOne({ scope }))?.revision, 9);
+    const show = await repos.signageSlideshows.findById(playlist._id.toHexString());
+    assert.equal(show?.updatedAt, date.getTime());
+    assert.deepEqual(show?.entries, playlist.entries);
+    assert.deepEqual(show?.targetWallIds, playlist.targetWallIds);
+    assert.deepEqual(show?.collaborators, playlist.collaborators);
+    assert.equal(show?.enabled, true);
     const first = await snapshot();
     assert.equal(await migrate(), 0);
     assert(
@@ -110,7 +161,9 @@ try {
         (await snapshot()).every((bytes, i) => Buffer.from(bytes).equals(before[i]!)),
         'Snapshot replay mismatch'
     );
-    console.log('PASS binding races, repository reads, second pass and BSON document replay');
+    console.log(
+        'PASS legacy Yjs and signage, binding races, repository reads, second pass and BSON document replay'
+    );
 } finally {
     try {
         await db.dropDatabase();
