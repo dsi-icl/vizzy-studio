@@ -172,7 +172,14 @@ export async function deliverStudio(source: string, event: Event) {
             ...{ build: event }
         });
         for (const entry of peers.values()) {
-            // Gallery observes the draft but never holds up a wall activation.
+            // Observers receive the same build and activation time, but never delay the wall.
+            if (
+                entry.meta.specimen === 'editor' &&
+                entry.meta.scope?.projectId === scope.projectId &&
+                entry.meta.scope.commitId === scope.commitId
+            ) {
+                toSend.set(entry.peer.id, notice);
+            }
             if (
                 entry.meta.specimen === 'gallery' &&
                 entry.meta.wallId === wall &&

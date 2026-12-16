@@ -301,6 +301,12 @@ test('live code survives a bad edit and follows two gateways without publishing'
             await expect(
                 screen.frameLocator(frame + ':visible').getByText('Green ocean')
             ).toBeVisible({ timeout: 18000 });
+        await expect(
+            visual
+                .frameLocator(frame + ':visible')
+                .first()
+                .getByText('Green ocean')
+        ).toBeVisible({ timeout: 10000 });
         await expect(second.frameLocator(frame).getByText('Green ocean')).toBeVisible();
         for (const screen of displays)
             if ((await screen.locator('body').getAttribute('data-activated')) === 'yes')

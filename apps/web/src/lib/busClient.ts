@@ -269,7 +269,10 @@ export class BusClient {
         }
         if (parsed.type === 'studio_install') {
             const auth = this.opts.auth;
-            if (auth?.kind === 'gallery' && auth.wallId === parsed.wall) {
+            if (
+                auth?.kind === 'editor' ||
+                (auth?.kind === 'gallery' && auth.wallId === parsed.wall)
+            ) {
                 window.dispatchEvent(
                     new CustomEvent('vizzy:install', {
                         detail: { ...parsed, register: () => () => {} }

@@ -60,7 +60,7 @@ export function EditorApplication({
                     <Tile key={index} col={col} row={row} layout={layout}>
                         <WorkspaceFrame
                             editor
-                            key={draft.hash}
+                            key={wall ? undefined : draft.hash}
                             project={wall ? source.split(':')[0] : source}
                             entry="application/Project"
                             commit={commit}
