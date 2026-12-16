@@ -40,7 +40,13 @@ if [ -n "${QUADLET:-}" ]; then
     grep -F -- '192.0.2.5:43100:43100' units
     grep -F -- "$WORKER" units
 fi
-if [[ ${1:-} == --install-on-disposable-runner ]]; then
+if [[ ${1:-} == --prepare-vm ]]; then
+    # Export only disposable packages and generated units. Never copy the signing key.
+    [[ ${2:-} == /* && ! -e $2 ]]
+    mkdir "$2"
+    cp 1.0.0/site/*.deb 1.1.0/site/*.deb "$src/vm-lifecycle.sh" "$2/"
+    cp -r .config "$2/units"
+elif [[ ${1:-} == --install-on-disposable-runner ]]; then
     [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
     sudo apt-get install -y ./1.0.0/site/*.deb
     sudo vizzy --help

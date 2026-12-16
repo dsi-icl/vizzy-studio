@@ -71,3 +71,20 @@ Run `bun test apps/agent/tests` and `bash deploy/debian/test.sh` on Linux with a
 On disposable WSL 2 installations of Ubuntu 26.04.1 (Podman 5.7) and 24.04 we installed and upgraded local DEBs and ran workspace compilation and deadline tests against the packaged supervisor with real rootless guests. On 26.04 we built Studio, the image worker and guest runtime from source with rootless Podman. The CLI activated the three digest-pinned images. We checked the worker health command, HTTP response, a SeaweedFS object round trip, and a guest invocation from inside Studio as its app user. MongoDB and SeaweedFS ran in a disposable private Podman network. These tests used local images and a test signing key.
 
 Before rollout repeat on a native 26.04 staging host with the release digests. Check startup after reboot, advertised host address from a peer, health checks, storage access, draining and rollback. WSL uses a different kernel. Verify access to the actual registry, signing keys and shared bucket separately.
+
+## Disposable Ubuntu 26.04 package rehearsal
+
+On the Linux build host use a new absolute output directory. The package test checks the signed index, checks that a modified index is rejected and exports two temporary packages with generated units. It keeps the temporary signing key outside the export.
+
+```sh
+bash deploy/debian/test.sh --prepare-vm "$PWD/vizzy-vm-fixture"
+```
+
+Attach the contents of that directory as read-only data to a new amd64 KVM guest using an Ubuntu 26.04 cloud image. Verify the publisher signature and SHA256SUMS before booting. Give it a writable disposable disk, systemd and access to Ubuntu package mirrors. Alternatively include the matching Ubuntu packages for Podman and its dependency closure in a folder named `dependencies` alongside the two fixture packages. The guest must have no prior Vizzy installation. In the guest only, use the mount point below or adjust it to match the device.
+
+```sh
+sudo touch /run/vizzy-disposable-guest
+sudo bash /mnt/drill/vm-lifecycle.sh
+```
+
+The script installs the test DEB, checks rootless Podman as the service user, generates Quadlet units in dry-run mode and verifies that the account and a marker file survive upgrade and downgrade. It ends by purging the package. Destroy the disposable guest afterwards. The fixture digests are placeholders. This does not activate Studio or perform a data migration. Rehearse live activation and recovery separately with the actual release digests and disposable storage.
