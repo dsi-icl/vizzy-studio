@@ -22,7 +22,7 @@ jobs:
                   bun-version: 1.4.5
             - run: bun install --frozen-lockfile
             - run: bunx playwright install --with-deps chromium
-            - run: sudo apt-get install -y bubblewrap
+            - run: sudo apt-get install -y bubblewrap ffmpeg
             - run: |
                   docker compose -f docker-compose.test.yml up -d --wait mongo
                   docker compose -f docker-compose.test.yml run --rm mongo-init
