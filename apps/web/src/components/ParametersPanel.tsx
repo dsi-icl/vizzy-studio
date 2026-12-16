@@ -1,4 +1,9 @@
-import { CaretDownIcon, SlidersHorizontalIcon } from '@phosphor-icons/react';
+import {
+    ArrowsOutLineHorizontalIcon,
+    CaretDownIcon,
+    SlidersHorizontalIcon
+} from '@phosphor-icons/react';
+import { Button } from '@repo/ui/components/button';
 import { Input } from '@repo/ui/components/input';
 import { Label } from '@repo/ui/components/label';
 import SideButtonNumberField from '@repo/ui/components/number-field';
@@ -14,6 +19,7 @@ import { useCallback, useRef } from 'react';
 
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
+import { fitSizeToWallWidth } from '~/lib/fitSizeToViewport';
 import {
     DEFAULT_MAP_STYLE_ID,
     MAP_STYLE_OPTIONS,
@@ -40,11 +46,16 @@ export function ParametersPanel({
 }: ParametersPanelProps) {
     const layers = useEditorStore((s) => s.layers);
     const selectedLayerIds = useEditorStore((s) => s.selectedLayerIds);
+    const stageLayout = useEditorStore((s) => s.stageLayout);
     const markDirty = useEditorStore((s) => s.markDirty);
 
     const selectedLayer =
         selectedLayerIds.length === 1 ? (layers.get(parseInt(selectedLayerIds[0])) ?? null) : null;
     const isSelectedLayerLocked = Boolean(selectedLayer?.config.locked);
+    const canFitToCanvasWidth =
+        selectedLayer !== null &&
+        selectedLayer.type !== 'line' &&
+        selectedLayer.type !== 'background';
 
     const toggleCollapse = () => {
         if (collapsed) onExpand?.();
@@ -104,10 +115,7 @@ export function ParametersPanel({
     );
 
     const updateConfig = useCallback(
-        (
-            field: keyof LayerWithEditorState['config'],
-            value: number | boolean | LayerWithEditorState['config']['motion']
-        ) => {
+        (patch: Partial<LayerWithEditorState['config']>) => {
             if (!selectedLayer || selectedLayer.config.locked) return;
             let updatedLayer: LayerWithEditorState | null = null;
             useEditorStore.setState((s) => {
@@ -115,7 +123,7 @@ export function ParametersPanel({
                 if (!current || current.config.locked) return s;
                 updatedLayer = {
                     ...current,
-                    config: { ...current.config, [field]: value }
+                    config: { ...current.config, ...patch }
                 };
                 const newLayers = new Map(s.layers);
                 newLayers.set(selectedLayer.numericId, updatedLayer);
@@ -132,6 +140,20 @@ export function ParametersPanel({
         },
         [selectedLayer]
     );
+
+    const fitToCanvasWidth = useCallback(() => {
+        if (!selectedLayer) return;
+        const wallWidth = stageLayout.columns * stageLayout.screenWidth;
+        const wallHeight = stageLayout.rows * stageLayout.screenHeight;
+        const { width: sourceWidth, height: sourceHeight } = selectedLayer.config;
+        if (sourceWidth <= 0 || sourceHeight <= 0) return;
+        updateConfig({
+            ...fitSizeToWallWidth(sourceWidth, sourceHeight, wallWidth, wallHeight),
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1
+        });
+    }, [selectedLayer, stageLayout, updateConfig]);
 
     const updateMapView = useCallback(
         (field: MapViewField, value: number) => {
@@ -219,7 +241,7 @@ export function ParametersPanel({
                                                 /\.(gif|apng)(?:$|[?#])/i.test(selectedLayer.url)
                                             }
                                             onChange={(e) =>
-                                                updateConfig('timedImage', e.target.checked)
+                                                updateConfig({ timedImage: e.target.checked })
                                             }
                                         />
                                         Synchronise GIF or animated PNG
@@ -230,7 +252,7 @@ export function ParametersPanel({
                                     key={selectedLayer.numericId}
                                     track={selectedLayer.config.motion}
                                     disabled={!!selectedLayer.config.locked}
-                                    change={(value) => updateConfig('motion', value)}
+                                    change={(value) => updateConfig({ motion: value })}
                                 />
                             )}
                             <fieldset className="space-y-1.5">
@@ -244,7 +266,9 @@ export function ParametersPanel({
                                         value={selectedLeftX ?? 0}
                                         onValueChange={(v) => {
                                             if (v === null || !selectedLayer) return;
-                                            updateConfig('cx', v + selectedLayer.config.width / 2);
+                                            updateConfig({
+                                                cx: v + selectedLayer.config.width / 2
+                                            });
                                         }}
                                     />
                                     <SideButtonNumberField
@@ -254,7 +278,9 @@ export function ParametersPanel({
                                         value={selectedTopY ?? 0}
                                         onValueChange={(v) => {
                                             if (v === null || !selectedLayer) return;
-                                            updateConfig('cy', v + selectedLayer.config.height / 2);
+                                            updateConfig({
+                                                cy: v + selectedLayer.config.height / 2
+                                            });
                                         }}
                                     />
                                 </div>
@@ -269,7 +295,7 @@ export function ParametersPanel({
                                         disabled={isSelectedLayerLocked}
                                         value={selectedLayer.config.width}
                                         onValueChange={(v) => {
-                                            if (v !== null) updateConfig('width', v);
+                                            if (v !== null) updateConfig({ width: v });
                                         }}
                                     />
                                     <SideButtonNumberField
@@ -278,7 +304,7 @@ export function ParametersPanel({
                                         disabled={isSelectedLayerLocked}
                                         value={selectedLayer.config.height}
                                         onValueChange={(v) => {
-                                            if (v !== null) updateConfig('height', v);
+                                            if (v !== null) updateConfig({ height: v });
                                         }}
                                     />
                                 </div>
@@ -293,11 +319,24 @@ export function ParametersPanel({
                                         disabled={isSelectedLayerLocked}
                                         value={selectedLayer.config.rotation}
                                         onValueChange={(v) => {
-                                            if (v !== null) updateConfig('rotation', v);
+                                            if (v !== null) updateConfig({ rotation: v });
                                         }}
                                     />
                                 </div>
                             </fieldset>
+
+                            {canFitToCanvasWidth && (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="w-full text-xs"
+                                    disabled={isSelectedLayerLocked}
+                                    onClick={fitToCanvasWidth}
+                                >
+                                    <ArrowsOutLineHorizontalIcon size={14} weight="bold" /> Fit to
+                                    Canvas Width
+                                </Button>
+                            )}
 
                             {selectedLayer.type === 'web' && (
                                 <>
