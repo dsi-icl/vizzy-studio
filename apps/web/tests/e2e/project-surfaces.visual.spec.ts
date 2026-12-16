@@ -130,7 +130,7 @@ test.describe('Project management', () => {
         await page.keyboard.press('Escape');
         await page.getByRole('button', { name: 'vite.config.ts' }).click();
         await expect(editor).toContainText('@dsi-icl/vizzy-sdk/vite');
-        await page.getByRole('button', { name: 'Clone', exact: true }).click();
+        await page.getByRole('button', { name: 'Develop locally', exact: true }).click();
         await expect(commands).toContainText('bun run dev');
         await expect(panel.getByRole('button', { name: 'Edit in Studio' })).toHaveCount(0);
         await page.keyboard.press('Escape');

@@ -8,7 +8,6 @@ import {
     TrashIcon,
     CodeIcon,
     TerminalWindowIcon,
-    GitForkIcon,
     XIcon,
     PlayIcon,
     CheckCircleIcon,
@@ -623,9 +622,14 @@ function Code() {
                                 <ClockCounterClockwiseIcon />
                                 History
                             </Button>
-                            <Button size="sm" variant="ghost" onClick={() => setPanel('clone')}>
-                                <GitForkIcon />
-                                Clone
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                title="Clone this project to your computer with Git"
+                                onClick={() => setPanel('clone')}
+                            >
+                                <TerminalWindowIcon />
+                                Develop locally
                             </Button>
                             <output className="ml-auto flex items-center gap-1.5 px-2 text-xs text-muted-foreground">
                                 {sync === 'Saved draft' && !!path && (

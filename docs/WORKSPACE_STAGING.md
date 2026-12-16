@@ -195,7 +195,7 @@ Project editors, owners and administrators can open **Code**. For a new reposito
 
 ## Git and HTTP
 
-Open **Clone repository** in the project header or **Code → Clone**. Copy the command or URL for your selected source branch. Use **Generate password** to create a one-hour password. Use your email as username. Keep credentials out of remote URLs and shell history. Revoking passwords removes this user's grants for the project. Permission checks run on each request.
+Open **Clone repository** in the project header or **Code → Develop locally**. Copy the command or URL for your selected source branch. Use **Generate password** to create a one-hour password. Use your email as username. Keep credentials out of remote URLs and shell history. Revoking passwords removes this user's grants for the project. Permission checks run on each request.
 
 ```sh
 git clone https://staging.example.org/api/projects/PROJECT_ID/git
