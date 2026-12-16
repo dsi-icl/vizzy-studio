@@ -1,8 +1,9 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readdir, stat, unlink, mkdtemp, rm } from 'node:fs/promises';
 import { hostname } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { db } from '@repo/db';
 import { projectLibraryCollections } from '@repo/db/project-library';
@@ -245,7 +246,17 @@ async function processVideoJob(job: JobDocument, dir: string) {
 
     let blurhash: string | undefined;
     let sizes: number[] | undefined;
-    const previewOk = await extractVideoPreview(outputPath, previewPath, payload.duration);
+    const probe =
+        process.env.FFPROBE_PATH ||
+        (process.env.FFMPEG_PATH ? join(dirname(FFMPEG_COMMAND), 'ffprobe') : 'ffprobe');
+    const { stdout } = await promisify(execFile)(
+        probe,
+        ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', outputPath],
+        { timeout: 15000, windowsHide: true }
+    );
+    const duration = Number(stdout.trim());
+    if (!Number.isFinite(duration) || duration <= 0) throw Error('Invalid encoded video duration');
+    const previewOk = await extractVideoPreview(outputPath, previewPath, duration);
     if (previewOk) {
         const hash = await computeBlurhash(previewPath);
         blurhash = hash ?? undefined;
@@ -258,6 +269,7 @@ async function processVideoJob(job: JobDocument, dir: string) {
     const accepted = await completeJob(job._id, workerId, {
         blurhash,
         sizes,
+        duration,
         ...(previewOk ? { previewFilename: `${payload.uploadId}.jpg` } : {})
     });
 

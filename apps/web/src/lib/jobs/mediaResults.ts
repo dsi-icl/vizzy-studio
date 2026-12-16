@@ -113,6 +113,9 @@ export async function reconcileMedia(db: Db, pools: string[], directory: string)
                 ? { blurhash: result.blurhash }
                 : {}),
             ...(result && 'sizes' in result && result.sizes?.length ? { sizes: result.sizes } : {}),
+            ...(video && result && 'duration' in result && result.duration
+                ? { duration: result.duration }
+                : {}),
             ...(result && 'previewFilename' in result && result.previewFilename
                 ? { previewUrl: result.previewFilename }
                 : {}),

@@ -63,6 +63,7 @@ export interface ProcessImageAssetResult {
 }
 
 export interface ProcessVideoAssetResult {
+    duration?: number;
     blurhash?: string;
     sizes?: number[];
     previewFilename?: string;

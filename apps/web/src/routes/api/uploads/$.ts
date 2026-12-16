@@ -6,6 +6,7 @@ import { env } from '@repo/env';
 import { createFileRoute } from '@tanstack/react-router';
 import { FileStore } from '@tus/file-store';
 import { Server } from '@tus/server';
+import { ObjectId } from 'mongodb';
 
 import {
     ASSET_MIME_TYPES,
@@ -252,7 +253,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                     30000
                 );
                 const existing = await dbCol.assets.findOne({
-                    projectId,
+                    projectId: new ObjectId(projectId),
                     createdBy: userEmail,
                     url: {
                         $in: [
