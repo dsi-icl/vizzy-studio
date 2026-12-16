@@ -10,6 +10,8 @@ import {
 } from '@phosphor-icons/react';
 import type { ProjectDocument } from '@repo/db/documents';
 
+import { features } from '~/lib/tableFeatures';
+
 type Project = Omit<ProjectDocument, '_id' | '_version'>;
 import { authQueryOptions, authSessionQueryOptions } from '@repo/auth/tanstack/queries';
 import { Badge } from '@repo/ui/components/badge';
@@ -27,15 +29,7 @@ import { Input } from '@repo/ui/components/input';
 import { ProjectImage } from '@repo/ui/components/project-image';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import {
-    createColumnHelper,
-    flexRender,
-    getCoreRowModel,
-    getFilteredRowModel,
-    getSortedRowModel,
-    useReactTable,
-    type SortingState
-} from '@tanstack/react-table';
+import { createColumnHelper, flexRender, useTable, type SortingState } from '@tanstack/react-table';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
@@ -54,7 +48,7 @@ export const Route = createFileRoute('/_auth/quarry/')({
     })
 });
 
-const columnHelper = createColumnHelper<Project>();
+const columnHelper = createColumnHelper<typeof features, Project>();
 
 function QuarryIndex() {
     const [showArchived, setShowArchived] = useState(false);
@@ -123,7 +117,7 @@ function QuarryIndex() {
         onError: (e) => toast.error(e.message)
     });
 
-    const columns = [
+    const columns = columnHelper.columns([
         columnHelper.display({
             id: 'thumbnail',
             header: '',
@@ -298,18 +292,15 @@ function QuarryIndex() {
                 );
             }
         })
-    ];
+    ]);
 
-    // oxlint-disable-next-line
-    const table = useReactTable({
+    const table = useTable({
+        features,
         data: projects,
         columns,
         state: { globalFilter, sorting },
         onGlobalFilterChange: setGlobalFilter,
         onSortingChange: setSorting,
-        getCoreRowModel: getCoreRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
-        getSortedRowModel: getSortedRowModel(),
         globalFilterFn: (row, _columnId, filterValue: string) => {
             const search = filterValue.toLowerCase();
             const p = row.original;

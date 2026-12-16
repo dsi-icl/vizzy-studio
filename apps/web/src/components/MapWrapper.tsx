@@ -1,7 +1,7 @@
 'use client';
 
 import { MapboxOverlay, type MapboxOverlayProps } from '@deck.gl/mapbox';
-import maplibre, { type Map as MapLibreMap, type StyleSpecification } from 'maplibre-gl';
+import type { StyleSpecification } from 'maplibre-gl';
 import {
     useCallback,
     useEffect,
@@ -14,10 +14,11 @@ import {
 } from 'react';
 import Map, { type MapProps, type MapRef, useControl } from 'react-map-gl/maplibre';
 
+import { MapLibreMap } from '~/lib/mapRuntime';
 import { setRefs } from '~/lib/setRefs';
 import { DEFAULT_MAP_STYLE_ID, type Layer, type MapStyleId } from '~/lib/types';
 import type { Viewport } from '~/lib/wallEngine';
-import { configureWallMapTransform, type WallMapTransform } from '~/lib/wallMapTransform';
+import { configureWallMapTransform } from '~/lib/wallMapTransform';
 import protomapsDarkStyle from '~/map-styles/protomaps-dark.json';
 import protomapsDarkVizGrayStyle from '~/map-styles/protomaps-darkvizgray.json';
 import protomapsDarkVizWhiteStyle from '~/map-styles/protomaps-darkvizwhite.json';
@@ -211,7 +212,7 @@ function WallMapCanvas({
         const container = containerRef.current;
         const retainedCanvas = retainedCanvasRef.current;
         if (!container || !retainedCanvas) return;
-        const map = new maplibre.Map({
+        const map = new MapLibreMap({
             container,
             style: { version: 8, sources: {}, layers: [] },
             interactive: false,
@@ -382,11 +383,7 @@ function createWallMapRenderer(
     const context = retainedCanvas.getContext('2d');
     let input: WallMapInput | null = null;
     let lastConfig: MapLayer['config'] | null = null;
-    let transform = map.transform as WallMapTransform;
-    // Camera math only: never allocate a full-wall WebGL canvas.
-    const full = transform.clone();
-    full.setFov(10);
-    full.clearNearFarZOverride();
+    const wallCamera = configureWallMapTransform(map);
     let crop: WallMapCrop = { x: 0, y: 0, width: 1, height: 1 };
     let requestedFrame: RetainedFrame | null = null;
     let retainedFrame: RetainedFrame | null = null;
@@ -395,7 +392,6 @@ function createWallMapRenderer(
     let invalidated = true;
     let updating = false;
     let visible = false;
-    let restoreTransform = configureWallMapTransform(transform, full, () => crop);
 
     const positionRetainedFrame = () => {
         if (!retainedFrame || !lastConfig || !visible) return;
@@ -415,13 +411,6 @@ function createWallMapRenderer(
     const render: WallMapRenderer = (config) => {
         lastConfig = config;
         if (!input || updating) return;
-        // Style loading and WebGL restoration may replace the transform.
-        if (transform !== map.transform) {
-            restoreTransform();
-            transform = map.transform as WallMapTransform;
-            restoreTransform = configureWallMapTransform(transform, full, () => crop);
-            invalidated = true;
-        }
         const { layer, viewport, pixelRatio } = input;
         const viewportScale = layer.viewportScale ?? 1;
         const { width, height, scaleX, scaleY, cx, cy, rotation } = config;
@@ -486,12 +475,7 @@ function createWallMapRenderer(
         container.style.height = `${crop.height}px`;
         container.style.transform = `scale(${1 / viewportScale})`;
 
-        full.resize(plan.fullWidth, plan.fullHeight, false);
-        full.setZoom(layer.view.zoom);
-        full.setCenter(new maplibre.LngLat(layer.view.longitude, layer.view.latitude));
-        full.setPitch(layer.view.pitch);
-        full.setBearing(layer.view.bearing);
-
+        wallCamera.update({ fullWidth: plan.fullWidth, fullHeight: plan.fullHeight, crop });
         const canvas = map.getCanvas();
         if (map.getPixelRatio() !== density) {
             map.setPixelRatio(density);
@@ -504,14 +488,11 @@ function createWallMapRenderer(
         // Run this only for an actual crop/camera change. Its move events make
         // MapLibre update source coverage, including a new off-axis crop.
         map.jumpTo({
-            center: full.center,
-            zoom: full.zoom,
-            pitch: full.pitch,
-            bearing: full.bearing
+            center: [layer.view.longitude, layer.view.latitude],
+            zoom: layer.view.zoom,
+            pitch: layer.view.pitch,
+            bearing: layer.view.bearing
         });
-        transform.apply(full, false);
-        transform.overrideNearFarZ(full.nearZ, full.farZ);
-        transform.resize(crop.width, crop.height, false);
     };
 
     const refresh = () => {
@@ -570,7 +551,7 @@ function createWallMapRenderer(
             map.off('style.load', refresh);
             map.off('webglcontextrestored', refresh);
             map.off('idle', onIdle);
-            restoreTransform();
+            wallCamera.restore();
             retainedCanvas.style.visibility = 'hidden';
             retainedCanvas.width = retainedCanvas.height = 1;
         }

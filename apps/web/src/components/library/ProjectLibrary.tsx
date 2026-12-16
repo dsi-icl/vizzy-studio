@@ -2,13 +2,13 @@ import { MagnifyingGlassIcon, SlidersHorizontalIcon, XIcon } from '@phosphor-ico
 import { Button } from '@repo/ui/components/button';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import { Input } from '@repo/ui/components/input';
-import type { ColumnDef } from '@tanstack/react-table';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { ResourceTable } from '~/components/ResourceTable';
 import { DisplayControls, type TableDisplay } from '~/components/TableDisplay';
 import type { ProjectFilters, ProjectRow } from '~/lib/projectLibrary';
 import { selectedFacets } from '~/lib/projectLibrary';
+import type { ResourceColumn } from '~/lib/tableFeatures';
 
 import { EmptyList } from './AdminFeedback';
 import { MultiFilter } from './MultiFilter';
@@ -169,7 +169,7 @@ export function ProjectLibrary<T extends ProjectRow>({
             </button>
         );
     };
-    const columns: ColumnDef<T>[] = [];
+    const columns: ResourceColumn<T>[] = [];
     if (selection)
         columns.push({
             id: 'select',

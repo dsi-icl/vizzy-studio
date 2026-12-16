@@ -1,6 +1,6 @@
 import { OrthographicViewport } from '@deck.gl/core';
 import { _Tileset2D as Tileset2D } from '@deck.gl/geo-layers';
-import { Matrix4 } from '@math.gl/core';
+import { Matrix4 } from '@math.gl/core/matrix';
 import type { ImageDeepZoomLayer } from '@repo/db/schema';
 
 import { imagePreviewUrl, imageTileUrl } from './mediaUtils';

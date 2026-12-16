@@ -16,6 +16,7 @@ import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import type { AssetDocument } from '@repo/db/documents';
 
 import { assetProcessingLabel, toLibraryAsset } from '~/lib/mediaUtils';
+import { features } from '~/lib/tableFeatures';
 
 type Asset = Omit<AssetDocument, '_id' | '_version'>;
 import { Button } from '@repo/ui/components/button';
@@ -31,14 +32,7 @@ import { ProjectImage } from '@repo/ui/components/project-image';
 import { useLocalStorageValue } from '@repo/ui/hooks/use-localstorage-value';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import {
-    createColumnHelper,
-    flexRender,
-    getCoreRowModel,
-    getSortedRowModel,
-    useReactTable,
-    type SortingState
-} from '@tanstack/react-table';
+import { createColumnHelper, flexRender, useTable, type SortingState } from '@tanstack/react-table';
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -51,7 +45,7 @@ import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
 import { $deleteAsset, $moveAsset } from '~/server/projects.fns';
 import { projectAssetsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
-const assetColumnHelper = createColumnHelper<Asset>();
+const assetColumnHelper = createColumnHelper<typeof features, Asset>();
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/assets')({
     loader: async ({ context, params }) => {
@@ -349,14 +343,12 @@ function AssetsTab() {
         [deleteAssetMutation.isPending, moveButton]
     );
 
-    // oxlint-disable-next-line
-    const table = useReactTable({
+    const table = useTable({
+        features,
         data: displayedAssets as Asset[],
-        columns,
+        columns: assetColumnHelper.columns(columns),
         state: { sorting },
-        onSortingChange: setSorting,
-        getCoreRowModel: getCoreRowModel(),
-        getSortedRowModel: getSortedRowModel()
+        onSortingChange: setSorting
     });
 
     useSubHeaderSlot(

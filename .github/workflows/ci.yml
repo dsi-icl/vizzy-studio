@@ -139,6 +139,9 @@ jobs:
               #   sudo apt-get update
               #   sudo apt-get install -y libnss3 libatk-bridge2.0-0 libdrm2 libxcomposite1 libxdamage1 libxrandr2 libgbm1
 
+            - name: Compare adjacent MapLibre screens with the full frame
+              run: node apps/web/tools/wall-map-smoke.mjs
+
             - name: Start test stack
               run: bun run test:harness:up
 

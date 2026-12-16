@@ -1,19 +1,13 @@
 import { MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { Input } from '@repo/ui/components/input';
 import { useDebouncedValue } from '@tanstack/react-pacer';
-import {
-    functionalUpdate,
-    flexRender,
-    getCoreRowModel,
-    getFilteredRowModel,
-    useReactTable,
-    type ColumnDef
-} from '@tanstack/react-table';
+import { type RowData, functionalUpdate, flexRender, useTable } from '@tanstack/react-table';
 import { type ReactNode } from 'react';
 
 import { SkeletonRows } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
 import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
+import { features, type ResourceColumn } from '~/lib/tableFeatures';
 
 import type { TableDisplay } from './TableDisplay';
 
@@ -42,7 +36,7 @@ export function SearchBox({
     );
 }
 
-export function useAdminRows<T>(
+export function useAdminRows<T extends RowData>(
     data: T[],
     placeholder: string,
     searchText: (item: T) => string,
@@ -51,7 +45,7 @@ export function useAdminRows<T>(
     const [input, change] = useAdminState(placeholder, '');
     const [search] = useDebouncedValue(input, { wait: 180 });
     const [values, set] = useAdminState<Record<string, string>>(placeholder + ':facets', {});
-    const columns: ColumnDef<T>[] = [
+    const columns: ResourceColumn<T>[] = [
         { id: 'search', accessorFn: searchText, filterFn: 'includesString' },
         ...facets.map(({ title, key }) => ({
             id: title,
@@ -63,15 +57,11 @@ export function useAdminRows<T>(
         { id: 'search', value: search.trim() },
         ...facets.map((f) => ({ id: f.title, value: values[f.title] ?? '' }))
     ].filter((f) => f.value);
-    // Table v8 exposes a mutable instance. Read the row model on every render.
-    // oxlint-disable-next-line react-hooks-js/incompatible-library
-    const table = useReactTable({
+    const table = useTable({
+        features,
         data,
         columns,
-        state: { columnFilters },
-        getCoreRowModel: getCoreRowModel(),
-        getFilteredRowModel: getFilteredRowModel(),
-        autoResetPageIndex: false
+        state: { columnFilters }
     });
     useSubHeaderSlot(
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:min-w-64">
@@ -108,7 +98,7 @@ export function useAdminRows<T>(
     return table.getRowModel().rows.map((row) => row.original);
 }
 
-export function ResourceTable<T>({
+export function ResourceTable<T extends RowData>({
     data,
     columns,
     getId,
@@ -119,7 +109,7 @@ export function ResourceTable<T>({
     loading = false
 }: {
     data: T[];
-    columns: ColumnDef<T>[];
+    columns: ResourceColumn<T>[];
     getId: (item: T) => string;
     selected?: (item: T) => boolean;
     empty: ReactNode;
@@ -127,13 +117,11 @@ export function ResourceTable<T>({
     drag?: (e: React.DragEvent, item: T) => void;
     loading?: boolean;
 }) {
-    // Table v8 exposes a mutable instance. Read the row model on every render.
-    // oxlint-disable-next-line react-hooks-js/incompatible-library
-    const table = useReactTable({
+    const table = useTable({
+        features,
         data,
         columns,
         getRowId: getId,
-        getCoreRowModel: getCoreRowModel(),
         state: display?.state,
         onColumnSizingChange: (next) => {
             if (display)
@@ -142,8 +130,7 @@ export function ResourceTable<T>({
                 });
         },
         manualFiltering: true,
-        manualSorting: true,
-        manualPagination: true
+        manualSorting: true
     });
     const draggable = (item: T) => ({
         draggable: !!drag && !loading,

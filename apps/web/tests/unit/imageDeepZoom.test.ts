@@ -685,23 +685,22 @@ describe('Tile selection and request limits', () => {
             tileSize: 512,
             extent: [0, 0, width, height],
             getTileData: () => null,
+            minZoom: -maxZoom,
+            maxZoom: 0,
             zoomOffset
         });
         try {
-            return tileset.getTileIndices({
-                viewport: new OrthographicViewport({
+            tileset.update(
+                new OrthographicViewport({
                     width: 1920 * pixelRatio,
                     height: 1080 * pixelRatio,
                     target: [viewportX + 960, 540, 0],
                     zoom: Math.log2(pixelRatio),
                     flipY: true
                 }),
-                minZoom: -maxZoom,
-                maxZoom: 0,
-                zRange: null,
-                modelMatrix: matrix,
-                modelMatrixInverse: matrix.clone().invert()
-            });
+                { zRange: null, modelMatrix: matrix }
+            );
+            return (tileset.selectedTiles ?? []).map((tile) => tile.index);
         } finally {
             tileset.finalize();
         }

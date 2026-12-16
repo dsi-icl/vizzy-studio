@@ -2,15 +2,21 @@
 
 Start with [installation and recovery](OPERATIONS.md) and the [permissions review](PERMISSIONS.md#review-before-merging-or-deploying).
 
-Use `rc/studio-programmability.2` for staging the source of [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201). The integration base is `8a98d7f8`. This tag does not trigger the stable `v*` image, APT or Pages publication workflow. Verify the signed tag, record the full commit, and build from a clean checkout. Use [the deployment guide](DEBIAN.md) to prepare signed packages and record all three immutable image digests before any rollout. Keep the previous package and image digests available offline.
+Use `rc/studio-programmability.3` for staging the source of [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201). The integration base is `8a98d7f8`. This tag does not trigger the stable `v*` image, APT or Pages publication workflow. Verify the signed tag, record the full commit, and build from a clean checkout. Use [the deployment guide](DEBIAN.md) to prepare signed packages and record all three immutable image digests before any rollout. Keep the previous package and image digests available offline.
+
+## RC3 rendering and table checks
+
+RC3 includes the RC2 migration below. Upgrading from RC2 requires a fresh frozen install and rebuild. These three dependency changes introduce no database migration. Keep RC2 available for application rollback.
+
+- TanStack Table 9 uses a common feature definition. Verify project search, asset sorting, filtering, column resizing and saved layouts in both grid and table views.
+- MapLibre 6 uses a bundled worker. Run `node apps/web/tools/wall-map-smoke.mjs` with Playwright Chromium installed to compare two WebGL crops with a full frame using local GeoJSON. The wall adapter depends on MapLibre camera and placement internals. Repeat this check on upgrades. Shared label placement is bounded to 8192 pixels per dimension and 16 million pixels overall. Larger views use local label placement. Verify real wall seams, labels, rotation and movement separately. Off-axis correction targets Mercator maps.
+- Vizzy imports matrices from math.gl 5. Deck.gl and its dependencies retain their supported transitive math.gl 4 versions. The deep-zoom tests exercise the Deck.gl update boundary.
 
 ## RC2 upgrade checks
 
 Review [role assignments](ROLES.md) and the [publishing and signage changes](OPERATIONS.md) before opening writes. Run the role rehearsal against a copy of the existing installation. Investigate any difference before rollout. Test a second gateway after changing an assignment and keep the previous binaries offline while custom roles are in use.
 
 Build with Bun 1.4.5, Node 26.15 and the checked-in lockfile. The development stack uses MongoDB 7.0.50 and SeaweedFS 4.58. Back up both stores before upgrading. Schedule any MongoDB major upgrade separately and keep the current data directory on its supported major. Restoring the application alone does not roll back storage changes.
-
-TanStack Table stays on 8 for the current table API. The wall renderer uses MapLibre 5 transforms and Deck.gl uses math.gl 4 matrix types. Upgrading those majors requires adapting the renderers and checking wall alignment.
 
 ## Review decisions and stop conditions
 

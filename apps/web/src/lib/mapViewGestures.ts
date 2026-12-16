@@ -1,4 +1,5 @@
-import maplibre, { type Map as MapLibreMap } from 'maplibre-gl';
+import * as maplibre from 'maplibre-gl';
+import { type Map as MapLibreMap } from 'maplibre-gl';
 
 export const MAP_ZOOM_MIN = 0;
 export const MAP_ZOOM_MAX = 20;
@@ -47,7 +48,7 @@ type MapCameraView = {
 
 /** Calculate the center that leaves the cursor's geographic point in place. */
 export function mapZoomCenterAtLocalPoint(
-    map: Pick<MapLibreMap, 'getContainer' | 'transform'>,
+    map: Pick<MapLibreMap, 'getContainer' | '_camera'>,
     view: MapCameraView,
     nextZoom: number,
     point: { x: number; y: number },
@@ -68,19 +69,28 @@ export function mapZoomCenterAtLocalPoint(
         (point.x / displaySize.width) * container.clientWidth,
         (point.y / displaySize.height) * container.clientHeight
     );
-    // Work on a clone: react-map-gl owns the visible camera and resets direct
-    // MapLibre camera moves until its controlled props have been updated.
-    const camera = map.transform.clone();
-    camera.setZoom(view.zoom);
-    camera.setPitch(Math.max(0, Math.min(80, view.pitch)));
-    camera.setBearing(view.bearing);
-    camera.setCenter(new maplibre.LngLat(view.longitude, view.latitude));
-    const location = camera.screenPointToLocation(mapPoint);
-    if (!Number.isFinite(location.lng) || !Number.isFinite(location.lat)) return null;
-    camera.setZoom(nextZoom);
-    camera.setLocationAtPoint(location, mapPoint);
-    const center = camera.center;
-    return Number.isFinite(center.lng) && Number.isFinite(center.lat)
-        ? { longitude: center.lng, latitude: center.lat }
-        : null;
+    // A controlled preview can lag successive wheel events. Project the latest
+    // authored view without mutating the live camera or its cached state.
+    const center = new maplibre.LngLat(view.longitude, view.latitude);
+    const camera: MapLibreMap['_camera'] = Object.create(map._camera, {
+        renderedState: {
+            value: {
+                ...map._camera.renderedState,
+                center,
+                zoom: view.zoom,
+                pitchInRadians: (clampMapView(view.zoom, view.pitch).pitch * Math.PI) / 180,
+                bearingInRadians: (view.bearing * Math.PI) / 180
+            }
+        }
+    });
+    const location = camera.unproject(mapPoint);
+    // On the ground plane the cursor offset scales inversely with zoom.
+    const origin = maplibre.MercatorCoordinate.fromLngLat(center);
+    const target = maplibre.MercatorCoordinate.fromLngLat(location);
+    const scale = 1 - 2 ** (view.zoom - nextZoom);
+    const x = origin.x + (target.x - origin.x) * scale;
+    const y = origin.y + (target.y - origin.y) * scale;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const result = new maplibre.MercatorCoordinate(x, y).toLngLat();
+    return { longitude: result.lng, latitude: result.lat };
 }
