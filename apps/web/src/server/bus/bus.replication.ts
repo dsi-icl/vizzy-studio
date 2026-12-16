@@ -26,6 +26,7 @@ import {
 import { applySlideList } from '~/lib/busState.persistence';
 import { controllersByWallId, wallRevisions } from '~/lib/busState.state';
 import { GSMessageSchema } from '~/lib/types';
+import { WALL_MOVE } from '~/lib/wallMotion';
 import { getCluster } from '~/server/cluster/access';
 import type { BusHooks, Relay } from '~/server/cluster/protocol';
 import { dbCol } from '~/server/collections';
@@ -68,9 +69,16 @@ function deliver(event: Routed) {
         const bytes = Buffer.from(event.bytes, 'base64');
         if (bytes.length < 3 || bytes[0] !== 5 || bytes.length !== 3 + bytes.readUInt16LE(1) * 30)
             return;
+        const trailer = event.trailer ? Buffer.from(event.trailer, 'base64') : undefined;
+        const anchored =
+            trailer?.length === 8 + 28 * bytes.readUInt16LE(1)
+                ? Buffer.concat([bytes, trailer])
+                : undefined;
+        if (anchored) anchored[0] = WALL_MOVE;
         for (const wall of targets)
             for (const entry of wallsByWallId.get(wall) ?? []) {
-                if (canSendNonCritical(entry.peer)) entry.peer.send(bytes);
+                if (canSendNonCritical(entry.peer))
+                    entry.peer.send(entry.anchoredMotion && anchored ? anchored : bytes);
             }
         return;
     }

@@ -13,7 +13,8 @@ export function relayScope(
     scopeId: number,
     payload: string | ArrayBuffer,
     wallId?: string,
-    to?: string
+    to?: string,
+    trailer?: Uint8Array
 ) {
     const cluster = getCluster();
     const scope = scopedState.get(scopeId);
@@ -32,7 +33,12 @@ export function relayScope(
             ? wallId && !to
                 ? { ...address, kind: 'overlay', payload }
                 : { ...address, kind: 'scene', payload, snapshot: !!to }
-            : { ...address, kind: 'motion', bytes: Buffer.from(payload).toString('base64') };
+            : {
+                  ...address,
+                  kind: 'motion',
+                  trailer: trailer && Buffer.from(trailer).toString('base64'),
+                  bytes: Buffer.from(payload).toString('base64')
+              };
     cluster.relay(event, to);
 }
 

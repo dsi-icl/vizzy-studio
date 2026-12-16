@@ -110,13 +110,13 @@ export function broadcastToWalls(scopeId: ScopeId, data: GSMessage) {
     broadcastToWallsRaw(scopeId, JSON.stringify(data));
 }
 
-export function broadcastToWallsBinary(scopeId: ScopeId, data: ArrayBuffer) {
+export function broadcastToWallsBinary(scopeId: ScopeId, data: ArrayBuffer, anchored?: Uint8Array) {
     const set = wallPeersByScope.get(scopeId);
     if (!set) return;
     let sent = 0;
     for (const entry of set) {
         if (canSendNonCritical(entry.peer)) {
-            entry.peer.send(data);
+            entry.peer.send(entry.anchoredMotion && anchored ? anchored : data);
             sent += 1;
         }
     }

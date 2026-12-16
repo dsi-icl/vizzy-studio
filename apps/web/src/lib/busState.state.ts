@@ -30,6 +30,7 @@ export type PeerMeta =
     | { specimen: 'gallery'; wallId?: string; authContext?: AuthContext };
 
 export interface PeerEntry {
+    anchoredMotion?: boolean;
     peer: Peer;
     meta: PeerMeta;
     /** Last pointer relay, used as a per-connection floor. Dies with the entry. */

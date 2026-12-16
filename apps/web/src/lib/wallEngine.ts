@@ -1,6 +1,7 @@
 'use client';
 
 import { BusClient } from './busClient';
+import type { Pose } from './layerWindow';
 import { PlaybackClock, syncVideo, presentationTime, DecodedFrameGuard } from './playbackTiming';
 import { SpatialShadow } from './spatialShadow';
 import { getCullingPadding } from './stageGeometry';
@@ -11,9 +12,14 @@ import {
     type LayerWithWallComponentState,
     type LayerWithWallEngineState
 } from './types';
+import {
+    WALL_MOVE,
+    MOVE_DURATION as LAYER_ANIMATION_DURATION,
+    MotionQueue,
+    readPose
+} from './wallMotion';
 
 const activePlayback = new WeakMap<object, symbol>();
-const LAYER_ANIMATION_DURATION = 100;
 
 export interface Viewport {
     x: number;
@@ -46,6 +52,44 @@ export class WallEngine {
 
     // Render State
     public layers = new Map<number, LayerWithWallEngineState>();
+
+    private active = new Set<number>();
+    public clearLayers() {
+        this.layers.clear();
+        this.active.clear();
+        this.pendingMoves.clear();
+        this.experiment?.reset();
+    }
+    public removeLayer(id: number) {
+        this.layers.delete(id);
+        this.active.delete(id);
+        this.experiment?.reset(id);
+    }
+    public invalidateViewport() {
+        for (const id of this.layers.keys()) this.active.add(id);
+    }
+    // The DOM retains the last transform. A settled layer costs no geometry or style work.
+    public renderLayers(
+        now: number,
+        render: (layer: LayerWithWallEngineState) => boolean | undefined
+    ) {
+        this.pendingMoves.drain(now, this.applyMoves);
+        for (const id of this.active) {
+            const layer = this.layers.get(id);
+            if (!layer) {
+                this.active.delete(id);
+                continue;
+            }
+            const resample = render(layer);
+            if (
+                !resample &&
+                layer.type !== 'map' &&
+                !layer.config.motion &&
+                (!layer.animStartTime || now >= layer.animStartTime + layer.animDuration)
+            )
+                this.active.delete(id);
+        }
+    }
     private layoutCallbacks = new Set<LayoutUpdateCallback>();
     public viewport: Viewport;
     public wallId: string;
@@ -82,7 +126,7 @@ export class WallEngine {
                 if (this.reconnectClearTimer) clearTimeout(this.reconnectClearTimer);
                 this.reconnectClearTimer = setTimeout(() => {
                     if (this.bus.status === 'connected') return;
-                    this.layers.clear();
+                    this.clearLayers();
                     this.layoutCallbacks.forEach((cb) => cb({ type: 'hydrate', layers: [] }));
                 }, 8_000);
             } else if (status === 'connected') {
@@ -107,7 +151,7 @@ export class WallEngine {
         this.playbackStartRafs.clear();
         for (const rafId of this.playbackDriftRafs.values()) cancelAnimationFrame(rafId);
         this.playbackDriftRafs.clear();
-        this.layers.clear();
+        this.clearLayers();
         this.bus.destroy();
         this.layoutCallbacks.clear();
     }
@@ -150,7 +194,10 @@ export class WallEngine {
         // An unrelated React render must not rewind an in-flight drag to its last persisted pose.
         const sameLayer = layerPtr?.el === el && registered.get(el) === layer;
         registered.set(el, layer);
-        if (!sameLayer) this.experiment?.reset(layer.numericId);
+        if (!sameLayer) {
+            this.experiment?.reset(layer.numericId);
+            this.active.add(layer.numericId);
+        }
         if (!layerPtr) {
             layerPtr = {
                 ...layer,
@@ -200,9 +247,10 @@ export class WallEngine {
         if (this.pingTimer) clearTimeout(this.pingTimer);
         let burst = 3;
         const sendPing = () => {
-            const buffer = new ArrayBuffer(9);
+            const buffer = new ArrayBuffer(10);
             const view = new DataView(buffer);
             view.setUint8(0, 0x08);
+            view.setUint8(9, WALL_MOVE);
             view.setFloat64(1, Date.now(), true);
             this.bus.sendRaw(buffer);
             this.pingTimer = setTimeout(sendPing, burst-- > 0 ? 250 : 2000);
@@ -214,6 +262,62 @@ export class WallEngine {
         this.clock.observe(data);
     }
 
+    private pendingMoves = new MotionQueue();
+    private applyMoves = (view: DataView, at: number, owners?: (Pose | undefined)[]) => {
+        // Opcode: Batched Move
+        if (view.byteLength < 3) return;
+        const count = view.getUint16(1, true);
+        if (!owners && view.byteLength !== 3 + 30 * count) return;
+        const shadow = this.spatialShadow;
+        shadow?.begin(count, !!owners);
+        let offset = 3;
+        for (let i = 0; i < count; i++) {
+            const id = view.getUint16(offset, true);
+            const layer = this.layers.get(id);
+
+            if (layer && (!owners || (owners[i] === layer.config && at > layer.animStartTime))) {
+                layer.startPos = owners
+                    ? readPose(view, 11 + 30 * count + 28 * i)
+                    : this.calculateCurrentPosition(layer, at);
+                layer.targetPos = readPose(view, offset + 2);
+                this.active.add(id);
+                layer.animStartTime = at;
+                layer.animDuration = LAYER_ANIMATION_DURATION;
+                if (shadow) {
+                    if (
+                        !layer.config.visible ||
+                        layer.config.motion ||
+                        !(
+                            layer.type === 'image' ||
+                            layer.type === 'shape' ||
+                            layer.type === 'text' ||
+                            (layer.type === 'web' && layer.url.startsWith('vizzy:'))
+                        )
+                    )
+                        shadow.keep(id);
+                    else
+                        shadow.move(
+                            id,
+                            layer.startPos,
+                            layer.targetPos,
+                            layer.animStartTime,
+                            getCullingPadding(layer, {
+                                scaleX: Math.max(
+                                    Math.abs(layer.startPos.scaleX),
+                                    Math.abs(layer.targetPos.scaleX)
+                                ),
+                                scaleY: Math.max(
+                                    Math.abs(layer.startPos.scaleY),
+                                    Math.abs(layer.targetPos.scaleY)
+                                )
+                            })
+                        );
+                }
+            } else shadow?.keep(id);
+            offset += 30;
+        }
+        shadow?.end();
+    };
     // --- MESSAGE ROUTING ---
     private handleMessage(event: MessageEvent) {
         // A. BINARY FAST-PATH (High-Frequency Movement)
@@ -256,71 +360,8 @@ export class WallEngine {
                 return;
             }
 
-            if (opcode === 0x05) {
-                // Opcode: Batched Move
-                if (view.byteLength < 3) return;
-                const count = view.getUint16(1, true);
-                if (view.byteLength !== 3 + 30 * count) return;
-                const shadow = this.spatialShadow;
-                shadow?.begin(count);
-                let offset = 3;
-                for (let i = 0; i < count; i++) {
-                    const id = view.getUint16(offset, true);
-                    const layer = this.layers.get(id);
-
-                    if (layer) {
-                        // Set current visual position as the new start, incoming data as the new target
-                        layer.startPos = {
-                            ...layer.startPos,
-                            ...this.calculateCurrentPosition(layer)
-                        };
-                        layer.targetPos = {
-                            ...layer.targetPos,
-                            cx: view.getFloat32(offset + 2, true),
-                            cy: view.getFloat32(offset + 6, true),
-                            width: view.getFloat32(offset + 10, true),
-                            height: view.getFloat32(offset + 14, true),
-                            scaleX: view.getFloat32(offset + 18, true),
-                            scaleY: view.getFloat32(offset + 22, true),
-                            rotation: view.getFloat32(offset + 26, true)
-                        };
-                        layer.animStartTime = this.getServerTime();
-                        layer.animDuration = LAYER_ANIMATION_DURATION;
-                        if (shadow) {
-                            if (
-                                !layer.config.visible ||
-                                layer.config.motion ||
-                                !(
-                                    layer.type === 'image' ||
-                                    layer.type === 'shape' ||
-                                    layer.type === 'text' ||
-                                    (layer.type === 'web' && layer.url.startsWith('vizzy:'))
-                                )
-                            )
-                                shadow.keep(id);
-                            else
-                                shadow.move(
-                                    id,
-                                    layer.startPos,
-                                    layer.targetPos,
-                                    layer.animStartTime,
-                                    getCullingPadding(layer, {
-                                        scaleX: Math.max(
-                                            Math.abs(layer.startPos.scaleX),
-                                            Math.abs(layer.targetPos.scaleX)
-                                        ),
-                                        scaleY: Math.max(
-                                            Math.abs(layer.startPos.scaleY),
-                                            Math.abs(layer.targetPos.scaleY)
-                                        )
-                                    })
-                                );
-                        }
-                    } else shadow?.keep(id);
-                    offset += 30;
-                }
-                shadow?.end();
-            }
+            if (opcode === WALL_MOVE) this.pendingMoves.enqueue(view, this.layers);
+            if (opcode === 5) this.applyMoves(view, this.getServerTime());
             return;
         }
 

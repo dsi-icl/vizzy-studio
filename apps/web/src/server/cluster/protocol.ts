@@ -45,7 +45,11 @@ export const relaySchema = z.discriminatedUnion('kind', [
         payload: z.string(),
         snapshot: z.boolean().optional()
     }),
-    address.extend({ kind: z.literal('motion'), bytes: z.string() }),
+    address.extend({
+        kind: z.literal('motion'),
+        trailer: z.string().optional(),
+        bytes: z.string()
+    }),
     address.extend({ kind: z.literal('overlay'), payload: z.string() }),
     z.object({ kind: z.literal('approval'), wallId: wall, payload: z.string() }),
     z.object({

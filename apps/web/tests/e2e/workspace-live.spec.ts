@@ -45,6 +45,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
         storageState: actorStorageState('user_editor')
     });
     const wall = 'test-wall-grid';
+    const motion: Buffer[][] = [[], []];
     const displays = await Promise.all(
         [0, 1].map(async (col) => {
             const screen = await browser.newPage({
@@ -57,6 +58,12 @@ test('live code survives a bad edit and follows two gateways without publishing'
                 wallId: wall,
                 device: manifest.devices['dev_wall_grid_' + col + '0']
             });
+            screen.on('websocket', (socket) =>
+                socket.on('framereceived', ({ payload }) => {
+                    if (typeof payload !== 'string' && payload[0] === 0x28)
+                        motion[col].push(payload);
+                })
+            );
             await screen.goto('/wall?w=' + wall + '&c=' + col + '&r=0');
             return screen;
         })
@@ -197,6 +204,23 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await admin.getByRole('button', { name: 'Stop timing overlay' }).click();
         await expect(tile.getByText(/shadow moves/)).toHaveCount(0, { timeout: 10000 });
         await admin.close();
+        // Use the real authenticated editor and the seeded rectangle spanning the seam.
+        // The second gateway must preserve both the originating timestamp and start pose.
+        await visual.evaluate(() => {
+            const engine = (window as unknown as { __EDITOR_ENGINE__: { ws: WebSocket } })
+                .__EDITOR_ENGINE__;
+            const packet = new DataView(new ArrayBuffer(33));
+            packet.setUint8(0, 5);
+            packet.setUint16(1, 1, true);
+            packet.setUint16(3, 2, true);
+            [1930, 270, 560, 360, 1, 1, 0].forEach((v, i) => packet.setFloat32(5 + i * 4, v, true));
+            engine.ws.send(packet.buffer);
+        });
+        await expect.poll(() => motion.map((frames) => frames.length)).toEqual([1, 1]);
+        expect(motion[1][0]).toEqual(motion[0][0]);
+        expect(motion[0][0].length).toBe(69);
+        expect(motion[0][0].readFloatLE(41)).toBe(1920);
+        expect(motion[0][0].readFloatLE(5)).toBe(1930);
         await editor.click();
         await page.keyboard.press('Control+End');
         await page.keyboard.insertText('\nconst broken =');

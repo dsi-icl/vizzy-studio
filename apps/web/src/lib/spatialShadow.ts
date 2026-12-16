@@ -94,11 +94,13 @@ export class SpatialShadow {
         if (id === undefined) this.tracks.clear();
         else this.tracks.delete(id);
     }
-    begin(count: number) {
+    private anchored = false;
+    begin(count: number, anchored = false) {
+        this.anchored = anchored;
         this.retained = 0;
         this.stats.packets++;
         this.stats.records += count;
-        this.stats.fullBytes += 3 + 30 * count;
+        this.stats.fullBytes += anchored ? 11 + 58 * count : 3 + 30 * count;
     }
     keep(id: number) {
         this.reset(id);
@@ -117,7 +119,12 @@ export class SpatialShadow {
         const prev = this.tracks.get(id);
         const last = prev?.last ?? start;
         const near = covers(
-            sweptBounds(last, target, this.tile, padding + this.extraMargin),
+            sweptBounds(
+                this.anchored ? start : last,
+                target,
+                this.tile,
+                padding + this.extraMargin
+            ),
             this.tile
         );
         const holdUntil = near ? now + 300 : (prev?.holdUntil ?? now + 300);
@@ -129,11 +136,11 @@ export class SpatialShadow {
         }
         // A returning subscriber needs a baseline before its next 100ms interpolation.
         // Model a separate single-record correction packet, including its header.
-        if (prev?.omitted) {
+        if (!this.anchored && prev?.omitted) {
             this.stats.repairs++;
             this.stats.candidateBytes += 33;
         }
-        const from = !prev ? start : prev.omitted ? last : poseAt(prev, now);
+        const from = this.anchored || !prev ? start : prev.omitted ? last : poseAt(prev, now);
         this.tracks.set(id, {
             start: from,
             target,
@@ -145,7 +152,10 @@ export class SpatialShadow {
         this.retained++;
     }
     end() {
-        if (this.retained) this.stats.candidateBytes += 3 + 30 * this.retained;
+        if (this.retained)
+            this.stats.candidateBytes += this.anchored
+                ? 11 + 58 * this.retained
+                : 3 + 30 * this.retained;
     }
     observe(id: number, actual: Pose, visible: boolean, padding: number, now: number) {
         const t = this.tracks.get(id);

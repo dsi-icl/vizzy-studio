@@ -36,6 +36,7 @@ export function SpatialLayer({
                 const active = engine?.spatialShadow;
                 if (active) active.stats.unreadyFrames++;
             }
+            return visibility.needsFrame || (visible && visibility.awaitingReady);
         });
         return () => {
             registry.delete(id);

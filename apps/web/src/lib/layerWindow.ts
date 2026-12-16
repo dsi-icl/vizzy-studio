@@ -10,7 +10,13 @@ export type Pose = {
 type Tile = { x: number; y: number; w: number; h: number };
 type Phase = 'active' | 'preloading' | 'suspended' | 'detached';
 export type WindowState = { phase: Phase; pose: Pose; tile: Tile };
-export type Sample = (pose: Pose, target: Pose, tile: Tile, visible: boolean, now: number) => void;
+export type Sample = (
+    pose: Pose,
+    target: Pose,
+    tile: Tile,
+    visible: boolean,
+    now: number
+) => boolean;
 
 function near(p: Pose, t: Tile, pad: number) {
     const a = (p.rotation * Math.PI) / 180,
@@ -45,6 +51,7 @@ export class LayerWindow {
         if (load) load.report(performance.now() - load.start, load.late);
     }
     current?: WindowState;
+    needsFrame = false;
     private lastNear = -Infinity;
     private lastTime = 0;
     private listeners = new Set<(state: WindowState) => void>();
@@ -61,6 +68,7 @@ export class LayerWindow {
         const dt = now - this.lastTime;
         this.lastTime = now;
         let warm = visible || near(p, tile, pad) || near(target, tile, pad);
+        const stationaryWarm = warm;
         if (!warm && previous && dt > 0 && dt < 150) {
             const factor = Math.min(16, 300 / dt);
             const limit = Math.max(tile.w, tile.h);
@@ -75,7 +83,9 @@ export class LayerWindow {
                     pad
                 );
         }
-        if (warm) this.lastNear = now;
+        // After a long idle period the previous warm sample may be arbitrarily old.
+        if (warm || previous?.phase === 'active' || previous?.phase === 'preloading')
+            this.lastNear = now;
         const phase: Phase = visible
             ? 'active'
             : warm
@@ -83,6 +93,9 @@ export class LayerWindow {
               : now - this.lastNear < 2500
                 ? 'suspended'
                 : 'detached';
+        // Forecast warmth expires on a stationary sample. Suspended media must still detach.
+        this.needsFrame =
+            (warm && !stationaryWarm) || phase === 'suspended' || (visible && this.awaitingReady);
         if (
             previous?.phase === phase &&
             previous.tile === tile &&

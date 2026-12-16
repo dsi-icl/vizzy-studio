@@ -38,6 +38,7 @@ import { markScopeDirty } from '~/lib/scopePersistence';
 import { STUDIO_READY, STUDIO_EDIT, readReady } from '~/lib/studioWire';
 import { probeActive, timingPong } from '~/lib/timingProbe';
 import { GSMessageSchema, makeScopeLabel, type GSMessage, type Layer } from '~/lib/types';
+import { WALL_MOVE, anchorMotion } from '~/lib/wallMotion';
 import { logAuditDenied } from '~/server/audit';
 import {
     editorProjectPermissions,
@@ -223,6 +224,9 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
     }
     if (opcode === OP.CLOCK_PING) {
         if (!hasAnyAuthenticatedActor(senderEntry)) return;
+        if (view.byteLength < 9) return;
+        if (senderEntry.meta.specimen === 'wall')
+            senderEntry.anchoredMotion = view.byteLength === 10 && view.getUint8(9) === WALL_MOVE;
         touchPing(peer.id);
         const t0 = view.getFloat64(1, true);
         const t1 = Date.now();
@@ -293,8 +297,19 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
 
         // Relay to all walls in scope.
         // AABB spatial filtering disabled — see original bus.ts comment for context.
-        broadcastToWallsBinary(senderScopeId, rawData);
-        relayScope(senderScopeId, rawData);
+        const scope = scopedState.get(senderScopeId);
+        const anchored =
+            scope && senderEntry.meta.specimen === 'editor'
+                ? anchorMotion(rawData, scope.layers, Date.now())
+                : undefined;
+        broadcastToWallsBinary(senderScopeId, rawData, anchored);
+        relayScope(
+            senderScopeId,
+            rawData,
+            undefined,
+            undefined,
+            anchored?.subarray(rawData.byteLength)
+        );
     }
 }
 

@@ -22,6 +22,11 @@ test('motion towards the screen warms before the margin, including mirrored rota
     w.sample(base, base, tile, false, 1);
     const closer = { ...base, cx: 1550 };
     expect(w.sample(closer, closer, tile, false, 17)).toBe('preloading');
+    expect(w.needsFrame).toBe(true);
+    expect(w.sample(closer, closer, tile, false, 33)).toBe('suspended');
+    expect(w.needsFrame).toBe(true);
+    expect(w.sample(closer, closer, tile, false, 2534)).toBe('detached');
+    expect(w.needsFrame).toBe(false);
     const rotated = { ...base, rotation: 90, scaleY: -2 };
     expect(new LayerWindow().sample(rotated, rotated, tile, false, 1)).toBe('preloading');
 });

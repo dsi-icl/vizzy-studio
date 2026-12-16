@@ -52,6 +52,7 @@ test('a legacy video launched on the wall loops using its loaded media duration'
     } as LayerWithWallComponentState;
     const engine = Object.assign(Object.create(WallEngine.prototype), {
         layers: new Map(),
+        active: new Set(),
         playbackStartRafs: new Map(),
         playbackDriftRafs: new Map(),
         getServerTime: () => 26_000

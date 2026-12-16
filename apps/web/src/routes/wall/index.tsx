@@ -194,7 +194,7 @@ function WallApp() {
     };
 
     const applyHydrateContent = (next: HydrateStagePayload) => {
-        engine?.layers.clear();
+        engine?.clearLayers();
         motionEpoch.current = next.navigation?.effectiveAt ?? null;
         setImageEpoch(motionEpoch.current);
         setLayers(next.layers);
@@ -347,6 +347,7 @@ function WallApp() {
                     slideId: data.slideId
                 });
             } else if (data.type === 'upsert_layer') {
+                if (!data.layer.config.visible) engine?.removeLayer(data.layer.numericId);
                 setLayers((prev) => {
                     const existing = prev.find((l) => l.numericId === data.layer.numericId);
                     const nextLayer =
@@ -356,6 +357,7 @@ function WallApp() {
                     return [...prev.filter((l) => l.numericId !== data.layer.numericId), nextLayer];
                 });
             } else if (data.type === 'delete_layer') {
+                engine?.removeLayer(data.numericId);
                 setLayers((prev) => prev.filter((l) => l.numericId !== data.numericId));
             } else if (data.type === 'device_enrollment') {
                 setDeviceEnrollmentId(data.id);
@@ -365,11 +367,12 @@ function WallApp() {
                 else setTimeout(() => window.location.reload(), Math.random() * 1000 + 2000);
             }
         });
+        engine?.invalidateViewport();
         let frameId: number;
         const loop = (frame = performance.now()) => {
             const now = engine?.frameTime(frame) ?? Date.now();
             const shadow = engine?.spatialShadow;
-            engine?.layers.forEach((layer) => {
+            engine?.renderLayers(now, (layer) => {
                 if (!layer.el) return;
                 if (!layer.config.visible) {
                     layer.el.style.opacity = '0';
@@ -438,7 +441,7 @@ function WallApp() {
                     effectivePos.cy - radiusY < myViewport.y + myViewport.h;
 
                 shadow?.observe(layer.numericId, effectivePos, isVisible, cullingPadding, now);
-                spatial.get(layer.numericId)?.(
+                const resample = spatial.get(layer.numericId)?.(
                     effectivePos,
                     layer.targetPos,
                     myViewport,
@@ -464,6 +467,7 @@ function WallApp() {
                     layer.visible = false;
                     layer.el.style.opacity = '0';
                 }
+                return resample;
             });
             frameId = requestAnimationFrame(loop);
         };
