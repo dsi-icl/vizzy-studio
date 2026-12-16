@@ -55,7 +55,7 @@ export const Route = createFileRoute('/admin')({
                     (tab.to !== '/admin' && pathname.startsWith(tab.to + '/'))
             )
         )
-            throw redirect({ to: user.role === 'operator' ? '/admin/users' : available[0].to });
+            throw redirect({ to: user?.role === 'operator' ? '/admin/users' : available[0].to });
         return { user };
     },
     component: AdminLayout,
