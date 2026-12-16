@@ -1,5 +1,7 @@
 # Vizzy integration status
 
+[Release candidate, upgrade and rollback](STUDIO_RC.md)
+
 **The seven requested workstreams have implementations on `feat/studio-integration`. Acceptance is still open.** The goal is to let projects combine designed slides, versioned code, on-demand backends and scheduled work. Vizzy still renders browser code in sandboxed frames.
 
 Start with [local setup](DEVELOPMENT.md), the [SDK](../packages/sdk/README.md) and [linked media](WORKSPACE_MEDIA.md). The [published SDK](SDK_RELEASE.md) is available on npm and GitHub Packages. Studio also serves a versioned SDK archive for new clones.

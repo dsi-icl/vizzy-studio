@@ -1,0 +1,63 @@
+# Programmable Studio release candidate
+
+Use `rc/studio-programmability.1` for staging the source of [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201). The integration base is `8a98d7f8`. This tag does not trigger the stable `v*` image, APT or Pages publication workflow. Verify the signed tag, record the full commit, and build from a clean checkout. Use [the deployment guide](DEBIAN.md) to prepare signed packages and record all three immutable image digests before any rollout. Keep the previous package and image digests available offline.
+
+## Review decisions and stop conditions
+
+| Finding                                                                                                                   | Release decision                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main added a port-based HTTP and WebSocket gateway with separate cookies, controllers and public routes.                  | Omit that gateway. Keep legacy URL rendering and proxy settings. Use workspace programs for native applications. Retain the upstream stale-peer fixes and wait for the exact Gallery commit before opening a controller.                                                                        |
+| Port-only applications, external callers of `/serve/*`, or proxy-specific upload and mini-controller clients would break. | **Stop** if any exist. Check ingress logs and consumers as well as the project count below. Arrange an explicit URL or native port of each application, then demonstrate both screen and controller flows. No automatic URL inference.                                                          |
+| Legacy bindings had no generation and could disappear on restart.                                                         | Startup assigns revision 1 atomically to unversioned walls with a project. It retains complete Gallery and signage references and clears incomplete or live bindings. Rebind live editors. Verify referenced projects, commits, slides and stages exist. Already versioned walls are unchanged. |
+| Reverting binaries after new writes can strand newer revisions, artifacts or media.                                       | Plan a maintenance window. No mixed-version writes during this transition. Require a restore test and an agreed recovery point.                                                                                                                                                                 |
+| Browser GPU success does not prove that a screen displayed a frame.                                                       | Check a real screenshot and a real app on the target browser. Keep full broadcast enabled. No diagnostic overlays on audience screens.                                                                                                                                                          |
+
+### Migration rehearsal
+
+Use a read-only account on a stopped installation snapshot. Check these counts in its application database with mongosh. Investigate any partial, zero-revision or unknown bindings before cutover.
+
+```js
+db.projects.countDocuments({ customPort: { $ne: null } });
+db.projects.aggregate([{ $group: { _id: '$_version', count: { $sum: 1 } } }]);
+db.walls.aggregate([
+    {
+        $group: {
+            _id: { source: '$boundSource', revision: { $type: '$bindingRevision' } },
+            count: { $sum: 1 }
+        }
+    }
+]);
+db.walls.countDocuments({ bindingRevision: 0, boundProjectId: { $ne: null } });
+```
+
+On a trusted host, supply `VIZZY_UPGRADE_SOURCE` privately with the source database in its URI. Start a separate disposable loopback MongoDB replica set on another port. The example assumes it is listening on 29478. Never run the application against the copy during the rehearsal.
+
+```sh
+export VIZZY_TEST_MONGO='mongodb://127.0.0.1:29478/?directConnection=true'
+bun --no-env-file --conditions=production tooling/testing/upgrade-rehearsal.ts
+```
+
+This small-installation check copies six collections into a randomly named database in memory-sized batches, runs concurrent wall upgrades and repository reads twice, checks BSON stability and replays the original documents. It drops its scratch database on exit. Destroy the disposable replica set afterwards. It loads whole collections into memory. Use the [offline archive and restore procedure](SHARED_STORAGE.md#offline-application-archive) for a full rehearsal including indexes and objects.
+
+Project v2 reads add `workspaceVersion: 1` and advance to v3. Older records first pass through the existing timestamp and stage migrations. Commit schema remains v3. The presentation DAG and Git refs are separate. A first clone can initialise an empty workspace. Check existing nonempty refs before cloning. Old experimental workspaces may import a recognised `vizzy.json` once into settings, creating a housekeeping commit on a clean head. Inspect dirty drafts, branch settings and schedules separately. Media remain in storage. [Copy local assets and MBTiles](SHARED_STORAGE.md#copy-existing-data) explicitly if changing storage. Do not combine this release with a storage move unless that move has also been rehearsed.
+
+## Upgrade
+
+1. Record node identities, addresses, routes, active wall/project/commit/slide tuples, published artifacts, Git tips, task sources, queue depth, pending uploads and storage location. Keep the original encryption key, auth and cluster secrets and protected environment files. Verify MongoDB replica-set transactions, stable peer addresses, peer connectivity and consistent storage on all nodes.
+2. Freeze edits, Git pushes and publications. Drain pending work and ingress, disconnect live sessions, stop schedulers, gateways and image workers across the fleet. On managed hosts use `sudo vizzy stop`. Confirm no older service manager restarts writers. Save a consistent MongoDB and media backup, including local volumes if applicable. Verify recovery on isolated targets before continuing.
+3. Install the reviewed package on one isolated node. On a fresh managed host use `sudo vizzy setup --interface INTERFACE --stdin < /secure/vizzy.env`. On a configured host use `sudo vizzy activate` after installing the package. Activation can start background feeds even with no wall viewers. Keep external effects disabled in rehearsals. Check `sudo vizzy status`, `sudo vizzy doctor` and `sudo vizzy logs`. Inspect startup errors, queues, binding revisions and storage checks before introducing peers.
+4. Bring up the matching remaining nodes. Verify each listener and both load balancers with fresh HTTP and WebSocket connections. Keep public writes frozen. Check an existing deck, a custom URL project if used, Gallery launch and controller, Studio save and undo, a Git branch and preview, pinned media, tiles and a single active task owner. Retire one gateway and confirm reconnection without affinity. Compare the recorded release and binding inventory. Reopen traffic only after sign-off.
+
+## Rollback
+
+1. Freeze ingress again. Stop writers, including workers and offline tasks. Record new writes, queued work and external effects. Preserve the failed state separately. If users have written since the snapshot, agree how to recover those changes before restoring.
+2. For a failed activation with compatible data, verify the automatic fallback or run `sudo vizzy rollback` on each previously configured node. This switches image references only. For an agent downgrade reinstall the recorded signed DEB with `sudo apt-get install --allow-downgrades ./previous.deb` and activate the matching references. A first installation has no previous managed release. Restore its previous service manager and configuration instead.
+3. For an incompatible schema or storage change, keep all services stopped and restore the matching database and media snapshots into **empty targets**. Restore the previous deployment configuration and original keys. Verify object integrity, indexes, publication pointers and task ownership. Reconcile external effects before restarting any feed. Recheck Gallery, Studio and wall playback on one old node, then the remaining fleet. Never run old and new schedulers against separate copies of the same feed.
+
+## Evidence and outstanding acceptance
+
+- The existing development installation supplied 12 projects (one v2), 20 commits, five walls and nine assets. No port-based records, Yjs documents or signage playlists were present. Additional wall fixtures exercised Gallery, signage, live and incomplete bindings. Production inventory and a populated backup rehearsal remain required.
+- The single-host restore and dual HAProxy drills covered release rollback, fresh storage, HTTP distribution, WebSocket reconnection and collaborative editing. They do not establish independent failure domains or physical wall timing.
+- A fresh Ubuntu 26.04 KVM guest ran the local fixture DEB, rootless Podman, Quadlets, Studio, the image worker and supervisor. Three locally built images were loaded offline and the fixture release file pinned to their imported digests. MongoDB ran outside the VM. Storage was local. Setup, doctor, workspace host, two independent guest calls and shutdown passed. One conmon warning referenced a missing memory.events file. Check cgroup monitoring on staging. Registry pulls, signed production APT distribution and multi-host storage failover remain open.
+- Run `node tooling/testing/frame-gpu.mjs` with Edge on Windows or Playwright Chromium on Linux. It compares direct, plain frame, the actual opaque workspace host and a nested host. A green GPU readback with a white screenshot fails the check. Edge 158 passed all four on this host. Linux Chromium 149 with SwiftShader read back green but captured white in all four. Check other browser versions, actual display drivers, embedding policies, large geometry and recovery from device loss before relying on WebGPU. Keep the sandbox intact.
+- **Before production**, review permissions separately across legacy URL proxying, Portal grant renewal and revocation, project and Git access, SDK capabilities, asset access, administrative actions, guest isolation, approved outbound feeds and audit attribution across gateways. Include role changes and revocation during a live session. This release review does not certify those boundaries.

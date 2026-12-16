@@ -1,5 +1,7 @@
 # Vizzy Studio
 
+[Release candidate, upgrade and rollback](docs/STUDIO_RC.md)
+
 [Live editing, programmable backgrounds and custom controllers](docs/STUDIO_LIVE.md)
 
 Collaborative, multi-tenant presentation system for large video walls.
