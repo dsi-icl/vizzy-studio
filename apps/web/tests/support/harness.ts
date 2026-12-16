@@ -42,6 +42,7 @@ export interface HarnessManifest {
         editorProjectId: string;
         editorCommitId: string;
         editorSlideId: string;
+        workspaceRoles?: { project: string; commit: string; slide: string };
         workspaceRelease?: { project: string; commit: string; slide: string };
         convergenceProjectId: string;
         convergenceCommitId: string;

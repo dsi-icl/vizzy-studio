@@ -535,9 +535,26 @@ export async function recomputePeerAuthContexts(
     let disconnected = 0;
 
     for (const entry of peers.values()) {
+        // A signed-in operator can share a Gallery or controller connection
+        // with an enrolled device. Refresh the person independently of the device.
+        if (entry.meta.specimen === 'gallery' || entry.meta.specimen === 'controller') {
+            const context = entry.meta.authContext;
+            if (
+                input.projectId ||
+                !context?.user ||
+                (input.email && input.email !== context.user.email)
+            )
+                continue;
+            const {
+                authContext: { user }
+            } = await resolveAuthContextFromRequest(entry.peer.request);
+            inspected++;
+            entry.meta = { ...entry.meta, authContext: { ...context, user } };
+            refreshed++;
+            continue;
+        }
         if (entry.meta.specimen !== 'editor') continue;
         const currentEmail = entry.meta.authContext?.user?.email ?? null;
-        const currentRole = entry.meta.authContext?.user?.role ?? null;
         const scopeProjectId = entry.meta.scope?.projectId ?? null;
         if (input.email && currentEmail !== input.email) continue;
         if (input.projectId && scopeProjectId !== input.projectId) continue;
@@ -611,16 +628,9 @@ export async function recomputePeerAuthContexts(
                         true
             });
         }
-        if (user.email !== currentEmail || user.role !== currentRole) {
-            entry.meta = {
-                ...entry.meta,
-                authContext: {
-                    ...(entry.meta.authContext ?? {}),
-                    user
-                }
-            };
-            refreshed += 1;
-        }
+        // Custom grants may change without changing the Better Auth role.
+        entry.meta = { ...entry.meta, authContext: { ...entry.meta.authContext, user } };
+        refreshed++;
     }
 
     return { inspected, refreshed, disconnected };

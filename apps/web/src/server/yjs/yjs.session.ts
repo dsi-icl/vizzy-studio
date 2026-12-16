@@ -210,7 +210,7 @@ export class YCrossws {
                         projectId: scope.projectId,
                         resourceType: 'scope',
                         resourceId: docName,
-                        authContext: { user: { email: userEmail, role: user.role } },
+                        authContext: { user },
                         executionContext: {
                             surface: 'yjs',
                             operation: 'onOpen',
@@ -226,7 +226,7 @@ export class YCrossws {
                     meta: {
                         specimen: 'editor',
                         authContext: {
-                            user: { email: userEmail, role: user.role }
+                            user
                         }
                     },
                     scope
@@ -532,7 +532,7 @@ export class YCrossws {
                             : null,
                         authContext: {
                             ...(state?.meta?.authContext ?? {}),
-                            user: { email: nextEmail, role: user.role }
+                            user
                         },
                         executionContext: {
                             surface: 'yjs',
@@ -558,15 +558,13 @@ export class YCrossws {
                         ...(state.meta?.scope ? { scope: state.meta.scope } : {}),
                         authContext: {
                             ...(state.meta?.authContext ?? {}),
-                            user: { email: nextEmail, role: user.role }
+                            user
                         }
                     }
                 });
             }
 
-            if (nextEmail !== currentEmail) {
-                refreshed += 1;
-            }
+            if (state) refreshed++;
         }
 
         return { inspected, refreshed, disconnected };
