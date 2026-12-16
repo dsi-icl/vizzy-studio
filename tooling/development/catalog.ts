@@ -23,6 +23,7 @@ export const examples = [
     ['atlas', 'Interactive Atlas', 'desktop'],
     ['seams', 'Screen Sync Lab', 'lab'],
     ['grid', 'Wall Calibration', 'lab'],
+    ['coordinates', 'Wall Coordinates', 'lab'],
     ['dashboard', 'Programmable Dashboard', 'dual'],
     ['tasks', 'Background Tasks', 'desktop'],
     ['empty', 'Empty Project', 'desktop'],

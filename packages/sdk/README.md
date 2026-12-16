@@ -290,7 +290,33 @@ Project data uploads use the existing 2 GiB Tus limit. They support chunk retrie
 
 ## Wall projection
 
-A programmable slide receives one screen-sized viewport per wall client, just like a project screen. The zero-based `ctx.col` and `ctx.row` locate the viewport in `ctx.layout`. An off-axis renderer should draw one projection into that viewport. For a continuous 2D composition, translate your canvas by the negative column and row offsets and draw in whole-stage coordinates. The editor still and release overview use a single scaled overview. Choose a physical screen in review to check individual panel framing.
+Project screens and programmable slide backgrounds receive a `ScreenContext` from the host when mounted. The top-left screen is (0, 0). Columns increase to the right and rows increase downwards. Use the configured logical pixel dimensions for alignment, even when the browser scales a preview.
+
+```ts
+import { defineElement } from '@dsi-icl/vizzy-sdk';
+
+export default defineElement(({ col = 0, row = 0, layout }) => {
+    if (!layout) return;
+    const { columns, rows, screenWidth, screenHeight } = layout;
+    const wallWidth = columns * screenWidth;
+    const wallHeight = rows * screenHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = screenWidth;
+    canvas.height = screenHeight;
+    canvas.style.cssText = 'display:block;width:100vw;height:100vh';
+    const g = canvas.getContext('2d')!;
+    g.translate(-col * screenWidth, -row * screenHeight);
+    g.fillStyle = 'teal';
+    g.fillRect(wallWidth / 2 - 100, wallHeight / 2 - 100, 200, 200);
+    return canvas;
+});
+```
+
+The [Wall Coordinates seed](../../tooling/development/coordinates/project/screen.tsx) labels each tile and draws shared rings. For off-axis 3D rendering you also need physical panel poses and the viewer position. The SDK grid describes logical pixels only.
+
+The Vite playground reads the outer URL, for example `/wall?w=lab&columns=2&rows=2&c=1&r=1`, and injects the same context into the screen. Inside a program, `location.search` belongs to the host iframe. Use the context for geometry. The playground simulates 1920 by 1080 tiles. Studio's screen selector uses the selected stage layout and displays one-based labels.
+
+Geometry fields are optional. Controllers do not have a screen position. Studio's standalone element preview can also omit it. For elements, use `onVisibilityChange` for the tile and layer pose when provided. The editor still and release overview can represent the whole stage as one scaled screen. Select a physical screen in review to check individual panel framing.
 
 ## Presentation time
 

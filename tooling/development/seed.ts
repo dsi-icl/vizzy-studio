@@ -113,6 +113,7 @@ function slides(key: string) {
             )
         ];
     }
+    if (key === 'coordinates') return [slide('Screen coordinates', [])];
     if (key === 'empty') return [slide('Untitled', [])];
     if (key === 'grid')
         return [
@@ -341,7 +342,7 @@ export async function seed(
     for (const [key, name, layout] of catalog) {
         const projectId = id('project/' + key),
             head = id('draft/' + key),
-            code = !!external || ['dashboard', 'tasks'].includes(key);
+            code = !!external || ['dashboard', 'tasks', 'coordinates'].includes(key);
         const published = code || key === 'empty' ? null : id('published/' + key);
         const existing = await records.projects.findOne({ _id: projectId });
         if (existing) continue;
@@ -371,20 +372,21 @@ export async function seed(
             if (!(await repo.head()).version) {
                 if (external) await importGit(repo, external);
                 else {
-                    const paths = [
-                        'project/screen.tsx',
-                        'project/controller.tsx',
-                        'server/index.ts',
-                        'server/functions/Report.ts',
-                        ...(key === 'tasks' ? ['tasks/Summary.ts'] : [])
-                    ];
+                    const coordinates = key === 'coordinates';
+                    const root = coordinates
+                        ? 'tooling/development/coordinates/'
+                        : 'apps/web/tests/fixtures/pulse/';
+                    const paths = coordinates
+                        ? ['project/screen.tsx', 'package.json', 'vite.config.ts', '.gitignore']
+                        : [
+                              'project/screen.tsx',
+                              'project/controller.tsx',
+                              'server/index.ts',
+                              'server/functions/Report.ts',
+                              ...(key === 'tasks' ? ['tasks/Summary.ts'] : [])
+                          ];
                     const files = await Promise.all(
-                        paths.map((p) =>
-                            repo.entry(
-                                p,
-                                readFileSync('apps/web/tests/fixtures/pulse/' + p, 'utf8')
-                            )
-                        )
+                        paths.map((p) => repo.entry(p, readFileSync(root + p, 'utf8')))
                     );
                     await commitFiles(
                         repo,
@@ -439,11 +441,14 @@ export async function seed(
                         ...marker,
                         name,
                         authorOrganisation: 'Vizzy Development',
-                        description: lab
-                            ? 'Run on Laboratory (2×2) to compare motion across both screen seams.'
-                            : code
-                              ? 'Open Code to inspect the example workspace.'
-                              : 'Local development example',
+                        description:
+                            key === 'coordinates'
+                                ? 'Open project/screen.tsx in Code or preview on Laboratory to see the origin and size of each screen.'
+                                : lab
+                                  ? 'Run on Laboratory (2×2) to compare motion across both screen seams.'
+                                  : code
+                                    ? 'Open Code to inspect the example workspace.'
+                                    : 'Local development example',
                         tags: ['development'],
                         visibility: published ? 'public' : 'private',
                         heroImages: [],

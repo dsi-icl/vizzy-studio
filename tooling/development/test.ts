@@ -30,15 +30,24 @@ const store = {
 const key = randomBytes(32).toString('hex');
 try {
     const result = await seed(client, db, store, key);
-    assert.deepEqual(result, { users: 4, walls: 5, projects: 11, workspaces: 3 });
+    assert.deepEqual(result, { users: 4, walls: 5, projects: 12, workspaces: 4 });
     assert.equal(await records.devices.countDocuments(), 0);
-    assert.equal(await records.commits.countDocuments(), 19);
+    assert.equal(await records.commits.countDocuments(), 20);
     assert.equal(await records.assets.countDocuments(), 9);
     const lab = await records.projects.findOne({ name: 'Screen Sync Lab' });
     const wall = await records.walls.findOne({ wallId: 'dev-lab' });
     assert(lab && wall);
     const { screenWidth: x, screenHeight: y, rows, columns } = wall.layoutTemplate;
     assert.deepEqual([columns, rows], [2, 2]);
+    const coordinates = await records.projects.findOne({ name: 'Wall Coordinates' });
+    assert(coordinates);
+    assert.deepEqual(coordinates.stages[0].layout, wall.layoutTemplate);
+    const heads = await records.workspaceHeads.find().toArray();
+    const source = heads.find((head) => String(head._id) === String(coordinates._id));
+    assert(source?.commit);
+    assert.deepEqual(discover(source.files.map((file: { path: string }) => file.path)), [
+        { kind: 'application', name: 'Project', path: 'project/screen.tsx' }
+    ]);
     assert.deepEqual(lab.stages[0].layout, wall.layoutTemplate);
     const published = await records.commits.findOne({ projectId: lab._id, isMutableHead: false });
     assert(published);
@@ -117,7 +126,7 @@ try {
     if (process.argv.includes('--media'))
         await (await import('./seamBrowser')).checkSeamBrowser(files, bundle.programs);
     const kindsSeen = new Set<string>();
-    for (const head of await records.workspaceHeads.find().toArray()) {
+    for (const head of heads) {
         for (const entry of discover(head.files.map((f: { path: string }) => f.path)))
             kindsSeen.add(entry.kind);
     }

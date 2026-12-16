@@ -40,7 +40,7 @@ On a new Compose installation, `dev:local` configures local mail, creates the fi
 
 Choose **Launch wall** on Dual display. Open **Wall gallery**, wait for the 2 × 1 layout, choose **Dual panorama**, then **Load project**. The two independent screens and the controller share the same wall. Laboratory has four screens. Data Observatory launches eight screens at a time, with column selection. The seed inserts zero device keys. Launching Laboratory through /dev registers four screen identities and one controller. Wall gallery adds a sixth identity. The managed Vite plugin accepts same-origin requests to /dev/device on loopback for seeded walls only. The browser generates P-256 keys and keeps them in local storage by role, wall, display and position. The plugin registers only the public key. Reopening the same simulator reuses its identity. Revoked or reassigned devices stay blocked. Ordinary connections to localhost receive no automatic approval. Keep this trusted, loopback-only setup separate from production. Clearing browser storage creates new identities. The dashboard is a Vite serve plugin, excluded from production builds.
 
-Seven published examples have separate editable drafts. They include a media folder with an image and video, a two-location atlas and layout-specific calibration stages. The atlas needs a vector basemap. Empty Project, Programmable Dashboard and Background Tasks start as drafts. The latter two have Git-backed source in Code. Use **Code** next to **Insert element** in the visual editor. The link opens the same branch in a new tab. Schedule Summary in Studio to exercise the task. The local SDK can simulate these without the production runner.
+Eight published examples have separate editable drafts. They include a media folder with an image and video, a two-location atlas and layout-specific calibration stages. The atlas needs a vector basemap. Empty Project, Wall Coordinates, Programmable Dashboard and Background Tasks start as drafts. The latter three have Git-backed source in Code. Use **Code** next to **Insert element** in the visual editor. The link opens the same branch in a new tab. Schedule Summary in Studio to exercise the task. The local SDK can simulate these without the production runner.
 
 | Command                         | Behaviour                                                                                                                             |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -57,7 +57,7 @@ Stop Studio and the worker before switching stacks. Each switch prints the previ
 
 ### What the default examples cover
 
-The [development catalog](../tooling/development/catalog.ts) defines eleven projects and five wall layouts. The [seed](../tooling/development/seed.ts) skips existing projects. Run `bun run dev:seed` to add missing examples while preserving edits, device assignments and current wall bindings.
+The [development catalog](../tooling/development/catalog.ts) defines twelve projects and five wall layouts. The [seed](../tooling/development/seed.ts) skips existing projects. Run `bun run dev:seed` to add missing examples while preserving edits, device assignments and current wall bindings.
 
 #### Screen Sync Lab
 
@@ -123,6 +123,16 @@ Change `elements/Welcome.tsx`, commit and push. In Studio place the element on a
 The managed loopback development server runs Studio and the media worker on your host. Docker runs the data services and isolated Linux guests for compilation, functions and backends. Use Docker Desktop in Linux container mode on Windows or macOS, or Docker Engine on Linux. Run `bun run dev:setup` to fetch the guest image after upgrading an existing checkout. This preserves projects and settings. Start with `bun run dev:local`. The host account needs Docker CLI access. Do not expose the development server or mount the Docker socket into a guest.
 
 **Admin → Overview** checks the compiler on the responding gateway. A failed check affects new programmable builds. Check Docker, the guest image and available capacity before retrying. A configured supervisor takes precedence. Production does not use the development Docker launcher.
+
+### Draw across a wall
+
+Open **Wall Coordinates** in Studio, choose **Code** and open [project/screen.tsx](../tooling/development/coordinates/project/screen.tsx). Use the screen selector to inspect each quadrant. Studio labels screens starting at 1. The SDK starts at 0 in the top left. Column 2, Row 2 therefore reports `col = 1`, `row = 1` and pixel origin (1920, 1080).
+
+Launch **Laboratory** from [the local dashboard](http://localhost:3670/dev?wall=dev-lab) and bind the project with **Launch live preview** to see the rings meet across the four screens. Each client renders only its 1920 by 1080 portion of a 3840 by 2160 canvas. The [SDK projection guide](../packages/sdk/README.md#wall-projection) explains the calculation.
+
+To try this outside Studio, use **Develop locally** to clone Wall Coordinates. In the cloned folder run `bun install` and `bun run dev`. Choose the 2 by 2 grid in the playground, or open `/wall?w=lab&columns=2&rows=2&c=1&r=1` on the Vite server for just the bottom-right screen.
+
+### Test the controller and backend
 
 To exercise **Programmable Dashboard**, launch **Dual display** and open **Wall gallery**. In the visual editor choose **Launch live preview → Dual display**. The Gallery and controller show the project controller when the draft is ready. Studio retains slide navigation. Live binding starts an isolated backend with empty recorded inputs when the project has a server entry. Vote works without a Code tab. Use **Code → Preview backend** to supply your own recorded inputs. The wall and editor show the project application behind editable layers. An explicit programmed slide takes precedence. Preview state is separate from published state.
 
