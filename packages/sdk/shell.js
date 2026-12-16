@@ -112,9 +112,10 @@ function update(change) {
 const unchanged = Symbol();
 function nextSlide(prior) {
     const sequence = (prior?.sequence ?? 0) + 1;
+    const number = Number(prior?.current?.id?.split('-')[1] ?? 0) + 1;
     return {
         previous: prior?.current ?? null,
-        current: { id: 'slide-' + sequence, cue: 'Slide ' + sequence, parameters: {} },
+        current: { id: 'slide-' + number, cue: 'Slide ' + number, parameters: {} },
         sequence,
         launchId: prior?.launchId ?? previewId(),
         effectiveAt: Date.now(),
@@ -433,7 +434,40 @@ async function rebuild() {
                         data.name = '#dispatch';
                         data.input = data.input.value;
                     }
-                    if (data.name === '#dispatch') {
+                    if (data.name === '#presentation' || data.name === '#navigate') {
+                        if (!isControl) throw Error('Controller required');
+                        const current = (await state()).slide;
+                        const slides = Array.from(
+                            { length: Math.max(4, current.sequence + 1) },
+                            (_, i) => ({ id: 'slide-' + (i + 1), name: 'Slide ' + (i + 1) })
+                        );
+                        if (data.name === '#presentation')
+                            result = {
+                                slides,
+                                active: current.current.id,
+                                sequence: current.sequence,
+                                canNavigate: true,
+                                preview: true
+                            };
+                        else {
+                            const { expected, id, sequence } = data.input;
+                            const destination = slides.find((s) => s.id === id);
+                            if (!destination) throw Error('Unknown slide');
+                            await update(async (draft) => {
+                                if (
+                                    draft.slide.current.id !== expected ||
+                                    draft.slide.sequence !== sequence
+                                )
+                                    throw Error('Slide changed');
+                                draft.slide = {
+                                    ...nextSlide(draft.slide),
+                                    current: { id, cue: destination.name, parameters: {} }
+                                };
+                                if (simulate) await advance(draft, [], true);
+                            });
+                            result = { requested: id };
+                        }
+                    } else if (data.name === '#dispatch') {
                         log(JSON.stringify(data.input));
                         if (simulate) {
                             if (!backend) throw Error('Launch a backend to send commands');

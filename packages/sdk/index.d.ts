@@ -36,6 +36,22 @@ export namespace h {
 }
 export function call<T = unknown>(name: string, input?: unknown): Promise<T>;
 export function publicState<T = unknown>(): Promise<T | null>;
+export function waitUntilReady<T>(promise: Promise<T>): Promise<T>;
+export type PresentationSnapshot = {
+    slides: { id: string; name: string }[];
+    active: string;
+    sequence: number;
+    canNavigate: boolean;
+    preview: boolean;
+};
+export type NavigationReceipt = { requested: string };
+export const presentation: {
+    snapshot(): Promise<PresentationSnapshot>;
+    next(): Promise<NavigationReceipt>;
+    previous(): Promise<NavigationReceipt>;
+    goTo(id: string): Promise<NavigationReceipt>;
+    onChange: typeof onSlideChange;
+};
 export function dispatch(input: unknown, key?: string): Promise<{ queued: true }>;
 export type InputSnapshot = {
     messages: ReadonlyArray<{ sequence: number; data: unknown }>;

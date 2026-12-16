@@ -636,3 +636,26 @@ export function applyDecision(data: { wallId: string; requestId: string; allow: 
         });
     })();
 }
+
+// Portal HTTP and the controller socket share the same binding revision fence.
+// Only slide selection inside the currently loaded Gallery presentation is delegated.
+export async function navigateBoundSlide(
+    wall: string,
+    project: string,
+    commit: string,
+    slide: string,
+    revision: number
+) {
+    const scope = scopedState.get(wallBindings.get(wall) ?? -1);
+    if (
+        !scope ||
+        scope.projectId !== project ||
+        scope.commitId !== commit ||
+        wallRevisions.get(wall) !== revision ||
+        wallBindingSources.get(wall) !== 'gallery'
+    )
+        return { ok: false, error: 'stale_binding', resolvedSlideId: undefined };
+    if (!(await getSlidesMetadata(commit)).some((s) => s.id === slide))
+        return { ok: false, error: 'invalid_slide', resolvedSlideId: undefined };
+    return performLiveBind(wall, project, commit, slide, 'gallery', false, revision);
+}

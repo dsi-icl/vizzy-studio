@@ -5,12 +5,20 @@ import type { SlideEvent } from '~/lib/slideNavigation';
 import { workspaceUrl } from '~/lib/workspaceClient';
 import { followSnapshot, workspaceOffset } from '~/lib/workspaceSnapshots';
 
+export type ControllerActions = {
+    slides: { id: string; name: string }[];
+    active: string;
+    sequence: number;
+    goTo?: (id: string) => void;
+};
 type Props = {
+    actions?: ControllerActions;
     project: string;
     entry: string;
     commit?: string;
     wall?: string;
     preview?: string;
+    continuous?: string;
     controller?: boolean;
     portalToken?: string | null;
     context?: Record<string, unknown>;
@@ -114,6 +122,7 @@ function LiveFrame(props: Props) {
 }
 function Frame({
     draft,
+    actions,
     prepared,
     project,
     entry,
@@ -121,6 +130,7 @@ function Frame({
     wall,
     preview,
     controller,
+    continuous,
     portalToken,
     context,
     slide,
@@ -133,12 +143,12 @@ function Frame({
         code: string;
         defaults?: Record<string, unknown>;
     }>();
-    const refs = useRef({ ready, context, slide, prepared });
+    const refs = useRef({ ready, context, slide, prepared, actions });
     const unsubscribe = useRef<() => void>(undefined);
     const port = useRef<MessagePort | null>(null);
     useEffect(() => {
-        refs.current = { ready, context, slide, prepared };
-    }, [ready, context, slide, prepared]);
+        refs.current = { ready, context, slide, prepared, actions };
+    }, [ready, context, slide, prepared, actions]);
     useEffect(() => {
         if (slide) port.current?.postMessage({ type: 'slide_change', slide });
     }, [slide]);
@@ -153,6 +163,7 @@ function Frame({
         commit: commit ?? '',
         preview: preview ?? '',
         wall: wall ?? '',
+        ...(continuous ? { continuous: '1', session: continuous } : {}),
         ...(draft ? { draft } : {})
     }).toString();
     const base = workspaceUrl(project);
@@ -228,7 +239,14 @@ function Frame({
                     }
                     if (data?.type === 'follow_public') {
                         unsubscribe.current?.();
-                        if (wall && commit && !preview)
+                        if (continuous && preview)
+                            unsubscribe.current = followSnapshot(
+                                '@studio',
+                                project,
+                                continuous,
+                                channel.port1
+                            );
+                        else if (wall && commit && !preview)
                             unsubscribe.current = followSnapshot(
                                 wall,
                                 project,
@@ -253,6 +271,39 @@ function Frame({
                     if (!data || typeof data.name !== 'string' || typeof data.id !== 'string')
                         return;
                     try {
+                        if (data.name === '#presentation' || data.name === '#navigate') {
+                            const ops = refs.current.actions;
+                            if (!controller || !entry.startsWith('controller/') || !ops)
+                                throw Error('Controller unavailable');
+                            const { slides, active, sequence, goTo } = ops;
+                            if (data.name === '#presentation')
+                                channel.port1.postMessage({
+                                    id: data.id,
+                                    result: {
+                                        slides,
+                                        active,
+                                        sequence,
+                                        canNavigate: !!goTo,
+                                        preview: !!preview
+                                    }
+                                });
+                            else {
+                                const { id, expected, sequence: before } = data.input ?? {};
+                                if (
+                                    !goTo ||
+                                    expected !== active ||
+                                    sequence !== before ||
+                                    !slides.some((s) => s.id === id)
+                                )
+                                    throw Error('Navigation unavailable');
+                                goTo(id);
+                                channel.port1.postMessage({
+                                    id: data.id,
+                                    result: { requested: id }
+                                });
+                            }
+                            return;
+                        }
                         const grant = token.current;
                         const res = await signedFetch(
                             base + 'call?' + params,

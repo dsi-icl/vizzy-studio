@@ -144,11 +144,22 @@
                     },
                     { once: true }
                 );
+                // Opt in synchronously during setup. Most programs use the two-frame default.
+                const preparation = [];
+                window.vizzyWaitUntil = (promise) => preparation.push(Promise.resolve(promise));
                 document.body.append(script);
-                requestAnimationFrame(() =>
-                    requestAnimationFrame(() => {
-                        if (!failed) event.ports[0].postMessage({ type: 'studio_ready' });
-                    })
+                delete window.vizzyWaitUntil;
+                Promise.all(preparation).then(
+                    () => {
+                        requestAnimationFrame(() =>
+                            requestAnimationFrame(() => {
+                                if (!failed) event.ports[0].postMessage({ type: 'studio_ready' });
+                            })
+                        );
+                    },
+                    () => {
+                        failed = true;
+                    }
                 );
             });
         }

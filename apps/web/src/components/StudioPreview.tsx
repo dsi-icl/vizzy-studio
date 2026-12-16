@@ -1,7 +1,9 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
 import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import type { Session } from '~/lib/studioLink';
+import { workspace } from '~/lib/workspaceClient';
 
 import { WorkspaceFrame } from './WorkspaceFrame';
 
@@ -9,13 +11,23 @@ export function StudioPreview({
     project,
     entry,
     preview,
-    session
+    session,
+    continuous
 }: {
+    continuous?: string;
     project: string;
     entry: string;
     preview: string;
     session?: Session;
 }) {
+    const [simulated, simulate] = useState('');
+    const { data: choices = [] } = useQuery({
+        queryKey: ['studio-sessions', project],
+        queryFn: () => workspace<Session[]>(project, 'sessions'),
+        enabled: entry.startsWith('controller/')
+    });
+    const slides = choices.filter((s) => s.commit === session?.commit);
+    const selected = slides.find((s) => s.slide === simulated) ?? session;
     const [tile, setTile] = useState(0);
     const [placement, place] = useState<Placement>();
     const box = useRef<HTMLDivElement>(null);
@@ -31,7 +43,7 @@ export function StudioPreview({
     const index = tile < columns * rows ? tile : 0;
     const col = index % columns,
         row = Math.floor(index / columns);
-    const { commit, slide, program } = session ?? {};
+    const { commit, slide, program } = selected ?? {};
     useEffect(() => {
         if (!commit || !slide) {
             place(undefined);
@@ -67,7 +79,18 @@ export function StudioPreview({
             project={project}
             entry={entry}
             preview={preview}
+            continuous={continuous}
             controller={controller}
+            actions={
+                controller
+                    ? {
+                          active: slide ?? '',
+                          sequence: placement?.event.sequence ?? 0,
+                          slides: slides.map((s) => ({ id: s.slide, name: s.name })),
+                          goTo: slides.length ? simulate : undefined
+                      }
+                    : undefined
+            }
             slide={placement?.event}
             context={
                 wall
@@ -88,7 +111,11 @@ export function StudioPreview({
                           : 'Full screen'}
                 </strong>
                 {controller ? (
-                    <span className="text-muted-foreground">Preview only · Commands disabled</span>
+                    <span className="text-muted-foreground">
+                        {continuous
+                            ? 'Test commands · Isolated'
+                            : 'Preview only · Commands disabled'}
+                    </span>
                 ) : (
                     <select
                         aria-label="Preview screen"

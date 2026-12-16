@@ -12,6 +12,26 @@ export function h(tag, props, ...children) {
     node.append(...children.flat(Infinity).filter((x) => x != null && x !== false));
     return node;
 }
+// Register synchronously while mounting. The host still owns the wall deadline.
+export function waitUntilReady(promise) {
+    globalThis.vizzyWaitUntil?.(promise);
+    return promise;
+}
+async function navigate(target) {
+    const state = await call('#presentation');
+    if (!state.canNavigate) throw Error('Navigation unavailable');
+    const i = state.slides.findIndex((s) => s.id === state.active);
+    const id = typeof target === 'string' ? target : state.slides[i + target]?.id;
+    if (i < 0 || !id || !state.slides.some((s) => s.id === id)) throw Error('Unknown slide');
+    return call('#navigate', { id, expected: state.active, sequence: state.sequence });
+}
+export const presentation = {
+    snapshot: () => call('#presentation'),
+    next: () => navigate(1),
+    previous: () => navigate(-1),
+    goTo: (id) => navigate(id),
+    onChange: onSlideChange
+};
 export function dispatch(input, key) {
     if (key !== undefined) return call('#dispatchOnce', { key, value: input });
     return call('#dispatch', input);

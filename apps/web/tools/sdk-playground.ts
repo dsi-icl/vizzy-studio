@@ -77,6 +77,11 @@ try {
                 await page.locator('#feeds').fill('{"sample":[1,2]}');
                 await page.locator('#replay').click();
                 await page.locator('#log').filter({ hasText: 'Replayed sample' }).waitFor();
+                const controls = page.frameLocator('#controller iframe');
+                await controls.getByRole('button', { name: 'Next stop' }).click();
+                await screen.getByText('Slide 2', { exact: true }).waitFor();
+                await controls.getByRole('button', { name: 'Previous stop' }).click();
+                await screen.getByText('Slide 1', { exact: true }).waitFor();
                 await page.locator('#next').click();
                 await screen.getByText('Slide 2', { exact: true }).waitFor();
                 await page.getByText('Run Summary').click();

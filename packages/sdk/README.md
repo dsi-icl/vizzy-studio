@@ -27,6 +27,21 @@ Paths are relative to the root of the Git branch pushed to Vizzy. Studio discove
 
 Use only the entries you need. Named entries start with a letter and may contain ASCII letters, digits, underscores and hyphens. Studio also accepts `Name/index.ts` or `Name/index.tsx` in the named element, slide, function and task directories. Define each kind and name once.
 
+## Live editing and navigation
+
+In a project or slide controller, import `presentation` from `@dsi-icl/vizzy-sdk`. Use the host's capabilities to show navigation only where it is available.
+
+```ts
+const state = await presentation.snapshot();
+if (state.canNavigate) await presentation.next();
+```
+
+`previous()` and `goTo(id)` use the same controller channel. A receipt confirms a request. Use `presentation.onChange(callback)` to follow applied transitions. The Vite playground and Studio simulate navigation. On a wall bound to a live editor, Studio retains navigation. Use `dispatch` for application commands and `subscribe` for resulting state. Portal tokens stay with the host.
+
+The wall host normally signals readiness after two animation frames. Call `waitUntilReady(promise)` synchronously while mounting to defer a live replacement until the first usable frame. The old frame stays visible while the promise is pending. Other ready screens switch after at most 4.2 seconds of coordination. Keep streaming optional detail after readiness.
+
+Studio's optional continuous backend can mirror published public service values, replay fixed snapshots or run draft services with administrator-approved inputs. It shares one preview per project branch, with separate backend state per wall. Scheduled tasks stay off. A release review remains a one-shot preview.
+
 ## Local preview
 
 ### Existing Vite application

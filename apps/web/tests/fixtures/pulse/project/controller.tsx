@@ -1,4 +1,4 @@
-import { defineElement, h, dispatch } from '@dsi-icl/vizzy-sdk';
+import { defineElement, h, dispatch, presentation } from '@dsi-icl/vizzy-sdk';
 export default defineElement(() => {
     const status = document.createElement('p');
     async function vote() {
@@ -14,6 +14,8 @@ export default defineElement(() => {
             <button style="padding:1em 2em;font:inherit" onClick={vote}>
                 Vote
             </button>
+            <button onClick={() => presentation.next()}>Next stop</button>
+            <button onClick={() => presentation.previous()}>Previous stop</button>
             {status}
         </main>
     );

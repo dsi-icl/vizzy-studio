@@ -80,6 +80,7 @@ import {
     pendingBindOverrideByWall,
     applyDecision,
     performLiveBind,
+    navigateBoundSlide,
     refreshBinding,
     releaseBinding,
     findWallForBind,
@@ -752,13 +753,22 @@ handlers.set('bind_wall', ({ entry, data }) => {
         ) {
             return;
         }
-        const source =
-            entry.meta.specimen === 'gallery'
-                ? 'gallery'
-                : entry.meta.specimen === 'controller' &&
-                    wallBindingSources.get(data.wallId) === 'gallery'
-                  ? 'gallery'
-                  : 'live';
+        if (
+            entry.meta.specimen === 'controller' &&
+            wallBindingSources.get(data.wallId) === 'gallery'
+        ) {
+            const auth = entry.meta.authContext;
+            if (entry.meta.wallId !== data.wallId) return;
+            await navigateBoundSlide(
+                data.wallId,
+                data.projectId,
+                data.commitId,
+                data.slideId,
+                auth?.portal?.revision ?? wallRevisions.get(data.wallId) ?? 0
+            );
+            return;
+        }
+        const source = entry.meta.specimen === 'gallery' ? 'gallery' : 'live';
         await performLiveBind(
             data.wallId,
             data.projectId,

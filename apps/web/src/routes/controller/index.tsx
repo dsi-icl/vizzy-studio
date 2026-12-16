@@ -1036,10 +1036,27 @@ function Controller() {
                         : 'pt-18 pb-13'
                 )}
             >
-                <h2 className="text-xl font-semibold">Vizzy Controller Unavailable</h2>
+                {binding.projectId && binding.commitId && (
+                    <div className="hidden h-full w-full has-[iframe]:block">
+                        <WorkspaceFrame
+                            controller
+                            wall={wallId}
+                            project={binding.projectId}
+                            commit={binding.commitId}
+                            entry={
+                                'controller/' + (placement?.name ?? slideController ?? 'Project')
+                            }
+                            slide={placement?.event}
+                            actions={{
+                                active: binding.slideId ?? '',
+                                sequence: placement?.event.sequence ?? 0,
+                                slides: sortedSlides.map(({ id, name }) => ({ id, name }))
+                            }}
+                        />
+                    </div>
+                )}
                 <p className="max-w-md text-muted-foreground">
-                    This wall is currently in a live editing session. The gallery controller is
-                    disabled while live control is active.
+                    Live editing · Studio controls slide navigation
                 </p>
             </div>
         );
@@ -1109,6 +1126,15 @@ function Controller() {
                     </button>
                     <WorkspaceFrame
                         controller
+                        actions={{
+                            slides: sortedSlides.map(({ id, name }) => ({ id, name })),
+                            active: binding.slideId ?? '',
+                            sequence: placement?.event.sequence ?? 0,
+                            goTo:
+                                engine && binding.boundSource === 'gallery' && !pendingSlideId
+                                    ? handleSlideSelect
+                                    : undefined
+                        }}
                         portalToken={
                             renewal && renewal.initial === portalToken && renewal.wall === wallId
                                 ? renewal.token
@@ -1119,10 +1145,7 @@ function Controller() {
                         wall={wallId}
                         key={placement?.event.launchId ?? binding.commitId}
                         slide={placement?.commit === binding.commitId ? placement.event : undefined}
-                        entry={
-                            'controller/' +
-                            (placement?.name ? 'Project' : (slideController ?? 'Project'))
-                        }
+                        entry={'controller/' + (placement?.name ?? slideController ?? 'Project')}
                     />
                 </div>
             )}
