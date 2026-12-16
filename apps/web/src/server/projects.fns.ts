@@ -73,6 +73,7 @@ const CreateProjectInput = z.object({
 });
 
 const UpdateProjectInput = z.object({
+    expected: z.record(z.string(), z.unknown()).optional(),
     id: z.string(),
     name: z.string().min(1, 'Name is required').optional(),
     authorOrganisation: z.string().min(1, 'Author/Organisation is required').optional(),

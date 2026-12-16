@@ -37,6 +37,7 @@ interface CreateProjectInput {
 }
 
 interface UpdateProjectInput {
+    expected?: Record<string, unknown>;
     id: string;
     name?: string;
     authorOrganisation?: string;
@@ -355,12 +356,16 @@ export async function updateProject(
     userEmail: string,
     auditContext?: ProjectAuditContext
 ) {
-    const { id: projectId, ...updates } = input;
+    const { id: projectId, expected, ...updates } = input;
     const existing = await dbCol.projects.findById(projectId);
     if (!existing) throw new Error('Project not found');
 
     // Apply general field updates
-    const result = await dbCol.projects.update(projectId, updates as any);
+    const result = expected
+        ? await dbCol.projects.patchMetadata(projectId, updates, expected)
+        : await dbCol.projects.update(projectId, updates as any);
+    if (expected && !result)
+        throw Error('Project changed in another editor. Reload before saving.');
     if (!result) throw new Error('Update failed');
 
     await logAuditSuccess({

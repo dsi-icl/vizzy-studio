@@ -21,6 +21,17 @@ function stageToRaw(stage: ProjectStage): Record<string, unknown> {
 }
 
 export class ProjectsCollection extends BaseCollection<ProjectDocument> {
+    async patchMetadata(id: string, changes: Document, expected: Document) {
+        const filter: Document = { _id: new OID(id) };
+        for (const key of Object.keys(changes)) {
+            if (!Object.hasOwn(expected, key)) throw Error('Missing prior project value');
+            filter[key] = { $eq: expected[key] };
+        }
+        const result = await this.raw.updateOne(filter, {
+            $set: { ...changes, updatedAt: Date.now(), _version: this.currentVersion }
+        });
+        return result.matchedCount === 1;
+    }
     readonly collectionName = 'projects';
     readonly currentVersion = 3;
 
