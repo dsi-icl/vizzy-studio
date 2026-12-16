@@ -561,10 +561,9 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
                     feed.click()
                 ]);
                 assert.ok(saved.ok());
-                await page
-                    .locator(
-                        'label:has-text("Project input · ticker") input:enabled' +
-                            (enabled ? ':checked' : ':not(:checked)')
+                await feed
+                    .and(
+                        runtimeTab.locator(enabled ? ':enabled:checked' : ':enabled:not(:checked)')
                     )
                     .waitFor();
                 assert.equal((await request('inputs')).inputs[0].enabled, enabled);
