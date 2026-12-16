@@ -515,6 +515,9 @@ function Code() {
                                 <PreviewRuntime
                                     key={id}
                                     runtime={runtime}
+                                    services={tree.entries
+                                        .filter((e) => e.kind === 'service')
+                                        .map((e) => e.name)}
                                     disabled={
                                         blocked || !draft.hash || !!draft.error || draft.updating
                                     }

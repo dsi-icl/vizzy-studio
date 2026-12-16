@@ -134,7 +134,7 @@ To try this outside Studio, use **Develop locally** to clone Wall Coordinates. I
 
 ### Test the controller and backend
 
-To exercise **Programmable Dashboard**, launch **Dual display** and open **Wall gallery**. In the visual editor choose **Launch live preview → Dual display**. The Gallery and controller show the project controller when the draft is ready. Studio retains slide navigation. Live binding starts an isolated backend with empty recorded inputs when the project has a server entry. Vote works without a Code tab. Use **Code → Preview backend** to supply your own recorded inputs. The wall and editor show the project application behind editable layers. An explicit programmed slide takes precedence. Preview state is separate from published state.
+To exercise **Programmable Dashboard**, launch **Dual display** and open **Wall gallery**. In the visual editor choose **Launch live preview → Dual display**. The Gallery and controller show the project controller when the draft is ready. Studio retains slide navigation. Live binding starts an isolated backend with empty recorded inputs when the project has a server entry. Vote works without a Code tab. To try Vote in Code without a wall, choose **Test server code → Start server test**. Keep the default **Test without external data**. Expand **Use sample data (optional)** only if you need to simulate a feed. The wall and editor show the project application behind editable layers. An explicit programmed slide takes precedence. Preview state is separate from published state.
 
 ## Linux execution
 

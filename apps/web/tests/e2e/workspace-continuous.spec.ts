@@ -51,12 +51,13 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
     const frame = page.frameLocator(iframe);
     try {
         await page.goto(url);
-        await page.getByText('Preview backend', { exact: true }).click();
-        await page.getByLabel('Preview input').selectOption('replay');
+        await page.getByRole('button', { name: 'Test server code' }).click();
+        await expect(page.getByRole('radio', { name: 'Test without external data' })).toBeChecked();
+        await page.getByText('Use sample data (optional)').click();
         await page
-            .getByLabel('Recorded input snapshots')
+            .getByLabel('Sample data (JSON)')
             .fill(JSON.stringify({ price: { messages: [{ sequence: 1, data: 42 }], updated: 1 } }));
-        await page.getByRole('button', { name: 'Start preview backend' }).click();
+        await page.getByRole('button', { name: 'Start server test' }).click();
         await expect(frame.locator('output')).toHaveText('First 42 0', { timeout: 18000 });
         await frame.getByText('Scope').click();
         await expect(frame.getByText('Studio controls')).toBeVisible();
@@ -117,11 +118,11 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
         await expect(frame.locator('output')).toHaveText('First 42 1');
         await build(backend('Second'));
         await expect(second.locator('output')).toHaveText('Second 42 1', { timeout: 18000 });
-        await page.locator('summary').filter({ hasText: 'Backend running' }).click();
-        await page.getByRole('button', { name: 'Reset test state' }).click();
+        await page.getByRole('button', { name: 'Server test running' }).click();
+        await page.getByRole('button', { name: 'Reset test data' }).click();
         await expect(frame.locator('output')).toHaveText('Second 42 0', { timeout: 15000 });
         expect((await status()).generation).not.toBe(first.generation);
-        await page.getByRole('button', { name: 'Stop preview' }).click();
+        await page.getByRole('button', { name: 'Stop server test' }).click();
         await expect.poll(async () => (await status()).mode).toBe('off');
         for (const action of ['live', 'sandbox']) {
             const change = async (action: string, generation?: string) =>

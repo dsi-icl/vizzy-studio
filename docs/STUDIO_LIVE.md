@@ -44,15 +44,19 @@ Full-screen apps and slide backgrounds stay mounted across all relevant tiles. M
 
 Binding a live wall starts an isolated preview for a project with a server entry unless a session is already running. It uses empty recorded inputs and renews while a matching wall is bound, including while waiting for capacity. Visual layers appear over the project application. A slide with its own programmed background uses that program instead.
 
-For a manually controlled session, open **Preview backend** in Code as a publisher. Choose the input and start the preview. Anyone editing this source can see the results. The starting tab renews every 12 seconds. The session expires after 45 seconds without renewal. Stop it explicitly to finish immediately. Reset discards test records, command receipts and checkpoints.
+### Test a controller without a wall
 
-| Input     | Source                                                                                        | Draft services                                                   |
-| --------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Published | Public snapshots from the selected production service with the same name and contract version | Skipped. A missing or incompatible service is listed in Studio.  |
-| Sandbox   | Approved project inputs from the existing broker                                              | Run under the draft. Only an administrator can enable this mode. |
-| Replay    | Fixed input snapshots supplied at startup                                                     | Run under the draft. No provider connection is needed.           |
+To try a button like **Vote**, open the controller in Code and choose **Test server code → Start server test**. Leave the default selected. Try the button in the preview. You need publishing access to start or stop a test. A live wall already starts a test automatically.
 
-For example, replay accepts `{"price":{"updated":1,"messages":[{"sequence":1,"data":42}]}}`. It repeats the same snapshot, so use sequence numbers to detect new messages.
+Choose a different data source only if your code needs it.
+
+- **Test without external data** runs your draft services without connecting to providers. Expand **Use sample data (optional)** to simulate a feed with a fixed JSON snapshot.
+- **Read results from published services** appears when your project defines services. It skips the draft services and reads public results from published services with matching names and contract versions. Studio lists missing or incompatible services.
+- **Use live data sources** runs your draft services with the project's approved feeds. This requires the **Approve project inputs** permission.
+
+Keep the starting tab open. It renews the test every 12 seconds. After 45 seconds without renewal the test expires. **Stop server test** ends the shared test immediately. **Reset test data** clears records, command receipts and checkpoints for everyone on this branch.
+
+For example, the sample data field accepts `{"price":{"updated":1,"messages":[{"sequence":1,"data":42}]}}`. It repeats the same snapshot, so use sequence numbers to detect new messages.
 
 One project and source branch share a session across tabs and gateways. One eligible worker owns its MongoDB lease. Each draft service runs once per session when enabled. The Studio preview shares one virtual wall. Each live wall gets separate backend state. Elements, backgrounds, full pages and controllers consume the same backend on their wall. Project-scoped preview records are shared within the session. Scheduled tasks remain off. The production service, task schedule and records remain independent.
 

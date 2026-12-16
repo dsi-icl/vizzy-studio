@@ -381,14 +381,17 @@ async function handleRequest(
         if (path === 'preview-runtime') {
             const preview = await import('./previewSession');
             const source = repo.branch ? id + ':' + repo.branch : id;
-            if (method === 'GET') return json(await preview.status(source));
-            if (method !== 'POST' || auth.user?.impersonatedBy || !canPublishProject(actor))
+            const canControl = !auth.user?.impersonatedBy && canPublishProject(actor);
+            const canManageInputs = hasPermission(actor, 'inputs.manage');
+            if (method === 'GET')
+                return json({ ...(await preview.status(source)), canControl, canManageInputs });
+            if (method !== 'POST' || !canControl)
                 return json({ error: 'Publisher access required' }, 403);
             const body = preview.control.parse(
                 JSON.parse((await limitedBody(request, 32768)).toString())
             );
             if (
-                !hasPermission(actor, 'inputs.manage') &&
+                !canManageInputs &&
                 (body.action === 'sandbox' || body.action === 'reset' || body.action === 'renew') &&
                 (body.action === 'sandbox' || (await preview.status(source)).mode === 'sandbox')
             )
