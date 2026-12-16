@@ -2,6 +2,7 @@ import type { StageLayout } from '@repo/db/schema';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useRef } from 'react';
 
+import { navigateEditorSlide } from '~/lib/slideNavigation';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 
 import { useDraft } from './StudioLive';
@@ -37,7 +38,10 @@ export function EditorApplication({
     }, [source, refetch]);
     const application = data?.entries.some((e) => e.kind === 'application');
     const draft = useDraft(source, application ? data?.version : undefined);
-    const [started] = useState(Date.now);
+    const [placement, setPlacement] = useState(() => navigateEditorSlide(undefined, commit, slide));
+    if (placement.commit !== commit || placement.event.current.id !== slide) {
+        setPlacement(navigateEditorSlide(placement, commit, slide));
+    }
     if (!application || (!wall && !draft.hash)) return null;
     const { columns, rows, screenWidth, screenHeight } = layout;
     return (
@@ -63,14 +67,7 @@ export function EditorApplication({
                             wall={wall ?? undefined}
                             preview={wall ? undefined : draft.hash}
                             context={{ col, row, layout }}
-                            slide={{
-                                launchId: commit,
-                                sequence: 1,
-                                effectiveAt: started,
-                                reason: 'mount',
-                                previous: null,
-                                current: { id: slide, parameters: {} }
-                            }}
+                            slide={placement.event}
                         />
                     </Tile>
                 );

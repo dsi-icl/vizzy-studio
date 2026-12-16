@@ -40,3 +40,24 @@ export function navigateSlide(
             : JSON.stringify([navigation.launchId, commitId, program?.name, navigation.sequence])
     };
 }
+
+// Studio has no wall binding revision while editing offline. Use one sequence
+// for the whole canvas so every visible tile observes the same transition.
+export function navigateEditorSlide(
+    last: Placement | undefined,
+    commitId: string,
+    slideId: string,
+    effectiveAt = Date.now()
+) {
+    const sameCommit = last?.commit === commitId;
+    if (sameCommit && last.event.current.id === slideId) return last;
+    return navigateSlide(last, {
+        commitId,
+        slideId,
+        navigation: {
+            launchId: commitId,
+            sequence: sameCommit ? last.event.sequence + 1 : 1,
+            effectiveAt
+        }
+    })!;
+}

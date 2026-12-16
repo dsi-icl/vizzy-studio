@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 
-import { navigateSlide, type Placement } from '../../src/lib/slideNavigation';
+import { navigateEditorSlide, navigateSlide, type Placement } from '../../src/lib/slideNavigation';
 function move(
     last: Placement | undefined,
     sequence: number,
@@ -27,4 +27,28 @@ test('same background survives navigation and repeated hydrate while explicit re
     expect(move(move(b, 3, ''), 4).key).not.toBe(b.key);
     expect(move(b, 6).event.reason).toBe('resync');
     expect(move(b, 3, 'Globe', false, 'other').event.reason).toBe('mount');
+});
+
+test('editor navigation advances on slide changes only and resets for a new commit', () => {
+    const a = navigateEditorSlide(undefined, 'head', 'A', 100);
+    expect(a.event).toMatchObject({ sequence: 1, reason: 'mount', previous: null });
+    const b = navigateEditorSlide(a, 'head', 'B', 200);
+    expect(b.event).toMatchObject({
+        sequence: 2,
+        reason: 'navigate',
+        previous: { id: 'A' },
+        current: { id: 'B' },
+        effectiveAt: 200
+    });
+    expect(navigateEditorSlide(b, 'head', 'B', 300)).toBe(b);
+    const back = navigateEditorSlide(b, 'head', 'A', 400);
+    expect(back.key).toBe(a.key);
+    expect(back.event).toMatchObject({ sequence: 3, previous: { id: 'B' }, current: { id: 'A' } });
+    const other = navigateEditorSlide(back, 'release', 'A', 500);
+    expect(other.event).toMatchObject({
+        sequence: 1,
+        launchId: 'release',
+        reason: 'mount',
+        previous: null
+    });
 });
