@@ -2039,7 +2039,7 @@ export function EditorSlate() {
             params: l.programValues ?? {}
         });
     }
-    if (program)
+    if (program && !liveWall)
         captures.push({
             key: stillKey,
             entry: 'slide/' + program.name,
@@ -2071,7 +2071,11 @@ export function EditorSlate() {
         },
         []
     );
-    const backgroundImage = still?.key === stillKey ? still.image : drafts.get(stillKey);
+    const backgroundImage = liveWall
+        ? undefined
+        : still?.key === stillKey
+          ? still.image
+          : drafts.get(stillKey);
     const stagePixelWidth = columns * screenWidth * stageScaleFactor;
     const stagePixelHeight = rows * screenHeight * stageScaleFactor;
     const visibleMapLayers = foregroundLayers
@@ -2104,7 +2108,7 @@ export function EditorSlate() {
                 onScrollTo={handlePreviewScrollTo}
                 onWheel={handleStageWheel}
             />
-            {program && projectId && slideId && (
+            {program && !liveWall && projectId && slideId && (
                 <BackgroundStill
                     key={stillKey}
                     source={branch ? projectId + ':' + branch : projectId}
@@ -2183,10 +2187,11 @@ export function EditorSlate() {
                                   ))
                                 : null}
                         </div>
-                        {!program && sourceId && slideId && commit && (
+                        {(!program || liveWall) && sourceId && slideId && commit && (
                             <EditorApplication
                                 source={sourceId}
                                 wall={liveWall}
+                                program={program}
                                 commit={commit}
                                 slide={slideId}
                                 layout={stageLayout}

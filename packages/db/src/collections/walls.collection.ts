@@ -82,6 +82,26 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         return this.findOne({ wallId });
     }
 
+    async refreshLivePrograms(boundCommitId: string, slides: string[]) {
+        if (!slides.length) return [];
+        const filter = {
+            boundCommitId,
+            boundSource: 'live',
+            boundSlideId: { $in: slides },
+            programPreview: null
+        };
+        const targets = await this.raw.find(filter, { projection: { wallId: 1 } }).toArray();
+        if (!targets.length) return [];
+        const wallIds = targets.map((row) => row.wallId as string);
+        const now = Date.now();
+        await this.raw.updateMany(
+            { ...filter, wallId: { $in: wallIds } },
+            { $inc: { bindingRevision: 1 }, $set: { bindingTime: now, updatedAt: now } },
+            { writeConcern: { w: 'majority' } }
+        );
+        return wallIds;
+    }
+
     /** The wall record doubles as the authorization record for media requests.
      * Commit the new binding and its generation in a single conditional write. */
     async changeBinding(

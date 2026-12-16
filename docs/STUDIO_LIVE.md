@@ -16,7 +16,9 @@ After a short pause the server builds the branch draft, sharing a fenced build a
 | project/controller.tsx      | Responsive controller viewport                               | Project controls                            |
 | slides/Ocean/controller.tsx | Responsive controller viewport                               | Slide controls with project fallback        |
 
-Tile numbers start at one in Studio and zero in the SDK. The Code preview isolates the entry. Use the visual editor for overlays and placement. Konva stills are reduced snapshots, not a guarantee of identical canvas, DOM or GPU rendering. A continuous background can use onSlideChange and cue parameters. Changing its code replaces its JavaScript instance.
+While bound, the visual editor renders the active slide background or project application once per visible screen using that screen’s coordinates and dimensions. The editor follows wall activation without delaying it. Changing the current slide’s program, cue or parameters refreshes its live walls. Undo and redo follow the same path. Published presentations keep their released version.
+
+When disconnected, programmed slide backgrounds use still previews. Tile numbers start at one in Studio and zero in the SDK. The Code preview isolates the entry. Use the visual editor for overlays and placement. Konva stills are reduced snapshots, not a guarantee of identical canvas, DOM or GPU rendering. A continuous background can use onSlideChange and cue parameters. Changing its code replaces its JavaScript instance.
 
 ## Switching a live wall
 

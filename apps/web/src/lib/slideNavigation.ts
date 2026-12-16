@@ -47,17 +47,26 @@ export function navigateEditorSlide(
     last: Placement | undefined,
     commitId: string,
     slideId: string,
-    effectiveAt = Date.now()
+    program?: SlideProgram,
+    effectiveAt?: number
 ) {
     const sameCommit = last?.commit === commitId;
-    if (sameCommit && last.event.current.id === slideId) return last;
+    if (
+        sameCommit &&
+        last.event.current.id === slideId &&
+        last.name === program?.name &&
+        last.event.current.cue === program?.cue &&
+        JSON.stringify(last.event.current.parameters) === JSON.stringify(program?.parameters ?? {})
+    )
+        return last;
     return navigateSlide(last, {
         commitId,
         slideId,
+        program,
         navigation: {
             launchId: commitId,
             sequence: sameCommit ? last.event.sequence + 1 : 1,
-            effectiveAt
+            effectiveAt: effectiveAt ?? Date.now()
         }
     })!;
 }

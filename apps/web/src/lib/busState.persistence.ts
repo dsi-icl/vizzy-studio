@@ -531,7 +531,8 @@ export async function persistSlideMetadata(
     intent?: SlideIntent,
     accepted?: (
         slides: Array<{ id: string; name: string; order: number }>,
-        revision: number
+        revision: number,
+        changedPrograms: string[]
     ) => void,
     email?: string
 ): Promise<boolean> {
@@ -570,7 +571,7 @@ export async function persistSlideMetadata(
                         scope.program = merged.find((s) => s.id === scope.slideId)?.program;
                         invalidateHydrateCache(id);
                     }
-                accepted?.(merged, revision + 1);
+                accepted?.(merged, revision + 1, changedPrograms(current, merged));
                 return true;
             } catch (e) {
                 if (e instanceof Error && e.message.startsWith('Working copy changed during save'))
@@ -626,6 +627,19 @@ export async function reconcileCanvases() {
     }
 }
 
+// A name or order edit must not restart the application playing on a wall.
+function changedPrograms(
+    before: { id: string; program?: unknown }[],
+    after: { id: string; program?: unknown }[]
+) {
+    const prior = new Map(before.map((s) => [s.id, s.program]));
+    return after
+        .filter(
+            (s) => prior.has(s.id) && JSON.stringify(prior.get(s.id)) !== JSON.stringify(s.program)
+        )
+        .map((s) => s.id);
+}
+
 export function applySlideList(
     commitId: string,
     slides: { id: string; program?: SlideProgram }[],
@@ -674,6 +688,10 @@ export async function replaySlideHistory(
             result.history
         );
         applySlideList(commitId, result.metadata, revision + 1);
-        return { slides: result.metadata, revision: revision + 1 };
+        return {
+            slides: result.metadata,
+            revision: revision + 1,
+            changedPrograms: changedPrograms(head.content.slides, result.metadata)
+        };
     });
 }

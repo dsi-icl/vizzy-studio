@@ -81,6 +81,7 @@ import {
     performLiveBind,
     navigateBoundSlide,
     refreshBinding,
+    refreshLivePrograms,
     releaseBinding,
     findWallForBind,
     isWallTargetedBySignage,
@@ -260,10 +261,16 @@ handlers.set('transform_history', ({ entry, data, scopeId }) => {
                 return notice('conflict');
             const result = await replaySlideHistory(commitId, email, data.direction);
             if (typeof result === 'string') return notice(result);
-            const payload = JSON.stringify({ type: 'slides_updated', commitId, ...result });
+            const payload = JSON.stringify({
+                type: 'slides_updated',
+                commitId,
+                slides: result.slides,
+                revision: result.revision
+            });
             broadcastToEditorsByCommit(commitId, payload);
             notifyControllersByCommit(commitId, payload);
             getCluster()?.relay({ kind: 'slides', commitId, payload });
+            refreshProgramBindings(commitId, result.changedPrograms);
         })().catch(() => notice('conflict'));
         return;
     }
@@ -574,6 +581,13 @@ handlers.set('seed_scope', ({ entry, data, scopeId }) => {
     );
 });
 
+function refreshProgramBindings(commitId: string, changed: string[]) {
+    if (changed.length)
+        void refreshLivePrograms(commitId, changed).catch((error) =>
+            console.error('[Bus] Failed to refresh live backgrounds', error)
+        );
+}
+
 handlers.set('update_slides', ({ entry, data }) => {
     if (entry.meta.specimen !== 'editor' || entry.meta.scope?.commitId !== data.commitId) return;
     const checked = GSMessageSchema.safeParse(data);
@@ -581,6 +595,7 @@ handlers.set('update_slides', ({ entry, data }) => {
     const { commitId, slides } = checked.data;
 
     // Persist metadata to DB (no layer changes)
+    let changed: string[] = [];
     let canonical = slides,
         revision = 0;
     persistSlideMetadata(
@@ -588,7 +603,8 @@ handlers.set('update_slides', ({ entry, data }) => {
         slides,
         checked.data.createSlideIds ?? checked.data.createSlideId,
         checked.data.intent,
-        (list, r) => {
+        (list, r, programs) => {
+            changed = programs;
             canonical = list;
             revision = r;
         },
@@ -615,6 +631,7 @@ handlers.set('update_slides', ({ entry, data }) => {
         broadcastToEditorsByCommit(commitId, payload);
         notifyControllersByCommit(commitId, payload);
         getCluster()?.relay({ kind: 'slides', commitId, payload });
+        refreshProgramBindings(commitId, changed);
     });
 });
 

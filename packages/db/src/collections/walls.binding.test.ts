@@ -34,6 +34,7 @@ test.skipIf(!uri)(
                     commitId: 'head',
                     slideId: 'two',
                     source: 'live',
+                    launchId: 'launch',
                     boundByEmail: owner
                 })
             ).toBe(true);
@@ -51,8 +52,26 @@ test.skipIf(!uri)(
             expect(await walls.ownsLiveBinding(wallId, 1, owner)).toBe(false);
             expect(await walls.ownsLiveBinding(wallId, 2, 'other@example.test')).toBe(false);
             expect(await walls.findOne({ wallId })).not.toHaveProperty('boundByEmail');
-            expect(await walls.changeBinding(wallId, 2, null)).toBe(true);
-            expect(await walls.ownsLiveBinding(wallId, 3, owner)).toBe(false);
+            await raw.insertMany(
+                ['gallery', 'signage', 'preview'].map((kind) => ({
+                    wallId: kind,
+                    boundSource: kind === 'preview' ? 'live' : kind,
+                    programPreview: kind === 'preview' ? {} : null,
+                    boundCommitId: 'head',
+                    boundSlideId: 'two',
+                    bindingRevision: 1
+                }))
+            );
+            expect(await walls.refreshLivePrograms('other', ['two'])).toEqual([]);
+            expect(await walls.refreshLivePrograms('head', ['one'])).toEqual([]);
+            expect(await walls.refreshLivePrograms('head', ['two'])).toEqual([wallId]);
+            expect(await walls.ownsLiveBinding(wallId, 3, owner)).toBe(true);
+            expect(await raw.findOne({ wallId })).toMatchObject({
+                launchId: 'launch',
+                bindingRevision: 3
+            });
+            expect(await walls.changeBinding(wallId, 3, null)).toBe(true);
+            expect(await walls.ownsLiveBinding(wallId, 4, owner)).toBe(false);
         } finally {
             await db.dropDatabase();
             await client.close();

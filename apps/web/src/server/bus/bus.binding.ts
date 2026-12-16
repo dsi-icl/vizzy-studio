@@ -523,6 +523,13 @@ export function releaseBinding(wallId: string, expectedRevision?: number) {
     });
 }
 
+// Retain the launch and binding owner while advancing the navigation sequence.
+export async function refreshLivePrograms(commitId: string, slides: string[]) {
+    const walls = await dbCol.walls.refreshLivePrograms(commitId, slides);
+    for (const wallId of walls) getCluster()?.relay({ kind: 'binding', wallId });
+    await Promise.all(walls.map((wallId) => refreshBinding(wallId)));
+}
+
 export function refreshBinding(wallId: string, minRevision?: number) {
     return queueWall(wallId, async () => {
         const local = wallRevisions.get(wallId) ?? 0;
@@ -573,6 +580,9 @@ export function refreshBinding(wallId: string, minRevision?: number) {
             stage.id
         );
         if (!state.layers.size) await seedScopeFromDb(id);
+        // A cached scope may predate the slide metadata revision, including after a missed relay.
+        if (source === 'live')
+            state.program = commit.content.slides.find((s) => s.id === slideId)?.program;
         if (wall.programPreview) previewWalls.add(wallId);
         else previewWalls.delete(wallId);
         wallNavigation.set(wallId, {

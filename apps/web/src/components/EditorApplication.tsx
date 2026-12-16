@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useRef } from 'react';
 
 import { navigateEditorSlide } from '~/lib/slideNavigation';
+import type { SlideProgram } from '~/lib/types';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 
 import { useDraft } from './StudioLive';
@@ -12,6 +13,7 @@ export function EditorApplication({
     source,
     commit,
     slide,
+    program,
     layout,
     scale,
     wall
@@ -19,6 +21,7 @@ export function EditorApplication({
     source: string;
     commit: string;
     slide: string;
+    program?: SlideProgram;
     layout: StageLayout;
     scale: number;
     wall: string | null;
@@ -36,12 +39,13 @@ export function EditorApplication({
         window.addEventListener('vizzy:source', changed);
         return () => window.removeEventListener('vizzy:source', changed);
     }, [source, refetch]);
-    const application = data?.entries.some((e) => e.kind === 'application');
+    const application = !!program || data?.entries.some((e) => e.kind === 'application');
     const draft = useDraft(source, application ? data?.version : undefined);
-    const [placement, setPlacement] = useState(() => navigateEditorSlide(undefined, commit, slide));
-    if (placement.commit !== commit || placement.event.current.id !== slide) {
-        setPlacement(navigateEditorSlide(placement, commit, slide));
-    }
+    const [placement, setPlacement] = useState(() =>
+        navigateEditorSlide(undefined, commit, slide, program)
+    );
+    const next = navigateEditorSlide(placement, commit, slide, program);
+    if (next !== placement) setPlacement(next);
     if (!application || (!wall && !draft.hash)) return null;
     const { columns, rows, screenWidth, screenHeight } = layout;
     return (
@@ -60,9 +64,11 @@ export function EditorApplication({
                     <Tile key={index} col={col} row={row} layout={layout}>
                         <WorkspaceFrame
                             editor
-                            key={wall ? undefined : draft.hash}
+                            key={wall ? placement.key : draft.hash}
                             project={wall ? source.split(':')[0] : source}
-                            entry="application/Project"
+                            entry={
+                                placement.name ? 'slide/' + placement.name : 'application/Project'
+                            }
                             commit={commit}
                             wall={wall ?? undefined}
                             preview={wall ? undefined : draft.hash}

@@ -384,15 +384,29 @@ test('slide programs round trip through metadata, canvas snapshots and cold hydr
         cue: 'London',
         parameters: { zoom: 5 }
     };
+    const { replaySlideHistory } = await import('./busState.persistence');
+    const changes: string[][] = [];
     const update = (before: typeof program | null, after: typeof program | null) =>
-        persistSlideMetadata(headId, slides, undefined, {
-            names: [],
-            order: false,
-            bindings: [{ id: 'map-slide', before, after }]
-        });
+        persistSlideMetadata(
+            headId,
+            slides,
+            undefined,
+            {
+                names: [],
+                order: false,
+                bindings: [{ id: 'map-slide', before, after }]
+            },
+            (_list, _revision, ids) => changes.push(ids),
+            'a@test'
+        );
     expect(await update(null, program)).toBe(true);
     const release = await saveScope(SCOPE_ID, 'With program', false);
     expect(await update(program, null)).toBe(true);
+    expect(changes).toEqual([['map-slide'], ['map-slide']]);
+    for (const direction of ['undo', 'redo'] as const)
+        expect(await replaySlideHistory(headId, 'a@test', direction)).toMatchObject({
+            changedPrograms: ['map-slide']
+        });
     expect((await commits.findById(headId))!.content.slides[0]).not.toHaveProperty('program');
     const cold = { ...scope, commitId: release.commitId!, layers: new Map(), dirty: false };
     scopedState.set(SCOPE_ID, cold);
