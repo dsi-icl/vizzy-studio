@@ -151,6 +151,7 @@ if (app)
                 expect(service).toMatch(/^[A-Za-z][A-Za-z0-9_-]*$/);
                 expect(restored || !!background).toBe(false);
                 await page.reload();
+                await page.getByRole('link', { name: /Task settings/ }).click();
                 await page.getByRole('button', { name: 'Tasks and feeds' }).click();
                 const mode = page.locator('select[name="mode:' + service + '"]');
                 await mode.selectOption('always');

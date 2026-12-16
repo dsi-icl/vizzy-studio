@@ -130,7 +130,7 @@ test.describe('media asset persistence', () => {
         });
         await page.keyboard.press('Escape');
         await page.goto(project + '/code');
-        await page.getByRole('button', { name: 'Code assets' }).click();
+        await page.getByRole('button', { name: 'Linked media' }).click();
         const field = page.getByLabel('Project upload');
         const path = 'test/' + randomUUID();
         await page.getByLabel('Library path').fill(path);

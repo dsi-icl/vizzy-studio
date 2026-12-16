@@ -182,6 +182,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         const key = branches.find((r: { name: string }) => r.name === 'feat/chart').key;
         base += 'branches/' + key + '/';
         await page.goto('/quarry/projects/' + project + '/code?branch=' + key);
+        await page.getByRole('button', { name: /Manage branches/ }).click();
         const branchName = page.getByLabel('New source branch');
         const rename = async (name: string) => {
             await branchName.fill(name);
@@ -197,6 +198,13 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await page.getByRole('button', { name: 'Restore in Git' }).click();
         await expect(page.getByRole('button', { name: 'Hide from Git' })).toBeVisible();
         await rename('feat/chart');
+        await page.keyboard.press('Escape');
+        await page.getByRole('link', { name: /Task settings/ }).click();
+        await expect(page.locator('#settings')).toContainText('feat/chart');
+        await page.getByRole('tab', { name: 'Code', exact: true }).click();
+        await expect(
+            page.getByRole('button', { name: 'Manage branches: feat/chart' })
+        ).toBeVisible();
         expect(await git('ls-remote', '--heads', 'origin')).toContain('feat/chart');
         const first = await tree();
         expect(first.commit).toBe(sha);

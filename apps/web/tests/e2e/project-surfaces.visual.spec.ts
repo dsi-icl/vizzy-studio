@@ -60,11 +60,14 @@ test.describe('Project management', () => {
             new URL('/api/projects/' + project + '/git', page.url()).href
         );
         await expect(commands).toHaveText('bun install\nbun run dev');
-        await expect(panel.getByRole('button', { name: 'Create starter in Studio' })).toBeVisible();
+        await expect(panel.getByRole('button', { name: 'Edit in Studio' })).toBeVisible();
         await waitForFonts(page);
         await expect(panel).toHaveScreenshot('studio-clone.png', { stylePath });
         const initial = await (await page.request.get(base + 'tree')).json();
-        await panel.getByRole('button', { name: 'Create starter in Studio' }).click();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('button', { name: 'Develop locally' })).toBeVisible();
+        await expect(page).toHaveScreenshot('studio-empty.png', { stylePath });
+        await page.getByRole('button', { name: 'Edit in Studio' }).click();
         await expect(panel).toHaveCount(0);
         const editor = page.locator('.cm-content');
         await expect(editor).toContainText(title);
@@ -86,13 +89,41 @@ test.describe('Project management', () => {
         }
         expect((await (await page.request.get(base + 'tree')).json()).commit).toBe(tree.commit);
         await waitForFonts(page);
+        await expect(page.getByText(tree.commit.slice(0, 8), { exact: true })).toBeVisible();
         await expect(page).toHaveScreenshot('studio-code.png', { stylePath });
+        for (const width of [1280, 390]) {
+            await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 });
+            const content = page.locator('[data-scroll-restoration-id="project-content"]');
+            await expect
+                .poll(() => content.evaluate((e) => e.scrollWidth - e.clientWidth))
+                .toBeLessThanOrEqual(1);
+            await page.getByRole('button', { name: 'Hide files' }).click();
+            await expect(page.getByLabel('File explorer')).toBeHidden();
+            await expect(editor).toBeVisible();
+            await page.getByRole('button', { name: 'Show files' }).click();
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.getByRole('button', { name: 'History' }).click();
+        await expect(page.getByRole('dialog')).toContainText('Recent commits on main');
+        await page.keyboard.press('Escape');
         await page.getByRole('button', { name: 'vite.config.ts' }).click();
         await expect(editor).toContainText('@dsi-icl/vizzy-sdk/vite');
-        await page.getByRole('button', { name: 'Git access' }).click();
+        await page.getByRole('button', { name: 'Clone', exact: true }).click();
         await expect(commands).toContainText('bun run dev');
-        await expect(panel.getByRole('button', { name: 'Create starter in Studio' })).toHaveCount(
-            0
+        await expect(panel.getByRole('button', { name: 'Edit in Studio' })).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: 'New file' }).click();
+        await page.getByLabel('Entry name').fill('OceanTemperatureAcrossTheContinentalShelf');
+        await page.getByRole('button', { name: 'Create file' }).click();
+        await expect(editor).toContainText('OceanTemperatureAcrossTheContinentalShelf');
+        await expect(page.getByRole('button', { name: 'Commit changes' })).toBeEnabled();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.getByRole('button', { name: 'File actions' }).click();
+        await expect(page.getByRole('dialog')).toContainText(
+            'OceanTemperatureAcrossTheContinentalShelf.tsx'
         );
+        page.once('dialog', (dialog) => void dialog.accept());
+        await page.getByRole('button', { name: 'Delete file' }).click();
+        await expect(editor).toHaveCount(0);
     });
 });

@@ -535,12 +535,15 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             await page.getByText('elements/Clock.tsx', { exact: true }).click({ timeout: 10000 });
             await page.locator('.cm-content').waitFor({ timeout: 6000 });
             if (eligible) {
-                await page.getByRole('button', { name: 'Build', exact: true }).click();
+                await page.getByRole('button', { name: 'Build preview', exact: true }).click();
                 await page
                     .frameLocator('iframe[title="element/Clock"]')
                     .getByText('Clock')
                     .waitFor({ timeout: 10000 });
             }
+            if (eligible) await page.keyboard.press('Escape');
+            const codeUrl = page.url();
+            await page.getByRole('link', { name: /Task settings/ }).click();
             await page.getByRole('button', { name: 'Tasks and feeds' }).click();
             const feed = page.getByRole('checkbox', { name: /Project input · ticker/ });
             await feed.waitFor();
@@ -578,13 +581,17 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
                 .findOne({ project: String(project) });
             if (eligible) assert.equal(pinned?.configVersion, 2);
             console.log('Schedule editor passed');
+            await page.goto(codeUrl);
+            await page.getByText('elements/Clock.tsx', { exact: true }).click();
             const branchPage = await ctx.newPage();
             await branchPage.goto(page.url());
+            await branchPage.getByRole('button', { name: /Manage branches/ }).click();
             await branchPage.getByLabel('New source branch').fill('feat/studio');
             await branchPage
                 .getByRole('button', { name: 'Branch from commit' })
                 .click({ timeout: 10000 });
             await branchPage.waitForURL('**/code?branch=*', { timeout: 10000 });
+            await branchPage.getByRole('button', { name: /Manage branches/ }).click();
             const select = branchPage.getByRole('combobox', { name: 'Source branch', exact: true });
             await select.focus();
             await select.selectOption({ label: 'feat/chart' }, { timeout: 10000 });

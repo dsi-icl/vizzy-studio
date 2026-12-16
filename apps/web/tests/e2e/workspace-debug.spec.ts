@@ -58,19 +58,22 @@ test('server dry run maps an exception and keeps test logs out of live history',
         await expect(author.getByText('Saved draft', { exact: true })).toBeVisible();
         await author.reload();
         await expect(editor).toContainText('reviewed by project owner');
+        await author.getByRole('button', { name: 'Commit changes' }).click();
         await author
             .getByPlaceholder('Describe this revision')
             .fill('Document the diagnostic fixture');
         await author.getByRole('button', { name: 'Commit all' }).click({ timeout: 10000 });
-        await expect(author.getByRole('button', { name: 'Build', exact: true })).toBeEnabled();
+        await expect(
+            author.getByRole('button', { name: 'Build preview', exact: true })
+        ).toBeEnabled();
     } finally {
         await author.close();
     }
     await page.goto(url);
-    await expect(page.getByRole('button', { name: 'Build', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Build preview', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Reload editor' }).click({ timeout: 15000 });
     await expect(page.locator('.cm-content')).toContainText('reviewed by project owner');
-    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await page.getByRole('button', { name: 'Build preview', exact: true }).click();
     await page.getByRole('button', { name: 'Run test' }).click();
     const output = page.getByRole('region', { name: 'Test server entry' });
     await expect(output).toContainText(path + ':3:');
@@ -84,7 +87,8 @@ test('server dry run maps an exception and keeps test logs out of live history',
         });
         await expect(output).toHaveScreenshot('studio-dry-run.png');
     }
-    await page.getByRole('button', { name: 'Runtime', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: 'Runtime', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Published stages' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Project services' })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -93,6 +97,9 @@ test('server dry run maps an exception and keeps test logs out of live history',
     await expect(activity).toBeVisible();
     if (process.platform === 'linux') {
         const deployment = page.getByRole('region', { name: 'Current deployment' });
+        await deployment.evaluate((node) =>
+            node.scrollIntoView({ block: 'center', behavior: 'instant' })
+        );
         const workers = deployment.locator('p').filter({ hasText: 'free slots' });
         for (const node of ['test-29486', 'test-29487']) await expect(workers).toContainText(node);
         // Slot consumption and placement order can change between refreshes.
