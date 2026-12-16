@@ -2040,6 +2040,7 @@ export function EditorSlate() {
         captures.push({
             key: stillKey,
             entry: 'slide/' + program.name,
+            cue: program.cue,
             width: columns * screenWidth,
             height: rows * screenHeight,
             params: program.parameters ?? {}

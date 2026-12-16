@@ -198,6 +198,24 @@ test('author a background, review a Linux build and publish a frozen stage', asy
                         ?.content.slides[0].program?.cue
             )
             .toBe('London');
+        const checkStill = async () => {
+            await expect
+                .poll(() =>
+                    page
+                        .locator('#slate .konvajs-content canvas')
+                        .first()
+                        .evaluate((el) => {
+                            const canvas = el as HTMLCanvasElement;
+                            return Array.from(
+                                canvas.getContext('2d')!.getImageData(3, 3, 1, 1).data
+                            );
+                        })
+                )
+                .toEqual([171, 55, 209, 255]);
+        };
+        // Observe the automatic draft capture before requesting a manual still.
+        await checkStill();
+        await expect(page.locator('iframe[title="slide/' + name + '"]')).toHaveCount(0);
         await page.getByRole('button', { name: 'Preview background' }).click();
         await expect(
             page.frameLocator('iframe[title="slide/' + name + '"]').locator('canvas')
@@ -205,17 +223,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
         await page.getByRole('button', { name: 'Use preview still' }).click();
         await expect(page.getByRole('button', { name: 'Clear still' })).toBeVisible();
         await expect(page.locator('iframe[title="slide/' + name + '"]')).toHaveCount(0);
-        await expect
-            .poll(() =>
-                page
-                    .locator('#slate .konvajs-content canvas')
-                    .first()
-                    .evaluate((el) => {
-                        const canvas = el as HTMLCanvasElement;
-                        return Array.from(canvas.getContext('2d')!.getImageData(3, 3, 1, 1).data);
-                    })
-            )
-            .toEqual([171, 55, 209, 255]);
+        await checkStill();
         await page.getByRole('button', { name: 'Clear still' }).click();
         await page.goto('/quarry/projects/' + project + '/commits');
         const row = page

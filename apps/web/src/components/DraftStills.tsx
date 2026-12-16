@@ -21,6 +21,7 @@ function nextCapture() {
 export type Capture = {
     key: string;
     entry: string;
+    cue?: string;
     params: Record<string, string | number | boolean>;
     width: number;
     height: number;
@@ -55,7 +56,7 @@ export function DraftStills({
         <div
             aria-hidden
             inert
-            className="pointer-events-none fixed top-0 left-0 size-0 overflow-hidden opacity-0"
+            className="pointer-events-none fixed inset-0 overflow-hidden opacity-0"
         >
             {items.map((item) => (
                 <Still
@@ -142,10 +143,14 @@ function Still({
         effectiveAt: started,
         reason: 'mount',
         previous: null,
-        current: { id: slide, parameters: item.params }
+        current: { id: slide, cue: item.cue, parameters: item.params }
     };
     return (
-        <div ref={host} style={{ width: screenWidth, height: screenHeight }}>
+        <div
+            ref={host}
+            className="absolute top-0 left-0"
+            style={{ width: screenWidth, height: screenHeight }}
+        >
             <WorkspaceFrame
                 key={hash}
                 project={source}

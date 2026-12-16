@@ -32,9 +32,9 @@
                         )
                             return;
                         const reply = request.ports[0];
-                        requestAnimationFrame(() => {
+                        // Invisible editor frames can have their animation frames suspended.
+                        setTimeout(() => {
                             try {
-                                // This code only runs on an explicit capture in the editor.
                                 // Keep the document inside the frame. Only return bounded pixels.
                                 const scale = Math.min(1, 1280 / innerWidth, 720 / innerHeight);
                                 const copy = new OffscreenCanvas(
