@@ -4,6 +4,18 @@ import { describe, test } from 'node:test';
 import { buildMigrationWriteback } from './_migration';
 
 describe('buildMigrationWriteback', () => {
+    test('a delayed wall migration leaves a concurrent binding intact', () => {
+        const original = {
+            _version: 0,
+            bindingRevision: 1,
+            boundProjectId: 'old',
+            createdAt: new Date(123)
+        };
+        const migrated = { ...original, createdAt: 123 };
+        assert.deepEqual(buildMigrationWriteback(original, migrated, 2), {
+            $set: { createdAt: 123, _version: 2 }
+        });
+    });
     test('sets migrated fields and unsets fields removed by the migration', () => {
         const id = 'project-id';
         const original = {
@@ -23,7 +35,6 @@ describe('buildMigrationWriteback', () => {
 
         assert.deepEqual(buildMigrationWriteback(original, migrated, 2), {
             $set: {
-                name: 'Project',
                 defaultStageId: 'main',
                 stages: [],
                 _version: 2
@@ -42,7 +53,6 @@ describe('buildMigrationWriteback', () => {
 
         assert.deepEqual(buildMigrationWriteback(original, migrated, 1), {
             $set: {
-                name: 'Project',
                 createdAt: 1,
                 _version: 1
             }
