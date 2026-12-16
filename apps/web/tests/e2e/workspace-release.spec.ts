@@ -199,9 +199,12 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await expect(page.getByRole('button', { name: 'Hide from Git' })).toBeVisible();
         await rename('feat/chart');
         await page.keyboard.press('Escape');
+        const opened = page.waitForEvent('popup');
         await page.getByRole('link', { name: /Task settings/ }).click();
-        await expect(page.locator('#settings')).toContainText('feat/chart');
-        await page.getByRole('tab', { name: 'Code', exact: true }).click();
+        const runtime = await opened;
+        await expect(runtime.locator('#settings')).toContainText('feat/chart');
+        await runtime.close();
+        await expect(page).toHaveURL(/\/code\?branch=/);
         await expect(
             page.getByRole('button', { name: 'Manage branches: feat/chart' })
         ).toBeVisible();

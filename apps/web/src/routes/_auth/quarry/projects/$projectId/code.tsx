@@ -61,7 +61,7 @@ function Editor({
     path: string;
     link: StudioLink;
     status: (s: Sync) => void;
-    refresh: () => void;
+    refresh: (saved?: Tree) => void;
 }) {
     const host = useRef<HTMLDivElement>(null);
     const notify = useRef(refresh);
@@ -183,7 +183,7 @@ function Editor({
                     if (disposed) return;
                     saved = batch;
                     version = tree.version;
-                    notify.current();
+                    notify.current(tree);
                 }
                 status(local === saved ? 'Saved draft' : 'Saving');
             } catch (e) {
@@ -313,8 +313,8 @@ function Code() {
         enableBeforeUnload: false
     });
 
-    const load = async () => {
-        const next = await workspace<Tree>(id, 'tree');
+    const load = async (saved?: Tree) => {
+        const next = saved ?? (await workspace<Tree>(id, 'tree'));
         setTree((old) => (!old || old.version <= next.version ? next : old));
     };
     useEffect(() => {
@@ -804,7 +804,9 @@ function Code() {
                                                 id={id}
                                                 path={path}
                                                 status={updateStatus}
-                                                refresh={() => void load().catch(() => {})}
+                                                refresh={(saved) =>
+                                                    void load(saved).catch(() => {})
+                                                }
                                             />
                                         )}
                                     </>
@@ -911,12 +913,18 @@ function Code() {
                                             {tree?.refName ?? 'main'}
                                         </option>
                                     )}
-                                    {refs.map((r) => (
-                                        <option key={r.name} value={r.key}>
-                                            {r.name}
-                                            {r.dirty ? ' · draft' : ''}
-                                        </option>
-                                    ))}
+                                    {refs.map((r) => {
+                                        // The versioned head wins over an older branch-list response.
+                                        const selected = r.key === (branch ?? '');
+                                        return (
+                                            <option key={r.key} value={r.key}>
+                                                {selected ? current : r.name}
+                                                {(selected ? tree.dirty : r.dirty)
+                                                    ? ' · draft'
+                                                    : ''}
+                                            </option>
+                                        );
+                                    })}
                                 </select>
                             </label>
                             <p className="w-full break-all text-muted-foreground">

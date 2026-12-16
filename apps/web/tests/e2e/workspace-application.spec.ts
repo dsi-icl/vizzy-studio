@@ -151,21 +151,24 @@ if (app)
                 expect(service).toMatch(/^[A-Za-z][A-Za-z0-9_-]*$/);
                 expect(restored || !!background).toBe(false);
                 await page.reload();
+                const opened = page.waitForEvent('popup');
                 await page.getByRole('link', { name: /Task settings/ }).click();
-                await page.getByRole('button', { name: 'Tasks and feeds' }).click();
-                const mode = page.locator('select[name="mode:' + service + '"]');
+                const runtime = await opened;
+                await runtime.getByRole('button', { name: 'Tasks and feeds' }).click();
+                const mode = runtime.locator('select[name="mode:' + service + '"]');
                 await mode.selectOption('always');
-                await page.locator('input[name="warm:' + service + '"]').check();
+                await runtime.locator('input[name="warm:' + service + '"]').check();
                 for (const name of (process.env.VIZZY_PORT_INPUTS ?? '')
                     .split(',')
                     .filter(Boolean)) {
-                    const feed = page.getByLabel('Project input · ' + name, { exact: true });
+                    const feed = runtime.getByLabel('Project input · ' + name, { exact: true });
                     if (!(await feed.isChecked())) await feed.click();
                     await expect(feed).toBeEnabled();
                     await expect(feed).toBeChecked();
                 }
-                await page.getByRole('button', { name: 'Save schedules' }).click();
+                await runtime.getByRole('button', { name: 'Save schedules' }).click();
                 await expect(mode).toBeHidden();
+                await runtime.close();
                 expect(await serviceRow()).toBeNull();
             }
             if (!restored) {

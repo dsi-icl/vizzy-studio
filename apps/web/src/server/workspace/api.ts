@@ -628,20 +628,20 @@ async function handleRequest(
                     ])
                     .parse(JSON.parse(raw));
                 if ('name' in change) validateBranch(change.name);
-                return json(
-                    summary(
-                        await mutate(
-                            {
-                                branch: branch[1],
-                                previous: base.refName ?? '',
-                                ...('name' in change
-                                    ? { name: change.name }
-                                    : { hidden: change.hidden })
-                            },
-                            (session) => repo.changeRef(base, change, session)
-                        )
-                    )
+                const next = await mutate(
+                    {
+                        branch: branch[1],
+                        previous: base.refName ?? '',
+                        ...('name' in change ? { name: change.name } : { hidden: change.hidden })
+                    },
+                    (session) => repo.changeRef(base, change, session)
                 );
+                (await import('./studioBus')).announce(next._id, {
+                    type: 'change',
+                    path: '',
+                    version: next.version
+                });
+                return json(summary(next));
             }
             if (path === 'branches' && method === 'POST') {
                 const name = z.object({ name: z.string() }).parse(JSON.parse(raw)).name;
