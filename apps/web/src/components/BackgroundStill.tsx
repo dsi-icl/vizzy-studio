@@ -51,11 +51,15 @@ export function BackgroundStill({
         let live = true;
         async function build() {
             const tree = await workspace<Tree>(source, 'tree');
-            if (tree.dirty || !tree.commit)
-                throw Error('Commit the project code before previewing.');
-            const { hash } = await workspace<{ hash: string }>(source, 'builds', 'POST', {
-                version: tree.version
-            });
+            const { hash, error } = await workspace<{ hash?: string; error?: string }>(
+                source,
+                'draft-build',
+                'POST',
+                {
+                    version: tree.version
+                }
+            );
+            if (!hash) throw Error(error ?? 'Preview unavailable');
             if (live)
                 setPreview({
                     launchId: hash,
@@ -121,6 +125,20 @@ export function BackgroundStill({
     }
     return (
         <div className="flex items-center gap-2 border-b px-2 py-1 text-xs">
+            <a
+                className="underline"
+                target="_blank"
+                rel="noreferrer"
+                href={
+                    '/quarry/projects/' +
+                    source.split(':')[0] +
+                    '/code?entry=' +
+                    encodeURIComponent('slide/' + program.name) +
+                    (source.includes(':') ? '&branch=' + source.split(':')[1] : '')
+                }
+            >
+                Edit source ↗
+            </a>
             <span>
                 {program.name} · {captured ? 'Static preview' : 'Programmable background'}
             </span>
@@ -150,7 +168,7 @@ export function BackgroundStill({
                         approximate. Live wall state is excluded.
                     </DialogDescription>
                     {error && <p role="alert">{error}</p>}
-                    {!preview && !error && <p>Building committed code…</p>}
+                    {!preview && !error && <p>Building draft…</p>}
                     {preview && (
                         <div
                             ref={host}

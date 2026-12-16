@@ -246,13 +246,54 @@ export class BusClient {
     private handleAuthMessage(event: MessageEvent): boolean {
         if (typeof event.data !== 'string') return false;
 
-        let parsed: GSMessage | Snapshot;
+        let parsed:
+            | { type: 'studio_source'; source: string }
+            | GSMessage
+            | Snapshot
+            | { type: 'studio_activate'; id: string; at: number }
+            | { type: 'studio_install'; wall: string; build: { id: string } };
         try {
-            parsed = JSON.parse(event.data) as GSMessage | Snapshot;
+            parsed = JSON.parse(event.data) as typeof parsed;
         } catch {
             return false;
         }
 
+        if (parsed.type === 'studio_source') {
+            window.dispatchEvent(new CustomEvent('vizzy:source', { detail: parsed.source }));
+            return true;
+        }
+        if (parsed.type === 'studio_activate') {
+            window.dispatchEvent(new CustomEvent('vizzy:activate', { detail: parsed }));
+            return true;
+        }
+        if (parsed.type === 'studio_install') {
+            const auth = this.opts.auth;
+            if (
+                (auth?.kind === 'wall' || auth?.kind === 'controller') &&
+                (!auth.wallId || auth.wallId === parsed.wall)
+            ) {
+                const id = parsed.build.id;
+                let count = 1;
+                const done = () => {
+                    if (--count === 0) this.sendRaw(JSON.stringify({ type: 'studio_ready', id }));
+                };
+                const register = () => {
+                    count++;
+                    let ready = false;
+                    return () => {
+                        if (!ready) {
+                            ready = true;
+                            done();
+                        }
+                    };
+                };
+                window.dispatchEvent(
+                    new CustomEvent('vizzy:install', { detail: { ...parsed, register } })
+                );
+                done();
+            }
+            return true;
+        }
         if (parsed.type === 'workspace_public') {
             const auth = this.opts.auth;
             if (

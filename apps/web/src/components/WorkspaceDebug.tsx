@@ -4,14 +4,20 @@ import { useState } from 'react';
 import { workspace } from '~/lib/workspaceClient';
 
 export function WorkspaceDebug({
+    checkpoints,
+    persistent,
     id,
     artifact,
     path
 }: {
+    checkpoints: Map<string, unknown>;
+    persistent: boolean;
     id: string;
     artifact: string;
     path: string;
 }) {
+    const key = id + '/' + path;
+    const [resume, setResume] = useState(checkpoints.has(key));
     const [sample, setSample] = useState(
         JSON.stringify({ input: {}, state: null, records: [], tasks: {} }, null, 2)
     );
@@ -21,11 +27,15 @@ export function WorkspaceDebug({
         setBusy(true);
         setResult('');
         try {
-            const response = await workspace(id, 'debug', 'POST', {
+            const response = await workspace<{ output?: unknown }>(id, 'debug', 'POST', {
                 artifact,
                 path,
                 sample: JSON.parse(sample)
             });
+            if (persistent && response.output !== undefined) {
+                checkpoints.set(key, response.output);
+                setResume(true);
+            }
             setResult(JSON.stringify(response, null, 2));
         } catch (e) {
             setResult(e instanceof SyntaxError ? 'Check the JSON sample.' : (e as Error).message);
@@ -64,6 +74,39 @@ export function WorkspaceDebug({
             <Button disabled={busy} onClick={() => void run()}>
                 {busy ? 'Running…' : 'Run test'}
             </Button>
+            {persistent && resume && (
+                <>
+                    <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => {
+                            try {
+                                setSample(
+                                    JSON.stringify(
+                                        { ...JSON.parse(sample), state: checkpoints.get(key) },
+                                        null,
+                                        2
+                                    )
+                                );
+                            } catch {
+                                setResult('Check the JSON sample.');
+                            }
+                        }}
+                    >
+                        Load last test state
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => {
+                            checkpoints.delete(key);
+                            setResume(false);
+                        }}
+                    >
+                        Forget checkpoint
+                    </Button>
+                </>
+            )}
         </section>
     );
 }

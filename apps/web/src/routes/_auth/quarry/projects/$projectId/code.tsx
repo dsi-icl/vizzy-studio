@@ -20,12 +20,17 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, useBlocker } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 
+import { People, StudioLive, useDraft, useStudioLink } from '~/components/StudioLive';
+import { StudioPreview } from '~/components/StudioPreview';
 import { WorkspaceAssets } from '~/components/WorkspaceAssets';
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
+import type { Session } from '~/lib/studioLink';
+import type { StudioLink } from '~/lib/studioLink';
 import { kinds, scaffold, type Kind } from '~/lib/workspace';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions, commitsQueryOptions } from '~/server/projects.queries';
@@ -52,6 +57,7 @@ const names = {
 };
 type Sync = 'Opening' | 'Saved draft' | 'Saving' | 'Offline' | 'Editor unavailable' | 'Conflict';
 function Editor({
+    link,
     id,
     path,
     status,
@@ -59,6 +65,7 @@ function Editor({
 }: {
     id: string;
     path: string;
+    link: StudioLink;
     status: (s: Sync) => void;
     refresh: () => void;
 }) {
@@ -76,29 +83,50 @@ function Editor({
         let close: (() => void) | undefined;
         let timeout: ReturnType<typeof setTimeout>;
         const doc = new Y.Doc();
+        const updates: Uint8Array[] = [];
+        let reconcile = true;
         const remote = {};
+        const awareness = new Awareness(doc);
+        let detach: (() => void) | undefined;
+        let inFlight = false,
+            rerun = false;
+        function queue() {
+            if (disposed) return;
+            if (inFlight) {
+                rerun = true;
+                return;
+            }
+            clearTimeout(timeout);
+            timeout = setTimeout(sync, 90);
+        }
+        link.onDocument = queue;
         const file = 'files/' + path;
         const warn = (e: BeforeUnloadEvent) => {
             if (local !== saved) e.preventDefault();
         };
         window.addEventListener('beforeunload', warn);
         async function sync() {
+            if (disposed || inFlight) return;
+            inFlight = true;
             try {
-                const data = await workspace<{ update: string; version: number; seed: string }>(
-                    id,
-                    file
-                );
-                if (disposed) return;
-                if (seed !== data.seed && seed) {
-                    status('Conflict');
-                    return;
+                if (reconcile || !close || local === saved) {
+                    const data = await workspace<{ update: string; version: number; seed: string }>(
+                        id,
+                        file
+                    );
+                    if (disposed) return;
+                    if (seed !== data.seed && seed) {
+                        status('Conflict');
+                        return;
+                    }
+                    if (version !== data.version) {
+                        Y.applyUpdate(doc, decode(data.update), remote);
+                        if (version >= 0) notify.current();
+                        version = data.version;
+                    }
+                    seed = data.seed;
+                    reconcile = false;
                 }
-                if (version !== data.version) {
-                    Y.applyUpdate(doc, decode(data.update), remote);
-                    if (version >= 0) notify.current();
-                    version = data.version;
-                }
-                seed = data.seed;
                 if (!close) {
                     const modules = await Promise.all([
                         import('@codemirror/view'),
@@ -120,6 +148,7 @@ function Editor({
                         { basicSetup }
                     ] = modules;
                     const text = doc.getText('source');
+                    detach = link.attach(path, seed, awareness);
                     const view = new EditorView({
                         parent: host.current,
                         doc: text.toString(),
@@ -127,7 +156,7 @@ function Editor({
                             keymap.of(yUndoManagerKeymap),
                             basicSetup,
                             javascript({ typescript: true, jsx: true }),
-                            yCollab(text, null),
+                            yCollab(text, awareness),
                             EditorView.theme({
                                 '&': { height: '100%', fontSize: '14px' },
                                 '.cm-scroller': { overflow: 'auto' }
@@ -135,19 +164,20 @@ function Editor({
                         ]
                     });
                     close = () => view.destroy();
-                    doc.on('update', (_update, origin) => {
+                    doc.on('update', (update, origin) => {
                         if (origin !== remote) {
+                            updates.push(update);
                             local++;
+                            queue();
                             status('Saving');
                         }
                     });
                 }
                 if (local !== saved) {
                     const batch = local;
-                    const tree = await workspace<Tree>(id, file, 'POST', {
-                        version,
-                        update: encode(Y.encodeStateAsUpdate(doc))
-                    });
+                    const count = updates.length;
+                    const tree = await link.save(path, version, encode(Y.mergeUpdates(updates)));
+                    updates.splice(0, count);
                     if (disposed) return;
                     saved = batch;
                     version = tree.version;
@@ -160,9 +190,19 @@ function Editor({
                     status('Conflict');
                     return;
                 }
-                status('Offline');
+                reconcile = true;
+                if ((e as { status?: number }).status === 409) {
+                    rerun = true;
+                    status('Saving');
+                } else status('Offline');
             }
-            if (!disposed) timeout = setTimeout(sync, local === saved ? 1700 : 400);
+            inFlight = false;
+            if (!disposed)
+                timeout = setTimeout(
+                    sync,
+                    rerun ? 90 : local === saved ? (link.bus.ready ? 5500 : 1700) : 400
+                );
+            rerun = false;
         }
         status('Opening');
         void sync();
@@ -170,10 +210,13 @@ function Editor({
             disposed = true;
             window.removeEventListener('beforeunload', warn);
             clearTimeout(timeout);
+            link.onDocument = undefined;
+            detach?.();
             close?.();
+            awareness.destroy();
             doc.destroy();
         };
-    }, [id, path, status]);
+    }, [id, path, status, link]);
     return <div ref={host} className="min-h-48 flex-1 overflow-hidden bg-white text-slate-900" />;
 }
 
@@ -185,7 +228,7 @@ const panels = {
     commit: 'Commit changes',
     file: 'File actions',
     assets: 'Linked media',
-    build: 'Build preview'
+    build: 'Preview and release'
 };
 type Panel = keyof typeof panels;
 function PanelDialog({
@@ -277,6 +320,9 @@ function Code() {
                 if (new URLSearchParams(window.location.search).get('git') === '1')
                     setPanel('clone');
                 const requested = new URLSearchParams(window.location.search).get('file');
+                const entry = new URLSearchParams(window.location.search).get('entry');
+                const match = tree.entries.find((e) => e.kind + '/' + e.name === entry);
+                if (match) setPath(match.path);
                 if (requested && tree.files.some((f) => f.path === requested)) setPath(requested);
             })
             .catch((err) => setProblem(err.message));
@@ -325,6 +371,11 @@ function Code() {
     const preview = tree?.entries.find(
         (e) => e.path === path && ['slide', 'application', 'element', 'controller'].includes(e.kind)
     );
+    const { link, people } = useStudioLink(id, () => void load().catch(() => {}));
+    const draft = useDraft(id, tree?.entries.length ? tree.version : undefined);
+    const [checkpoints] = useState(() => new Map<string, unknown>());
+    const [session, setSession] = useState<Session>();
+    const [auto, setAuto] = useState(true);
     const blocked = busy || (!!path && sync !== 'Saved draft');
     function open(file: string) {
         setUnsaved(false);
@@ -421,6 +472,46 @@ function Code() {
             className="flex h-full min-h-96 min-w-0 flex-col gap-2 text-sm"
         >
             {!panel && error}
+            {!starter && link && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <StudioLive
+                        onSelect={setSession}
+                        link={link}
+                        entry={preview ? preview.kind + '/' + preview.name : undefined}
+                    />
+                    {tree.entries.length > 0 && (
+                        <div className="flex items-center gap-2 text-xs">
+                            <output>
+                                {draft.updating
+                                    ? 'Updating preview…'
+                                    : draft.error
+                                      ? draft.hash
+                                          ? 'Showing last working preview'
+                                          : 'Preview failed'
+                                      : draft.hash
+                                        ? 'Preview ready'
+                                        : ''}
+                            </output>
+                            {preview && (
+                                <Button variant="ghost" size="xs" onClick={() => setAuto(!auto)}>
+                                    {auto ? 'Hide preview' : 'Show preview'}
+                                </Button>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
+            {draft.error && (
+                <div
+                    role="alert"
+                    className="max-h-24 overflow-auto rounded border border-destructive px-3 py-2 break-words"
+                >
+                    {draft.error}{' '}
+                    <Button size="xs" onClick={draft.retry}>
+                        Retry preview
+                    </Button>
+                </div>
+            )}
             {starter ? (
                 <div className="mx-auto my-auto w-full max-w-3xl py-6">
                     <h3 className="text-xl font-semibold tracking-tight">
@@ -475,6 +566,7 @@ function Code() {
                                 <SidebarSimpleIcon />
                             </Button>
                             {branchButton}
+                            <People list={people} />
                             <Button
                                 size="sm"
                                 variant="ghost"
@@ -515,9 +607,14 @@ function Code() {
                                         ? 'Commit changes to build a preview'
                                         : 'Build the committed code for preview'
                                 }
-                                disabled={blocked || tree?.dirty || !tree?.commit}
+                                disabled={blocked || (!draft.hash && (tree.dirty || !tree.commit))}
                                 onClick={() =>
                                     action(async () => {
+                                        if (tree.dirty || !tree.commit) {
+                                            setArtifact(draft.hash!);
+                                            setPanel('build');
+                                            return;
+                                        }
                                         const build = await workspace<{ hash: string }>(
                                             id,
                                             'builds',
@@ -531,7 +628,7 @@ function Code() {
                                     })
                                 }
                             >
-                                <PlayIcon /> Build preview
+                                <PlayIcon /> {preview ? 'Preview & release' : 'Test & release'}
                             </Button>
                         </div>
                         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
@@ -581,6 +678,11 @@ function Code() {
                                                             {names[entry.kind]} · {entry.name}
                                                         </span>
                                                     )}
+                                                    <People
+                                                        list={people.filter(
+                                                            (p) => p.path === f.path
+                                                        )}
+                                                    />
                                                     <code className="text-xs text-muted-foreground">
                                                         {f.path}
                                                     </code>
@@ -644,13 +746,16 @@ function Code() {
                                                 </Button>
                                             </div>
                                         )}
-                                        <Editor
-                                            key={id + generation + path}
-                                            id={id}
-                                            path={path}
-                                            status={updateStatus}
-                                            refresh={() => void load().catch(() => {})}
-                                        />
+                                        {link && (
+                                            <Editor
+                                                link={link}
+                                                key={id + generation + path}
+                                                id={id}
+                                                path={path}
+                                                status={updateStatus}
+                                                refresh={() => void load().catch(() => {})}
+                                            />
+                                        )}
                                     </>
                                 ) : (
                                     <div className="grid min-h-48 flex-1 place-content-center justify-items-center gap-2 px-5 text-center">
@@ -674,6 +779,17 @@ function Code() {
                                     </div>
                                 )}
                             </div>
+                            {auto && preview && draft.hash && (
+                                <div className="min-h-36 shrink-0 overflow-hidden border-l md:min-h-0 md:w-1/3">
+                                    <StudioPreview
+                                        session={session}
+                                        key={path}
+                                        project={id}
+                                        preview={draft.hash}
+                                        entry={preview.kind + '/' + preview.name}
+                                    />
+                                </div>
+                            )}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
                             <span title={tree.commit}>
@@ -978,14 +1094,17 @@ function Code() {
                     {panel === 'build' && (
                         <>
                             <p>
-                                Preview this build or pin it to a saved stage revision. Publish
-                                separately in Stages.
+                                {tree.dirty
+                                    ? 'Testing draft code. Commit changes to pin a release.'
+                                    : 'Preview or pin this build. Publish separately in Stages.'}
                             </p>
-                            {artifact && !tree?.dirty && (
+                            {artifact && (
                                 <>
                                     <p>
-                                        Built revision {tree?.commit.slice(0, 8)} ·{' '}
-                                        {artifact.slice(0, 12)}
+                                        {tree.dirty
+                                            ? 'Draft'
+                                            : 'Built revision ' + tree.commit.slice(0, 8)}{' '}
+                                        · {artifact.slice(0, 12)}
                                     </p>
                                     {tree?.entries.some(
                                         (e) =>
@@ -995,6 +1114,12 @@ function Code() {
                                             )
                                     ) && (
                                         <WorkspaceDebug
+                                            checkpoints={checkpoints}
+                                            persistent={tree.entries.some(
+                                                (e) =>
+                                                    e.path === path &&
+                                                    ['backend', 'service'].includes(e.kind)
+                                            )}
                                             key={artifact + path}
                                             id={id}
                                             artifact={artifact}
@@ -1051,7 +1176,12 @@ function Code() {
                                                 ))}
                                         </select>
                                         <Button
-                                            disabled={blocked || !stageCommit}
+                                            disabled={
+                                                blocked ||
+                                                tree.dirty ||
+                                                !tree.commit ||
+                                                !stageCommit
+                                            }
                                             onClick={() =>
                                                 action(async () => {
                                                     if (

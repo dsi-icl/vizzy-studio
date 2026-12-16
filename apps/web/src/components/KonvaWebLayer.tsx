@@ -10,6 +10,7 @@ import { applyKonvaFilters } from '~/lib/konvaFilters';
 import type { LayerWithEditorState } from '~/lib/types';
 
 export function KonvaWebLayer({
+    draftImage,
     layer,
     isDrawing,
     isPinching,
@@ -19,6 +20,7 @@ export function KonvaWebLayer({
     onTransform,
     onTransformEnd
 }: {
+    draftImage?: ImageBitmap;
     layer: Extract<LayerWithEditorState, { type: 'web' }>;
     isDrawing: boolean;
     isPinching: boolean;
@@ -83,6 +85,7 @@ export function KonvaWebLayer({
     };
 
     if (layer.url.startsWith('vizzy:')) {
+        if (draftImage) return <Image image={draftImage} {...commonProps} />;
         return (
             <Text
                 {...commonProps}

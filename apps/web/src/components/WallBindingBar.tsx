@@ -13,11 +13,20 @@ import type { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 
 interface WallBindingBarProps {
-    engine: EditorEngine | null;
+    engine: Pick<
+        EditorEngine,
+        'bindWall' | 'unbindWall' | 'getLastBindRequestId' | 'onBindOverrideResult'
+    > | null;
+    target?: {
+        layout: import('@repo/db/schema').StageLayout;
+        projectId: string;
+        commitId: string;
+        activeSlideId: string;
+    };
     boundWallId: string | null;
 }
 
-export function WallBindingBar({ engine, boundWallId }: WallBindingBarProps) {
+export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarProps) {
     const { walls, isLoading: wallsLoading } = useWalls();
     const [bindPending, setBindPending] = useState<{ requestId: string; wallId: string } | null>(
         null
@@ -33,7 +42,7 @@ export function WallBindingBar({ engine, boundWallId }: WallBindingBarProps) {
 
     const handleWallSelect = (wallId: string) => {
         if (!engine) return;
-        const { projectId, commitId, activeSlideId } = useEditorStore.getState();
+        const { projectId, commitId, activeSlideId } = target ?? useEditorStore.getState();
         if (!projectId || !commitId || !activeSlideId) return;
         engine.bindWall(wallId, projectId, commitId, activeSlideId);
         const requestId = engine.getLastBindRequestId();
@@ -52,7 +61,7 @@ export function WallBindingBar({ engine, boundWallId }: WallBindingBarProps) {
     const handleWallUnbind = () => {
         if (!engine) return;
         engine.unbindWall();
-        useEditorStore.setState({ boundWallId: null });
+        if (!target) useEditorStore.setState({ boundWallId: null });
         setBindPending(null);
     };
 
@@ -121,7 +130,12 @@ export function WallBindingBar({ engine, boundWallId }: WallBindingBarProps) {
 
     if (boundWallId) {
         return (
-            <TipButton tip="Disconnect wall" variant="outline" onClick={handleWallUnbind}>
+            <TipButton
+                aria-label="Disconnect wall"
+                tip="Disconnect wall"
+                variant="outline"
+                onClick={handleWallUnbind}
+            >
                 <MonitorIcon weight="fill" className="text-green-500" />
             </TipButton>
         );
@@ -143,9 +157,10 @@ export function WallBindingBar({ engine, boundWallId }: WallBindingBarProps) {
     return (
         <div className="flex items-center gap-1">
             <WallPickerPopover
+                layout={target?.layout}
                 onSelect={handleWallSelect}
                 trigger={
-                    <TipButton tip="Launch live preview">
+                    <TipButton aria-label="Launch live preview" tip="Launch live preview">
                         <MonitorIcon />
                     </TipButton>
                 }

@@ -87,6 +87,7 @@
         "tesseract-wasm": "catalog:",
         "three": "catalog:",
         "y-codemirror.next": "0.3.6",
+        "y-protocols": "^1.0.7",
         "y-websocket": "catalog:",
         "yjs": "catalog:",
         "zod": "catalog:",

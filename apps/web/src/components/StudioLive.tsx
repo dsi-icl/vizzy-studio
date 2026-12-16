@@ -1,0 +1,166 @@
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState, useRef } from 'react';
+
+import { getDeterministicCursorColor } from '~/lib/cursorColor';
+import { StudioLink, type Collaborator, type Session } from '~/lib/studioLink';
+import { workspace } from '~/lib/workspaceClient';
+
+import { WallBindingBar } from './WallBindingBar';
+
+export function useDraft(source: string, version?: number) {
+    const [result, setResult] = useState<{
+        hash?: string;
+        version: number;
+        error?: string;
+        source: string;
+    }>();
+    const [retry, setRetry] = useState(0);
+    useEffect(() => {
+        if (!version) return;
+        let cancelled = false;
+        const timer = setTimeout(() => {
+            void workspace<{ version: number; hash?: string; error?: string }>(
+                source,
+                'draft-build',
+                'POST',
+                { version }
+            )
+                .then((next) => {
+                    if (!cancelled) setResult({ ...next, source });
+                })
+                .catch((e) => {
+                    if (!cancelled)
+                        setResult((old) => ({
+                            source,
+                            version,
+                            hash: old?.source === source ? old.hash : undefined,
+                            error: e.message
+                        }));
+                });
+        }, 400);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [source, version, retry]);
+    const current = result?.source === source ? result : undefined;
+    return {
+        hash: current?.hash,
+        updating: current?.version !== version,
+        error: current?.version === version ? current?.error : undefined,
+        retry: () => setRetry((n) => n + 1)
+    };
+}
+export function useStudioLink(id: string, refresh: () => void) {
+    const [link, setLink] = useState<StudioLink>();
+    const [people, setPeople] = useState<Collaborator[]>([]);
+    const callback = useRef(refresh);
+    callback.current = refresh;
+    useEffect(() => {
+        const client = new StudioLink(id);
+        client.onChange = () => callback.current();
+        client.onPeers = setPeople;
+        setLink(client);
+        const focus = () => callback.current();
+        window.addEventListener('focus', focus);
+        return () => {
+            window.removeEventListener('focus', focus);
+            client.destroy();
+        };
+    }, [id]);
+    return { link, people };
+}
+export function People({ list }: { list: Collaborator[] }) {
+    return (
+        <>
+            {list.map((p) => (
+                <span
+                    key={p.peer}
+                    title={p.user + ' · ' + p.path}
+                    className="inline-flex max-w-24 items-center gap-1 text-xs"
+                >
+                    <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ background: getDeterministicCursorColor(p.user) }}
+                    />
+                    <span className="truncate">{p.name}</span>
+                </span>
+            ))}
+        </>
+    );
+}
+export function StudioLive({
+    link,
+    entry,
+    onSelect
+}: {
+    onSelect: (session?: Session) => void;
+    link: StudioLink;
+    entry?: string;
+}) {
+    const id = link.source;
+    const [selected, setSelected] = useState('');
+    const { data = [], refetch } = useQuery({
+        queryKey: ['studio-sessions', id],
+        queryFn: () => workspace<Session[]>(id, 'sessions'),
+        refetchInterval: 5000
+    });
+    const key = (s: Session) => s.commit + '/' + s.slide;
+    const active =
+        data.find((s) => key(s) === selected) ??
+        data.find((s) => s.walls.length) ??
+        data.find((s) => entry && s.entries.includes(entry)) ??
+        data[0];
+    useEffect(() => {
+        link.onSessions = () => {
+            void refetch();
+        };
+        return () => {
+            link.onSessions = undefined;
+        };
+    }, [link, refetch]);
+    useEffect(() => {
+        link.select(active);
+        onSelect(active);
+    }, [link, active, onSelect]);
+    if (!active) return null;
+    const project = id.split(':')[0];
+    const wall = active.walls[0];
+    return (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+            <select
+                className="max-w-44 truncate rounded border bg-background p-1.5"
+                aria-label="Presentation and slide for live editing"
+                value={key(active)}
+                onChange={(e) => setSelected(e.target.value)}
+            >
+                {data.map((s) => (
+                    <option key={key(s)} value={key(s)}>
+                        {s.stage} / {s.name}
+                        {s.walls.length ? ' · Live' : ''}
+                    </option>
+                ))}
+            </select>
+            <a
+                className="underline"
+                href={'/quarry/editor/' + project + '/' + key(active)}
+                target="_blank"
+                rel="noreferrer"
+            >
+                Show in presentation ↗
+            </a>
+            {wall && <strong className="text-emerald-700">Live · {active.walls.join(', ')}</strong>}
+            <WallBindingBar
+                key={key(active)}
+                engine={link}
+                target={{
+                    layout: active.layout,
+                    projectId: project,
+                    commitId: active.commit,
+                    activeSlideId: active.slide
+                }}
+                boundWallId={wall ?? null}
+            />
+        </div>
+    );
+}

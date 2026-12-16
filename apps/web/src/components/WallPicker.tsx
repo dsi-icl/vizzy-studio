@@ -1,6 +1,6 @@
 import { CircleNotchIcon, MonitorIcon, XIcon } from '@phosphor-icons/react';
 import { useAuth } from '@repo/auth/tanstack/hooks';
-import { stageLayoutsEqual } from '@repo/db/schema';
+import { stageLayoutsEqual, type StageLayout } from '@repo/db/schema';
 import { Button } from '@repo/ui/components/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@repo/ui/components/popover';
 import { useQuery } from '@tanstack/react-query';
@@ -28,7 +28,13 @@ export function useWalls() {
     return { walls, isLoading };
 }
 
-function WallList({ onSelect }: { onSelect: (wallId: string) => void }) {
+function WallList({
+    onSelect,
+    layout
+}: {
+    layout?: StageLayout;
+    onSelect: (wallId: string) => void;
+}) {
     const { walls, isLoading } = useWalls();
     const liveNodeCounts = useEditorStore((s) => s.wallNodeCounts);
     const stageLayout = useEditorStore((s) => s.stageLayout);
@@ -52,7 +58,8 @@ function WallList({ onSelect }: { onSelect: (wallId: string) => void }) {
             {walls.map((wall) => {
                 const connectedNodes = liveNodeCounts[wall.wallId] ?? wall.connectedNodes;
                 const mismatched = Boolean(
-                    wall.layoutTemplate && !stageLayoutsEqual(stageLayout, wall.layoutTemplate)
+                    wall.layoutTemplate &&
+                    !stageLayoutsEqual(layout ?? stageLayout, wall.layoutTemplate)
                 );
                 return (
                     <button
@@ -98,11 +105,12 @@ function WallList({ onSelect }: { onSelect: (wallId: string) => void }) {
 // ── Popover mode (for toolbar / inline triggers) ─────────────────────────────
 
 interface WallPickerPopoverProps {
+    layout?: StageLayout;
     onSelect: (wallId: string) => void;
     trigger?: React.ReactNode;
 }
 
-export function WallPickerPopover({ onSelect, trigger }: WallPickerPopoverProps) {
+export function WallPickerPopover({ onSelect, trigger, layout }: WallPickerPopoverProps) {
     const [open, setOpen] = useState(false);
 
     const handleSelect = (wallId: string) => {
@@ -120,7 +128,7 @@ export function WallPickerPopover({ onSelect, trigger }: WallPickerPopoverProps)
                 )}
             </PopoverTrigger>
             <PopoverContent className="w-64 p-2" side="bottom" align="start">
-                <WallList onSelect={handleSelect} />
+                <WallList layout={layout} onSelect={handleSelect} />
             </PopoverContent>
         </Popover>
     );

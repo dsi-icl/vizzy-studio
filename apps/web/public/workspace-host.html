@@ -129,7 +129,27 @@
                 }
                 const script = document.createElement('script');
                 script.textContent = event.data.code;
+                let failed = false;
+                addEventListener(
+                    'error',
+                    () => {
+                        failed = true;
+                    },
+                    { once: true }
+                );
+                addEventListener(
+                    'unhandledrejection',
+                    () => {
+                        failed = true;
+                    },
+                    { once: true }
+                );
                 document.body.append(script);
+                requestAnimationFrame(() =>
+                    requestAnimationFrame(() => {
+                        if (!failed) event.ports[0].postMessage({ type: 'studio_ready' });
+                    })
+                );
             });
         }
     </script>

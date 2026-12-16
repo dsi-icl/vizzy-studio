@@ -89,6 +89,7 @@ import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusCl
 import { getLinePaths, type Layer, type LayerWithEditorState } from '~/lib/types';
 import { $createUploadToken } from '~/server/projects.fns';
 
+import { DraftStills, type Capture } from './DraftStills';
 import { SlatePreview } from './SlatePreview';
 import { useImagePinch } from './useImagePinch';
 
@@ -2019,6 +2020,54 @@ export function EditorSlate() {
     ]);
     const [still, setStill] = useState<{ key: string; image: ImageBitmap }>();
     useEffect(() => () => still?.image.close(), [still]);
+
+    const sourceId = projectId && branch ? projectId + ':' + branch : projectId;
+    const captures: Capture[] = [];
+    const images = new Map<number, string>();
+    for (const l of foregroundLayers) {
+        if (l.type !== 'web' || !l.url.startsWith('vizzy:element/')) continue;
+        const key = JSON.stringify([slideScopeKey, l.numericId, l.url, l.programValues]);
+        images.set(l.numericId, key);
+        captures.push({
+            key,
+            entry: l.url.slice(6),
+            width: l.config.width,
+            height: l.config.height,
+            params: l.programValues ?? {}
+        });
+    }
+    if (program)
+        captures.push({
+            key: stillKey,
+            entry: 'slide/' + program.name,
+            width: columns * screenWidth,
+            height: rows * screenHeight,
+            params: program.parameters ?? {}
+        });
+    const [drafts, setDrafts] = useState<Map<string, ImageBitmap>>(() => new Map());
+    const receiveImage = useCallback(
+        (key: string, image?: ImageBitmap) =>
+            setDrafts((old) => {
+                const next = new Map(old);
+                if (image) next.set(key, image);
+                else next.delete(key);
+                return next;
+            }),
+        []
+    );
+    const previousImages = useRef<Map<string, ImageBitmap>>(new Map());
+    useEffect(() => {
+        for (const [key, image] of previousImages.current)
+            if (drafts.get(key) !== image) image.close();
+        previousImages.current = drafts;
+    }, [drafts]);
+    useEffect(
+        () => () => {
+            for (const image of previousImages.current.values()) image.close();
+        },
+        []
+    );
+    const backgroundImage = still?.key === stillKey ? still.image : drafts.get(stillKey);
     const stagePixelWidth = columns * screenWidth * stageScaleFactor;
     const stagePixelHeight = rows * screenHeight * stageScaleFactor;
     const visibleMapLayers = foregroundLayers
@@ -2031,6 +2080,14 @@ export function EditorSlate() {
 
     return (
         <>
+            {sourceId && slideId && captures.length > 0 && (
+                <DraftStills
+                    source={sourceId}
+                    slide={slideId}
+                    items={captures}
+                    onImage={receiveImage}
+                />
+            )}{' '}
             <EditorToolbar
                 fileInputRef={fileInputRef}
                 onUpload={handleUpload}
@@ -2123,15 +2180,15 @@ export function EditorSlate() {
                             }}
                         >
                             <FastLayer listening={false}>
-                                {still?.key === stillKey ? (
+                                {backgroundImage ? (
                                     <KonvaImage
-                                        image={still.image}
+                                        image={backgroundImage}
                                         width={columns * screenWidth}
                                         height={rows * screenHeight}
                                         listening={false}
                                     />
                                 ) : null}
-                                {backgroundLayer && still?.key !== stillKey ? (
+                                {backgroundLayer && !backgroundImage ? (
                                     <KonvaBackgroundLayer
                                         clock={engine}
                                         key={`bg_${backgroundLayer.numericId}`}
@@ -2231,6 +2288,9 @@ export function EditorSlate() {
                                     if (layer.type === 'web') {
                                         return (
                                             <KonvaWebLayer
+                                                draftImage={drafts.get(
+                                                    images.get(layer.numericId) ?? ''
+                                                )}
                                                 key={`web_${layer.numericId}`}
                                                 layer={layer}
                                                 {...props}

@@ -18,7 +18,103 @@ type Props = {
     ready?: () => void;
     stillPreview?: boolean;
 };
-export function WorkspaceFrame({
+type Install = {
+    wall: string;
+    project: string;
+    commit: string;
+    register: () => () => void;
+    build: { id: string; at: number; hash: string; version: number };
+};
+export function WorkspaceFrame(props: Props) {
+    if (!props.wall || !props.commit || props.preview) return <Frame {...props} />;
+    return (
+        <LiveFrame
+            key={JSON.stringify([props.project, props.wall, props.commit, props.entry])}
+            {...props}
+        />
+    );
+}
+function LiveFrame(props: Props) {
+    const [current, setCurrent] = useState('');
+    const [pending, setPending] = useState<Install['build']>();
+    const [prepared, setPrepared] = useState('');
+    const report = useRef<(() => void) | undefined>(undefined);
+    const newest = useRef(0);
+    const visible = useRef('');
+    useEffect(() => {
+        const receive = (e: Event) => {
+            const { project, commit, wall, build } = (e as CustomEvent<Install>).detail;
+            if (
+                project !== props.project ||
+                commit !== props.commit ||
+                wall !== props.wall ||
+                build.at <= newest.current
+            )
+                return;
+            newest.current = build.at;
+            report.current = (e as CustomEvent<Install>).detail.register();
+            if (visible.current === build.hash) {
+                report.current();
+                setPending(undefined);
+                return;
+            }
+            setPending(build);
+            setPrepared('');
+        };
+        window.addEventListener('vizzy:install', receive);
+        const activate = (e: Event) => {
+            const { id, at } = (e as CustomEvent<{ id: string; at: number }>).detail;
+            setPending((p) => (p?.id === id ? { ...p, at: Math.min(p.at, at) } : p));
+        };
+        window.addEventListener('vizzy:activate', activate);
+        return () => {
+            window.removeEventListener('vizzy:install', receive);
+            window.removeEventListener('vizzy:activate', activate);
+        };
+    }, [props.project, props.commit, props.wall]);
+    useEffect(() => {
+        if (!pending || prepared !== pending.hash) return;
+        report.current?.();
+        let frame = 0;
+        const tick = () => {
+            if (Date.now() + workspaceOffset(!!props.controller) < pending.at) {
+                frame = requestAnimationFrame(tick);
+                return;
+            }
+            visible.current = pending.hash;
+            setCurrent(pending.hash);
+            setPending(undefined);
+        };
+        frame = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(frame);
+    }, [pending, prepared, props.controller]);
+    return (
+        <>
+            {[current, ...(pending && pending.hash !== current ? [pending.hash] : [])].map(
+                (hash) => (
+                    <div
+                        key={hash}
+                        className={
+                            hash === current
+                                ? 'contents'
+                                : 'pointer-events-none invisible absolute inset-0'
+                        }
+                    >
+                        <Frame
+                            {...props}
+                            draft={hash}
+                            ready={hash === current ? props.ready : undefined}
+                            prepared={hash === current ? undefined : () => setPrepared(hash)}
+                        />
+                    </div>
+                )
+            )}
+        </>
+    );
+}
+function Frame({
+    draft,
+    prepared,
     project,
     entry,
     commit,
@@ -30,19 +126,19 @@ export function WorkspaceFrame({
     slide,
     stillPreview,
     ready
-}: Props) {
+}: Props & { draft?: string; prepared?: () => void }) {
     const frame = useRef<HTMLIFrameElement>(null);
     const [loaded, setLoaded] = useState<{
         key: string;
         code: string;
         defaults?: Record<string, unknown>;
     }>();
-    const refs = useRef({ ready, context, slide });
+    const refs = useRef({ ready, context, slide, prepared });
     const unsubscribe = useRef<() => void>(undefined);
     const port = useRef<MessagePort | null>(null);
     useEffect(() => {
-        refs.current = { ready, context, slide };
-    }, [ready, context, slide]);
+        refs.current = { ready, context, slide, prepared };
+    }, [ready, context, slide, prepared]);
     useEffect(() => {
         if (slide) port.current?.postMessage({ type: 'slide_change', slide });
     }, [slide]);
@@ -56,7 +152,8 @@ export function WorkspaceFrame({
         entry,
         commit: commit ?? '',
         preview: preview ?? '',
-        wall: wall ?? ''
+        wall: wall ?? '',
+        ...(draft ? { draft } : {})
     }).toString();
     const base = workspaceUrl(project);
     const credential = controller && wall && !preview ? portalToken : null;
@@ -89,7 +186,10 @@ export function WorkspaceFrame({
                         code: data.code ?? '',
                         defaults: data.defaults
                     });
-                    if (!data.code) refs.current.ready?.();
+                    if (!data.code) {
+                        refs.current.ready?.();
+                        if (data.draft === draft) refs.current.prepared?.();
+                    }
                 }
             })
             .catch(() => {
@@ -101,7 +201,7 @@ export function WorkspaceFrame({
             unsubscribe.current?.();
             port.current?.close();
         };
-    }, [base, controller, params, wall, hasGrant]);
+    }, [base, controller, params, wall, hasGrant, draft]);
     const code = loaded?.key === base + params ? loaded.code : '';
     if (!code) return null;
     return (
@@ -118,6 +218,10 @@ export function WorkspaceFrame({
                 port.current?.close();
                 port.current = channel.port1;
                 channel.port1.onmessage = async ({ data }) => {
+                    if (data?.type === 'studio_ready') {
+                        refs.current.prepared?.();
+                        return;
+                    }
                     if (data?.type === 'read_clock') {
                         if (wall && !preview) sendClock(channel.port1, !!controller);
                         return;
