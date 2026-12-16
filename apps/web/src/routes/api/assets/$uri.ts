@@ -150,20 +150,14 @@ function escapeRegex(value: string): string {
     return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-async function chooseVariantFallbackFilename(requestedFilename: string): Promise<string | null> {
+async function chooseVariantFallbackFilename(
+    requestedFilename: string,
+    assetMeta: PublicDoc<AssetDocument>
+) {
     const parsed = parseVariantFilename(requestedFilename);
     if (!parsed) return null;
 
     const { baseId, requested } = parsed;
-    const escapedBase = escapeRegex(baseId);
-
-    const assetMeta = await dbCol.assets.findOne({
-        $or: [
-            { url: { $regex: `^${escapedBase}\\.[^.]+$`, $options: 'i' } },
-            { previewUrl: { $regex: `^${escapedBase}\\.[^.]+$`, $options: 'i' } }
-        ]
-    });
-    if (!assetMeta) return null;
 
     const sizes = Array.from(
         new Set(
@@ -179,12 +173,14 @@ async function chooseVariantFallbackFilename(requestedFilename: string): Promise
 
     for (const size of candidateSizes) {
         const candidate = `${baseId}_${size}.webp`;
-        if ((await assetReader(ASSET_DIR).size(candidate)) !== null) return candidate;
+        if (candidate === requestedFilename) continue;
+        const sizeBytes = await assetReader(ASSET_DIR).size(candidate);
+        if (sizeBytes !== null) return { name: candidate, size: sizeBytes };
     }
 
     const baseOriginal = assetMeta.previewUrl || assetMeta.url || null;
     if (!baseOriginal) return null;
-    return baseOriginal;
+    return { name: baseOriginal, size: await assetReader(ASSET_DIR).size(baseOriginal) };
 }
 
 async function getAssetRecordForFilename(
@@ -198,6 +194,11 @@ async function getAssetRecordForFilename(
     const parsed = parseVariantFilename(filename);
     if (!parsed) return null;
     const escapedBase = escapeRegex(parsed.baseId);
+    // Case-sensitive anchored prefixes use the URL indexes on generated names.
+    const prefix = new RegExp('^' + escapedBase + '\\.[^.]+$');
+    const match = await dbCol.assets.findOne({ $or: [{ url: prefix }, { previewUrl: prefix }] });
+    if (match) return match;
+    // Keep legacy case-insensitive matches as a last resort.
     return dbCol.assets.findOne({
         $or: [
             { url: { $regex: `^${escapedBase}\\.[^.]+$`, $options: 'i' } },
@@ -209,6 +210,7 @@ async function getAssetRecordForFilename(
 const getResponse = createServerOnlyFn(
     async ({
         uri,
+        assetRecord,
         range,
         ifNoneMatch,
         request,
@@ -218,6 +220,7 @@ const getResponse = createServerOnlyFn(
         cacheControl
     }: {
         uri: string;
+        assetRecord: PublicDoc<AssetDocument>;
         range: string | null;
         ifNoneMatch: string | null;
         request: Request;
@@ -232,10 +235,13 @@ const getResponse = createServerOnlyFn(
             const reader = assetReader(ASSET_DIR);
             let fileSize = await reader.size(requestedFilename);
             if (fileSize === null) {
-                const fallback = await chooseVariantFallbackFilename(requestedFilename);
+                const fallback = await chooseVariantFallbackFilename(
+                    requestedFilename,
+                    assetRecord
+                );
                 if (fallback) {
-                    resolvedFilename = fallback;
-                    fileSize = await reader.size(fallback);
+                    resolvedFilename = fallback.name;
+                    fileSize = fallback.size;
                 }
             }
             if (fileSize === null)
@@ -388,6 +394,7 @@ export const Route = createFileRoute('/api/assets/$uri')({
 
                 return getResponse({
                     uri,
+                    assetRecord,
                     range,
                     ifNoneMatch,
                     request,

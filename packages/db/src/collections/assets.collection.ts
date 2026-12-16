@@ -89,6 +89,8 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
     }
 
     async ensureMediaIndexQueue() {
+        await this.raw.createIndex({ url: 1 });
+        await this.raw.createIndex({ previewUrl: 1 });
         await this.raw.createIndex({ 'mediaIndex.version': 1, mediaRetryAt: 1, _id: -1 });
     }
     async claimMediaIndex(token: string, id?: string) {
