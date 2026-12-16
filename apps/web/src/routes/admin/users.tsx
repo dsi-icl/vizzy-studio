@@ -29,6 +29,7 @@ import { createFileRoute, useHydrated, useNavigate, useRouter } from '@tanstack/
 import { toast } from 'sonner';
 
 import { useAdminRows } from '~/components/ResourceTable';
+import { hasPermission } from '~/lib/permissions';
 import {
     $adminImpersonateUser,
     $adminSetUserBanStatus,
@@ -162,7 +163,7 @@ function AdminUsers() {
         trustedPublisher: unknown
     ): { value: 'trusted' | 'blocked'; label: string } => {
         if (trustedPublisher === true) return { value: 'trusted', label: 'Trusted' };
-        return { value: 'blocked', label: 'Blocked' };
+        return { value: 'blocked', label: 'No grant' };
     };
 
     const publishingIcon = (value: 'trusted' | 'blocked') => {
@@ -171,7 +172,7 @@ function AdminUsers() {
     };
 
     const publishingOptions: Array<{ value: 'trusted' | 'blocked'; label: string }> = [
-        { value: 'blocked', label: 'Blocked' },
+        { value: 'blocked', label: 'No grant' },
         { value: 'trusted', label: 'Trusted' }
     ];
 
@@ -185,6 +186,10 @@ function AdminUsers() {
     ]);
     return (
         <div>
+            <p className="mb-3 text-sm text-muted-foreground">
+                Publishing and signage are separate grants. Admins and operators inherit both.
+                Individual grants remain when a role changes.
+            </p>
             <div className="overflow-x-auto rounded-lg border border-border">
                 <table className="w-full text-sm">
                     <thead className="bg-muted/50 text-muted-foreground">
@@ -209,6 +214,7 @@ function AdminUsers() {
                         )}
                         {filteredRows.map((user) => {
                             const roleView = getRoleView(user.role);
+                            const inherited = { role: roleView.value };
                             const publishingView = getPublishingView(user.trustedPublisher);
                             const signageAccess = user.canManageSignage === true;
                             const isCurrentUser =
@@ -284,7 +290,11 @@ function AdminUsers() {
                                             >
                                                 <span className="inline-flex items-center gap-1">
                                                     {publishingIcon(publishingView.value)}
-                                                    {publishingView.label}
+                                                    {hasPermission(inherited, 'project.publish')
+                                                        ? user.trustedPublisher
+                                                            ? 'Role + trusted'
+                                                            : 'By role'
+                                                        : publishingView.label}
                                                 </span>
                                             </SelectTrigger>
                                             <SelectContent>
@@ -322,7 +332,13 @@ function AdminUsers() {
                                                 aria-label={'Signage for ' + user.email}
                                                 className="h-7 min-w-24 rounded-full border-0 bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
                                             >
-                                                {signageAccess ? 'Manager' : 'None'}
+                                                {hasPermission(inherited, 'signage.manage')
+                                                    ? signageAccess
+                                                        ? 'Role + manager'
+                                                        : 'By role'
+                                                    : signageAccess
+                                                      ? 'Manager'
+                                                      : 'None'}
                                             </SelectTrigger>
                                             <SelectContent>
                                                 <SelectGroup>

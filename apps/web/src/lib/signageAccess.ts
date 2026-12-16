@@ -1,3 +1,4 @@
+import { hasPermission } from './permissions';
 export function isGlobalManager(user: { role?: string | null } | null | undefined): boolean {
     return user?.role === 'admin' || user?.role === 'operator';
 }
@@ -21,7 +22,7 @@ export function canEditSlideshow(
 ): boolean {
     if (!user) return false;
     if (isGlobalManager(user)) return true;
-    if (user.canManageSignage !== true) return false;
+    if (!hasPermission(user, 'signage.manage')) return false;
     if (slideshow.createdBy === user.email) return true;
     return slideshow.collaborators.some(
         ({ email, role }) => email === user.email && role === 'editor'

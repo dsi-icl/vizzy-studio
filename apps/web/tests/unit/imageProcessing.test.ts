@@ -288,8 +288,12 @@ describe('Media access and tile responses', () => {
     ) => ({
         project: async () => ({
             visibility: patch.visibility ?? 'private',
-            stages: [{ publishedCommitId: patch.published ? 'commit' : null }],
+            stages: [{ id: 'main', publishedCommitId: patch.published ? 'commit' : null }],
             deletedAt: patch.deleted ? 1 : undefined
+        }),
+        publishedMedia: async () => ({
+            files: new Set(['published.png']),
+            tiles: new Set<string>()
         }),
         canView: async (actor: NonNullable<AuthContext['user']>) =>
             actor.email === member.user.email,
@@ -348,7 +352,7 @@ describe('Media access and tile responses', () => {
         ).toMatchObject({ allowed: true, public: true });
         expect(
             await evaluateAssetReadAccess(
-                { projectId: 'project-a' },
+                { projectId: 'project-a', url: 'published.png' },
                 {},
                 fixture({ visibility: 'public', published: true })
             )

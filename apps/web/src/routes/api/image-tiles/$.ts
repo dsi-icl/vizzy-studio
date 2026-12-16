@@ -33,7 +33,7 @@ export const Route = createFileRoute('/api/image-tiles/$')({
                 if (!asset?.deepZoom || !isImageTileInBounds(asset.deepZoom, tile))
                     return notFound();
                 const auth = await resolveAssetAuthContext(request, context);
-                const access = await authorizeAssetRead(asset, auth);
+                const access = await authorizeAssetRead(asset, auth, 'tiles');
                 if (!access.allowed) return notFound();
                 // Every validation passes authorization again, including 304s. A
                 // public project can become private and walls can be rebound/revoked.

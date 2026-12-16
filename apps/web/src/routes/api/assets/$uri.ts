@@ -258,6 +258,7 @@ const getResponse = createServerOnlyFn(
                     headers: {
                         'Access-Control-Allow-Origin': '*',
                         ETag: etag,
+                        Vary: 'Cookie, Authorization',
                         'Cache-Control': cacheControl
                     }
                 });
@@ -268,11 +269,12 @@ const getResponse = createServerOnlyFn(
 
             const isSvg = ext === '.svg' || contentType === 'image/svg+xml';
 
-            // Set long life for downloaded assets here
+            // Revalidate after membership, visibility or publication changes.
             const baseHeaders: Record<string, string> = {
                 'Access-Control-Allow-Origin': '*',
                 'Content-Type': contentType,
                 ETag: etag,
+                Vary: 'Cookie, Authorization',
                 'Cache-Control': cacheControl,
                 'Accept-Ranges': 'bytes',
                 'X-Content-Type-Options': 'nosniff',
@@ -351,7 +353,17 @@ export const Route = createFileRoute('/api/assets/$uri')({
                     });
                 }
 
-                const access = await authorizeAssetRead(assetRecord, authContext);
+                const preview = assetRecord.previewUrl;
+                const isPreview =
+                    preview &&
+                    (requestedFilename === preview ||
+                        parseVariantFilename(requestedFilename)?.baseId ===
+                            preview.slice(0, -extname(preview).length));
+                const access = await authorizeAssetRead(
+                    assetRecord,
+                    authContext,
+                    isPreview ? 'preview' : 'file'
+                );
                 if (!access.allowed) {
                     const denied = access.missing
                         ? logAssetNotFoundResponse
@@ -367,7 +379,9 @@ export const Route = createFileRoute('/api/assets/$uri')({
                     });
                 }
                 const projectId = access.projectId;
-                const cacheControl = `${access.public ? 'public' : 'private'}, max-age=31536000, immutable`;
+                const cacheControl = access.public
+                    ? 'public, max-age=0, must-revalidate'
+                    : 'private, no-cache';
 
                 const range = request.headers.get('range');
                 const ifNoneMatch = request.headers.get('if-none-match');

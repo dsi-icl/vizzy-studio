@@ -2,6 +2,7 @@ import '@tanstack/react-start/server-only';
 import type { AuthContext, ProjectDocument } from '@repo/db/documents';
 
 import { isAdmin, evaluateAssetReadAccess } from '~/lib/authz';
+import { publishedMediaLookup } from '~/lib/publishedMedia';
 import { validateUploadToken } from '~/lib/uploadTokens';
 import { dbCol } from '~/server/collections';
 import { resolveWallMediaCookieAuthContext } from '~/server/wallMediaCookie';
@@ -102,13 +103,24 @@ export async function resolveAssetAuthContext(
     return device ? { ...auth, guest: undefined, device } : auth;
 }
 
+const publishedMedia = publishedMediaLookup((project, commit, stage) =>
+    dbCol.commits.publishedMedia(project, commit, stage)
+);
+
 export function authorizeAssetRead(
-    asset: { projectId?: unknown; public?: boolean | null },
-    auth: AuthContext
+    asset: Parameters<typeof evaluateAssetReadAccess>[0],
+    auth: AuthContext,
+    rendition: Parameters<typeof evaluateAssetReadAccess>[3]
 ) {
-    return evaluateAssetReadAccess(asset, auth, {
-        project: (id) => dbCol.projects.findById(id),
-        canView: canViewProject,
-        wall: (id) => dbCol.walls.findByWallId(id)
-    });
+    return evaluateAssetReadAccess(
+        asset,
+        auth,
+        {
+            publishedMedia,
+            project: (id) => dbCol.projects.findById(id),
+            canView: canViewProject,
+            wall: (id) => dbCol.walls.findByWallId(id)
+        },
+        rendition
+    );
 }

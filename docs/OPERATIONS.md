@@ -72,6 +72,8 @@ On a fresh database, open the public URL at `/bootstrap`. Keep `sudo vizzy logs`
 
 ## First upgrade to programmable Studio
 
+**Changes after RC1.** Inventory users who manage signage and also publish. Give them **Trusted** publishing access where required. Existing staff roles retain both permissions. Check that Gallery covers and media resolve from the published slides. Move any independent public downloads to explicitly public media. Purge previously cached public asset responses from managed caches during cutover. Previously downloaded files and fresh browser caches cannot be recalled. Rolling back to RC1 restores the broader permissions.
+
 **Schedule downtime.** Follow the [migration rehearsal](STUDIO_RC.md#migration-rehearsal) before changing the running installation. This procedure also applies to sites moving from a manually managed service to the agent.
 
 1. Inventory the previous package or service, storage, wall bindings, external demos, active schedules and Git refs. Stop if any application depends on the port-based Serve gateway. Arrange and verify its migration first.

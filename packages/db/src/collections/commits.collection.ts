@@ -64,6 +64,31 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         };
     }
 
+    // Public playback needs only media-bearing fields from an immutable snapshot.
+    async publishedMedia(project: string, commit: string, stage: string) {
+        if (!OID.isValid(project) || !OID.isValid(commit)) return null;
+        const row = await this.raw.findOne(
+            {
+                _id: new OID(commit),
+                projectId: new OID(project),
+                isMutableHead: { $ne: true }
+            },
+            {
+                projection: {
+                    stageId: 1,
+                    'content.slides.layers.type': 1,
+                    'content.slides.layers.url': 1,
+                    'content.slides.layers.stillImage': 1,
+                    'content.slides.layers.deepZoom.assetId': 1,
+                    'content.slides.layers.deepZoom.previewUrl': 1
+                }
+            }
+        );
+        // Legacy snapshots use the same default as migrateCommitV2ToV3.
+        if (!row || (row.stageId ?? 'main') !== stage) return null;
+        return row.content?.slides ?? null;
+    }
+
     // Read only publication seals. Full revisions can include large canvas histories.
     async releaseSeals(project: string, commits: string[]) {
         const ids = commits.filter((id) => OID.isValid(id)).map((id) => new OID(id));
