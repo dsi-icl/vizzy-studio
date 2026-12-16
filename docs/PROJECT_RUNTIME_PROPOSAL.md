@@ -6,7 +6,7 @@ The Runtime tab now reads stage publications and bound walls separately from rec
 
 Publication reviews compare Git and settings revisions, service changes, pauses, checkpoint compatibility, schedules and the wall bindings that retain their pins. Switching the default changes service authority. Scheduled tasks remain attached to their published or eligible bound release. The Runtime tab includes a rolling hour of checkpoint measurements and recent standby cache acknowledgements. A service control response confirms a durable request. Verify the resulting generation and a fresh successful checkpoint after refresh.
 
-The rest of this document describes the target design. The project overview summary and a distinct diagnosis for a missing pin versus a canvas-only release remain open.
+Project Info shows the default publication, Git revision, running service count and bound wall count for users with Runtime access. Runtime identifies the selected source branch and pending edits separately from published revisions. Both views check the presentation seal against its release record and flag unavailable revisions, missing releases and build mismatches. A present, unsealed revision without a release is labelled Canvas only. These checks cover database records. Use the restore drill to check the underlying objects.
 
 ## Start with the publication decision
 

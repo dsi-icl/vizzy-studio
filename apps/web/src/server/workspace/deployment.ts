@@ -46,6 +46,20 @@ export async function deployment(id: string, canControl: boolean) {
     const pins = await releases
         .find({ project: id, _id: { $in: ids } }, { projection: { pack: 0 } })
         .toArray();
+    const seals = await dbCol.commits.releaseSeals(id, ids);
+    const revisions = ids.map((commit) => {
+        const seal = seals.get(commit);
+        const pin = pins.find((p) => p._id === commit);
+        const problem =
+            seal === undefined
+                ? 'Presentation revision unavailable'
+                : !pin && seal
+                  ? 'Missing code release'
+                  : pin && seal && seal !== pin.artifact
+                    ? 'Build differs from sealed revision'
+                    : null;
+        return { commit, problem };
+    });
     const primary = stages.find((s) => s.primary);
     const release = pins.find((p) => p._id === primary?.commit && p.stage === primary.id);
     const configured = Object.entries(release?.services ?? {});
@@ -90,6 +104,7 @@ export async function deployment(id: string, canControl: boolean) {
         stages,
         walls,
         canControl,
+        revisions,
         pins: pins.map((p) => ({
             commit: p._id,
             source: p.source,

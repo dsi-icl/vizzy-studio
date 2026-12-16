@@ -394,6 +394,17 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         });
         expect(receipt).not.toHaveProperty('commands');
         const report = await (await page.request.get(base + 'runtime')).json();
+        expect(report.revisions).toContainEqual({ commit: live.published, problem: null });
+        const overview = await page.context().newPage();
+        await overview.goto('/quarry/projects/' + project);
+        const summary = overview.getByRole('region', { name: 'Publication overview' });
+        await expect(summary).toContainText(live.published.slice(-8));
+        await expect(summary).toContainText('Bound walls · 2');
+        await summary.getByRole('link', { name: 'View runtime' }).click();
+        await expect(overview.getByRole('region', { name: 'Current deployment' })).toContainText(
+            live.published.slice(-8)
+        );
+        await overview.close();
         expect(report.media).toEqual({
             processing: 0,
             queued: 0,
@@ -645,5 +656,63 @@ test('an administrator can re-encode a retained original once without replacing 
         expect(await assets.countDocuments(lookup)).toBe(1);
     } finally {
         await mongo.close();
+    }
+});
+
+test('Runtime separates canvas-only, missing code and unavailable presentation revisions', async ({
+    page
+}) => {
+    const uri = new URL(process.env.SERVER_DATABASE_URL ?? 'mongodb://localhost/test');
+    test.skip(
+        process.env.TEST_WORKSPACE_RUNNER !== '1' ||
+            !['localhost', '127.0.0.1'].includes(uri.hostname) ||
+            !uri.pathname.startsWith('/vizzy_ui_disposable_'),
+        'Disposable runtime fixtures only'
+    );
+    const project = readHarnessManifest().fixtures.workspaceRelease!.project;
+    const client = await MongoClient.connect(uri.href);
+    const commits = client.db().collection('commits');
+    const bindings = client.db().collection('walls');
+    const ids = [new ObjectId(), new ObjectId(), new ObjectId()];
+    const walls = ids.map((id) => ({
+        _id: new ObjectId(),
+        _version: 2,
+        wallId: 'diagnosis-' + id.toHexString(),
+        boundSource: 'gallery',
+        boundProjectId: project,
+        boundCommitId: id.toHexString()
+    }));
+    try {
+        const fixture = {
+            projectId: new ObjectId(project),
+            _version: 3,
+            stageId: 'main',
+            isMutableHead: false,
+            isAutoSave: false,
+            createdAt: Date.now(),
+            content: { slides: [] }
+        };
+        await commits.insertMany([
+            { ...fixture, _id: ids[0] },
+            { ...fixture, _id: ids[1], releaseArtifact: 'a'.repeat(64) }
+        ]);
+        await bindings.insertMany(walls);
+        await page.goto('/quarry/projects/' + project + '/runtime');
+        const deployment = page.getByRole('region', { name: 'Current deployment' });
+        for (const [index, message] of [
+            'Canvas only',
+            'Missing code release',
+            'Presentation revision unavailable'
+        ].entries()) {
+            const row = deployment
+                .locator('div.rounded-lg')
+                .filter({ hasText: walls[index].wallId });
+            await expect(row).toContainText(message);
+            if (index) await expect(row).not.toContainText('Canvas only');
+        }
+    } finally {
+        await bindings.deleteMany({ _id: { $in: walls.map((w) => w._id) } });
+        await commits.deleteMany({ _id: { $in: ids.slice(0, 2) } });
+        await client.close();
     }
 });

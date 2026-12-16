@@ -29,9 +29,17 @@ function Runtime() {
                 {tree.data ? (
                     <>
                         <p className="my-2 break-words text-muted-foreground">
-                            Schedules apply to the next release from{' '}
-                            <code>{tree.data.refName ?? 'main'}</code>. Project feed changes take
-                            effect on the next tick.
+                            Editing <code>{tree.data.refName ?? 'main'}</code> ·{' '}
+                            {tree.data.commit ? (
+                                <code title={tree.data.commit}>
+                                    {tree.data.commit.slice(0, 10)}
+                                </code>
+                            ) : (
+                                'No Git commit'
+                            )}
+                            {tree.data.dirty ? ' · Uncommitted changes' : ''}. Schedules apply to
+                            the next release from <code>{tree.data.refName ?? 'main'}</code>.
+                            Project feed changes take effect on the next tick.
                         </p>
                         <WorkspaceSchedules
                             key={source}
@@ -117,12 +125,18 @@ function Deployment({
     const primary = data.stages.find((s) => s.primary);
     function revision(commit: string | null) {
         if (!commit) return <span className="block text-muted-foreground">Unpublished</span>;
+        const problem = data.revisions.find((r) => r.commit === commit)?.problem;
         const pin = data.pins.find((p) => p.commit === commit);
         return (
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                 <span title={commit}>
                     Presentation <code>{commit.slice(-8)}</code>
                 </span>
+                {problem && (
+                    <span role="alert" className="font-medium text-destructive">
+                        {problem}. Check the release archive before relaunching.
+                    </span>
+                )}
                 {pin ? (
                     <>
                         <a
@@ -138,7 +152,7 @@ function Deployment({
                         <span>Settings {pin.settings ?? '—'}</span>
                     </>
                 ) : (
-                    <span>No code pin</span>
+                    !problem && <span>Canvas only</span>
                 )}
             </div>
         );

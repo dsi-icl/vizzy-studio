@@ -64,6 +64,19 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         };
     }
 
+    // Read only publication seals. Full revisions can include large canvas histories.
+    async releaseSeals(project: string, commits: string[]) {
+        const ids = commits.filter((id) => OID.isValid(id)).map((id) => new OID(id));
+        if (!ids.length) return new Map<string, string | null>();
+        const rows = await this.raw
+            .find<{ _id: ObjectId; releaseArtifact?: string }>(
+                { projectId: new OID(project), _id: { $in: ids } },
+                { projection: { releaseArtifact: 1 } }
+            )
+            .toArray();
+        return new Map(rows.map((row) => [row._id.toHexString(), row.releaseArtifact ?? null]));
+    }
+
     // Called on each live program and asset request. Never read the canvas checkpoints here.
     async liveSource(project: string, commit: string) {
         if (!OID.isValid(commit) || !OID.isValid(project)) return null;

@@ -22,9 +22,10 @@ import {
     useNavigate,
     useRouterState
 } from '@tanstack/react-router';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { toast } from 'sonner';
 
+import { ProjectDeployment } from '~/components/ProjectDeployment';
 import { canPublishProject, canViewProjectAudits, isAdmin } from '~/lib/authz';
 import { confirmPublication } from '~/lib/publicationImpact';
 import { SubHeaderSlotOutlet, SubHeaderSlotProvider } from '~/lib/subHeaderSlot';
@@ -374,25 +375,26 @@ function ProjectLayout() {
                                     : 'relative grid'
                             }
                         >
-                            <AnimatePresence mode="sync" initial={false}>
-                                <motion.div
-                                    // The outgoing Outlet also resolves the incoming route. Keep one
-                                    // instance when switching between the editor and runtime controls.
-                                    key={
-                                        coding || currentTab === 'runtime'
-                                            ? 'workspace'
-                                            : resolvedPathname
-                                    }
-                                    className="col-start-1 row-start-1 min-h-0 w-full min-w-0"
-                                    variants={slidePanelVariants}
-                                    initial="enter"
-                                    animate="center"
-                                    exit="exit"
-                                    transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-                                >
-                                    <Outlet />
-                                </motion.div>
-                            </AnimatePresence>
+                            {/* Exiting outlets also resolve the incoming route. Mount one panel only. */}
+                            <motion.div
+                                // Share the workspace wrapper while switching between Code and Runtime.
+                                key={
+                                    coding || currentTab === 'runtime'
+                                        ? 'workspace'
+                                        : resolvedPathname
+                                }
+                                className="col-start-1 row-start-1 min-h-0 w-full min-w-0"
+                                variants={slidePanelVariants}
+                                initial="enter"
+                                animate="center"
+                                exit="exit"
+                                transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+                            >
+                                {currentTab === 'info' && tabs.some((t) => t.key === 'runtime') && (
+                                    <ProjectDeployment id={projectId} />
+                                )}
+                                <Outlet />
+                            </motion.div>
                         </div>
                     </div>
                     {!coding && (
