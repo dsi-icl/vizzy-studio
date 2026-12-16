@@ -2,7 +2,17 @@
 
 Start with [installation and recovery](OPERATIONS.md) and the [permissions review](PERMISSIONS.md#review-before-merging-or-deploying).
 
-Use `rc/studio-programmability.3` for staging the source of [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201). The integration base is `8a98d7f8`. This tag does not trigger the stable `v*` image, APT or Pages publication workflow. Verify the signed tag, record the full commit, and build from a clean checkout. Use [the deployment guide](DEBIAN.md) to prepare signed packages and record all three immutable image digests before any rollout. Keep the previous package and image digests available offline.
+Use `rc/studio-programmability.4` for staging the source of [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201). The integration base is `8a98d7f8`. This tag does not trigger the stable `v*` image, APT or Pages publication workflow. Verify the signed tag, record the full commit, and build from a clean checkout. Use [the deployment guide](DEBIAN.md) to prepare signed packages and record all three immutable image digests before any rollout. Keep the previous package and image digests available offline.
+
+## RC4 merge review
+
+Keep the PR in draft until the reviewers accept the results. Merging updates the [main image channel](DEBIAN.md#choosing-an-image-channel). Verify that staging and production use pinned releases before merging. RC4 adds no schema change over RC3.
+
+- Run `bash tooling/testing/workspace-acceptance.sh` against a disposable replica set. The GitHub Workspace acceptance workflow is manual. Standard PR checks cover a different set of scenarios. The new role test uses an independent project and checks an administrator on one gateway granting and removing processing access for an editor on another. It keeps Code, Studio, Yjs, Gallery and controller connections open. The text editor remains usable under its original project membership.
+- The upgrade rehearsal now adds a legacy signage playlist and a binary Yjs update containing concurrent changes to its disposable database. It checks the migrated values, second pass and BSON rollback. The real development source still has no signage or Yjs records. Synthetic records cannot substitute for a site backup.
+- Two fresh Ubuntu 26.04.1 KVM guests ran the RC3 Studio, worker and runtime images under rootless Podman. A local signed test repository supplied the installer. Both nodes passed doctor and readiness and advertised separate addresses on the test network. MongoDB and SeaweedFS ran on the first VM. This is a shared failure domain. Direct cross-VM object readback and the service stop/restart exercise remain unverified. Repeat on the final release with separate storage and a production registry before rollout.
+
+The separate SeaweedFS 4.58 loopback rehearsal verified archive restore, Git history and branch recovery, two gateways, 768 tile requests, fallback after a gateway stopped and whole-object and range reads after one volume server stopped. These checks do not demonstrate independent storage failure domains. The OCI promotion script has local tests for channel selection and digest reuse. Confirm the three published digests on the destination registry before consuming a channel.
 
 ## RC3 rendering and table checks
 
