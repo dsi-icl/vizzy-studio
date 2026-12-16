@@ -1,0 +1,4 @@
+https://localhost:3871 {
+    tls internal
+    reverse_proxy web:3000
+}

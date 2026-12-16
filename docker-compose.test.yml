@@ -100,6 +100,7 @@ services:
             ALLOWED_HOSTS: ${ALLOWED_HOSTS:-http://localhost:${WEB_HOST_PORT:-3870}}
             TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-http://localhost:${WEB_HOST_PORT:-3870}}
             WEB_SCREENSHOT_ALLOWLIST: ${WEB_SCREENSHOT_ALLOWLIST:-external-site}
+            DEMOS_HOSTS: 203.0.113.10
             APP_DATA_DIR: /app/data
         ports:
             - '${WEB_HOST_PORT:-3870}:3000'
