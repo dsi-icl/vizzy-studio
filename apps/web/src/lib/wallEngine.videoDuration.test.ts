@@ -85,4 +85,10 @@ test('a legacy video launched on the wall loops using its loaded media duration'
         replacement
     );
     expect(replacement.currentTime).toBe(2);
+    const pause = { status: 'paused', anchorMediaTime: 6, anchorServerTime: 0 };
+    (engine as unknown as { handleMessage: (event: { data: string }) => void }).handleMessage({
+        data: JSON.stringify({ type: 'video_sync', numericId: 12, playback: pause })
+    });
+    engine.registerLayer(layer, video);
+    expect(video.currentTime).toBe(6);
 });

@@ -106,6 +106,7 @@ import {
     relayControllerTransientLayer
 } from './bus.transientLayers';
 import { classifyCreation, forgetCreation } from './layerCreation';
+import { forgetPlayback } from './playbackOrder';
 
 export interface HandlerCtx {
     entry: PeerEntry;
@@ -177,30 +178,8 @@ export const handlers = new Map<string, Handler>();
  */
 const POINTER_RELAY_FLOOR_MS = 50;
 
-const lastPlaybackCommandAt = new Map<string, number>();
-
-function playbackCommandKey(scopeId: number, numericId: number): string {
-    return `${scopeId}:${numericId}`;
-}
-
-function shouldApplyPlaybackCommand(
-    scopeId: number,
-    numericId: number,
-    issuedAt: unknown
-): boolean {
-    const now = Date.now();
-    const fromClient = typeof issuedAt === 'number' && Number.isFinite(issuedAt) ? issuedAt : null;
-    // Protect against cross-device clock skew: trust client timestamp only if it is near server now.
-    const stamp = fromClient !== null && Math.abs(fromClient - now) <= 15_000 ? fromClient : now;
-    const key = playbackCommandKey(scopeId, numericId);
-    const prev = lastPlaybackCommandAt.get(key);
-    if (prev !== undefined && stamp < prev) return false;
-    lastPlaybackCommandAt.set(key, stamp);
-    return true;
-}
-
 function clearPlaybackCommand(scopeId: number, numericId: number) {
-    lastPlaybackCommandAt.delete(playbackCommandKey(scopeId, numericId));
+    forgetPlayback(scopedState.get(scopeId), numericId);
 }
 
 // ── Handler registrations ───────────────────────────────────────────────────
@@ -1007,7 +986,6 @@ handlers.set('unbind_wall', ({ data }) => {
 
 handlers.set('video_play', ({ data, scopeId }) => {
     if (scopeId === null) return;
-    if (!shouldApplyPlaybackCommand(scopeId, data.numericId, data.issuedAt)) return;
     const layer = scopedState.get(scopeId)?.layers.get(data.numericId);
     if (layer?.type === 'video') {
         if (layer.playback.status === 'playing') return;
@@ -1024,7 +1002,7 @@ handlers.set('video_play', ({ data, scopeId }) => {
             playback: layer.playback
         });
         broadcastToControllersByScopeRaw(scopeId, payload);
-        relayScope(scopeId, payload);
+        relayScope(scopeId, payload, undefined, undefined, undefined, data.numericId);
         sendVideoSyncToRelevantWalls(data.numericId, scopeId, layer.playback, {
             criticalToWalls: true
         });
@@ -1033,7 +1011,6 @@ handlers.set('video_play', ({ data, scopeId }) => {
 
 handlers.set('video_pause', ({ data, scopeId }) => {
     if (scopeId === null) return;
-    if (!shouldApplyPlaybackCommand(scopeId, data.numericId, data.issuedAt)) return;
     const layer = scopedState.get(scopeId)?.layers.get(data.numericId);
     if (layer?.type === 'video' && layer.playback.status === 'playing') {
         let elapsed = (Date.now() - layer.playback.anchorServerTime) / 1000;
@@ -1057,7 +1034,7 @@ handlers.set('video_pause', ({ data, scopeId }) => {
             playback: layer.playback
         });
         broadcastToControllersByScopeRaw(scopeId, payload);
-        relayScope(scopeId, payload);
+        relayScope(scopeId, payload, undefined, undefined, undefined, data.numericId);
         sendVideoSyncToRelevantWalls(data.numericId, scopeId, layer.playback, {
             criticalToWalls: true
         });
@@ -1066,7 +1043,6 @@ handlers.set('video_pause', ({ data, scopeId }) => {
 
 handlers.set('video_seek', ({ data, scopeId }) => {
     if (scopeId === null) return;
-    if (!shouldApplyPlaybackCommand(scopeId, data.numericId, data.issuedAt)) return;
     const layer = scopedState.get(scopeId)?.layers.get(data.numericId);
     if (layer?.type === 'video') {
         layer.playback.status = 'paused';
@@ -1081,7 +1057,7 @@ handlers.set('video_seek', ({ data, scopeId }) => {
             playback: layer.playback
         });
         broadcastToControllersByScopeRaw(scopeId, payload);
-        relayScope(scopeId, payload);
+        relayScope(scopeId, payload, undefined, undefined, undefined, data.numericId);
         sendVideoSyncToRelevantWalls(data.numericId, scopeId, layer.playback, {
             criticalToWalls: true
         });

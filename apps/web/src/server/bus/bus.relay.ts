@@ -8,13 +8,16 @@ import {
 import { getCluster } from '~/server/cluster/access';
 import type { Relay } from '~/server/cluster/protocol';
 
+import { orderPlayback } from './playbackOrder';
+
 // Numeric scope IDs never leave this process. Batch all matching walls in one frame.
 export function relayScope(
     scopeId: number,
     payload: string | ArrayBuffer,
     wallId?: string,
     to?: string,
-    trailer?: Uint8Array
+    trailer?: Uint8Array,
+    playbackLayer?: number
 ) {
     const cluster = getCluster();
     const scope = scopedState.get(scopeId);
@@ -32,7 +35,16 @@ export function relayScope(
         typeof payload === 'string'
             ? wallId && !to
                 ? { ...address, kind: 'overlay', payload }
-                : { ...address, kind: 'scene', payload, snapshot: !!to }
+                : {
+                      ...address,
+                      kind: 'scene',
+                      payload,
+                      snapshot: !!to,
+                      playbackOrder:
+                          playbackLayer === undefined
+                              ? undefined
+                              : orderPlayback(scope, playbackLayer, cluster.status().boot)?.counter
+                  }
             : {
                   ...address,
                   kind: 'motion',

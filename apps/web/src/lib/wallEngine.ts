@@ -30,6 +30,7 @@ export interface Viewport {
 
 type LayoutUpdateCallback = (data: GSMessage) => void;
 
+const synchronizedPlayback = new WeakSet<object>();
 const registered = new WeakMap<HTMLElement, LayerWithWallComponentState>();
 export class WallEngine {
     private bus: BusClient;
@@ -216,6 +217,7 @@ export class WallEngine {
                     ? (layerPtr.playback ?? layer.playback)
                     : null;
 
+            if (!preservedVideoPlayback) synchronizedPlayback.delete(layerPtr);
             Object.assign(layerPtr, layer);
             layerPtr.startPos = { ...layer.config };
             layerPtr.targetPos = { ...layer.config };
@@ -231,6 +233,7 @@ export class WallEngine {
         // VIDEO_SYNC can advance independently of the React layer snapshot.
         // An explicit newer start anchor still wins, including on the same DOM node.
         if (
+            !synchronizedPlayback.has(layerPtr) &&
             layer.playback &&
             (!layerPtr.playback ||
                 layer.playback.anchorServerTime > layerPtr.playback.anchorServerTime)
@@ -359,6 +362,7 @@ export class WallEngine {
 
                     const layer = this.layers.get(numericId);
                     if (layer?.type === 'video') {
+                        synchronizedPlayback.add(layer);
                         layer.playback = { status, anchorMediaTime, anchorServerTime };
                         this.handlePlaybackStateChange(layer);
                     }
@@ -398,6 +402,7 @@ export class WallEngine {
             } else if (data.type === 'video_sync' || data.type === 'video_seek') {
                 const layer = this.layers.get(data.numericId);
                 if (layer?.type === 'video') {
+                    synchronizedPlayback.add(layer);
                     layer.playback = data.playback ??
                         layer.playback ?? {
                             status: 'paused',

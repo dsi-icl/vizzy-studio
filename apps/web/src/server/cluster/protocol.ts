@@ -59,6 +59,7 @@ export const relaySchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('snapshot_request'), wallId: wall, revision }),
     address.extend({
         kind: z.literal('scene'),
+        playbackOrder: z.number().int().positive().optional(),
         payload: z.string(),
         snapshot: z.boolean().optional()
     }),

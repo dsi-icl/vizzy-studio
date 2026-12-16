@@ -41,11 +41,12 @@ import {
 } from './bus.binding';
 import { receiveControl } from './bus.control';
 import { relayScope } from './bus.relay';
+import { orderPlayback } from './playbackOrder';
 
 type Routed = Extract<Relay, { targets: unknown }>;
 
 // Match both the durable address and the binding lifetime. A slide can be launched twice.
-function deliver(event: Routed) {
+function deliver(event: Routed, from: string) {
     const targets: string[] = [];
     let id: number | undefined;
     for (const [wall, revision] of event.targets) {
@@ -105,6 +106,11 @@ function deliver(event: Routed) {
     if (data.type === 'video_sync') {
         const layer = scope.layers.get(data.numericId);
         if (layer?.type !== 'video') return;
+        if (
+            event.playbackOrder !== undefined &&
+            !orderPlayback(scope, data.numericId, from, event.playbackOrder)
+        )
+            return;
         layer.playback = data.playback;
         if (layer.playback.status === 'playing') registerActiveVideo(layer.numericId, id, layer);
         else unregisterActiveVideo(layer.numericId, id);
@@ -241,7 +247,7 @@ async function receive(event: Relay, from: string) {
             if (behind.length && event.kind !== 'motion') {
                 await Promise.all(behind.map(([wall, rev]) => refreshBinding(wall, rev)));
             }
-            deliver(event);
+            deliver(event, from);
         }
     }
 }
@@ -256,7 +262,12 @@ export const busHooks: BusHooks = {
     receive(event, from) {
         // Preserve order across async binding loads without queueing motion previews.
         const report = (error: unknown) => console.warn('[Cluster] Wall relay failed', error);
-        if (event.kind === 'motion') {
+        if (
+            event.kind === 'motion' ||
+            event.kind === 'wall_reboot_result' ||
+            event.kind === 'canvas_flushed' ||
+            event.kind === 'device_control'
+        ) {
             void receive(event, from).catch(report);
             return;
         }
