@@ -14,9 +14,15 @@ import {
     CalendarBlankIcon
 } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
+import {
+    ResizablePanel,
+    ResizablePanelGroup,
+    ResizableHandle
+} from '@repo/ui/components/resizable';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, useBlocker } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useDefaultLayout } from 'react-resizable-panels';
 import { toast } from 'sonner';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -375,6 +381,16 @@ function Code() {
     const [checkpoints] = useState(() => new Map<string, unknown>());
     const [session, setSession] = useState<Session>();
     const [auto, setAuto] = useState(true);
+    const showPreview = auto && !!preview;
+    const { defaultLayout, onLayoutChanged } = useDefaultLayout({
+        id: 'studio-code',
+        panelIds: [
+            ...(!collapsed ? ['code-explorer'] : []),
+            'code-source',
+            ...(showPreview ? ['code-preview'] : [])
+        ],
+        onlySaveAfterUserInteractions: true
+    });
     const blocked = busy || (!!path && sync !== 'Saved draft');
     function open(file: string) {
         setUnsaved(false);
@@ -681,169 +697,214 @@ function Code() {
                                 <PlayIcon /> {preview ? 'Preview & release' : 'Test & release'}
                             </Button>
                         </div>
-                        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+                        <ResizablePanelGroup
+                            orientation="horizontal"
+                            defaultLayout={defaultLayout}
+                            onLayoutChanged={onLayoutChanged}
+                            className="min-h-0 flex-1 max-md:flex-col! max-md:overflow-y-auto! max-md:[&>[data-panel]]:flex-none!"
+                        >
                             {!collapsed && (
-                                <aside
-                                    className="flex max-h-72 shrink-0 flex-col border-b bg-muted/20 md:max-h-none md:w-64 md:border-r md:border-b-0"
-                                    aria-label="File explorer"
-                                >
-                                    <SourceExplorer
-                                        tree={tree}
-                                        path={path}
-                                        open={openSource}
-                                        people={people}
-                                        blocked={blocked}
-                                        create={create}
-                                    />
-                                    <div className="flex flex-wrap items-start gap-1 border-t p-2 md:flex-col">
-                                        {assetsButton}
-                                        {tasks}
-                                    </div>
-                                </aside>
-                            )}
-                            <div className="relative flex min-h-64 min-w-0 flex-1 flex-col overflow-hidden md:min-h-0">
-                                {showError && (
-                                    <div
-                                        role="alert"
-                                        className="absolute inset-x-2 bottom-2 z-10 flex max-h-24 items-start gap-2 rounded-md border border-destructive/40 bg-popover p-2 text-popover-foreground shadow-md"
+                                <>
+                                    <ResizablePanel
+                                        id="code-explorer"
+                                        defaultSize={256}
+                                        minSize={188}
+                                        maxSize="45%"
+                                        groupResizeBehavior="preserve-pixel-size"
+                                        style={{ overflow: 'hidden' }}
                                     >
-                                        <pre className="max-h-20 min-w-0 flex-1 overflow-auto text-xs wrap-anywhere whitespace-pre-wrap">
-                                            {draft.error}
-                                        </pre>
-                                        <Button size="xs" onClick={draft.retry}>
-                                            Retry preview
-                                        </Button>
-                                        <Button
-                                            size="icon-xs"
-                                            variant="ghost"
-                                            aria-label="Dismiss compiler error"
-                                            onClick={() => hideError(tree?.version)}
+                                        <aside
+                                            className="flex h-72 flex-col border-b bg-muted/20 md:h-full md:border-b-0"
+                                            aria-label="File explorer"
                                         >
-                                            <XIcon />
-                                        </Button>
-                                    </div>
-                                )}
-                                {path ? (
-                                    <>
-                                        <div className="flex items-center gap-2 border-b bg-muted/20 px-3 py-1.5">
-                                            <code
-                                                className="min-w-0 flex-1 truncate text-xs"
-                                                title={path}
-                                            >
-                                                {path}
-                                            </code>
-                                            {sync === 'Conflict' && (
-                                                <Button
-                                                    onClick={() => {
-                                                        if (
-                                                            confirm(
-                                                                'Copy any local edits first. Reload the remote version?'
-                                                            )
-                                                        ) {
-                                                            open(path);
-                                                            void load();
-                                                        }
-                                                    }}
-                                                >
-                                                    Reload file
-                                                </Button>
-                                            )}
-
+                                            <SourceExplorer
+                                                tree={tree}
+                                                path={path}
+                                                open={openSource}
+                                                people={people}
+                                                blocked={blocked}
+                                                create={create}
+                                            />
+                                            <div className="flex flex-wrap items-start gap-1 border-t p-2 md:flex-col">
+                                                {assetsButton}
+                                                {tasks}
+                                            </div>
+                                        </aside>
+                                    </ResizablePanel>
+                                    <ResizableHandle
+                                        withHandle
+                                        aria-label="Resize file explorer"
+                                        className="max-md:hidden"
+                                    />
+                                </>
+                            )}
+                            <ResizablePanel
+                                id="code-source"
+                                minSize={280}
+                                style={{ overflow: 'hidden' }}
+                            >
+                                <div className="relative flex h-72 min-w-0 flex-col overflow-hidden md:h-full">
+                                    {showError && (
+                                        <div
+                                            role="alert"
+                                            className="absolute inset-x-2 bottom-2 z-10 flex max-h-24 items-start gap-2 rounded-md border border-destructive/40 bg-popover p-2 text-popover-foreground shadow-md"
+                                        >
+                                            <pre className="max-h-20 min-w-0 flex-1 overflow-auto text-xs wrap-anywhere whitespace-pre-wrap">
+                                                {draft.error}
+                                            </pre>
+                                            <Button size="xs" onClick={draft.retry}>
+                                                Retry preview
+                                            </Button>
                                             <Button
-                                                size="icon-sm"
+                                                size="icon-xs"
                                                 variant="ghost"
-                                                aria-label="Delete file"
-                                                title="Delete file"
-                                                disabled={blocked}
-                                                onClick={() => {
-                                                    if (
-                                                        !confirm(
-                                                            'Delete ' +
-                                                                path +
-                                                                ' from the shared draft? Existing commits and releases keep the file.'
-                                                        )
-                                                    )
-                                                        return;
-                                                    void action(async () => {
-                                                        setTree(
-                                                            await workspace<Tree>(
-                                                                id,
-                                                                'files/' + path,
-                                                                'DELETE',
-                                                                { version: tree.version }
-                                                            )
-                                                        );
-                                                        open('');
-                                                    });
-                                                }}
+                                                aria-label="Dismiss compiler error"
+                                                onClick={() => hideError(tree?.version)}
                                             >
-                                                <TrashIcon />
+                                                <XIcon />
                                             </Button>
                                         </div>
-                                        {sync === 'Editor unavailable' && (
-                                            <div role="alert" className="p-4">
-                                                The editor failed to download. Check your
-                                                connection, then reload this page.{' '}
-                                                <Button onClick={() => window.location.reload()}>
-                                                    Reload editor
+                                    )}
+                                    {path ? (
+                                        <>
+                                            <div className="flex items-center gap-2 border-b bg-muted/20 px-3 py-1.5">
+                                                <code
+                                                    className="min-w-0 flex-1 truncate text-xs"
+                                                    title={path}
+                                                >
+                                                    {path}
+                                                </code>
+                                                {sync === 'Conflict' && (
+                                                    <Button
+                                                        onClick={() => {
+                                                            if (
+                                                                confirm(
+                                                                    'Copy any local edits first. Reload the remote version?'
+                                                                )
+                                                            ) {
+                                                                open(path);
+                                                                void load();
+                                                            }
+                                                        }}
+                                                    >
+                                                        Reload file
+                                                    </Button>
+                                                )}
+
+                                                <Button
+                                                    size="icon-sm"
+                                                    variant="ghost"
+                                                    aria-label="Delete file"
+                                                    title="Delete file"
+                                                    disabled={blocked}
+                                                    onClick={() => {
+                                                        if (
+                                                            !confirm(
+                                                                'Delete ' +
+                                                                    path +
+                                                                    ' from the shared draft? Existing commits and releases keep the file.'
+                                                            )
+                                                        )
+                                                            return;
+                                                        void action(async () => {
+                                                            setTree(
+                                                                await workspace<Tree>(
+                                                                    id,
+                                                                    'files/' + path,
+                                                                    'DELETE',
+                                                                    { version: tree.version }
+                                                                )
+                                                            );
+                                                            open('');
+                                                        });
+                                                    }}
+                                                >
+                                                    <TrashIcon />
                                                 </Button>
                                             </div>
-                                        )}
-                                        {link && (
-                                            <Editor
-                                                link={link}
-                                                key={id + generation + path}
-                                                id={id}
-                                                path={path}
-                                                status={updateStatus}
-                                                refresh={(saved) =>
-                                                    void load(saved).catch(() => {})
-                                                }
-                                            />
-                                        )}
-                                    </>
-                                ) : (
-                                    <div className="grid min-h-48 flex-1 place-content-center justify-items-center gap-2 px-5 text-center">
-                                        <CodeIcon size={32} className="text-muted-foreground" />
-                                        <h3 className="text-base font-semibold">
-                                            {tree.files.length ? 'Open a file' : 'Create a file'}
-                                        </h3>
-                                        <p className="max-w-xs text-muted-foreground">
-                                            {tree.files.length
-                                                ? 'Select a file in the explorer to edit the shared draft.'
-                                                : 'Add an element, slide or backend to this branch.'}
-                                        </p>
-                                        {collapsed && (
-                                            <Button
-                                                variant="outline"
-                                                onClick={() => setCollapsed(false)}
-                                            >
-                                                Show explorer
-                                            </Button>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-                            {auto && preview && (
-                                <div className="min-h-36 shrink-0 overflow-hidden border-l md:min-h-0 md:w-1/3">
-                                    {draft.hash && (
-                                        <StudioPreview
-                                            session={session}
-                                            key={path}
-                                            project={id}
-                                            continuous={runtime.data?.generation}
-                                            preview={
-                                                runtime.data?.rejected === draft.hash &&
-                                                runtime.data.active
-                                                    ? runtime.data.active
-                                                    : draft.hash
-                                            }
-                                            entry={preview.kind + '/' + preview.name}
-                                        />
+                                            {sync === 'Editor unavailable' && (
+                                                <div role="alert" className="p-4">
+                                                    The editor failed to download. Check your
+                                                    connection, then reload this page.{' '}
+                                                    <Button
+                                                        onClick={() => window.location.reload()}
+                                                    >
+                                                        Reload editor
+                                                    </Button>
+                                                </div>
+                                            )}
+                                            {link && (
+                                                <Editor
+                                                    link={link}
+                                                    key={id + generation + path}
+                                                    id={id}
+                                                    path={path}
+                                                    status={updateStatus}
+                                                    refresh={(saved) =>
+                                                        void load(saved).catch(() => {})
+                                                    }
+                                                />
+                                            )}
+                                        </>
+                                    ) : (
+                                        <div className="grid min-h-48 flex-1 place-content-center justify-items-center gap-2 px-5 text-center">
+                                            <CodeIcon size={32} className="text-muted-foreground" />
+                                            <h3 className="text-base font-semibold">
+                                                {tree.files.length
+                                                    ? 'Open a file'
+                                                    : 'Create a file'}
+                                            </h3>
+                                            <p className="max-w-xs text-muted-foreground">
+                                                {tree.files.length
+                                                    ? 'Select a file in the explorer to edit the shared draft.'
+                                                    : 'Add an element, slide or backend to this branch.'}
+                                            </p>
+                                            {collapsed && (
+                                                <Button
+                                                    variant="outline"
+                                                    onClick={() => setCollapsed(false)}
+                                                >
+                                                    Show explorer
+                                                </Button>
+                                            )}
+                                        </div>
                                     )}
                                 </div>
+                            </ResizablePanel>
+                            {showPreview && (
+                                <>
+                                    <ResizableHandle
+                                        withHandle
+                                        aria-label="Resize preview"
+                                        className="max-md:hidden"
+                                    />
+                                    <ResizablePanel
+                                        id="code-preview"
+                                        defaultSize="33.333%"
+                                        minSize={212}
+                                        style={{ overflow: 'hidden' }}
+                                    >
+                                        <div className="h-52 overflow-hidden md:h-full">
+                                            {draft.hash && (
+                                                <StudioPreview
+                                                    session={session}
+                                                    key={path}
+                                                    project={id}
+                                                    continuous={runtime.data?.generation}
+                                                    preview={
+                                                        runtime.data?.rejected === draft.hash &&
+                                                        runtime.data.active
+                                                            ? runtime.data.active
+                                                            : draft.hash
+                                                    }
+                                                    entry={preview.kind + '/' + preview.name}
+                                                />
+                                            )}
+                                        </div>
+                                    </ResizablePanel>
+                                </>
                             )}
-                        </div>
+                        </ResizablePanelGroup>
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
                             <span title={tree.commit}>
                                 Last commit{' '}

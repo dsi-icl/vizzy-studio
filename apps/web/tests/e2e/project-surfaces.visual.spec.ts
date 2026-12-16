@@ -113,8 +113,38 @@ test.describe('Project management', () => {
             ).toBeVisible();
             await expect(page).toHaveScreenshot('studio-code.png', { stylePath });
         }
+        const explorer = page.getByLabel('File explorer');
+        const preview = page.locator('#code-preview');
+        const widthOf = (target: typeof explorer) => target.evaluate((node) => node.clientWidth);
+        const drag = async (name: string, dx: number) => {
+            const handle = page.getByRole('separator', { name });
+            const box = await handle.boundingBox();
+            if (!box) throw Error('Missing ' + name);
+            const x = box.x + box.width / 2,
+                y = box.y + box.height / 2;
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x + dx, y, { steps: 6 });
+            await page.mouse.up();
+        };
+        const beforeFiles = await widthOf(explorer);
+        const beforePreview = await widthOf(preview);
+        const originalEditor = await editor.elementHandle();
+        await drag('Resize file explorer', 70);
+        await expect.poll(() => widthOf(explorer)).toBeGreaterThan(beforeFiles + 50);
+        await drag('Resize preview', -80);
+        await expect.poll(() => widthOf(preview)).toBeGreaterThan(beforePreview + 60);
+        expect(await originalEditor!.evaluate((node) => node.isConnected)).toBe(true);
+        await page.getByRole('button', { name: 'Hide preview', exact: true }).click();
+        await expect(preview).toHaveCount(0);
+        await page.getByRole('button', { name: 'Show preview', exact: true }).click();
+        await expect.poll(() => widthOf(preview)).toBeGreaterThan(beforePreview + 60);
+        await expect.poll(() => widthOf(explorer)).toBeGreaterThan(beforeFiles + 50);
         for (const width of [1280, 390]) {
             await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 });
+            await expect(page.getByRole('separator', { name: /Resize/ })).toHaveCount(
+                width === 390 ? 0 : 2
+            );
             const content = page.locator('[data-scroll-restoration-id="project-content"]');
             await expect
                 .poll(() => content.evaluate((e) => e.scrollWidth - e.clientWidth))
