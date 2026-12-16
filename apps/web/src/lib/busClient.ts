@@ -305,6 +305,10 @@ export class BusClient {
         }
         if (parsed.type === 'workspace_public') {
             const auth = this.opts.auth;
+            if (auth?.kind === 'editor') {
+                acceptSnapshot(this, parsed);
+                return true;
+            }
             if (
                 (auth?.kind === 'wall' ||
                     auth?.kind === 'controller' ||

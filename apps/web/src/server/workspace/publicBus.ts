@@ -2,6 +2,7 @@ import type { Collection } from 'mongodb';
 
 import {
     controllersByWallId,
+    editorsByScope,
     galleriesByWallId,
     wallsByWallId,
     wallBindings,
@@ -38,7 +39,10 @@ export async function publishSnapshots(
             previewWalls.has(wall) ||
             (!wallsByWallId.get(wall)?.size &&
                 !controllersByWallId.get(wall)?.size &&
-                !(previewGeneration && galleriesByWallId.get(wall)?.size))
+                !(
+                    previewGeneration &&
+                    (galleriesByWallId.get(wall)?.size || editorsByScope.get(id)?.size)
+                ))
         )
             continue;
         const scope = scopedState.get(id);
@@ -90,7 +94,8 @@ export async function publishSnapshots(
         for (const peers of [
             wallsByWallId.get(wall),
             controllersByWallId.get(wall),
-            previewGeneration ? galleriesByWallId.get(wall) : undefined
+            previewGeneration ? galleriesByWallId.get(wall) : undefined,
+            previewGeneration ? editorsByScope.get(wallBindings.get(wall)!) : undefined
         ]) {
             if (!peers) continue;
             for (const entry of peers) {
@@ -98,6 +103,7 @@ export async function publishSnapshots(
                 const grant = auth?.portal;
                 if (
                     !grant &&
+                    !(entry.meta.specimen === 'editor' && auth?.user) &&
                     auth?.user?.role !== 'admin' &&
                     !(auth?.device?.wallId === wall && auth.device.kind === entry.meta.specimen)
                 )

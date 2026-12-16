@@ -1037,7 +1037,7 @@ function Controller() {
                 )}
             >
                 {binding.projectId && binding.commitId && (
-                    <div className="hidden h-full w-full has-[iframe]:block">
+                    <div className="hidden min-h-0 w-full flex-1 has-[iframe]:block">
                         <WorkspaceFrame
                             controller
                             wall={wallId}

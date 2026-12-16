@@ -124,7 +124,7 @@ The managed loopback development server runs Studio and the media worker on your
 
 **Admin → Overview** checks the compiler on the responding gateway. A failed check affects new programmable builds. Check Docker, the guest image and available capacity before retrying. A configured supervisor takes precedence. Production does not use the development Docker launcher.
 
-To exercise **Programmable Dashboard**, launch **Dual display** and open **Wall gallery**. In the visual editor choose **Launch live preview → Dual display**. The Gallery and controller show the project controller when the draft is ready. Studio retains slide navigation. For Vote, open **Code → Preview backend**, choose **Recorded inputs** with an empty object and start the preview backend. Keep the Code tab open. Preview state is separate from published state.
+To exercise **Programmable Dashboard**, launch **Dual display** and open **Wall gallery**. In the visual editor choose **Launch live preview → Dual display**. The Gallery and controller show the project controller when the draft is ready. Studio retains slide navigation. Live binding starts an isolated backend with empty recorded inputs when the project has a server entry. Vote works without a Code tab. Use **Code → Preview backend** to supply your own recorded inputs. The wall and editor show the project application behind editable layers. An explicit programmed slide takes precedence. Preview state is separate from published state.
 
 ## Linux execution
 

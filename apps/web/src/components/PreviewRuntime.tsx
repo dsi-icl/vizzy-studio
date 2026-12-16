@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 
 import { workspace } from '~/lib/workspaceClient';
 type Status = {
+    automatic?: boolean;
     generation?: string;
     mode: 'off' | 'live' | 'sandbox' | 'replay';
     error?: string;
@@ -77,7 +78,9 @@ export function PreviewRuntime({
                         : data?.waitingFor?.length
                           ? 'Waiting for published services'
                           : data?.active === data?.requested
-                            ? 'Backend running · ' + data?.mode
+                            ? data.automatic
+                                ? 'Backend running · live wall'
+                                : 'Backend running · ' + data?.mode
                             : 'Starting backend…'
                     : 'Preview backend'}
             </summary>
@@ -89,9 +92,11 @@ export function PreviewRuntime({
                 {running ? (
                     <>
                         <p>
-                            {mine
-                                ? 'Keep this tab open to run the preview.'
-                                : 'Another tab started this preview.'}{' '}
+                            {data.automatic
+                                ? 'Runs automatically while a wall is live. No external inputs.'
+                                : mine
+                                  ? 'Keep this tab open to run the preview.'
+                                  : 'Another tab started this preview.'}{' '}
                             Each live wall has separate test state.
                         </p>
                         {!!data?.delegated?.length && (

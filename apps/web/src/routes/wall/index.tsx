@@ -1046,10 +1046,8 @@ function WallApp() {
                         />
                     </div>
                 )}
-                {/* Keep editor z-indices local, below the project surface and wall indicators. */}
-                <div className="absolute inset-0 isolate">{stageContent}</div>
-                {projectId && workspaceCommit && wallId && (
-                    <div className="pointer-events-none absolute inset-0 z-10">
+                {!placement?.name && !customRenderUrl && projectId && workspaceCommit && wallId && (
+                    <div className="pointer-events-none absolute inset-0">
                         <WorkspaceFrame
                             project={projectId}
                             commit={workspaceCommit}
@@ -1061,6 +1059,7 @@ function WallApp() {
                         />
                     </div>
                 )}
+                <div className="absolute inset-0 isolate">{stageContent}</div>
             </div>
             <div
                 className="pointer-events-none absolute inset-0 z-1000001 bg-black"

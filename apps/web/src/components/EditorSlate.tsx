@@ -90,6 +90,7 @@ import { getLinePaths, type Layer, type LayerWithEditorState } from '~/lib/types
 import { $createUploadToken } from '~/server/projects.fns';
 
 import { DraftStills, type Capture } from './DraftStills';
+import { EditorApplication } from './EditorApplication';
 import { SlatePreview } from './SlatePreview';
 import { useImagePinch } from './useImagePinch';
 
@@ -116,6 +117,8 @@ export function EditorSlate() {
         []
     );
     const layers = useEditorStore((s) => s.layers);
+    const liveWall = useEditorStore((s) => s.boundWallId);
+    const commit = useEditorStore((s) => s.commitId);
     const stageLayout = useEditorStore((s) => s.stageLayout);
     const { columns, rows, screenWidth, screenHeight } = stageLayout;
     const snapGrid = getSnapGridSize(stageLayout);
@@ -2137,6 +2140,26 @@ export function EditorSlate() {
                             height: stagePixelHeight
                         }}
                     >
+                        {backgroundLayer && !backgroundImage && (
+                            <Stage
+                                width={stagePixelWidth}
+                                height={stagePixelHeight}
+                                scaleX={stageScaleFactor}
+                                scaleY={stageScaleFactor}
+                                listening={false}
+                                style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+                            >
+                                <FastLayer listening={false}>
+                                    <KonvaBackgroundLayer
+                                        clock={engine}
+                                        key={`bg_${backgroundLayer.numericId}`}
+                                        layer={backgroundLayer}
+                                        previewScale={stageScaleFactor}
+                                        layout={stageLayout}
+                                    />
+                                </FastLayer>
+                            </Stage>
+                        )}
                         {/* Large invisible map previews must not expand the slate's scroll area. */}
                         <div
                             aria-hidden="true"
@@ -2160,6 +2183,16 @@ export function EditorSlate() {
                                   ))
                                 : null}
                         </div>
+                        {!program && sourceId && slideId && commit && (
+                            <EditorApplication
+                                source={sourceId}
+                                wall={liveWall}
+                                commit={commit}
+                                slide={slideId}
+                                layout={stageLayout}
+                                scale={stageScaleFactor}
+                            />
+                        )}
                         <Stage
                             ref={stageInstance}
                             width={stagePixelWidth}
@@ -2188,15 +2221,6 @@ export function EditorSlate() {
                                         width={columns * screenWidth}
                                         height={rows * screenHeight}
                                         listening={false}
-                                    />
-                                ) : null}
-                                {backgroundLayer && !backgroundImage ? (
-                                    <KonvaBackgroundLayer
-                                        clock={engine}
-                                        key={`bg_${backgroundLayer.numericId}`}
-                                        layer={backgroundLayer}
-                                        previewScale={stageScaleFactor}
-                                        layout={stageLayout}
                                     />
                                 ) : null}
                             </FastLayer>

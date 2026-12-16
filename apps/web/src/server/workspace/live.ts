@@ -117,6 +117,37 @@ export async function prepareLiveDraft(project: string, commit: string) {
     if (!base.files.length) return;
     const result = await compileDraft(repo, base);
     if (result.error) console.warn('[Workspace] Live preview build failed', project);
+    if (!result.hash || !base.files.some((f) => /^server\/index\.tsx?$/.test(f.path))) return;
+    // Bind starts an isolated, input-free preview. Preserve explicit sessions and their modes.
+    const _id = sourceKey(project, source.branch);
+    const active = await collections.previewSessions.findOne(
+        { _id, ...(await import('./previewSession')).valid },
+        { projection: { _id: 1 } }
+    );
+    if (active) return;
+    const draft = await drafts.findOne({ _id, hash: result.hash, version: base.version });
+    if (!draft) return;
+    try {
+        await collections.previewSessions.replaceOne(
+            { _id, expires: { $lte: new Date() } },
+            {
+                project,
+                automatic: true,
+                mode: 'replay',
+                generation: randomUUID(),
+                expires: new Date(Date.now() + 45000),
+                version: base.version,
+                requested: result.hash,
+                samples: '{}',
+                sequence: 0,
+                commands: [],
+                receipts: []
+            },
+            { upsert: true, writeConcern: { w: 'majority' } }
+        );
+    } catch (error) {
+        if ((error as { code?: number }).code !== 11000) throw error;
+    }
 }
 
 export async function liveArtifact(project: string, commit: string, requested: string | null) {

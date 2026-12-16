@@ -22,6 +22,7 @@ export const control = z
     })
     .strict();
 export type PreviewSession = {
+    automatic?: boolean;
     _id: string;
     project: string;
     generation: string;
@@ -54,6 +55,7 @@ export async function status(source: string) {
         {
             projection: {
                 mode: 1,
+                automatic: 1,
                 generation: 1,
                 active: 1,
                 requested: 1,
@@ -84,7 +86,16 @@ export async function updateSession(
         return { ok: true };
     }
     const prior = await sessions.findOne({ _id: source }, { session });
-    if (prior && prior.expires > new Date() && prior.generation !== generation)
+    if (
+        prior &&
+        prior.expires > new Date() &&
+        prior.generation !== generation &&
+        !(
+            prior.automatic &&
+            !generation &&
+            (action === 'replay' || action === 'live' || action === 'sandbox')
+        )
+    )
         throw new WorkspaceError('Preview changed. Refresh first.', 409);
     if (action === 'stop') {
         await sessions.deleteOne({ _id: source }, { session });

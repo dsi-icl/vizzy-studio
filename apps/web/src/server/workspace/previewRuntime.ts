@@ -5,7 +5,7 @@ import { objectStore } from '~/lib/assetStorage';
 import { collections, dbCol } from '../collections';
 import type { FeedSamples } from './feed';
 import { isolate, hasRuntimeCapacity } from './isolate';
-import { sessions } from './live';
+import { prepareLiveDraft, sessions } from './live';
 import { valid, type PreviewSession } from './previewSession';
 import { publishSnapshots } from './publicBus';
 import { routing, type Invocation, type Snapshot } from './routing';
@@ -54,6 +54,7 @@ type Target = {
     program?: { cue?: string; parameters?: unknown };
 };
 export function createPreviewRuntime(available: () => boolean) {
+    let recovered = false;
     const owner = randomUUID();
     const guests = new Map<string, { guest: Guest; code: string }>();
     const overflow = new Map<
@@ -195,6 +196,26 @@ export function createPreviewRuntime(available: () => boolean) {
                 sequence: row.sequence,
                 $expr: { $and: [{ $gt: ['$expires', '$$NOW'] }, { $gt: ['$until', '$$NOW'] }] }
             };
+            // Renew only this exact in-flight tick. A newer generation or sequence invalidates it.
+            let renewing = false;
+            const renewal = setInterval(
+                async () => {
+                    if (renewing) return;
+                    renewing = true;
+                    try {
+                        await rows.updateOne(
+                            fence,
+                            [{ $set: { until: { $add: ['$$NOW', leaseMs] } } }],
+                            majority
+                        );
+                    } catch {
+                        /* Final write must still pass the original lease fence. */
+                    } finally {
+                        renewing = false;
+                    }
+                },
+                Math.floor(leaseMs / 3)
+            );
             const candidate = hash !== row.active;
             const next = new Set<string>();
             try {
@@ -338,6 +359,9 @@ export function createPreviewRuntime(available: () => boolean) {
                             $set: {
                                 waitingFor: { $literal: waitingFor },
                                 delegated: { $literal: delegated },
+                                ...(row.automatic && targets.some((t) => t.wall !== '@studio')
+                                    ? { expires: { $add: ['$$NOW', 45000] } }
+                                    : {}),
                                 active: hash,
                                 updated: '$$NOW',
                                 checkpoint: { $literal: state },
@@ -383,6 +407,8 @@ export function createPreviewRuntime(available: () => boolean) {
                     },
                     majority
                 );
+            } finally {
+                clearInterval(renewal);
             }
         } finally {
             running.delete(source);
@@ -442,7 +468,20 @@ export function createPreviewRuntime(available: () => boolean) {
             views: Map<string, Snapshot>
         ) {
             reap();
-            const list = await rows.find(valid, { projection: { project: 1, mode: 1 } }).toArray();
+            if (!recovered) {
+                const walls = await dbCol.walls.find({ boundSource: 'live' });
+                for (const wall of walls) {
+                    if (wall.programPreview || !wall.boundProjectId || !wall.boundCommitId)
+                        continue;
+                    await prepareLiveDraft(wall.boundProjectId, wall.boundCommitId).catch(() =>
+                        console.warn('[Workspace] Deferred live draft recovery')
+                    );
+                }
+                recovered = true;
+            }
+            const list = await rows
+                .find(valid, { projection: { project: 1, mode: 1, automatic: 1 } })
+                .toArray();
             const sources = new Set<string>();
             for (const s of list) {
                 const project = await dbCol.projects.findById(s.project);
@@ -462,6 +501,7 @@ export function createPreviewRuntime(available: () => boolean) {
                             slide: slide.slide,
                             program: slide.program
                         });
+                if (s.automatic && targets.length === 1) continue;
                 sources.add(s._id);
                 if (s.mode === 'sandbox') projects.add(s.project);
                 active.set('preview/' + s._id, () =>
