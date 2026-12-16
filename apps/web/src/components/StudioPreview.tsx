@@ -1,5 +1,7 @@
+import { SidebarSimpleIcon } from '@phosphor-icons/react';
+import { Button } from '@repo/ui/components/button';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import type { Session } from '~/lib/studioLink';
@@ -12,12 +14,14 @@ export function StudioPreview({
     entry,
     preview,
     session,
-    continuous
+    continuous,
+    toolbar
 }: {
     continuous?: string;
     project: string;
     entry: string;
-    preview: string;
+    preview?: string;
+    toolbar?: { status: ReactNode; hide: () => void };
     session?: Session;
 }) {
     const [simulated, simulate] = useState('');
@@ -73,7 +77,7 @@ export function StudioPreview({
         observer.observe(node);
         return () => observer.disconnect();
     }, [screenWidth, screenHeight, wall]);
-    const frame = (
+    const frame = preview && (
         <WorkspaceFrame
             key={wall ? [commit, index, columns, rows, screenWidth, screenHeight].join('/') : entry}
             project={project}
@@ -99,43 +103,64 @@ export function StudioPreview({
             }
         />
     );
-    if (!wall && !controller) return frame;
+    if (!toolbar && !wall && !controller) return frame;
     return (
-        <section aria-label="Draft preview" className="flex h-full min-h-36 flex-col bg-muted/30">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-3 py-2 text-xs">
-                <strong>
-                    {controller
-                        ? 'Controller'
-                        : entry.startsWith('slide/')
-                          ? 'Slide background'
-                          : 'Full screen'}
-                </strong>
-                {controller ? (
-                    <span className="text-muted-foreground">
-                        {continuous
-                            ? 'Test commands · Isolated'
-                            : 'Preview only · Commands disabled'}
-                    </span>
+        <section aria-label="Draft preview" className="flex h-full min-h-0 flex-col bg-muted/30">
+            <div className="flex min-h-11 shrink-0 items-center gap-2 border-b bg-background px-3 py-1.5 text-xs">
+                {toolbar ? (
+                    toolbar.status
                 ) : (
-                    <select
-                        aria-label="Preview screen"
-                        className="rounded border bg-background px-1 py-0.5"
-                        value={index}
-                        onChange={(e) => setTile(Number(e.target.value))}
+                    <strong>
+                        {controller
+                            ? 'Controller'
+                            : entry.startsWith('slide/')
+                              ? 'Slide background'
+                              : 'Full screen'}
+                    </strong>
+                )}
+                <div className="ml-auto min-w-0 truncate">
+                    {controller ? (
+                        <span className="text-muted-foreground">
+                            {continuous
+                                ? 'Test commands · Isolated'
+                                : 'Preview only · Commands disabled'}
+                        </span>
+                    ) : (
+                        wall && (
+                            <select
+                                aria-label="Preview screen"
+                                className="max-w-full rounded border bg-background px-1 py-0.5"
+                                value={index}
+                                onChange={(e) => setTile(Number(e.target.value))}
+                            >
+                                {Array.from({ length: columns * rows }, (_, i) => (
+                                    <option key={i} value={i}>
+                                        Column {(i % columns) + 1} · Row{' '}
+                                        {Math.floor(i / columns) + 1}
+                                    </option>
+                                ))}
+                            </select>
+                        )
+                    )}
+                </div>
+                {toolbar && (
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="shrink-0"
+                        aria-label="Hide preview"
+                        title="Hide preview"
+                        onClick={toolbar.hide}
                     >
-                        {Array.from({ length: columns * rows }, (_, i) => (
-                            <option key={i} value={i}>
-                                Column {(i % columns) + 1} · Row {Math.floor(i / columns) + 1}
-                            </option>
-                        ))}
-                    </select>
+                        <SidebarSimpleIcon className="rotate-180" />
+                    </Button>
                 )}
             </div>
             <div
                 ref={box}
                 className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
             >
-                {controller ? (
+                {!wall ? (
                     frame
                 ) : (
                     <div

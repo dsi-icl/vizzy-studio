@@ -506,6 +506,36 @@ function Code() {
             Task settings ↗
         </a>
     );
+    const previewStatus = (
+        <output
+            className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground"
+            aria-live="polite"
+        >
+            {draft.updating ? (
+                'Updating preview…'
+            ) : draft.error ? (
+                <button
+                    type="button"
+                    aria-expanded={showError}
+                    title="Toggle compiler error"
+                    className="cursor-pointer truncate text-destructive underline underline-offset-2"
+                    onClick={() => hideError(showError ? tree?.version : undefined)}
+                >
+                    {draft.hash ? 'Showing last working preview' : 'Preview failed'}
+                </button>
+            ) : draft.hash ? (
+                <>
+                    <span
+                        aria-hidden="true"
+                        className="size-2 shrink-0 rounded-full bg-emerald-500"
+                    />
+                    Preview ready
+                </>
+            ) : (
+                'Preview'
+            )}
+        </output>
+    );
     const starter =
         !!tree &&
         refs.length === 1 &&
@@ -523,57 +553,11 @@ function Code() {
         >
             {!panel && error}
             {!starter && link && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <StudioLive
-                        onSelect={setSession}
-                        link={link}
-                        entry={preview ? preview.kind + '/' + preview.name : undefined}
-                    />
-                    {tree.entries.length > 0 && (
-                        <div className="flex items-center gap-2 text-xs">
-                            {hasBackend && (
-                                <PreviewRuntime
-                                    key={id}
-                                    runtime={runtime}
-                                    services={tree.entries
-                                        .filter((e) => e.kind === 'service')
-                                        .map((e) => e.name)}
-                                    disabled={
-                                        blocked || !draft.hash || !!draft.error || draft.updating
-                                    }
-                                />
-                            )}
-                            <output className="w-52 truncate text-right" aria-live="polite">
-                                {draft.updating ? (
-                                    'Updating preview…'
-                                ) : draft.error ? (
-                                    <button
-                                        type="button"
-                                        aria-expanded={showError}
-                                        title="Toggle compiler error"
-                                        className="cursor-pointer underline underline-offset-2"
-                                        onClick={() =>
-                                            hideError(showError ? tree?.version : undefined)
-                                        }
-                                    >
-                                        {draft.hash
-                                            ? 'Showing last working preview'
-                                            : 'Preview failed'}
-                                    </button>
-                                ) : draft.hash ? (
-                                    'Preview ready'
-                                ) : (
-                                    ''
-                                )}
-                            </output>
-                            {preview && (
-                                <Button variant="ghost" size="xs" onClick={() => setAuto(!auto)}>
-                                    {auto ? 'Hide preview' : 'Show preview'}
-                                </Button>
-                            )}
-                        </div>
-                    )}
-                </div>
+                <StudioLive
+                    onSelect={setSession}
+                    link={link}
+                    entry={preview ? preview.kind + '/' + preview.name : undefined}
+                />
             )}
             {starter ? (
                 <div className="mx-auto my-auto w-full max-w-3xl py-6">
@@ -670,6 +654,18 @@ function Code() {
                                 <TerminalWindowIcon />
                                 Develop locally
                             </Button>
+                            {hasBackend && (
+                                <PreviewRuntime
+                                    key={id}
+                                    runtime={runtime}
+                                    services={tree.entries
+                                        .filter((e) => e.kind === 'service')
+                                        .map((e) => e.name)}
+                                    disabled={
+                                        blocked || !draft.hash || !!draft.error || draft.updating
+                                    }
+                                />
+                            )}
                             <output className="ml-auto flex items-center gap-1.5 px-2 text-xs text-muted-foreground">
                                 {sync === 'Saved draft' && !!path && (
                                     <CheckCircleIcon size={15} className="text-emerald-600" />
@@ -797,6 +793,17 @@ function Code() {
                                                 >
                                                     {path}
                                                 </code>
+                                                {!showPreview && draft.error && previewStatus}
+                                                {preview && !auto && (
+                                                    <Button
+                                                        size="xs"
+                                                        variant="ghost"
+                                                        onClick={() => setAuto(true)}
+                                                    >
+                                                        <SidebarSimpleIcon className="rotate-180" />
+                                                        Show preview
+                                                    </Button>
+                                                )}
                                                 {sync === 'Conflict' && (
                                                     <Button
                                                         onClick={() => {
@@ -908,21 +915,24 @@ function Code() {
                                         style={{ overflow: 'hidden' }}
                                     >
                                         <div className="h-52 overflow-hidden md:h-full">
-                                            {draft.hash && (
-                                                <StudioPreview
-                                                    session={session}
-                                                    key={path}
-                                                    project={id}
-                                                    continuous={runtime.data?.generation}
-                                                    preview={
-                                                        runtime.data?.rejected === draft.hash &&
-                                                        runtime.data.active
-                                                            ? runtime.data.active
-                                                            : draft.hash
-                                                    }
-                                                    entry={preview.kind + '/' + preview.name}
-                                                />
-                                            )}
+                                            <StudioPreview
+                                                toolbar={{
+                                                    status: previewStatus,
+                                                    hide: () => setAuto(false)
+                                                }}
+                                                session={session}
+                                                key={path}
+                                                project={id}
+                                                continuous={runtime.data?.generation}
+                                                preview={
+                                                    draft.hash &&
+                                                    runtime.data?.rejected === draft.hash &&
+                                                    runtime.data.active
+                                                        ? runtime.data.active
+                                                        : draft.hash
+                                                }
+                                                entry={preview.kind + '/' + preview.name}
+                                            />
                                         </div>
                                     </ResizablePanel>
                                 </>

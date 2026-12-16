@@ -97,7 +97,8 @@ test.describe('Project management', () => {
         expect((await (await page.request.get(base + 'tree')).json()).commit).toBe(tree.commit);
         await waitForFonts(page);
         await expect(page.getByText(tree.commit.slice(0, 8), { exact: true })).toBeVisible();
-        const ready = page.getByText('Preview ready', { exact: true });
+        const preview = page.locator('#code-preview');
+        const ready = preview.getByText('Preview ready', { exact: true });
         const unavailable = page.getByText('Preview compiler unavailable. You can keep editing.');
         // The standard Compose harness has no execution supervisor. The two-gateway
         // acceptance harness must always render the actual program.
@@ -114,7 +115,6 @@ test.describe('Project management', () => {
             await expect(page).toHaveScreenshot('studio-code.png', { stylePath });
         }
         const explorer = page.getByRole('complementary', { name: 'File explorer', exact: true });
-        const preview = page.locator('#code-preview');
         const widthOf = (target: typeof explorer) => target.evaluate((node) => node.clientWidth);
         const drag = async (name: string, dx: number) => {
             const handle = page.getByRole('separator', { name });
@@ -135,7 +135,7 @@ test.describe('Project management', () => {
         await drag('Resize preview', -80);
         await expect.poll(() => widthOf(preview)).toBeGreaterThan(beforePreview + 60);
         expect(await originalEditor!.evaluate((node) => node.isConnected)).toBe(true);
-        await page.getByRole('button', { name: 'Hide preview', exact: true }).click();
+        await preview.getByRole('button', { name: 'Hide preview', exact: true }).click();
         await expect(preview).toHaveCount(0);
         await page.getByRole('button', { name: 'Show preview', exact: true }).click();
         await expect.poll(() => widthOf(preview)).toBeGreaterThan(beforePreview + 60);
