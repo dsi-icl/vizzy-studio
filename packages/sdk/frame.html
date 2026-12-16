@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; font-src blob:; base-uri 'none'; form-action 'none'"
+/>
+<style>
+    html,
+    body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+    }
+</style>
+<body>
+    <script>
+        if (origin === 'null' && parent !== window) {
+            addEventListener('message', function launch(event) {
+                if (event.source !== parent || !event.ports[0] || event.origin !== location.origin)
+                    return;
+                removeEventListener('message', launch);
+                window.vizzyContext = event.data.context;
+                window.vizzyPort = event.ports[0];
+                const report = (value) =>
+                    window.vizzyPort.postMessage({ log: String(value).slice(0, 512) });
+                for (const level of ['info', 'log', 'warn', 'error', 'debug'])
+                    console[level] = (...args) => report(level + ' ' + args.join(' '));
+                window.addEventListener('error', (event) => report(event.message));
+                window.addEventListener('unhandledrejection', (event) => report(event.reason));
+                const script = document.createElement('script');
+                script.textContent = event.data.code;
+                document.body.append(script);
+            });
+        }
+    </script>
+</body>

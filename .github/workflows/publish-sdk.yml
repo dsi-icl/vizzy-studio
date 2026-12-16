@@ -1,0 +1,212 @@
+name: Publish Vizzy SDK
+
+on:
+    push:
+        tags: ['sdk-v0.8.1']
+
+permissions:
+    contents: read
+
+concurrency:
+    group: sdk-release-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    verify:
+        if: github.event_name != 'schedule' && github.repository == 'dsi-icl/vizzy-studio'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        outputs:
+            public: ${{ steps.registry.outputs.public }}
+            archive: ${{ steps.pack.outputs.archive }}
+            digest: ${{ steps.pack.outputs.digest }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - name: Verify signed release tag, upstream parent and tested SDK tree
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^sdk-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+                  tag=$(git rev-parse "refs/tags/$GITHUB_REF_NAME")
+                  [[ "$(git cat-file -t "$tag")" == tag ]]
+                  gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag" | jq -e \
+                    --arg name "$GITHUB_REF_NAME" --arg commit "$(git rev-parse HEAD)" \
+                    '.verification.verified and .tag == $name and .object.type == "commit" and .object.sha == $commit'
+                  base=adc92030b055a23c3b09dea021d5e74f57b4772c
+                  git merge-base --is-ancestor "$base" origin/main
+                  [[ "$(git show -s --format=%P HEAD)" == "$base" ]]
+                  [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/release/sdk-0.8.1)" ]]
+                  [[ "$(git rev-parse HEAD:packages/sdk)" == 159f5b7b994721842854084eec0c8cf764190ec5 ]]
+                  [[ "sdk-v$(jq -r .version packages/sdk/package.json)" == "$GITHUB_REF_NAME" ]]
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: '26'
+                  package-manager-cache: false
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+            - run: bun install --frozen-lockfile --ignore-scripts
+            - run: bunx playwright install --with-deps chromium
+            - name: Test the exact release archive with npm, Bun and Vite
+              id: pack
+              run: |
+                  bash tooling/testing/sdk-package.sh
+                  archive=packages/sdk/dist/vizzy-sdk.tgz
+                  bun --no-env-file apps/web/tools/sdk-playground.ts "$archive"
+                  echo "archive=sdk-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+                  echo "digest=$(sha512sum "$archive" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+            - name: Detect previously approved versions on retry
+              id: registry
+              run: |
+                  status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@dsi-icl%2fvizzy-sdk/${GITHUB_REF_NAME#sdk-v}")
+                  case "$status" in
+                      200) echo 'public=true' >> "$GITHUB_OUTPUT" ;;
+                      404) echo 'public=false' >> "$GITHUB_OUTPUT" ;;
+                      *) echo "Unexpected registry status $status" >&2; exit 1 ;;
+                  esac
+            - uses: actions/upload-artifact@v6
+              with:
+                  name: ${{ steps.pack.outputs.archive }}
+                  path: packages/sdk/dist/vizzy-sdk.tgz
+                  if-no-files-found: error
+                  retention-days: 14
+
+    stage:
+        needs: verify
+        if: needs.verify.outputs.public == 'false' && (github.event_name == 'push' || inputs.operation == 'stage')
+        runs-on: ubuntu-24.04
+        environment: npm-sdk
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: '26'
+                  package-manager-cache: false
+            - uses: actions/download-artifact@v7
+              with:
+                  name: ${{ needs.verify.outputs.archive }}
+            - name: Stage with npm trusted publishing and provenance
+              env:
+                  DIGEST: ${{ needs.verify.outputs.digest }}
+              run: |
+                  echo "$DIGEST  vizzy-sdk.tgz" | sha512sum --check -
+                  npm install --global npm@11.21.3 --ignore-scripts
+                  npm stage publish ./vizzy-sdk.tgz --registry=https://registry.npmjs.org --access public --provenance --ignore-scripts
+
+    approved:
+        needs: [verify, stage]
+        if: >-
+            !cancelled() && needs.verify.result == 'success' &&
+            (needs.stage.result == 'success' || inputs.operation == 'mirror' || needs.verify.outputs.public == 'true') &&
+            inputs.operation != 'verify'
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        outputs:
+            ready: ${{ steps.check.outputs.ready }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: '26'
+                  package-manager-cache: false
+            - uses: actions/download-artifact@v7
+              with:
+                  name: ${{ needs.verify.outputs.archive }}
+                  path: packages/sdk/dist
+            - name: Check for approval and validate the exact npm release
+              id: check
+              env:
+                  DIGEST: ${{ needs.verify.outputs.digest }}
+              run: |
+                  set -euo pipefail
+                  echo "$DIGEST  packages/sdk/dist/vizzy-sdk.tgz" | sha512sum --check -
+                  for attempt in {1..10}; do
+                      status=$(curl -sS -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@dsi-icl%2fvizzy-sdk/${GITHUB_REF_NAME#sdk-v}")
+                      case "$status" in
+                          200)
+                              bash tooling/testing/sdk-mirror.sh
+                              node tooling/testing/sdk-release-notes.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+                              echo 'ready=true' >> "$GITHUB_OUTPUT"
+                              exit 0 ;;
+                          404) if (( attempt < 10 )); then sleep 20; fi ;;
+                          *) echo "Unexpected registry status $status" >&2; exit 1 ;;
+                      esac
+                  done
+                  echo "Awaiting npm approval. Rerun all jobs once this version is public on npm." >> "$GITHUB_STEP_SUMMARY"
+            - uses: actions/upload-artifact@v6
+              if: steps.check.outputs.ready == 'true'
+              with:
+                  name: notes-${{ needs.verify.outputs.archive }}
+                  path: ${{ runner.temp }}/notes.md
+                  overwrite: true
+                  retention-days: 14
+                  if-no-files-found: error
+
+    mirror:
+        needs: [verify, approved]
+        if: "!cancelled() && needs.approved.result == 'success' && needs.approved.outputs.ready == 'true'"
+        runs-on: ubuntu-24.04
+        environment: github-sdk
+        permissions:
+            contents: read
+            packages: write
+        steps:
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: '26'
+                  package-manager-cache: false
+                  registry-url: https://npm.pkg.github.com
+                  scope: '@dsi-icl'
+            - uses: actions/download-artifact@v7
+              with:
+                  name: ${{ needs.verify.outputs.archive }}
+            - name: Publish the identical approved tarball to GitHub Packages
+              env:
+                  DIGEST: ${{ needs.verify.outputs.digest }}
+                  NODE_AUTH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  echo "$DIGEST  vizzy-sdk.tgz" | sha512sum --check -
+                  version=${GITHUB_REF_NAME#sdk-v}
+                  registry=https://npm.pkg.github.com
+                  package="@dsi-icl/vizzy-sdk@$version"
+                  if npm view "$package" version --registry="$registry" --prefer-online --json > view.json; then
+                      jq -e --arg version "$version" '. == $version' view.json
+                  else
+                      jq -e '.error.code == "E404"' view.json
+                      npm publish ./vizzy-sdk.tgz --registry="$registry" --ignore-scripts
+                  fi
+                  npm pack "$package" --registry="$registry" --cache="$RUNNER_TEMP/readback" --ignore-scripts
+                  cmp vizzy-sdk.tgz "dsi-icl-vizzy-sdk-$version.tgz"
+
+    release:
+        needs: [verify, mirror]
+        if: "!cancelled() && needs.mirror.result == 'success'"
+        runs-on: ubuntu-24.04
+        environment: github-sdk
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/download-artifact@v7
+              with:
+                  name: notes-${{ needs.verify.outputs.archive }}
+            - name: Publish release notes once for the signed tag
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft > existing.json; then
+                      jq -e '.isDraft == false' existing.json
+                  else
+                      gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+                          --title "Vizzy SDK ${GITHUB_REF_NAME#sdk-v}" --notes-file notes.md --latest=false
+                  fi
