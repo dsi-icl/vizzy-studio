@@ -2200,6 +2200,7 @@ export function EditorSlate() {
                         )}
                         <Stage
                             ref={stageInstance}
+                            className="editor-composition"
                             width={stagePixelWidth}
                             height={stagePixelHeight}
                             onMouseDown={handleStageInteractionStart}

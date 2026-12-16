@@ -195,6 +195,9 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await firstPage.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
         await expect(second.x).toHaveValue('770');
         await firstPage.getByRole('button', { name: 'Redo canvas edit', exact: true }).click();
+        // Each gateway delivers the redo independently. The offline edit below
+        // uses the first editor's projection, so wait for its acknowledgement too.
+        await expect(first.x).toHaveValue('550');
         await expect(second.x).toHaveValue('550');
         // Close the socket and submit synchronously, before the reconnect timer can fire.
         const delivered = await firstPage.evaluate(() => {

@@ -23,9 +23,9 @@ test.describe('canonical rendering @visual', () => {
 
         await expect(page.getByText('Loading slide...')).toBeHidden();
         await expect(page.getByText('Visual harness', { exact: false })).toBeVisible();
-        await expect(page.locator('#slate .konvajs-content')).toBeVisible();
+        await expect(page.locator('#slate .editor-composition .konvajs-content')).toBeVisible();
         await waitForFonts(page);
-        await waitForCanvasReady(page, '#slate canvas');
+        await waitForCanvasReady(page, '#slate .editor-composition canvas');
 
         await expect(page).toHaveScreenshot('editor-workspace.png', {
             stylePath: screenshotStyle

@@ -165,7 +165,8 @@ JS
 fi
 start_servers(){
 for port in 29486 29487; do
-    NODE_ENV=production VIZZY_NODE_ID="test-$port" PORT="$port" bun --no-env-file apps/web/.output/server/index.mjs &
+    # srvx skips listener shutdown when CI is set. Run only the gateway with production signal handling.
+    env -u CI NODE_ENV=production VIZZY_NODE_ID="test-$port" PORT="$port" bun --no-env-file apps/web/.output/server/index.mjs &
     pids+=("$!")
     curl -fsS --retry 20 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/" >/dev/null
     kill -0 "$!"
@@ -242,7 +243,7 @@ if [[ "${1:-}" == --handover || "${1:-}" == --balanced ]]; then
     if kill -0 "${pids[0]}" 2>/dev/null; then echo 'Gateway failed to retire' >&2; exit 1; fi
     wait "${pids[0]}"
     pids=("${pids[1]}")
-    NODE_ENV=production VIZZY_NODE_ID=test-29486 PORT=29486 bun --no-env-file apps/web/.output/server/index.mjs &
+    env -u CI NODE_ENV=production VIZZY_NODE_ID=test-29486 PORT=29486 bun --no-env-file apps/web/.output/server/index.mjs &
     pids+=("$!")
     curl -fsS --retry 25 --retry-all-errors --retry-delay 1 http://localhost:29486/api/ready >/dev/null
     if [[ "$1" == --balanced ]]; then sleep 1; run balanced --rejoined; fi

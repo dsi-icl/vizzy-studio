@@ -113,7 +113,7 @@ test.describe('Project management', () => {
             ).toBeVisible();
             await expect(page).toHaveScreenshot('studio-code.png', { stylePath });
         }
-        const explorer = page.getByLabel('File explorer');
+        const explorer = page.getByRole('complementary', { name: 'File explorer', exact: true });
         const preview = page.locator('#code-preview');
         const widthOf = (target: typeof explorer) => target.evaluate((node) => node.clientWidth);
         const drag = async (name: string, dx: number) => {
@@ -150,7 +150,7 @@ test.describe('Project management', () => {
                 .poll(() => content.evaluate((e) => e.scrollWidth - e.clientWidth))
                 .toBeLessThanOrEqual(1);
             await page.getByRole('button', { name: 'Hide files' }).click();
-            await expect(page.getByLabel('File explorer')).toBeHidden();
+            await expect(explorer).toBeHidden();
             await expect(editor).toBeVisible();
             await page.getByRole('button', { name: 'Show files' }).click();
         }
