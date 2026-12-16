@@ -39,6 +39,7 @@ import {
     clusterWallCount,
     refreshBinding
 } from './bus.binding';
+import { receiveControl } from './bus.control';
 import { relayScope } from './bus.relay';
 
 type Routed = Extract<Relay, { targets: unknown }>;
@@ -97,6 +98,10 @@ function deliver(event: Routed) {
 
     // Only the originating editor handles persistence and acknowledgements.
     // A replica refresh must never dirty a scope or dispatch a client command again.
+    if (data.type === 'reboot') {
+        for (const wall of targets) broadcastToWallNodesRaw(wall, event.payload);
+        return;
+    }
     if (data.type === 'video_sync') {
         const layer = scope.layers.get(data.numericId);
         if (layer?.type !== 'video') return;
@@ -147,6 +152,10 @@ function deliver(event: Routed) {
 
 async function receive(event: Relay, from: string) {
     switch (event.kind) {
+        case 'device_control':
+        case 'wall_reboot':
+        case 'wall_reboot_result':
+            return receiveControl(event, from);
         case 'canvas_flush':
         case 'canvas_flushed':
             return receiveFlush(event, from);

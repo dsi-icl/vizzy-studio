@@ -643,6 +643,7 @@ handlers.set('update_slides', ({ entry, data }) => {
 handlers.set('reboot', ({ scopeId, rawText }) => {
     if (scopeId !== null) {
         broadcastToWallsRaw(scopeId, rawText);
+        relayScope(scopeId, rawText);
     }
 });
 

@@ -37,9 +37,9 @@ declare global {
             __SIGNAGE_IS_TARGET_WALL__?: (wallId: string) => boolean;
             __BUS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
             __YJS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
-            __DISCONNECT_DEVICE__?: (deviceId: string) => number;
+            __DISCONNECT_DEVICE__?: (deviceId: string, local?: boolean) => number;
             __REBOOT_WALL__?: (wallId: string, node?: { c: number; r: number }) => number;
-            __REBOOT_DEVICE__?: (deviceId: string, publicKey?: string) => number;
+            __REBOOT_DEVICE__?: (deviceId: string, publicKey?: string, local?: boolean) => number;
             __flushVizzyText?: (commitId?: string) => Promise<boolean>;
             __YJS_UPSERT_LAYER__?: (payload: {
                 projectId: string;

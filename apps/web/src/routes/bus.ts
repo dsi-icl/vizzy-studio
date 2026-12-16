@@ -68,9 +68,9 @@ import {
 } from '~/server/bus/bus.handlers';
 import { handleEditorScopeVacated, recomputePeerAuthContexts } from '~/server/bus/bus.peers';
 import { relayScope } from '~/server/bus/bus.relay';
+import { getCluster } from '~/server/cluster/access';
 import { dbCol } from '~/server/collections';
 import { markDeviceDisconnectedById } from '~/server/devices';
-import { startSignageRunner } from '~/server/signageRunner';
 import { canvasFor, storeLayer } from '~/server/yjs/canvasBridge';
 
 // ── Binary opcodes ──────────────────────────────────────────────────────────
@@ -600,9 +600,9 @@ process.__BROADCAST_PROJECTS_CHANGED__ = (projectId?: string) => {
     process.__SIGNAGE_CONFIG_CHANGED__?.();
 };
 
-startSignageRunner();
-
-process.__DISCONNECT_DEVICE__ = (deviceId: string) => {
+process.__DISCONNECT_DEVICE__ = (deviceId: string, local = false) => {
+    if (!local && deviceId.trim())
+        getCluster()?.relay({ kind: 'device_control', deviceId, action: 'disconnect' });
     const normalized = deviceId.trim();
     if (!normalized) return 0;
     let closed = 0;
@@ -637,7 +637,9 @@ process.__REBOOT_WALL__ = (wallId: string, node?: { c: number; r: number }) => {
     return sent;
 };
 
-process.__REBOOT_DEVICE__ = (deviceId: string, publicKey?: string) => {
+process.__REBOOT_DEVICE__ = (deviceId: string, publicKey?: string, local = false) => {
+    if (!local && deviceId.trim())
+        getCluster()?.relay({ kind: 'device_control', deviceId, publicKey, action: 'reboot' });
     const normalized = deviceId.trim();
     if (!normalized) return 0;
     const payload = JSON.stringify({ type: 'reboot', immediate: true } satisfies GSMessage);

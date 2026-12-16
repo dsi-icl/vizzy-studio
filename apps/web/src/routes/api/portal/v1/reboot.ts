@@ -5,6 +5,7 @@ import { getCorsHeaders, getBearerToken, json } from '~/lib/portalHttp';
 import { validatePortalToken } from '~/lib/portalTokens';
 import { z } from '~/lib/zod';
 import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
+import { rebootAcrossGateways } from '~/server/bus/bus.control';
 
 const rebootRequestSchema = z
     .object({
@@ -143,9 +144,11 @@ export const Route = createFileRoute('/api/portal/v1/reboot')({
                     });
                 }
 
-                const sent = hasNodeTarget
-                    ? rebootWall(targetWallId, { c: body.c!, r: body.r! })
-                    : rebootWall(targetWallId);
+                const sent = await rebootAcrossGateways(
+                    rebootWall,
+                    targetWallId,
+                    hasNodeTarget ? { c: body.c!, r: body.r! } : undefined
+                );
 
                 if (sent <= 0) {
                     await logAuditFailure({

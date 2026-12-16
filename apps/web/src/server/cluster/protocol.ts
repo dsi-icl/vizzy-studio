@@ -10,6 +10,23 @@ const address = z.object({
 });
 
 export const relaySchema = z.discriminatedUnion('kind', [
+    z.object({
+        kind: z.literal('device_control'),
+        deviceId: wall,
+        action: z.enum(['disconnect', 'reboot']),
+        publicKey: z.string().optional()
+    }),
+    z.object({
+        kind: z.literal('wall_reboot'),
+        wallId: wall,
+        request: z.uuid(),
+        node: z.object({ c: z.number().int(), r: z.number().int() }).optional()
+    }),
+    z.object({
+        kind: z.literal('wall_reboot_result'),
+        request: z.uuid(),
+        sent: z.number().int().nonnegative()
+    }),
     z.object({ kind: z.literal('canvas_flush'), commitId: z.string(), request: z.string() }),
     z.object({ kind: z.literal('canvas_flushed'), request: z.string(), ok: z.boolean() }),
     z.object({
