@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect, test } from 'playwright/test';
 
 import {
@@ -26,6 +28,19 @@ test('controller image zoom transforms the targeted bound image layer', async ({
 
     const wallPage = await context.newPage();
     const galleryPage = await context.newPage();
+    // Supply only the project program. The host, SDK, Portal grant and wall are real.
+    const sdk = await readFile(
+        new URL('../../../../packages/sdk/index.js', import.meta.url),
+        'utf8'
+    );
+    await galleryPage.route('**/workspace/program?*', (route) => {
+        if (!new URL(route.request().url()).searchParams.get('entry')?.startsWith('controller/'))
+            return route.continue();
+        const code =
+            sdk.replace(/^export /gm, '') +
+            "\nconst resetButton=h('button',{onClick:async()=>{const state=await presentation.snapshot();if(!state.canZoom)throw Error('Cannot zoom');await presentation.zoomImage(state.images[0].id,{scale:1,centerX:.5,centerY:.5});resetButton.textContent='Requested'}},'Reset view');document.body.append(resetButton);";
+        return route.fulfill({ json: { code } });
+    });
 
     try {
         await Promise.all([
@@ -246,6 +261,24 @@ test('controller image zoom transforms the targeted bound image layer', async ({
                 scaleX: before.scaleX * 2,
                 scaleY: before.scaleY * 2
             });
+        const custom = controllerFrame.contentFrame().frameLocator('iframe[title^="controller/"]');
+        await custom.getByText('Reset view').click({ timeout: 8000 });
+        await expect(custom.getByText('Requested')).toBeVisible();
+        await expect
+            .poll(() =>
+                wallPage.evaluate(
+                    (id) =>
+                        (
+                            window as unknown as {
+                                __WALL_ENGINE__: {
+                                    layers: Map<number, { config: { scaleX: number } }>;
+                                };
+                            }
+                        ).__WALL_ENGINE__.layers.get(id)?.config.scaleX,
+                    before.numericId
+                )
+            )
+            .toEqual(before.scaleX);
     } finally {
         await galleryPage
             .evaluate((wallId) => {

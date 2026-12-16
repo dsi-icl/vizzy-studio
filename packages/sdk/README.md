@@ -42,6 +42,37 @@ The wall host normally signals readiness after two animation frames. Call `waitU
 
 Studio's optional continuous backend can mirror published public service values, replay fixed snapshots or run draft services with administrator-approved inputs. It shares one preview per project branch, with separate backend state per wall. Scheduled tasks stay off. A release review remains a one-shot preview.
 
+### Visibility and transparency
+
+Programmable elements can overlay graphics or video with transparent CSS and alpha-enabled canvases. Each element is clipped to its own frame. A wall may mount it shortly before it enters a screen and unload it after it leaves.
+
+```ts
+import { onVisibilityChange, onPresentationFrame } from '@dsi-icl/vizzy-sdk';
+
+const stopVisibility = onVisibilityChange(({ phase, pose, tile }) => {
+    // phase is active, preloading or suspended. Geometry is optional outside a tiled element.
+});
+const stopFrames = onPresentationFrame((now) => drawAtServerTime(now));
+```
+
+Both functions return cleanup callbacks. Geometry uses wall pixels, centre coordinates, signed scale factors and clockwise rotation in degrees. SDK animation pauses during suspension. A resumed subscription sees the latest public state. Reconstruct after a remount using shared time and the backend. Use the visibility callback to pause custom loops.
+
+### Controller image zoom
+
+```ts
+const state = await presentation.snapshot();
+if (state.canZoom && state.images.length) {
+    await presentation.zoomImage(state.images[0].id, {
+        scale: 2,
+        centerX: 0.5,
+        centerY: 0.5,
+        final: true
+    });
+}
+```
+
+A Gallery controller with a Portal grant can request zoom on a visible image in the current slide. Scale ranges from 0.75 to 22. Coordinates are normalized relative to the original image. Send `final: false` for intermediate gestures and a final request on release. The returned ID acknowledges the request. Check `canZoom` first. Studio simulation, Vite, live editing and device-only controllers have no Portal zoom grant.
+
 ## Local preview
 
 ### Existing Vite application

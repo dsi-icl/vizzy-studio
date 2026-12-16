@@ -27,6 +27,12 @@ async function navigate(target) {
 }
 export const presentation = {
     snapshot: () => call('#presentation'),
+    async zoomImage(id, zoom) {
+        const state = await call('#presentation');
+        if (!state.canZoom || !state.images.some((image) => image.id === id))
+            throw Error('Image zoom unavailable');
+        return call('#zoom', { id, zoom, expected: state.active, sequence: state.sequence });
+    },
     next: () => navigate(1),
     previous: () => navigate(-1),
     goTo: (id) => navigate(id),
@@ -410,17 +416,47 @@ export function serverNow() {
 export function presentationTime(now, frame, sampled = performance.now()) {
     return now + Math.max(-100, Math.min(0, frame - sampled));
 }
+let layerPort;
+let visibility;
+const observers = new Set();
+export function onVisibilityChange(callback) {
+    const port = globalThis.vizzyPort;
+    if (port && port !== layerPort) {
+        layerPort = port;
+        visibility = globalThis.vizzyContext?.visibility;
+        port.addEventListener('message', ({ data }) => {
+            if (data?.type !== 'layer_window') return;
+            visibility = data.state;
+            for (const observer of observers) observer(visibility);
+        });
+        port.start();
+    }
+    observers.add(callback);
+    callback(visibility ?? { phase: 'active' });
+    return () => {
+        observers.delete(callback);
+    };
+}
 export function onPresentationFrame(render) {
     let active = true;
+    let paused = false;
     let id;
     const draw = (frame) => {
         if (!active) return;
         render(presentationTime(serverNow(), frame));
-        if (active) id = requestAnimationFrame(draw);
+        if (active && !paused) id = requestAnimationFrame(draw);
     };
     id = requestAnimationFrame(draw);
+    const stop = onVisibilityChange(({ phase }) => {
+        const next = phase === 'suspended';
+        if (next === paused) return;
+        paused = next;
+        if (paused) cancelAnimationFrame(id);
+        else if (active) id = requestAnimationFrame(draw);
+    });
     return () => {
         active = false;
+        stop();
         cancelAnimationFrame(id);
     };
 }

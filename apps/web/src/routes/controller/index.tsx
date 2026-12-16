@@ -1130,6 +1130,16 @@ function Controller() {
                             slides: sortedSlides.map(({ id, name }) => ({ id, name })),
                             active: binding.slideId ?? '',
                             sequence: placement?.event.sequence ?? 0,
+                            images:
+                                activeSlideId === binding.slideId
+                                    ? foregroundLayers
+                                          .filter((l) => l.type === 'image' && l.config.visible)
+                                          .map((l) => ({
+                                              id: l.numericId,
+                                              width: l.config.width,
+                                              height: l.config.height
+                                          }))
+                                    : [],
                             goTo:
                                 engine && binding.boundSource === 'gallery' && !pendingSlideId
                                     ? handleSlideSelect

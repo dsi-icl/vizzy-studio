@@ -12,7 +12,22 @@ export type SlideEvent = {
     reason: 'mount' | 'navigate' | 'resync';
 };
 export function onSlideChange(callback: (event: SlideEvent) => void): () => void;
+export interface LayerVisibility {
+    phase: 'active' | 'preloading' | 'suspended';
+    tile?: { x: number; y: number; w: number; h: number };
+    pose?: {
+        cx: number;
+        cy: number;
+        width: number;
+        height: number;
+        rotation: number;
+        scaleX: number;
+        scaleY: number;
+    };
+}
+export function onVisibilityChange(callback: (state: LayerVisibility) => void): () => void;
 export interface ScreenContext {
+    visibility?: LayerVisibility;
     parameters?: Record<string, string | number | boolean>;
     slide?: SlideEvent;
     col?: number;
@@ -42,11 +57,17 @@ export type PresentationSnapshot = {
     active: string;
     sequence: number;
     canNavigate: boolean;
+    canZoom: boolean;
+    images: { id: number; width: number; height: number }[];
     preview: boolean;
 };
 export type NavigationReceipt = { requested: string };
 export const presentation: {
     snapshot(): Promise<PresentationSnapshot>;
+    zoomImage(
+        id: number,
+        zoom: { scale: number; centerX: number; centerY: number; final?: boolean }
+    ): Promise<{ requested: number }>;
     next(): Promise<NavigationReceipt>;
     previous(): Promise<NavigationReceipt>;
     goTo(id: string): Promise<NavigationReceipt>;

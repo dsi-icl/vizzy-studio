@@ -26,6 +26,16 @@ Each wall has its own round. Its gateways report once their local participants a
 
 The existing bus carries binary readiness replies (17 bytes) and binary incremental Yjs edits with a small JSON header. Large edits fall back to HTTP. Installation, progress, presence, public state and cluster control messages still use JSON. The iframe uses a private MessagePort. Animations should derive frames locally from shared timestamps.
 
+## Transparent elements and screen visibility
+
+Programmable elements run in transparent sandboxed iframes. Leave the root background unset and clear canvas pixels with alpha to show the layers underneath. A component can still paint an opaque background. The frame clips drawing at the element boundary.
+
+The wall keeps the scene and movement stream on every screen. Each screen independently mounts elements and images using the current rotated, scaled bounds with filter padding, the latest drag target and a short movement forecast. Forecasts can start loading early but cannot hide visible content. The warm margin is 22% of the longer screen dimension. A distant layer suspends for 2.5 seconds before eviction. Sudden jumps or slow assets can still expose a cold load.
+
+`onVisibilityChange` supplies the phase, screen rectangle in wall pixels and component pose. It also fires when geometry changes. Use `onPresentationFrame` for shared-clock animation. During suspension Vizzy pauses SDK frame callbacks, holds public updates and delivers the latest snapshot on return. Applications own their custom timers, GPU loops and worker cleanup. After eviction the iframe starts afresh. Derive animation from presentation time and current public state. Keep durable state in the backend.
+
+Full-screen apps and slide backgrounds stay mounted across all relevant tiles. Maps keep their viewport crop logic. Video playback stays anchored even off screen. External web embeds retain their existing lifecycle. This optimization reduces local work while preserving the complete wall bus stream during live edits.
+
 ## Testing server code
 
 **Test & release** and **Preview & release** support one-shot invocations. **Load last test state** copies a previous result into the sample. Use this path to test a task explicitly.
@@ -42,7 +52,7 @@ For example, replay accepts `{"price":{"updated":1,"messages":[{"sequence":1,"da
 
 One project and source branch share a session across tabs and gateways. One eligible worker owns its MongoDB lease. Each draft service runs once per session when enabled. The Studio preview shares one virtual wall. Each live wall gets separate backend state. Elements, backgrounds, full pages and controllers consume the same backend on their wall. Project-scoped preview records are shared within the session. Scheduled tasks remain off. The production service, task schedule and records remain independent.
 
-The runtime checks for sessions about every two seconds and attempts ticks every 400 ms. A replacement owner resumes the last fenced checkpoint after lease expiry. Save durable test state in returned values or preview storage. Guest globals can disappear. Changing server code replaces affected guests and tests the candidate against the checkpoint before activating it. If it throws, the previous successful artifact and checkpoint remain available. Reset if the state schema changed incompatibly. The preview pool allows four persistent guests per project per worker, including the virtual wall backend. A full pool can delay activation. Preview storage is limited to 256 records and a 640,000-byte combined checkpoint. Per-invocation size limits still apply.
+The runtime checks for sessions about every two seconds and attempts ticks every 400 ms. A replacement owner resumes the last fenced checkpoint after lease expiry. Save durable test state in returned values or preview storage. Guest globals can disappear. Changing server code replaces affected guests and tests the candidate against the checkpoint before activating it. If it throws, the previous successful artifact and checkpoint remain available. Reset if the state schema changed incompatibly. See [execution capacity](PERSISTENT_SERVICES.md#execution-capacity) for configurable process limits and delegation. A full pool can delay activation. Preview storage is limited to 256 records and a 640,000-byte combined checkpoint. Per-invocation size limits still apply.
 
 Live edits rebuild the draft on Vizzy. The local Vite server uses HMR independently. Gallery and signage execute prebuilt artifacts pinned to published commits. A running draft neither changes that selection nor starts a production task.
 
@@ -52,7 +62,7 @@ Use `presentation.snapshot()` for available slides, active ID, sequence and `can
 
 Use `dispatch(input, key)` for application commands. A receipt means queued. Observe public state for completion. A continuous draft has a separate command queue. One-shot previews have no queue.
 
-External controllers continue to use the Portal HTTP API. The trusted host keeps device credentials and renewable grants outside the project iframe. Portal bind and Gallery controller navigation share a server check for the wall, current project, commit, binding revision and slide. Portal handles its own grant validation, audit and renewal. Image zoom remains a Portal operation. The SDK does not expose arbitrary HTTP access, wall rebinding or administration.
+External controllers continue to use the Portal HTTP API. The trusted host keeps device credentials and renewable grants outside the project iframe. Portal bind and Gallery controller navigation share a server check for the wall, current project, commit, binding revision and slide. Portal handles its own grant validation, audit and renewal. The SDK exposes image zoom through the existing Portal operation when the active controller has a grant. The SDK does not expose arbitrary HTTP access, wall rebinding or administration.
 
 ## Verification
 

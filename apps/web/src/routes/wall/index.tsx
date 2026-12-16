@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import { useEffect, useState, useMemo, useRef, type CSSProperties } from 'react';
 
 import { MapWrapper, type WallMapRenderer } from '~/components/MapWrapper';
+import { SpatialLayer } from '~/components/SpatialLayer';
 import { TiledImage } from '~/components/TiledImage';
 import { TimedImage } from '~/components/TimedImage';
 import { TimingOverlay } from '~/components/TimingOverlay';
@@ -16,7 +17,7 @@ import { useWallFonts } from '~/hooks/useWallFonts';
 import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { resolveIframeSandbox } from '~/lib/iframeSandbox';
 import { toCssFilterString } from '~/lib/layerFilters';
-import { imagePreviewUrl } from '~/lib/mediaUtils';
+import type { Sample } from '~/lib/layerWindow';
 import { poseAt } from '~/lib/motion';
 import { signedFetch } from '~/lib/signedFetch';
 import { navigateSlide, type Placement } from '~/lib/slideNavigation';
@@ -28,7 +29,7 @@ import { WallEngine, type Viewport } from '~/lib/wallEngine';
 const HYDRATE_FADE_MS = 1000;
 const HYDRATE_IFRAME_TIMEOUT_MS = 2000;
 const WALL_MEDIA_COOKIE_REFRESH_MS = 60 * 60 * 1000;
-const warmedImageUrls = new Set<string>();
+
 type HydrateScopeContext = {
     projectId?: string;
     commitId?: string;
@@ -67,6 +68,7 @@ function WallApp() {
         width: screenWidth,
         height: screenHeight
     });
+    const [spatial] = useState(() => new Map<number, Sample>());
     const [mapRenderers] = useState(() => new Map<number, WallMapRenderer>());
     const physicalScale = Math.min(
         physicalViewport.width / Math.max(1, screenWidth),
@@ -331,17 +333,6 @@ function WallApp() {
     useEffect(() => {
         const unsubscribe = engine?.subscribeToLayoutUpdates((data) => {
             if (data.type === 'hydrate') {
-                // Eagerly warm the browser cache for image URLs before React mounts them
-                for (const layer of data.layers) {
-                    if (layer.type === 'image') {
-                        const url = layer.deepZoom ? imagePreviewUrl(layer.deepZoom) : layer.url;
-                        if (url && !warmedImageUrls.has(url)) {
-                            warmedImageUrls.add(url);
-                            const img = new Image();
-                            img.src = url;
-                        }
-                    }
-                }
                 stageHydrateRef.current?.({
                     layers: data.layers,
                     programPreview: data.programPreview,
@@ -356,16 +347,6 @@ function WallApp() {
                     slideId: data.slideId
                 });
             } else if (data.type === 'upsert_layer') {
-                if (data.layer.type === 'image') {
-                    const url = data.layer.deepZoom
-                        ? imagePreviewUrl(data.layer.deepZoom)
-                        : data.layer.url;
-                    if (url && !warmedImageUrls.has(url)) {
-                        warmedImageUrls.add(url);
-                        const img = new Image();
-                        img.src = url;
-                    }
-                }
                 setLayers((prev) => {
                     const existing = prev.find((l) => l.numericId === data.layer.numericId);
                     const nextLayer =
@@ -455,6 +436,13 @@ function WallApp() {
                     effectivePos.cy + radiusY > myViewport.y &&
                     effectivePos.cy - radiusY < myViewport.y + myViewport.h;
 
+                spatial.get(layer.numericId)?.(
+                    effectivePos,
+                    layer.targetPos,
+                    myViewport,
+                    isVisible,
+                    frame
+                );
                 if (isVisible) {
                     const localX = effectivePos.cx - effectivePos.width / 2 - myViewport.x;
                     const localY = effectivePos.cy - effectivePos.height / 2 - myViewport.y;
@@ -483,7 +471,7 @@ function WallApp() {
             unsubscribe?.();
             cancelAnimationFrame(frameId);
         };
-    }, [engine, myViewport, mapRenderers]);
+    }, [engine, myViewport, mapRenderers, spatial]);
 
     useEffect(() => {
         const deviceId = deviceEnrollmentId?.trim();
@@ -647,43 +635,64 @@ function WallApp() {
             if (layer.type === 'image')
                 return (
                     <div key={layer.numericId} {...commonProps}>
-                        {layer.deepZoom ? (
-                            <TiledImage
-                                image={layer.deepZoom}
-                                onReady={() =>
-                                    markIframeReady(`img:${layer.numericId}`, iframeGateCycle)
-                                }
-                            />
-                        ) : engine &&
-                          imageEpoch !== null &&
-                          (layer.config.timedImage ?? /\.(gif|apng)(?:$|[?#])/i.test(layer.url)) ? (
-                            <TimedImage
-                                key={layer.url + ':' + imageEpoch}
-                                src={layer.url}
-                                engine={engine}
-                                epoch={imageEpoch}
-                                ready={() =>
-                                    markIframeReady(`img:${layer.numericId}`, iframeGateCycle)
-                                }
-                            />
-                        ) : (
-                            <img
-                                src={layer.url}
-                                alt={`Layer ${layer.numericId}`}
-                                loading="eager"
-                                fetchPriority="high"
-                                width="100%"
-                                height="100%"
-                                decoding="async"
-                                className="block h-full w-full object-fill"
-                                onLoad={() =>
-                                    markIframeReady(`img:${layer.numericId}`, iframeGateCycle)
-                                }
-                                onError={() =>
-                                    markIframeReady(`img:${layer.numericId}`, iframeGateCycle)
-                                }
-                            />
-                        )}
+                        <SpatialLayer
+                            id={layer.numericId}
+                            registry={spatial}
+                            skip={() => markIframeReady('img:' + layer.numericId, iframeGateCycle)}
+                        >
+                            {() =>
+                                layer.deepZoom ? (
+                                    <TiledImage
+                                        image={layer.deepZoom}
+                                        onReady={() =>
+                                            markIframeReady(
+                                                `img:${layer.numericId}`,
+                                                iframeGateCycle
+                                            )
+                                        }
+                                    />
+                                ) : engine &&
+                                  imageEpoch !== null &&
+                                  (layer.config.timedImage ??
+                                      /\.(gif|apng)(?:$|[?#])/i.test(layer.url)) ? (
+                                    <TimedImage
+                                        key={layer.url + ':' + imageEpoch}
+                                        src={layer.url}
+                                        engine={engine}
+                                        epoch={imageEpoch}
+                                        ready={() =>
+                                            markIframeReady(
+                                                `img:${layer.numericId}`,
+                                                iframeGateCycle
+                                            )
+                                        }
+                                    />
+                                ) : (
+                                    <img
+                                        src={layer.url}
+                                        alt={`Layer ${layer.numericId}`}
+                                        loading="eager"
+                                        fetchPriority="high"
+                                        width="100%"
+                                        height="100%"
+                                        decoding="async"
+                                        className="block h-full w-full object-fill"
+                                        onLoad={() =>
+                                            markIframeReady(
+                                                `img:${layer.numericId}`,
+                                                iframeGateCycle
+                                            )
+                                        }
+                                        onError={() =>
+                                            markIframeReady(
+                                                `img:${layer.numericId}`,
+                                                iframeGateCycle
+                                            )
+                                        }
+                                    />
+                                )
+                            }
+                        </SpatialLayer>
                     </div>
                 );
 
@@ -728,22 +737,36 @@ function WallApp() {
                             }
                             {...commonProps}
                         >
-                            <WorkspaceFrame
-                                project={projectId}
-                                commit={workspaceCommit}
-                                wall={wallId}
-                                entry={layer.url.slice(6)}
-                                slide={placement?.event}
-                                context={{
-                                    col,
-                                    row,
-                                    layout: stageLayout,
-                                    parameters: layer.programValues
-                                }}
-                                ready={() =>
+                            <SpatialLayer
+                                id={layer.numericId}
+                                registry={spatial}
+                                skip={() =>
                                     markIframeReady('web:' + layer.numericId, iframeGateCycle)
                                 }
-                            />
+                            >
+                                {(visibility) => (
+                                    <WorkspaceFrame
+                                        visibility={visibility}
+                                        project={projectId}
+                                        commit={workspaceCommit}
+                                        wall={wallId}
+                                        entry={layer.url.slice(6)}
+                                        slide={placement?.event}
+                                        context={{
+                                            col,
+                                            row,
+                                            layout: stageLayout,
+                                            parameters: layer.programValues
+                                        }}
+                                        ready={() =>
+                                            markIframeReady(
+                                                'web:' + layer.numericId,
+                                                iframeGateCycle
+                                            )
+                                        }
+                                    />
+                                )}
+                            </SpatialLayer>
                         </div>
                     );
                 }

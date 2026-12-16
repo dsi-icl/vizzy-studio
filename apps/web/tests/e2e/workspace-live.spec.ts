@@ -10,7 +10,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
         process.env.TEST_WORKSPACE_RUNNER !== '1' || !process.env.TEST_SECOND_GATEWAY,
         'Disposable two gateway test'
     );
-    test.setTimeout(65000);
+    test.setTimeout(85000);
     page.setDefaultTimeout(8500);
     const manifest = readHarnessManifest();
     const {
@@ -25,6 +25,14 @@ test('live code survives a bad edit and follows two gateways without publishing'
         text +
         '</main>)';
     const path = 'project/screen.tsx';
+    const markerFile = await page.request.put(base + 'files/elements/Marker.tsx', {
+        headers: { 'x-vizzy-workspace': '1' },
+        data: {
+            version: (await tree()).version,
+            text: "import {h,defineElement,onVisibilityChange,onPresentationFrame} from '@dsi-icl/vizzy-sdk'\nexport default defineElement(()=>{const n=<output/>;onVisibilityChange(s=>n.textContent=s.phase);onPresentationFrame(t=>n.dataset.frame=String(t));return n})"
+        }
+    });
+    expect(markerFile.ok(), await markerFile.text()).toBeTruthy();
     const init = await page.request.put(base + 'files/' + path, {
         headers: { 'x-vizzy-workspace': '1' },
         data: { version: (await tree()).version, text: code('Blue ocean') }
@@ -80,6 +88,101 @@ test('live code survives a bad edit and follows two gateways without publishing'
         for (const screen of displays)
             await expect(screen.frameLocator(frame).getByText('Blue ocean')).toBeVisible({
                 timeout: 15000
+            });
+        // Inject one ordinary editor layer through the wall's layout callback. Then use its
+        // real binary drag path, including interpolation, on both enrolled tiles.
+        const tile = displays[0];
+        const width = await tile.evaluate(
+            () =>
+                (window as unknown as { __WALL_ENGINE__: { viewport: { w: number } } })
+                    .__WALL_ENGINE__.viewport.w
+        );
+        async function move(cx: number, init = false) {
+            await Promise.all(
+                displays.map((screen) =>
+                    screen.evaluate(
+                        ({ cx, init }) => {
+                            const e = (
+                                window as unknown as {
+                                    __WALL_ENGINE__: { viewport: { w: number } };
+                                }
+                            ).__WALL_ENGINE__ as unknown as {
+                                layoutCallbacks: Set<(data: unknown) => void>;
+                                handleMessage: (ev: MessageEvent) => void;
+                            };
+                            const numericId = 58471;
+                            if (init) {
+                                for (const notify of e.layoutCallbacks)
+                                    notify({
+                                        type: 'upsert_layer',
+                                        layer: {
+                                            type: 'web',
+                                            numericId,
+                                            url: 'vizzy:element/Marker',
+                                            config: {
+                                                cx,
+                                                cy: 200,
+                                                width: 200,
+                                                height: 300,
+                                                rotation: 45,
+                                                scaleX: -1,
+                                                scaleY: 1,
+                                                zIndex: 3,
+                                                visible: true
+                                            }
+                                        }
+                                    });
+                            } else {
+                                const buf = new ArrayBuffer(33);
+                                const view = new DataView(buf);
+                                view.setUint8(0, 5);
+                                view.setUint16(1, 1, true);
+                                view.setUint16(3, numericId, true);
+                                [cx, 200, 200, 300, -1, 1, 45].forEach((n, i) =>
+                                    view.setFloat32(5 + 4 * i, n, true)
+                                );
+                                e.handleMessage(new MessageEvent('message', { data: buf }));
+                            }
+                        },
+                        { cx, init }
+                    )
+                )
+            );
+        }
+        await move(width / 4, true);
+        const marker = 'iframe[title="element/Marker"]';
+        const output = tile.frameLocator(marker).locator('output');
+        await expect(output).toHaveText('active');
+        await expect(tile.frameLocator(marker).locator('body')).toHaveCSS(
+            'background-color',
+            'rgba(0, 0, 0, 0)'
+        );
+        await expect(displays[1].locator(marker)).toHaveCount(0);
+        await move(width * 0.8);
+        await expect(displays[1].frameLocator(marker).locator('output')).toHaveText('preloading');
+        await move(width);
+        await expect(displays[1].frameLocator(marker).locator('output')).toHaveText('active');
+        await expect(output).toHaveText('active');
+        await move(width * 1.8);
+        await expect(output).toHaveText('suspended');
+        const frozen = await output.getAttribute('data-frame');
+        await tile.waitForTimeout(130);
+        expect(await output.getAttribute('data-frame')).toBe(frozen);
+        await move(width);
+        await expect(output).toHaveText('active');
+        await expect.poll(() => output.getAttribute('data-frame')).not.toBe(frozen);
+        await move(width * 1.8);
+        await expect(tile.locator(marker)).toHaveCount(0);
+        await move(width);
+        await expect(output).toHaveText('active');
+        for (const screen of displays)
+            await screen.evaluate(() => {
+                const e = (window as unknown as { __WALL_ENGINE__: { viewport: { w: number } } })
+                    .__WALL_ENGINE__ as unknown as {
+                    layoutCallbacks: Set<(data: unknown) => void>;
+                };
+                for (const notify of e.layoutCallbacks)
+                    notify({ type: 'delete_layer', numericId: 58471 });
             });
         await editor.click();
         await page.keyboard.press('Control+End');

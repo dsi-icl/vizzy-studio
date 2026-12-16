@@ -57,7 +57,7 @@ async function checked(read) {
     const entries = await Promise.all(
         files.map(async (path) => [path, (await read(path)).replaceAll('\r\n', '\n')])
     );
-    if (hash(entries) !== '45239c1298c857d7baa1229f5ff89f46357dbc5e157c670ae2451201466bcd15')
+    if (hash(entries) !== '873d609ef1f2f94a4b5dfd408cd26ae25b14d053beca0d121a739b9c2b508e33')
         throw Error('SDK content differs from the pinned build');
     return [...entries, ['package.json', JSON.stringify(manifest, null, 2)]];
 }

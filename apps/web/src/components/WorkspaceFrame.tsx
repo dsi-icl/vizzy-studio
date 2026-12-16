@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
+import type { LayerWindow } from '~/lib/layerWindow';
 import { signedFetch } from '~/lib/signedFetch';
 import type { SlideEvent } from '~/lib/slideNavigation';
 import { workspaceUrl } from '~/lib/workspaceClient';
@@ -10,8 +11,10 @@ export type ControllerActions = {
     active: string;
     sequence: number;
     goTo?: (id: string) => void;
+    images?: { id: number; width: number; height: number }[];
 };
 type Props = {
+    visibility?: LayerWindow;
     actions?: ControllerActions;
     project: string;
     entry: string;
@@ -121,6 +124,7 @@ function LiveFrame(props: Props) {
     );
 }
 function Frame({
+    visibility,
     draft,
     actions,
     prepared,
@@ -169,6 +173,13 @@ function Frame({
     const base = workspaceUrl(project);
     const credential = controller && wall && !preview ? portalToken : null;
     const token = useRef(credential);
+    useEffect(
+        () =>
+            visibility?.subscribe((state) =>
+                port.current?.postMessage({ type: 'layer_window', state })
+            ),
+        [visibility]
+    );
     const hasGrant = !!credential;
     useEffect(() => {
         token.current = credential;
@@ -221,7 +232,7 @@ function Frame({
             referrerPolicy="no-referrer"
             title={entry}
             sandbox="allow-scripts"
-            className="h-full w-full border-0"
+            className="block h-full w-full border-0 bg-transparent"
             src="/workspace-host.html"
             onLoad={() => {
                 const channel = new MessageChannel();
@@ -252,7 +263,8 @@ function Frame({
                                 project,
                                 commit,
                                 channel.port1,
-                                !!controller
+                                !!controller,
+                                visibility
                             );
                         else
                             channel.port1.postMessage({
@@ -271,11 +283,48 @@ function Frame({
                     if (!data || typeof data.name !== 'string' || typeof data.id !== 'string')
                         return;
                     try {
-                        if (data.name === '#presentation' || data.name === '#navigate') {
+                        if (
+                            data.name === '#presentation' ||
+                            data.name === '#navigate' ||
+                            data.name === '#zoom'
+                        ) {
                             const ops = refs.current.actions;
                             if (!controller || !entry.startsWith('controller/') || !ops)
                                 throw Error('Controller unavailable');
-                            const { slides, active, sequence, goTo } = ops;
+                            const { slides, active, sequence, goTo, images = [] } = ops;
+                            const grant = token.current;
+                            const canZoom = !!grant && !!goTo && !preview && images.length > 0;
+                            if (data.name === '#zoom') {
+                                const { id, expected, sequence: before, zoom } = data.input ?? {};
+                                if (
+                                    !canZoom ||
+                                    expected !== active ||
+                                    sequence !== before ||
+                                    !images.some((image) => image.id === id)
+                                )
+                                    throw Error('Image unavailable');
+                                const res = await fetch(
+                                    '/api/portal/v1/slides/' +
+                                        encodeURIComponent(active) +
+                                        '/images/' +
+                                        id +
+                                        '/zoom',
+                                    {
+                                        method: 'POST',
+                                        headers: {
+                                            authorization: 'Bearer ' + grant,
+                                            'content-type': 'application/json'
+                                        },
+                                        body: JSON.stringify(zoom)
+                                    }
+                                );
+                                if (!res.ok) throw Error('Zoom unavailable');
+                                channel.port1.postMessage({
+                                    id: data.id,
+                                    result: { requested: id }
+                                });
+                                return;
+                            }
                             if (data.name === '#presentation')
                                 channel.port1.postMessage({
                                     id: data.id,
@@ -284,6 +333,8 @@ function Frame({
                                         active,
                                         sequence,
                                         canNavigate: !!goTo,
+                                        canZoom,
+                                        images,
                                         preview: !!preview
                                     }
                                 });
@@ -331,6 +382,7 @@ function Frame({
                         stillPreview: Boolean(stillPreview && preview && !wall),
                         context: {
                             ...refs.current.context,
+                            ...(visibility ? { visibility: visibility.current } : {}),
                             ...(entry.startsWith('element/')
                                 ? {
                                       parameters: {

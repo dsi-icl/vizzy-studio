@@ -447,6 +447,8 @@ async function rebuild() {
                                 active: current.current.id,
                                 sequence: current.sequence,
                                 canNavigate: true,
+                                canZoom: false,
+                                images: [],
                                 preview: true
                             };
                         else {

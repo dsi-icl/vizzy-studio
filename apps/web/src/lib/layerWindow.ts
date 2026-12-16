@@ -1,0 +1,82 @@
+export type Pose = {
+    cx: number;
+    cy: number;
+    width: number;
+    height: number;
+    scaleX: number;
+    scaleY: number;
+    rotation: number;
+};
+type Tile = { x: number; y: number; w: number; h: number };
+type Phase = 'active' | 'preloading' | 'suspended' | 'detached';
+export type WindowState = { phase: Phase; pose: Pose; tile: Tile };
+export type Sample = (pose: Pose, target: Pose, tile: Tile, visible: boolean, now: number) => void;
+
+function near(p: Pose, t: Tile, pad: number) {
+    const a = (p.rotation * Math.PI) / 180,
+        c = Math.abs(Math.cos(a)),
+        s = Math.abs(Math.sin(a));
+    const w = Math.abs(p.width * p.scaleX) / 2,
+        h = Math.abs(p.height * p.scaleY) / 2;
+    return (
+        Math.abs(p.cx - t.x - t.w / 2) <= t.w / 2 + w * c + h * s + pad &&
+        Math.abs(p.cy - t.y - t.h / 2) <= t.h / 2 + h * c + w * s + pad
+    );
+}
+const fields = ['cx', 'cy', 'width', 'height', 'rotation', 'scaleX', 'scaleY'] as const;
+function geometry(p: Pose): Pose {
+    const { cx, cy, width, height, scaleX, scaleY, rotation } = p;
+    return { cx, cy, width, height, scaleX, scaleY, rotation };
+}
+// Sample the actual interpolated pose. Forecasting can only warm a layer, never hide it.
+export class LayerWindow {
+    current?: WindowState;
+    private lastNear = -Infinity;
+    private lastTime = 0;
+    private listeners = new Set<(state: WindowState) => void>();
+    subscribe(listener: (state: WindowState) => void) {
+        this.listeners.add(listener);
+        return () => {
+            this.listeners.delete(listener);
+        };
+    }
+    sample(p: Pose, target: Pose, tile: Tile, visible: boolean, now: number) {
+        const previous = this.current;
+        const pad = Math.max(tile.w, tile.h) * 0.22;
+        const dt = now - this.lastTime;
+        this.lastTime = now;
+        let warm = visible || near(p, tile, pad) || near(target, tile, pad);
+        if (!warm && previous && dt > 0 && dt < 150) {
+            const factor = Math.min(16, 300 / dt);
+            const limit = Math.max(tile.w, tile.h);
+            const advance = (v: number) => Math.max(-limit, Math.min(limit, v * factor));
+            const dx = advance(p.cx - previous.pose.cx),
+                dy = advance(p.cy - previous.pose.cy);
+            const turn = advance(p.rotation - previous.pose.rotation);
+            if (dx || dy || turn)
+                warm = near(
+                    { ...geometry(p), cx: p.cx + dx, cy: p.cy + dy, rotation: p.rotation + turn },
+                    tile,
+                    pad
+                );
+        }
+        if (warm) this.lastNear = now;
+        const phase: Phase = visible
+            ? 'active'
+            : warm
+              ? 'preloading'
+              : now - this.lastNear < 2500
+                ? 'suspended'
+                : 'detached';
+        if (
+            previous?.phase === phase &&
+            previous.tile === tile &&
+            fields.every((k) => previous.pose[k] === p[k])
+        )
+            return phase;
+        this.current = { phase, pose: geometry(p), tile };
+        if (phase !== 'detached' && (phase !== 'suspended' || previous?.phase !== phase))
+            for (const listener of this.listeners) listener(this.current);
+        return phase;
+    }
+}

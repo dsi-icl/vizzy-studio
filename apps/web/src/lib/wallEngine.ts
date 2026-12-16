@@ -22,6 +22,7 @@ export interface Viewport {
 
 type LayoutUpdateCallback = (data: GSMessage) => void;
 
+const registered = new WeakMap<HTMLElement, LayerWithWallComponentState>();
 export class WallEngine {
     private bus: BusClient;
     private pingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -138,6 +139,9 @@ export class WallEngine {
 
     public registerLayer(layer: LayerWithWallComponentState, el: HTMLElement) {
         let layerPtr = this.layers.get(layer.numericId);
+        // An unrelated React render must not rewind an in-flight drag to its last persisted pose.
+        const sameLayer = layerPtr?.el === el && registered.get(el) === layer;
+        registered.set(el, layer);
         if (!layerPtr) {
             layerPtr = {
                 ...layer,
@@ -148,7 +152,7 @@ export class WallEngine {
                 targetPos: { ...layer.config }
             };
             this.layers.set(layer.numericId, layerPtr);
-        } else {
+        } else if (!sameLayer) {
             // Hydrate can reuse numericIds across slides. Always refresh the cached layer
             // payload so stale visibility/position from a previous slide cannot leak.
             const preservedVideoPlayback =

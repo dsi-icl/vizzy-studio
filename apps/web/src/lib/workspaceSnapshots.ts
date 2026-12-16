@@ -1,3 +1,4 @@
+import type { LayerWindow } from './layerWindow';
 export type Snapshot = {
     type: 'workspace_public';
     wall: string;
@@ -30,9 +31,12 @@ export function followSnapshot(
     project: string,
     commit: string,
     port: MessagePort,
-    controller = false
+    controller = false,
+    visibility?: LayerWindow
 ) {
+    let suspended = visibility?.current?.phase === 'suspended';
     const send = (snapshot: Snapshot) => {
+        if (suspended) return;
         if (snapshot.wall === wall && snapshot.project === project && snapshot.commit === commit)
             port.postMessage({
                 ...snapshot,
@@ -41,7 +45,15 @@ export function followSnapshot(
     };
     listeners.add(send);
     current.forEach(send);
-    return () => listeners.delete(send);
+    const off = visibility?.subscribe((state) => {
+        const resume = suspended && state.phase !== 'suspended';
+        suspended = state.phase === 'suspended';
+        if (resume) current.forEach(send);
+    });
+    return () => {
+        off?.();
+        listeners.delete(send);
+    };
 }
 
 export function workspaceOffset(controller: boolean) {
