@@ -156,7 +156,7 @@ For commands that may need retrying, supply a stable key to `dispatch(input, key
 
 ## Task lifecycle
 
-Open **Project → Code → Tasks and feeds**. Set an interval in seconds for each discovered task. Leave it blank to disable that task. Intervals range from 60 seconds to one year. You can edit schedules without changing Git history. Studio checks the configuration revision before saving. Reopen schedules if another editor saved first. Build and pin a new release, then publish it. Scheduling begins when the scheduler sees the published revision.
+Open **Project → Runtime → Tasks and feeds**. Set an interval in seconds for each discovered task. Leave it blank to disable that task. Intervals range from 60 seconds to one year. You can edit schedules without changing Git history. Studio checks the configuration revision before saving. Reopen schedules if another editor saved first. Build and pin a new release, then publish it. Scheduling begins when the scheduler sees the published revision.
 
 ```ts
 // tasks/refresh.ts
@@ -176,9 +176,19 @@ A scheduled invocation gets one `job.operation` across continuation, retry, work
 - **Cancel schedule** in Code's runtime panel discards the task cursor and stops recurrence for that pinned release. The current bounded step may finish computing, but loses write authority. Committed project records remain. **Restart** creates a fresh invocation at the next eligible tick. Only non-impersonating publishers with project edit access can change schedules at runtime. Cancellation survives republishing the same pin. Removing a task in a newer release does not revoke opt-in work on an older bound release.
 - **Recovery during publication.** The client sends a stable request UUID for a freeze retry. The snapshot and Mongo parent update are transactional. Sealing the saved snapshot and inserting its immutable pin share a second transaction. Publication compares the expected stage pointer. Repeating the same target is harmless. A competing change to another target requires a fresh review. Interrupted steps can leave a valid saved snapshot or unpublished pin. They do not redirect existing walls. Restoring a pin changes future launches, without restoring database records.
 
+## Working in the Code tab
+
+Project editors, owners and administrators can open **Code**. For a new repository, choose **Edit in Studio** to create and open the example or **Develop locally** to see the clone and preview commands. Choose **New file** for a blank start. To bring an existing repository, read the push instructions below before cloning.
+
+- Use the branch name at the top left to switch sources, create a branch from a commit or manage a named Git branch. **History** shows commits for the selected source.
+- Choose **New file** in the explorer to add a component or source file. Open **File actions** beside the selected path to delete it. Use **Linked media** to reference project uploads. Hide the explorer to give the editor more room.
+- **Saved draft** means the shared file has synced to Studio. **Commit changes** records the entire branch draft, including collaborators’ changes. The footer shows the latest Git commit and the publication status of the default presentation stage. These identifiers belong to different histories.
+- **Build preview** compiles the committed source. Use **Pin release** to attach a build to a saved stage revision. Publish separately in **Stages**. A build or Git commit alone leaves wall playback unchanged.
+- **Task settings** opens **Runtime** for this source branch. Review schedules and feeds there. Schedules apply on release. Changes to project feed permissions can affect running code on its next tick.
+
 ## Git and HTTP
 
-Open **Clone repository** in the project header or **Code → Git access**. Copy the command or URL for your selected source branch. Use **Generate password** to create a one-hour password. Use your email as username. Keep credentials out of remote URLs and shell history. Revoking passwords removes this user's grants for the project. Permission checks run on each request.
+Open **Clone repository** in the project header or **Code → Clone**. Copy the command or URL for your selected source branch. Use **Generate password** to create a one-hour password. Use your email as username. Keep credentials out of remote URLs and shell history. Revoking passwords removes this user's grants for the project. Permission checks run on each request.
 
 ```sh
 git clone https://staging.example.org/api/projects/PROJECT_ID/git
@@ -191,7 +201,7 @@ Project IDs remain stable when a project is renamed.
 
 ### First clone
 
-For a new or existing project with no workspace history, branches or edits, the first authenticated Git read creates one audited commit on `main`. Git uses the same upload-pack discovery for clone, fetch and `git ls-remote`, so any of these can initialize the repository, even if the subsequent transfer is cancelled. Concurrent clones share the same commit. Opening a project, generating a password and advertising a push leave the repository untouched. **Create starter in Studio** performs the same initialization without a Git client.
+For a new or existing project with no workspace history, branches or edits, the first authenticated Git read creates one audited commit on `main`. Git uses the same upload-pack discovery for clone, fetch and `git ls-remote`, so any of these can initialize the repository, even if the subsequent transfer is cancelled. Concurrent clones share the same commit. Opening a project, generating a password and advertising a push leave the repository untouched. **Edit in Studio** performs the same initialization without a Git client.
 
 Run `bun install` and `bun run dev` in the clone. The generated Vite configuration loads the SDK playground at `/`. The SDK tarball is served by the originating Vizzy installation at `/sdk/vizzy-sdk-<version>.tgz` using its configured public origin. Vite comes from the package registry. Keep the SDK URL reachable. After moving hosts or retiring an SDK version, update the URL and lockfile in existing clones.
 
@@ -310,7 +320,7 @@ await setConfigValue({
 });
 ```
 
-Use vetted WSS endpoints and restrict gateway egress accordingly. The gateway opens the connection. A project can neither supply destinations nor send arbitrary messages. An absent catalogue enables no inputs. An invalid one stops delivery without blocking schedule edits. A non-impersonating administrator with project edit access can enable or revoke a name under **Tasks and feeds** or PUT `{"name":"ticker","enabled":true}` to `inputs`. Settings are project-wide and live across pins. An approval matches the configured endpoint and subscription. A changed binding needs a matching approval. Old provider-specific grants are ignored. Update any experimental guest code to parse its own data and republish it. No application source or immutable history is rewritten.
+Use vetted WSS endpoints and restrict gateway egress accordingly. The gateway opens the connection. A project can neither supply destinations nor send arbitrary messages. An absent catalogue enables no inputs. An invalid one stops delivery without blocking schedule edits. A non-impersonating administrator with project edit access can enable or revoke a name under **Runtime → Tasks and feeds** or PUT `{"name":"ticker","enabled":true}` to `inputs`. Settings are project-wide and live across pins. An approval matches the configured endpoint and subscription. A changed binding needs a matching approval. Old provider-specific grants are ignored. Update any experimental guest code to parse its own data and republish it. No application source or immutable history is rewritten.
 
 For each active project and approved input the gateway holding the MongoDB lease sends the optional subscription once per connection. The broker expires a pending handshake after 15 seconds. Following a disconnect it retries on the first active sample after 2, 4, 8, 16, 32 and then 60 seconds. An accepted JSON message resets the delay. Socket connection alone does not reset it. Backoff is local to the owning gateway. A new lease owner can reconnect immediately, using the most recent committed snapshot. A quiet open feed does not trigger reconnects. Check the snapshot timestamp against the expected provider cadence. Consumers read `event.feeds.ticker?.messages` newest first. The broker accepts JSON text up to 16 KiB and checkpoints up to 64 messages within a 24 KiB window per input. Sequence numbers describe local observation order. Applications must validate data, deduplicate domain events and tolerate gaps, stale samples and brief connection overlap during handover. There is no durable replay guarantee. Revocation stops future delivery at the next configuration check and retains existing checkpoints.
 

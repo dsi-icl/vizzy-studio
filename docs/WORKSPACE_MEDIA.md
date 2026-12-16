@@ -2,14 +2,14 @@
 
 ## Authoring
 
-Use [the SDK asset API](../packages/sdk/README.md#one-asset-api-sdk-05) in elements, slides, application screens and controllers. Studio's **Code → Code assets** panel lists both sources for the selected branch.
+Use [the SDK asset API](../packages/sdk/README.md#one-asset-api-sdk-05) in elements, slides, application screens and controllers. Studio's **Code → Linked media** panel lists both sources for the selected branch.
 
 | Source          | Reference in code       | Stored identity              | Published content                                  |
 | --------------- | ----------------------- | ---------------------------- | -------------------------------------------------- |
 | Project upload  | `library/branding/logo` | Upload ID in branch settings | Reviewed media index, including available variants |
 | Repository file | `assets/coast.geojson`  | Git path                     | UTF-8 bytes from the reviewed revision             |
 
-Create and organise uploads in **Assets**. A virtual folder is optional metadata. Moving an item leaves its ID and storage key unchanged. Only uploads owned by this project can be linked. Public catalogue items are excluded. In **Code assets**, link, replace or unlink uploads. The name after `library/` can contain letters, digits, underscores, hyphens and slash-separated segments. A branch supports 100 links. These links are stored alongside schedules in versioned MongoDB settings. They are never inferred from filenames or committed as a configuration file.
+Create and organise uploads in **Assets**. A virtual folder is optional metadata. Moving an item leaves its ID and storage key unchanged. Only uploads owned by this project can be linked. Public catalogue items are excluded. In **Linked media**, link, replace or unlink uploads. The name after `library/` can contain letters, digits, underscores, hyphens and slash-separated segments. A branch supports 100 links. These links are stored alongside schedules in versioned MongoDB settings. They are never inferred from filenames or committed as a configuration file.
 
 Every browser entry in the build can read all linked items. Review that list before publication. An application copied to another project can reuse its paths and link them to different uploads. Git files stay in Git. Push never imports them into the library or generates variants. Workspace validation applies to the imported Git tree. Existing pack limits are not a check of every historical file.
 
@@ -86,4 +86,4 @@ With Node 26+ on PATH run `bun --conditions=production apps/web/tools/test-retir
 
 ## Suggest library links
 
-Upload files named like scene__mesh.bin and scene__index.bin in the asset library. In Code assets, review the suggested paths and choose **Link listed uploads**. The branch settings save together and affect the next build. Existing bindings, ambiguous paths and unfinished uploads are skipped. This convention is optional and media stays outside Git.
+Upload files named like scene__mesh.bin and scene__index.bin in the asset library. In Linked media, review the suggested paths and choose **Link listed uploads**. The branch settings save together and affect the next build. Existing bindings, ambiguous paths and unfinished uploads are skipped. This convention is optional and media stays outside Git.

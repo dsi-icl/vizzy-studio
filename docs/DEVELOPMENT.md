@@ -116,7 +116,7 @@ bun run dev
 
 Open the URL printed by Vite. Expect the Welcome element with your project name and organisation. Try the wall grid, then open `/wall` separately. Add a controller to exercise `/controller`. The [SDK guide](../packages/sdk/README.md) covers file conventions, simulation and controller selection. The generated workspace uses the SDK tarball served by Studio. Vite comes from the package registry.
 
-Change `elements/Welcome.tsx`, commit and push. In Studio place the element on a slide, review the linked source branch and publish through Stages. Git pushes leave current playback unchanged. Use [Code assets](WORKSPACE_MEDIA.md) for library uploads and [mixed slides](MIXED_SLIDES.md) for custom slides and persistent backgrounds.
+Change `elements/Welcome.tsx`, commit and push. In Studio place the element on a slide, review the linked source branch and publish through Stages. Git pushes leave current playback unchanged. Use [Linked media](WORKSPACE_MEDIA.md) for library uploads and [mixed slides](MIXED_SLIDES.md) for custom slides and persistent backgrounds.
 
 ## Linux execution
 
@@ -142,4 +142,4 @@ Run `bun run test:unit` and `bun run lint`. Install Chromium with `bunx playwrig
 
 For the managed development database only, pass an explicit array of approved public WSS bindings over stdin with **bun run dev:import bitcoin --inputs**. The Bitcoin README contains the transaction and relay array. In PowerShell copy only that JSON array to the clipboard and run **Get-Clipboard -Raw | bun run dev:import bitcoin --inputs**. No input is enabled by a normal import. Never paste API keys into the catalogue. Only enable sources you trust the gateway to reach.
 
-The command merges into the normal configuration collection and grants only the named development project access. It refuses conflicting definitions, revoked grants and more than four total inputs. An identical rerun leaves grants unchanged. Project import and feed setup are separate transactions. A feed conflict leaves the imported private draft intact. Review or revoke grants in Tasks and feeds. Import does not publish the project or launch a wall.
+The command merges into the normal configuration collection and grants only the named development project access. It refuses conflicting definitions, revoked grants and more than four total inputs. An identical rerun leaves grants unchanged. Project import and feed setup are separate transactions. A feed conflict leaves the imported private draft intact. Review or revoke grants in Runtime → Tasks and feeds. Import does not publish the project or launch a wall.

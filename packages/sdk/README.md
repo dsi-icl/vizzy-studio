@@ -175,7 +175,7 @@ Uploads do not appear in Git. Committing a file under `assets/` does not create 
 
 ### One asset API (SDK 0.5)
 
-Use **Code → Code assets** to link a project upload to a stable name on the selected branch. Enter `branding/logo` to expose `library/branding/logo`. Click a path to copy its SDK reference. The same panel lists repository files under `assets/`. Only project uploads you explicitly link are available. All browser programs in the release can read them.
+Use **Code → Linked media** to link a project upload to a stable name on the selected branch. Enter `branding/logo` to expose `library/branding/logo`. Click a path to copy its SDK reference. The same panel lists repository files under `assets/`. Only project uploads you explicitly link are available. All browser programs in the release can read them.
 
 ```tsx
 import { asset, Asset, defineElement, h } from '@dsi-icl/vizzy-sdk';
@@ -221,7 +221,7 @@ if (tiles) {
 }
 ```
 
-**Local preview.** Git files work immediately. For uploads, start the local preview, open **Code → Code assets → Prepare preview** in Studio, enter the loopback URL printed by Bun and choose **Open local preview**. Keep Studio open. Only connect a trusted local project. Reconnect after changing bindings. A fresh clone in a different project needs its own library links.
+**Local preview.** Git files work immediately. For uploads, start the local preview, open **Code → Linked media → Prepare preview** in Studio, enter the loopback URL printed by Bun and choose **Open local preview**. Keep Studio open. Only connect a trusted local project. Reconnect after changing bindings. A fresh clone in a different project needs its own library links.
 
 **Migration.** Replace `await asset(path)` in text consumers with `await (await asset(path)).text()`, or use `json()` for structured data. Update the SDK dependency and lockfile to 0.6.0 and rebuild. Existing published releases keep the embedded SDK they were built with.
 
@@ -292,7 +292,7 @@ export default function prices(state: { last?: number }, event: ServiceEvent) {
 
 In `server/index.ts` read `event.services?.Prices`. Handle missing values during startup, incompatibility or disablement. Service inputs are rolling snapshots. Deduplicate by provider identifiers. A service can receive a start event with a nonempty checkpoint after ownership changes. Keep per-wall commands and camera state in the wall backend.
 
-In Code open **Tasks and feeds**, select the mode and contract version, save, rebuild, pin, and publish on the default stage. Disabled is the default. On demand follows any Gallery or signage binding for this project. Always running continues without a wall. Only the published default stage supplies service code. Git pushes, draft previews and publication on other stages never activate it. Bump the version for incompatible state. Changing version starts with empty state after the first successful tick. Older walls only consume matching versions.
+In Runtime open **Tasks and feeds**, select the mode and contract version, save, rebuild, pin, and publish on the default stage. Disabled is the default. On demand follows any Gallery or signage binding for this project. Always running continues without a wall. Only the published default stage supplies service code. Git pushes, draft previews and publication on other stages never activate it. Bump the version for incompatible state. Changing version starts with empty state after the first successful tick. Older walls only consume matching versions.
 
 Local Vite simulation runs discovered services before each backend tick with fixture feeds. In tests use `simulation.service('Prices', event)` to advance it without a wall. Production activation, leases and provider connections require Vizzy.
 

@@ -22,7 +22,7 @@ Wall backends keep their own pinned release and consume matching service names a
 ## Enable a service
 
 1. Add `server/services/Prices.ts` following the [SDK example](../packages/sdk/README.md#persistent-services-in-sdk-07). Keep private state in the returned JSON and put the view for wall backends under `public`.
-2. Open **Code → Tasks and feeds**. Choose **Always running** or **While project is on a wall**. The latter follows any Gallery or signage binding for the project, including older pinned releases. Both modes work independently of how many screens are connected. Services start disabled.
+2. Open **Runtime → Tasks and feeds**. Choose **Always running** or **While project is on a wall**. The latter follows any Gallery or signage binding for the project, including older pinned releases. Both modes work independently of how many screens are connected. Services start disabled.
 3. Choose a positive contract version. Increment it if the previous checkpoint or public value is incompatible. Select **Warm standby** when another gateway should preload the artifact and cache the latest private checkpoint. Save schedules.
 4. Have an administrator approve the required named inputs. Input grants remain project-wide and independent of publication.
 5. Build, pin and publish on the default stage. Check the service row in Code for owner, VFS source hash, release ID, generation, failures and recoveries. The source fields describe the last successful checkpoint.
