@@ -408,6 +408,49 @@ let retiring = false;
 const openPeers = new Map<string, import('crossws').Peer>();
 const pendingHandshakeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+function cleanupPeer(peerId: string) {
+    openPeers.delete(peerId);
+    const handshakeTimer = pendingHandshakeTimers.get(peerId);
+    if (handshakeTimer) {
+        clearTimeout(handshakeTimer);
+        pendingHandshakeTimers.delete(peerId);
+    }
+
+    wsRateLimitStrikes.delete(peerId);
+    editorProjectPermissions.delete(peerId);
+    clearPendingHelloAuth(peerId);
+    // Cancel pending override requests from disconnected requester.
+    for (const [requestId, pending] of pendingBindOverrides) {
+        if (pending.requesterPeerId !== peerId) continue;
+        clearPendingBindOverride(requestId);
+    }
+
+    const meta = unregisterPeer(peerId);
+    // A rolling restart is not a wall unbind or a user leaving the editor.
+    if (retiring) return;
+    const disconnectedDeviceId = meta?.authContext?.device?.id;
+    if (typeof disconnectedDeviceId === 'string') {
+        void markDeviceDisconnectedById(disconnectedDeviceId);
+    }
+    if (meta?.specimen === 'editor' && meta.scope?.scopeId !== undefined) {
+        handleEditorScopeVacated(meta.scope.scopeId);
+    }
+    if (meta?.specimen === 'wall') {
+        if (getWallNodeCount(meta.wallId) <= 0) {
+            const revision = wallRevisions.get(meta.wallId);
+            if (revision !== undefined)
+                scheduleWallUnbindGrace(meta.wallId, () => {
+                    if (!process.__SIGNAGE_IS_TARGET_WALL__?.(meta.wallId))
+                        releaseIfVacant(meta.wallId, revision, 'wall');
+                });
+        }
+        broadcastWallNodeCountToEditors(meta.wallId);
+        broadcastWallBindingToEditors(meta.wallId);
+        broadcastWallBindingToGalleries(meta.wallId);
+    }
+    logPeerCounts();
+}
+
 const hooks = defineHooks({
     open(peer) {
         if (retiring) {
@@ -418,12 +461,17 @@ const hooks = defineHooks({
         // crossws exposes a WebSocket facade whose native Bun binaryType setter
         // cannot be called through its proxy. message() already normalizes both
         // ArrayBuffer and Buffer/Uint8Array, so no setter is necessary here.
-        touchPing(peer.id);
         const timer = setTimeout(() => {
             pendingHandshakeTimers.delete(peer.id);
             if (!peers.has(peer.id)) {
+                const pending = pendingHelloAuthByPeer.get(peer.id);
                 console.warn(
-                    `[WS] Peer ${peer.id} timed out during handshake (silent/unauthenticated)`
+                    '[WS] Peer timed out during handshake',
+                    JSON.stringify({
+                        peerId: peer.id,
+                        phase: pending ? 'challenge-issued' : 'hello-not-received',
+                        specimen: pending?.hello.specimen ?? null
+                    })
                 );
                 try {
                     peer.close();
@@ -443,46 +491,7 @@ const hooks = defineHooks({
     },
 
     close(peer) {
-        openPeers.delete(peer.id);
-        const handshakeTimer = pendingHandshakeTimers.get(peer.id);
-        if (handshakeTimer) {
-            clearTimeout(handshakeTimer);
-            pendingHandshakeTimers.delete(peer.id);
-        }
-
-        wsRateLimitStrikes.delete(peer.id);
-        editorProjectPermissions.delete(peer.id);
-        clearPendingHelloAuth(peer.id);
-        // Cancel pending override requests from disconnected requester.
-        for (const [requestId, pending] of pendingBindOverrides) {
-            if (pending.requesterPeerId !== peer.id) continue;
-            clearPendingBindOverride(requestId);
-        }
-
-        const meta = unregisterPeer(peer.id);
-        // A rolling restart is not a wall unbind or a user leaving the editor.
-        if (retiring) return;
-        const disconnectedDeviceId = meta?.authContext?.device?.id;
-        if (typeof disconnectedDeviceId === 'string') {
-            void markDeviceDisconnectedById(disconnectedDeviceId);
-        }
-        if (meta?.specimen === 'editor' && meta.scope?.scopeId !== undefined) {
-            handleEditorScopeVacated(meta.scope.scopeId);
-        }
-        if (meta?.specimen === 'wall') {
-            if (getWallNodeCount(meta.wallId) <= 0) {
-                const revision = wallRevisions.get(meta.wallId);
-                if (revision !== undefined)
-                    scheduleWallUnbindGrace(meta.wallId, () => {
-                        if (!process.__SIGNAGE_IS_TARGET_WALL__?.(meta.wallId))
-                            releaseIfVacant(meta.wallId, revision, 'wall');
-                    });
-            }
-            broadcastWallNodeCountToEditors(meta.wallId);
-            broadcastWallBindingToEditors(meta.wallId);
-            broadcastWallBindingToGalleries(meta.wallId);
-        }
-        logPeerCounts();
+        cleanupPeer(peer.id);
     },
 
     message(peer, message) {
@@ -803,7 +812,7 @@ process.__AUTO_SAVE_INTERVAL__ = setInterval(() => {
 
 if (process.__REAPER_INTERVAL__) clearInterval(process.__REAPER_INTERVAL__);
 process.__REAPER_INTERVAL__ = setInterval(() => {
-    reapStalePeers();
+    reapStalePeers(cleanupPeer);
 }, 10_000);
 
 const lifecycle = process as typeof process & { __stopVizzyBus?: () => Promise<void> };

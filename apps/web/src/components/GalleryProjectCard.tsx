@@ -4,6 +4,7 @@ import { ProjectCard } from '@repo/ui/components/project-card';
 import { useCallback } from 'react';
 import { toast } from 'sonner';
 
+import { bindGalleryWallAndWait } from '~/lib/galleryBindAck';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { useGalleryStore } from '~/lib/galleryStore';
 import { createSignedServerFnFetch } from '~/lib/signedFetch';
@@ -58,31 +59,11 @@ export function GalleryProjectCard({
                     toast.error('Gallery is disconnected. Reconnect and try again.');
                     return false;
                 }
-                const bound = new Promise<boolean>((resolve) => {
-                    let timer: ReturnType<typeof setTimeout> | undefined;
-                    const unsubscribe = engine.onWallBindingChanged((event) => {
-                        if (event.wallId !== wallId) return;
-                        if (!event.bound || event.projectId !== project.id) return;
-                        if (timer) clearTimeout(timer);
-                        unsubscribe();
-                        resolve(true);
-                    });
-                    timer = setTimeout(() => {
-                        unsubscribe();
-                        resolve(false);
-                    }, BIND_ACK_TIMEOUT_MS);
-                });
-                engine.sendJSON({
-                    type: 'bind_wall',
-                    wallId,
-                    projectId: project.id,
-                    commitId: project.publishedCommitId,
-                    slideId: 'default'
-                });
-                if (!(await bound)) {
-                    toast.error('Could not load project on wall');
-                    return false;
-                }
+                await bindGalleryWallAndWait(
+                    engine,
+                    { wallId, projectId: project.id, commitId: project.publishedCommitId },
+                    BIND_ACK_TIMEOUT_MS
+                );
                 toast.success('Project loaded on wall');
                 return true;
             } catch (e: any) {
