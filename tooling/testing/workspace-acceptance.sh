@@ -114,6 +114,7 @@ elif [[ "${1:-}" == --restore ]]; then
     weed_pid=$!
     curl -sS --retry 30 --retry-connrefused --retry-delay 1 "$VIZZY_S3_ENDPOINT" >/dev/null || { tail "$tmp/weed.log"; exit 1; }
     kill -0 "$weed_pid"
+    run shared-uploads
 else
     run media-readiness
     run test-retirement

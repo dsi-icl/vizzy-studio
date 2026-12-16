@@ -8,6 +8,8 @@ See the [application boundary and Git workflow audit](WORKSPACE_BOUNDARY_AUDIT.m
 
 ## Local acceptance additions
 
+- The [workspace acceptance runner](../tooling/testing/workspace-acceptance.sh) exercises interrupted uploads, Git branch rename, hide and restore, publication and rollback. Run with `--restore` to test concurrent uploads and [retained video originals](WORKSPACE_MEDIA.md#re-encoding-a-project-video) against SeaweedFS and verify recovery into fresh storage. Run separately with `--handover` for worker and gateway replacement. These checks use a single host. Physical wall timing remains unverified.
+
 - The [restart drill](SHARED_STORAGE.md#restart-a-disposable-installation) restores a complete seeded installation into fresh MongoDB and SeaweedFS targets. The [playback check](PLAYBACK_TIMING.md#decoded-frame-drift) measures two browser processes during a degraded clock link. Studio acceptance uses a separate project owner to edit and commit through another gateway before an administrator tests the result.
 
 - [Runtime](PROJECT_RUNTIME_PROPOSAL.md) joins published and bound revisions with the project service owner and archived source. The two-worker rehearsal covers a paused service across owner loss, stale control versions, replay, restart, an older wall binding and more than 50 unrelated leases.

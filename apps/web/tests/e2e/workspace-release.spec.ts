@@ -13,7 +13,7 @@ test.use({ storageState: actorStorageState('user_admin') });
 test('link an external Git branch, compare builds and restore a pin without moving source', async ({
     page
 }) => {
-    test.setTimeout(100000);
+    test.setTimeout(180000);
     page.setDefaultTimeout(15000);
     const uri = new URL(process.env.SERVER_DATABASE_URL ?? 'mongodb://localhost/test');
     test.skip(
@@ -72,14 +72,45 @@ test('link an external Git branch, compare builds and restore a pin without movi
             .filter({ hasText: /^Upload assets$/ })
             .click();
         await expect(page.getByAltText('Upload QR Code')).toBeVisible();
-        await page
-            .getByRole('dialog')
-            .locator('input[type=file]')
-            .setInputFiles({
-                name: filename,
-                mimeType: 'image/png',
-                buffer: await readFile(join(process.cwd(), 'apps/web/public/favicon-96x96.png'))
+        const inputAsset = {
+            name: filename,
+            mimeType: 'image/png',
+            buffer: await readFile(join(process.cwd(), 'apps/web/public/favicon-96x96.png'))
+        };
+        const selectFile = () =>
+            page.getByRole('dialog').locator('input[type=file]').setInputFiles(inputAsset);
+        if (process.env.VIZZY_S3_ENDPOINT) {
+            // Persist only a prefix, then lose the browser before it can submit the rest.
+            const partial = Promise.withResolvers<string>();
+            await page.route('**/api/uploads/*', async (route) => {
+                const req = route.request();
+                if (req.method() !== 'PATCH') return route.continue();
+                const saved = await page.request.patch(req.url(), {
+                    headers: {
+                        'Tus-Resumable': '1.0.0',
+                        'Upload-Offset': '0',
+                        'Content-Type': 'application/offset+octet-stream'
+                    },
+                    data: inputAsset.buffer.subarray(0, 24)
+                });
+                if (saved.status() !== 204)
+                    partial.reject(Error('Partial write ' + saved.status()));
+                else partial.resolve(req.url());
+                await route.fulfill({ status: 400 });
             });
+            await selectFile();
+            const url = await partial.promise;
+            await page.unroute('**/api/uploads/*');
+            await page.reload();
+            await page
+                .locator('button')
+                .filter({ hasText: /^Upload assets$/ })
+                .click();
+            await expect(page.getByAltText('Upload QR Code')).toBeVisible();
+            const resumed = page.waitForRequest((r) => r.method() === 'PATCH' && r.url() === url);
+            await selectFile();
+            expect((await resumed).headers()['upload-offset']).toBe('24');
+        } else await selectFile();
         await expect(
             page
                 .getByText('Transfer complete. Check Media for processing status.', { exact: true })
@@ -150,6 +181,23 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         const branches = await (await page.request.get(main + 'branches')).json();
         const key = branches.find((r: { name: string }) => r.name === 'feat/chart').key;
         base += 'branches/' + key + '/';
+        await page.goto('/quarry/projects/' + project + '/code?branch=' + key);
+        const branchName = page.getByLabel('New source branch');
+        const rename = async (name: string) => {
+            await branchName.fill(name);
+            await page.getByRole('button', { name: 'Rename branch' }).click();
+            await expect(
+                page.getByLabel('Source branch', { exact: true }).locator('option:checked')
+            ).toHaveText(name);
+        };
+        await rename('feat/review');
+        await page.getByRole('button', { name: 'Hide from Git' }).click();
+        await expect(page.getByRole('button', { name: 'Restore in Git' })).toBeVisible();
+        expect(await git('ls-remote', '--heads', 'origin')).not.toContain('feat/review');
+        await page.getByRole('button', { name: 'Restore in Git' }).click();
+        await expect(page.getByRole('button', { name: 'Hide from Git' })).toBeVisible();
+        await rename('feat/chart');
+        expect(await git('ls-remote', '--heads', 'origin')).toContain('feat/chart');
         const first = await tree();
         expect(first.commit).toBe(sha);
         const settings = await page.request.put(base + 'settings', {
@@ -518,5 +566,76 @@ test('custom renderer reviews the default stage before publishing and withdrawin
                 exact: true
             })
         ).toBeVisible();
+    }
+});
+
+test('an administrator can re-encode a retained original once without replacing the existing MP4', async ({
+    page
+}) => {
+    test.setTimeout(150000);
+    const uri = new URL(process.env.SERVER_DATABASE_URL ?? 'mongodb://localhost/test');
+    test.skip(
+        process.env.TEST_WORKSPACE_RUNNER !== '1' ||
+            !['localhost', '127.0.0.1'].includes(uri.hostname) ||
+            !uri.pathname.startsWith('/vizzy_ui_disposable_'),
+        'Disposable workspace only'
+    );
+    const project = readHarnessManifest().fixtures.workspaceRelease!.project;
+    const mongo = await MongoClient.connect(uri.href);
+    const assets = mongo.db().collection('assets'),
+        jobs = mongo.db().collection('jobs');
+    try {
+        await page.goto('/quarry/projects/' + project + '/assets');
+        await page
+            .locator('button')
+            .filter({ hasText: /^Upload assets$/ })
+            .click();
+        await expect(page.getByAltText('Upload QR Code')).toBeVisible();
+        await page.getByLabel(/Keep video originals/).check();
+        await page
+            .getByRole('dialog')
+            .locator('input[type=file]')
+            .setInputFiles(join(process.cwd(), 'tooling/development/media/wave.webm'));
+        const find = () =>
+            assets.findOne({
+                projectId: new ObjectId(project),
+                name: 'wave.webm',
+                'videoOriginal.file': { $exists: true },
+                mediaProcessing: { $ne: true }
+            });
+        await expect.poll(find, { timeout: 60000 }).toBeTruthy();
+        const original = (await find())!;
+        const job = await jobs.findOne({
+            'payload.sourceFilename': original.videoOriginal.file,
+            status: 'completed'
+        });
+        expect(job).toBeTruthy();
+        await page.goto('/admin/processing?job=' + job!._id);
+        const run = async () => {
+            await page.getByRole('button', { name: 'Re-encode copy', exact: true }).click();
+            await page.getByRole('dialog').getByRole('button', { name: 'Re-encode copy' }).click();
+        };
+        await run();
+        await expect(page.getByText(/Queued a separate library copy/)).toBeVisible();
+        const lookup = { projectId: original.projectId, name: 'wave.webm (re-encoded)' };
+        await expect
+            .poll(
+                () =>
+                    assets.findOne({
+                        ...lookup,
+                        mediaProcessing: { $ne: true },
+                        mediaFailed: { $ne: true },
+                        size: { $gt: 0 }
+                    }),
+                { timeout: 60000 }
+            )
+            .toBeTruthy();
+        expect((await assets.findOne(lookup))?.url).not.toBe(original.url);
+        expect((await find())?.url).toBe(original.url);
+        await run();
+        await expect(page.getByText(/already exists for this encoding profile/)).toBeVisible();
+        expect(await assets.countDocuments(lookup)).toBe(1);
+    } finally {
+        await mongo.close();
     }
 });
