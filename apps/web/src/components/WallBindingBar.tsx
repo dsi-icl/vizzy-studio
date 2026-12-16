@@ -13,10 +13,11 @@ import type { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 
 interface WallBindingBarProps {
-    engine: Pick<
-        EditorEngine,
-        'bindWall' | 'unbindWall' | 'getLastBindRequestId' | 'onBindOverrideResult'
-    > | null;
+    engine:
+        | (Pick<EditorEngine, 'bindWall' | 'getLastBindRequestId' | 'onBindOverrideResult'> & {
+              unbindWall: (wall?: string) => void;
+          })
+        | null;
     target?: {
         layout: import('@repo/db/schema').StageLayout;
         projectId: string;
@@ -60,7 +61,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
 
     const handleWallUnbind = () => {
         if (!engine) return;
-        engine.unbindWall();
+        engine.unbindWall(boundWallId ?? undefined);
         if (!target) useEditorStore.setState({ boundWallId: null });
         setBindPending(null);
     };

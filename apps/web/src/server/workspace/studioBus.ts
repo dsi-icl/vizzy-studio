@@ -118,9 +118,8 @@ export async function deliverStudio(source: string, event: Event) {
             scope.projectId !== source.split(':')[0]
         )
             continue;
-        const head = await dbCol.commits.findById(scope.commitId);
-        if (!head?.isMutableHead || (head.workspaceBranch ?? '') !== (source.split(':')[1] ?? ''))
-            continue;
+        const head = await dbCol.commits.liveSource(scope.projectId, scope.commitId);
+        if (!head || (head.branch ?? '') !== (source.split(':')[1] ?? '')) continue;
         const notice = JSON.stringify({
             type: 'studio_install',
             wall,

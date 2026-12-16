@@ -1,10 +1,10 @@
 # Live Code and visual editing
 
-Open **Code**, select a stage and slide, and use **Show in presentation** to open the visual editor in another tab. The default follows a live slide on the selected source branch when one exists. The selector can inspect another slide. The wall button uses the same binding and permission checks as the visual editor. Disconnect the live wall before leaving if you want it to stop immediately.
+Open **Code**, select a stage and slide, and use **Show in presentation** to open the visual editor in another tab. The default follows a live slide on the selected source branch when one exists. The selector can inspect another slide. The wall button uses the same binding and permission checks as the visual editor. If several walls follow the same slide, select the wall to disconnect. Disconnect the live wall before leaving if you want it to stop immediately.
 
 Code saves a shared draft. Other users see names and relative Yjs selections on the same document. Cursor positions are transient. Small updates use the authenticated bus with HTTP fallback for large payloads. Reopening or reconnecting reconciles with the stored document. A conflicting replacement of a file can still require manual reconciliation.
 
-After a short pause the server builds the branch draft, sharing a fenced build across tabs and gateways. The last successful build remains available on compiler errors. A draft does not create a Git commit, advance the presentation history or repin a Gallery release. Commit and explicitly pin a revision for publication. A live binding uses the mutable presentation head's source branch. A separately pinned review takes precedence.
+After a short pause the server builds the branch draft, sharing a fenced build across tabs and gateways. The last successful build remains available on compiler errors. If the preview compiler is unavailable, editing continues. Retry once the gateway has an execution supervisor. A draft does not create a Git commit, advance the presentation history or repin a Gallery release. Commit and explicitly pin a revision for publication. A live binding uses the mutable presentation head's source branch. A separately pinned review takes precedence.
 
 ## Preview surfaces
 

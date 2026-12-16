@@ -27,7 +27,6 @@ import { People, StudioLive, useDraft, useStudioLink } from '~/components/Studio
 import { StudioPreview } from '~/components/StudioPreview';
 import { WorkspaceAssets } from '~/components/WorkspaceAssets';
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
-import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
 import type { Session } from '~/lib/studioLink';
 import type { StudioLink } from '~/lib/studioLink';
@@ -604,10 +603,14 @@ function Code() {
                                 size="sm"
                                 title={
                                     tree.dirty
-                                        ? 'Commit changes to build a preview'
+                                        ? 'Inspect this draft. Commit changes before pinning a release.'
                                         : 'Build the committed code for preview'
                                 }
-                                disabled={blocked || (!draft.hash && (tree.dirty || !tree.commit))}
+                                disabled={
+                                    blocked ||
+                                    ((!draft.hash || draft.updating || !!draft.error) &&
+                                        (tree.dirty || !tree.commit))
+                                }
                                 onClick={() =>
                                     action(async () => {
                                         if (tree.dirty || !tree.commit) {
@@ -1128,7 +1131,8 @@ function Code() {
                                     )}
                                     {preview && (
                                         <div className="aspect-video overflow-hidden rounded border">
-                                            <WorkspaceFrame
+                                            <StudioPreview
+                                                session={session}
                                                 project={id}
                                                 preview={artifact}
                                                 entry={preview.kind + '/' + preview.name}

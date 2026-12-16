@@ -90,13 +90,22 @@ test.describe('Project management', () => {
         expect((await (await page.request.get(base + 'tree')).json()).commit).toBe(tree.commit);
         await waitForFonts(page);
         await expect(page.getByText(tree.commit.slice(0, 8), { exact: true })).toBeVisible();
-        await expect(page.getByText('Preview ready', { exact: true })).toBeVisible({
-            timeout: 30000
-        });
+        const ready = page.getByText('Preview ready', { exact: true });
+        const unavailable = page.getByText('Preview compiler unavailable. You can keep editing.');
+        // The standard Compose harness has no execution supervisor. The two-gateway
+        // acceptance harness must always render the actual program.
         await expect(
-            page.frameLocator('iframe[title="element/Welcome"]').getByText(title)
-        ).toBeVisible();
-        await expect(page).toHaveScreenshot('studio-code.png', { stylePath });
+            process.env.TEST_WORKSPACE_RUNNER === '1' ? ready : ready.or(unavailable)
+        ).toBeVisible({ timeout: 30000 });
+        if (await unavailable.isVisible()) {
+            await expect(page.getByRole('button', { name: 'Retry preview' })).toBeEnabled();
+            await expect(page).toHaveScreenshot('studio-code-unavailable.png', { stylePath });
+        } else {
+            await expect(
+                page.frameLocator('iframe[title="element/Welcome"]').getByText(title)
+            ).toBeVisible();
+            await expect(page).toHaveScreenshot('studio-code.png', { stylePath });
+        }
         for (const width of [1280, 390]) {
             await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 });
             const content = page.locator('[data-scroll-restoration-id="project-content"]');

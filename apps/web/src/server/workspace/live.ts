@@ -69,7 +69,10 @@ export async function compileDraft(repo: Repository, base: Head) {
         try {
             hash = (await buildRevision(repo, base, config, true)).hash;
         } catch (e) {
-            const error = e instanceof WorkspaceError ? e.message : 'Draft compiler unavailable';
+            const error =
+                e instanceof WorkspaceError && e.status !== 503
+                    ? e.message
+                    : 'Preview compiler unavailable. You can keep editing.';
             await drafts.updateOne(
                 { ...key, owner },
                 { $set: { error, until: Date.now() + 750 }, $unset: { owner: '' } }
@@ -99,9 +102,9 @@ export async function compileDraft(repo: Repository, base: Head) {
 }
 
 export async function liveArtifact(project: string, commit: string, requested: string | null) {
-    const head = await dbCol.commits.findById(commit);
-    if (!head?.isMutableHead || head.projectId !== project) return;
-    const row = await drafts.findOne({ _id: sourceKey(project, head.workspaceBranch) });
+    const head = await dbCol.commits.liveSource(project, commit);
+    if (!head) return;
+    const row = await drafts.findOne({ _id: sourceKey(project, head.branch) });
     if (!row?.hash) return;
     if (requested && requested !== row.hash && requested !== row.previous) return;
     return requested || row.hash;
@@ -111,10 +114,13 @@ export async function sessions(repo: Repository) {
     const project = await dbCol.projects.findById(repo.id);
     const walls = await dbCol.walls.find({ boundProjectId: repo.id, boundSource: 'live' });
     const result = [];
-    const heads = await dbCol.commits.find({
-        projectId: new ObjectId(repo.id),
-        isMutableHead: true
-    });
+    const heads = await dbCol.commits.find(
+        {
+            projectId: new ObjectId(repo.id),
+            isMutableHead: true
+        },
+        { projection: { canvasCheckpoints: 0, canvasHistory: 0, canvasIndex: 0 } }
+    );
     for (const head of heads) {
         const stage = project?.stages.find((s) => s.id === head.stageId && !s.archivedAt);
         if (!stage || head.workspaceBranch !== repo.branch) continue;

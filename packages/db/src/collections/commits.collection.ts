@@ -64,6 +64,16 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         };
     }
 
+    // Called on each live program and asset request. Never read the canvas checkpoints here.
+    async liveSource(project: string, commit: string) {
+        if (!OID.isValid(commit) || !OID.isValid(project)) return null;
+        const doc = await this.raw.findOne<{ workspaceBranch?: string }>(
+            { _id: new OID(commit), projectId: new OID(project), isMutableHead: true },
+            { projection: { workspaceBranch: 1 } }
+        );
+        return doc ? { branch: doc.workspaceBranch || undefined } : null;
+    }
+
     async findByProject(
         projectId: string | ObjectId,
         options?: FindOptions

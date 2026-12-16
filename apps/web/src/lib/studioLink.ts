@@ -109,9 +109,9 @@ export class StudioLink {
             slideId
         });
     }
-    unbindWall() {
-        const wallId = this.scope?.walls[0];
-        if (wallId) this.bus.sendJSON({ type: 'unbind_wall', wallId });
+    unbindWall(wallId?: string) {
+        if (wallId && this.scope?.walls.includes(wallId))
+            this.bus.sendJSON({ type: 'unbind_wall', wallId });
     }
     getLastBindRequestId() {
         return this.requestId;

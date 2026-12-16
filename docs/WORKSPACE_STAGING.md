@@ -183,7 +183,7 @@ Project editors, owners and administrators can open **Code**. For a new reposito
 - Use the branch name at the top left to switch sources, create a branch from a commit or manage a named Git branch. **History** shows commits for the selected source.
 - Choose **New file** in the explorer to add a component or source file. Open **File actions** beside the selected path to delete it. Use **Linked media** to reference project uploads. Hide the explorer to give the editor more room.
 - **Saved draft** means the shared file has synced to Studio. **Commit changes** records the entire branch draft, including collaborators’ changes. The footer shows the latest Git commit and the publication status of the default presentation stage. These identifiers belong to different histories.
-- **Build preview** compiles the committed source. Use **Pin release** to attach a build to a saved stage revision. Publish separately in **Stages**. A build or Git commit alone leaves wall playback unchanged.
+- [Draft previews](STUDIO_LIVE.md) update automatically, including on live editing walls. Use **Preview & release** for visual entries and **Test & release** for server code. Commit your changes before using **Pin release** to attach a build to a saved stage revision. Publish separately in **Stages**. Gallery playback stays pinned.
 - **Task settings** opens **Runtime** for this source branch. Review schedules and feeds there. Schedules apply on release. Changes to project feed permissions can affect running code on its next tick.
 
 ## Git and HTTP

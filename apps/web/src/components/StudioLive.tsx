@@ -99,6 +99,7 @@ export function StudioLive({
     entry?: string;
 }) {
     const id = link.source;
+    const [targetWall, setTargetWall] = useState('');
     const [selected, setSelected] = useState('');
     const { data = [], refetch } = useQuery({
         queryKey: ['studio-sessions', id],
@@ -125,7 +126,7 @@ export function StudioLive({
     }, [link, active, onSelect]);
     if (!active) return null;
     const project = id.split(':')[0];
-    const wall = active.walls[0];
+    const wall = active.walls.includes(targetWall) ? targetWall : active.walls[0];
     return (
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
             <select
@@ -149,7 +150,22 @@ export function StudioLive({
             >
                 Show in presentation ↗
             </a>
-            {wall && <strong className="text-emerald-700">Live · {active.walls.join(', ')}</strong>}
+            {active.walls.length > 1 ? (
+                <select
+                    className="max-w-44 truncate rounded border bg-background p-1.5 text-emerald-700"
+                    aria-label="Live wall to disconnect"
+                    value={wall}
+                    onChange={(e) => setTargetWall(e.target.value)}
+                >
+                    {active.walls.map((id) => (
+                        <option value={id} key={id}>
+                            Live · {id}
+                        </option>
+                    ))}
+                </select>
+            ) : (
+                wall && <strong className="text-emerald-700">Live · {wall}</strong>
+            )}
             <WallBindingBar
                 key={key(active)}
                 engine={link}
