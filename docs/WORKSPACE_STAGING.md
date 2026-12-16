@@ -1,5 +1,7 @@
 # Programmable presentations in staging
 
+For role assignments and pre-release decisions, see [Who can do what in Vizzy?](PERMISSIONS.md).
+
 For local onboarding start with [the development guide](DEVELOPMENT.md). The [media guide](WORKSPACE_MEDIA.md) covers version binding and tile access.
 
 See the [integration record](INTEGRATION_STATUS.md) for scope and acceptance, [mixed slides](MIXED_SLIDES.md) for the design and [Phase 15](PHASE_15.md) for element settings and release restoration.

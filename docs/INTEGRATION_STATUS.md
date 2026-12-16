@@ -1,5 +1,7 @@
 # Vizzy integration status
 
+[Operator guide](OPERATIONS.md) · [Permissions and outstanding decisions](PERMISSIONS.md)
+
 [Release candidate, upgrade and rollback](STUDIO_RC.md)
 
 **The seven requested workstreams have implementations on `feat/studio-integration`. Acceptance is still open.** The goal is to let projects combine designed slides, versioned code, on-demand backends and scheduled work. Vizzy still renders browser code in sandboxed frames.

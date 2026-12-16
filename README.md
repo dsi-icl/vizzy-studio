@@ -1,6 +1,6 @@
 # Vizzy Studio
 
-[Release candidate, upgrade and rollback](docs/STUDIO_RC.md)
+[Install, upgrade or recover Vizzy](docs/OPERATIONS.md) · [Roles and permissions](docs/PERMISSIONS.md) · [Release candidate checklist](docs/STUDIO_RC.md)
 
 [Live editing, programmable backgrounds and custom controllers](docs/STUDIO_LIVE.md)
 

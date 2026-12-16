@@ -1,5 +1,7 @@
 # Deploying Vizzy with APT
 
+For your first installation or an existing site, start with the [operator guide](OPERATIONS.md). The release setup below is for maintainers.
+
 The first package targets amd64 Linux hosts with systemd, cgroup v2 and Podman 4.9 or later. Target Ubuntu 26.04 LTS amd64 for deployment and staging. The release build and CLI packaging tests run on Ubuntu 26.04. The DEB installs a single TypeScript executable compiled with Bun. Administrators use `vizzy` and systemd starts the same binary as `vizzy supervisor`. Hosts need neither Bun nor Python for Vizzy. The DEB pins three GHCR digests for Studio, the image worker and the programmable guest runtime.
 
 ## Release setup

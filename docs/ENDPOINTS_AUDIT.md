@@ -1,5 +1,7 @@
 # Endpoints Audit
 
+**Historical inventory.** This snapshot predates the workspace and cluster changes. Use the [current permissions review](PERMISSIONS.md) and [workspace routing and audit guide](WORKSPACE_STAGING.md#routing-permissions-and-audit) for programmable Studio.
+
 Last reviewed: 2026-04-03
 
 This is a backend callable endpoint inventory across REST/API, ServerFn, and WebSocket surfaces.
