@@ -61,6 +61,7 @@ jobs:
             - name: Install dependencies
               run: bun install
 
+            - run: bash deploy/test-oci-channel.sh
             - name: Lint
               run: bun run lint
 

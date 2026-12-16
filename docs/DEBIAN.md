@@ -4,11 +4,26 @@ For your first installation or an existing site, start with the [operator guide]
 
 The first package targets amd64 Linux hosts with systemd, cgroup v2 and Podman 4.9 or later. Target Ubuntu 26.04 LTS amd64 for deployment and staging. The release build and CLI packaging tests run on Ubuntu 26.04. The DEB installs a single TypeScript executable compiled with Bun. Administrators use `vizzy` and systemd starts the same binary as `vizzy supervisor`. Hosts need neither Bun nor Python for Vizzy. The DEB pins three GHCR digests for Studio, the image worker and the programmable guest runtime.
 
+## Choosing an image channel
+
+The [OCI workflow](../.github/workflows/container-image.yml) publishes Studio, the image worker and the guest runtime as a set. The PR checks build and test without publishing. A manual OCI dispatch builds Studio for diagnostics only.
+
+| Push                          | GHCR tags for each image                                      | APT and Pages         |
+| ----------------------------- | ------------------------------------------------------------- | --------------------- |
+| `develop`                     | `edge`, `sha-<commit>`                                        | No                    |
+| `main`                        | `main`, `sha-<commit>`                                        | No                    |
+| `rc/studio-programmability.4` | `rc-studio-programmability.4`, `sha-<commit>`                 | No                    |
+| `vX.Y.Z`                      | Numeric release with its `v` prefix, `latest`, `sha-<commit>` | When configured below |
+
+The registry owner follows the repository that receives the push. A fork tag does not publish to the upstream organisation. Verify all three digests before deploying. The workflow reuses existing commit images and promotes the three digests in order, with Studio last. Registries cannot atomically change three tags. If publication fails partway, keep the previous pinned release active and retry the same commit. APT approval covers the installer and repository. It does not gate stable container publication. Protect stable tags separately.
+
+Run `bash deploy/test-oci-channel.sh` to check routing and promotion with local command doubles.
+
 ## Release setup
 
 1. Reserve the repository's GitHub Pages site for APT. Deploying this workflow replaces the entire site. Select GitHub Actions as the Pages source. Use public distribution only if both the installer and images can be public. Make all three GHCR packages readable to the hosts.
 2. Protect stable release tags and require trusted reviewers for the `apt-release` environment. Use a dedicated APT signing subkey. Put its ASCII-armoured private export in the environment secret `VIZZY_APT_SIGNING_KEY`. The runner needs a key usable non-interactively. Set `VIZZY_APT_FINGERPRINT` to the uppercase 40-character primary fingerprint. Publish the fingerprint independently.
-3. Set repository variable `VIZZY_APT_URL` to the actual HTTPS Pages root including the project path. Without this variable the existing Studio publication continues on its own. Only enable it once signing and Pages are ready.
+3. Set repository variable `VIZZY_APT_URL` to the actual HTTPS Pages root including the project path. Without this variable all three images still publish, and the APT and Pages jobs stay disabled. Only enable it once signing and Pages are ready.
 4. Push one protected stable tag at a time, in increasing order, for example `v1.2.3`. The packaging job accepts numeric three-part versions only. It uploads the installer and checksum to GitHub Releases and publishes a flat, signed, single-version APT repository. Keep previous releases and GHCR digests available for recovery. Retry a failed Pages deployment from its job. Never reuse a released version for different image digests.
 
 ## Install a node
