@@ -110,7 +110,7 @@ The 30 fps control reproduced the failure in three of four post-stall windows (5
 
 ## Deterministic frame selection experiment
 
-This is a lab player in [playback-scheduled.ts](../apps/web/tools/playback-scheduled.ts). Production retains native playback and the existing FFmpeg profile. Use small, local, silent VP8 WebM or H.264 MP4 fixtures that begin with a keyframe at time zero. The benchmark needs FFmpeg on PATH or `FFMPEG_PATH`, Bun and a Playwright Chromium build with the selected codec. The ordinary drift check still runs without FFmpeg.
+This is a lab player in [playback-scheduled.ts](../apps/web/tools/playback-scheduled.ts). Production uses native playback. New FFmpeg jobs now encode H.264 at 60 fps with a 15-frame GOP and no B-frames. See [re-encoding a project video](WORKSPACE_MEDIA.md#re-encoding-a-project-video). Use small, local, silent VP8 WebM or H.264 MP4 fixtures that begin with a keyframe at time zero. The benchmark needs FFmpeg on PATH or `FFMPEG_PATH`, Bun and a Playwright Chromium build with the selected codec. The ordinary drift check still runs without FFmpeg.
 
 Both modes receive the same bytes and timing scenario. The test uses an intercepted localhost page for WebCodecs. FFmpeg copies the compressed packets and supplies presentation timestamps (PTS) and lengths through framecrc. The lab holds all encoded bytes in memory. It uses no additional server, streaming transport or new npm dependency.
 
@@ -144,7 +144,7 @@ Two passes under Linux Chromium on a shared development host with variable CPU c
 
 | fps / keyframe interval in frames / max B-frames |  Bytes | Native equal pairs, runs 1 and 2 | Scheduled equal pairs, runs 1 and 2 | Scheduled first recovery, ms |
 | ------------------------------------------------ | -----: | -------------------------------- | ----------------------------------- | ---------------------------- |
-| 60 / 60 / 3 (current settings)                   | 336400 | 98/230, 118/236                  | 170/239, 96/172                     | 200, 211                     |
+| 60 / 60 / 3 (previous settings)                  | 336400 | 98/230, 118/236                  | 170/239, 96/172                     | 200, 211                     |
 | 60 / 15 / 3                                      | 404533 | 238/239, 111/197                 | 240/240, 102/191                    | 46, 108                      |
 | 60 / 15 / 0                                      | 430244 | 116/189, 99/195                  | 237/240, 178/193                    | 62, 138                      |
 | 30 / 8 / 0                                       | 411944 | 222/239, 107/151                 | 240/240, 118/144                    | 33, 39                       |
@@ -158,4 +158,4 @@ Repeat diagnostics across both panels. Task duration includes startup, the inter
 | 60 / 15 / 0 | 216/442                 | 43/441                     |                       254 | 10.88 / 12.96                   |
 | 30 / 8 / 0  | 215/365                 | 22/382                     |                       116 | 6.12 / 10.36                    |
 
-The current native profile failed the existing half-equal gate once. Scheduling reduced deadline misses in the repeat, but consumed more main-thread time. Short GOPs reduced scheduled recovery time on these clips at a 20–28% size premium. The 60 fps short GOP without B-frames is a candidate for a wall trial. Keep the current defaults until testing genuine 60 fps motion, representative resolutions, streaming and scanout on independent devices. These samples alone cannot justify a library re-encode.
+The previous native profile failed the existing half-equal gate once. Scheduling reduced deadline misses in the repeat, but consumed more main-thread time. Short GOPs reduced scheduled recovery time on these clips at a 20–28% size premium. The 60 fps short GOP without B-frames was selected for new encodes ahead of the wall trial. Validate genuine 60 fps motion, representative resolutions, streaming and scanout on independent devices before considering wider migration. These samples alone cannot justify a library re-encode.

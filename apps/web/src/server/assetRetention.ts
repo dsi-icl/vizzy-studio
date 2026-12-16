@@ -9,7 +9,7 @@ import {
 } from '@repo/db/project-library';
 import { BSON, ObjectId, type Db } from 'mongodb';
 
-import { assetKey, assetReader, type ObjectStore } from '../lib/assetStorage';
+import { assetKey, videoKey, assetReader, type ObjectStore } from '../lib/assetStorage';
 import type { WorkspaceDocuments } from './collections';
 import { pyramidPlan, maintainPyramid } from './tileRetention';
 import { indexUpload } from './workspace/library';
@@ -44,7 +44,10 @@ export async function* retirementInventory(db: Db, location: Location, after?: s
                 id,
                 status: plan.blocked.length ? 'blocked' : 'review',
                 blocked: plan.blocked,
-                mediaBytes: plan.files.reduce((sum, [, bytes]) => sum + bytes, 0),
+                mediaBytes: plan.files.reduce(
+                    (sum, [, bytes]) => sum + bytes,
+                    plan.raw?.bytes ?? 0
+                ),
                 tiled: !!plan.pyramid
             };
         } catch {
@@ -245,7 +248,17 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
         }
     }
     const destination = location.store?.namespace ?? resolve(location.directory);
+    const raw = asset.videoOriginal;
+    if (
+        raw &&
+        (!/^[a-f0-9]{32}_raw\.[a-z0-9]+$/.test(raw.file) ||
+            !raw.file.startsWith(stem + '_raw.') ||
+            !Number.isSafeInteger(raw.bytes) ||
+            raw.bytes <= 0)
+    )
+        throw Error('Invalid video original');
     const plan = {
+        ...(raw ? { raw } : {}),
         database: db.databaseName,
         destination,
         id,
@@ -258,6 +271,13 @@ export async function inspectRetirement(db: Db, location: Location, id: string) 
     const token = digest(JSON.stringify(plan));
     const receipt = await rows.receipts.findOne({ _id });
     if (receipt && receipt.token !== token) throw Error('Existing retirement plan differs');
+    if (raw) {
+        const size = location.store
+            ? await location.store.size(videoKey(raw.file))
+            : await assetReader(join(location.directory, '.video-inputs'), null).size(raw.file);
+        if (size !== raw.bytes && !(size === null && receipt?.status === 'pending'))
+            throw Error('Video original missing or changed');
+    }
     const reader = assetReader(location.directory, location.store);
     for (const [name, size] of files) {
         const actual = await reader.size(name);
@@ -306,6 +326,21 @@ export async function retireUpload(
     );
     if (!(await rows.assets.findOne(filter))) throw Error('Upload changed');
     if (plan.pyramid) await maintainPyramid(plan.pyramid, location.store, 'remove');
+    if (plan.raw) {
+        if (location.store) await location.store.remove(videoKey(plan.raw.file));
+        else
+            await unlink(join(location.directory, '.video-inputs', plan.raw.file)).catch(
+                (error: NodeJS.ErrnoException) => {
+                    if (error.code !== 'ENOENT') throw error;
+                }
+            );
+        const remaining = location.store
+            ? await location.store.size(videoKey(plan.raw.file))
+            : await assetReader(join(location.directory, '.video-inputs'), null).size(
+                  plan.raw.file
+              );
+        if (remaining !== null) throw Error('Original removal incomplete');
+    }
     for (const [name] of plan.files) {
         if (location.store) await location.store.remove(assetKey(name));
         else

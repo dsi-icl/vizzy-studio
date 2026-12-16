@@ -112,6 +112,7 @@ export interface CommitDocument {
 export interface AssetDocument {
     /** Immutable workspace manifest for this upload and its completed renditions. */
     mediaIndex?: { version: string; index: string };
+    videoOriginal?: { file: string; bytes: number };
     mediaProcessing?: boolean;
     mediaFailed?: boolean;
     mediaProgress?: number;

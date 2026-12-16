@@ -45,6 +45,18 @@ Media workers sweep unused temporary objects after 24 hours of inactivity. Succe
 
 Run `bun --no-env-file --conditions=production apps/web/tools/shared-uploads.ts` with VIZZY_TEST_MONGO and the VIZZY_S3 settings pointed at disposable loopback MongoDB and S3 services. The harness creates a temporary database, races two Tus servers, resumes on a fresh instance and verifies cleanup.
 
+## Re-encoding a project video
+
+New uploads use the [wall encoding settings](../apps/web/src/lib/jobs/videoEncoding.ts). The native player remains in use. Encoding does not change existing MP4s or republish slides.
+
+1. In the project asset library, open **Upload assets**. Select **Keep video originals for future encoding** before choosing local videos. It is off by default. This option applies to files selected in this dialog only. Direct editor placement, QR uploads and public assets keep their previous behaviour.
+2. Wait for processing. Retained originals consume their full upload size in addition to the MP4, poster and variants. Shared storage uses `video-inputs/`. Local storage uses `.video-inputs/` below the asset directory. Include this directory in local backups. Original videos can contain audio and metadata stripped from the MP4.
+3. As an administrator, open **Admin → Processing** and filter for completed video jobs. Identify the original job by filename and job ID. Select **Re-encode copy** and confirm. Access to the current storage pool and the original input is required. Older workers normally removed successful inputs. For an unavailable original, upload the source file again from your archive. Updating the worker does not reconstruct lost originals.
+4. A new processing job creates a separate library asset ending in **(re-encoded)**. The job and asset are committed together with the audit record. Requests use the original job ID and the encoder options to deduplicate repeat clicks. Use **Retry** on a failed replacement job. For another profile start from the original job.
+5. Compare the copies, replace placements or library bindings deliberately, then review and publish. Existing URLs, releases and wall bindings stay unchanged. The normal offline [retirement procedure](#offline-upload-retention) removes the original with its owning upload once eligible. Do not remove raw objects directly.
+
+Deploy matching versions to all workers and gateways before opting into retention or re-encoding. An old worker may delete the input after completion. This feature does not automatically re-encode the library.
+
 ## Offline upload retention
 
 Indexed standard and ready tiled project uploads have a 30-day minimum retention period after soft deletion. Nothing expires automatically. This maintenance command handles one upload ID at a time. Run from the repository root in the same resolved database and storage environment as the gateway. The first command is read-only.

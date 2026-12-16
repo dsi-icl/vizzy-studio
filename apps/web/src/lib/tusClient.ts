@@ -53,7 +53,12 @@ export function enableUploadRecovery(uppy: import('@uppy/core').default) {
             if (!file || !(file.data instanceof Blob) || !file.meta.uploadToken) continue;
             const key = await resumeKey(
                 file.data,
-                JSON.stringify([device, file.name, file.meta.kind ?? 'media'])
+                JSON.stringify([
+                    device,
+                    file.name,
+                    file.meta.kind ?? 'media',
+                    file.meta.keepVideoOriginal ?? 'no'
+                ])
             );
             if (!uppy.getFile(id)) continue;
             const response = await fetch('/api/uploads/resume', {

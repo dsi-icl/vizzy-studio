@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 // Offline, logical Vizzy export. All application writers must be stopped.
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
@@ -11,7 +12,7 @@ import { BSON, MongoClient, type Db, type Document } from 'mongodb';
 
 import { decryptValue, encryptValue } from '../../../packages/db/src/configEnvelope';
 import { destinationKey, destinationId } from '../../../packages/db/src/storageDestination';
-import { assetKey, tileKey, createObjectStore } from '../src/lib/assetStorage';
+import { videoKey, assetKey, tileKey, createObjectStore } from '../src/lib/assetStorage';
 
 type Env = Record<string, string | undefined>;
 type Entry = {
@@ -169,6 +170,7 @@ async function* documents(path: string) {
 export function checkArchiveCoverage(
     entries: Entry[],
     plan: {
+        raw?: { file: string };
         files: [string, number][];
         pyramid?: { sourceId: string; levels: { columns: number; rows: number }[] };
     }
@@ -177,6 +179,7 @@ export function checkArchiveCoverage(
     function requireKey(key: string) {
         if (!keys.has(key)) throw Error('Archive missing ' + key);
     }
+    if (plan.raw) requireKey(videoKey(plan.raw.file));
     for (const [file] of plan.files) requireKey(assetKey(file));
     const pyramid = plan.pyramid;
     pyramid?.levels.forEach(({ columns, rows }, z) => {

@@ -51,6 +51,19 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
             .find(where, { sort: { createdAt: -1, _id: -1 }, skip: options.page * 25, limit: 26 })
             .toArray()
     ]);
+    const videoUrl = (job: JobDocument) =>
+        job.type === 'process_video_asset' && 'uploadId' in job.payload
+            ? job.payload.uploadId + '.mp4'
+            : '';
+    const urls = admin ? list.map(videoUrl).filter(Boolean) : [];
+    const labels = new Map<string, string>();
+    if (urls.length) {
+        const videos = projectLibraryCollections(db).assets.find(
+            { url: { $in: urls }, deletedAt: null, hidden: { $ne: true } },
+            { projection: { url: 1, name: 1 } }
+        );
+        for await (const video of videos) labels.set(video.url, String(video.name));
+    }
     return {
         counts: processingStates.map((status) => ({ status, count: groups.get(status) ?? 0 })),
         workers: workers.map((w) => ({
@@ -84,6 +97,17 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
             duration: j.startedAt
                 ? Math.max(0, Number(j.completedAt ?? Date.now()) - Number(j.startedAt))
                 : null,
+            videoName: labels.get(videoUrl(j)),
+            reencode:
+                admin &&
+                j.nodeId === pool &&
+                j.type === 'process_video_asset' &&
+                j.status === 'completed' &&
+                'pooled' in j.payload &&
+                !!j.payload.pooled &&
+                j.payload.keepOriginal !== false &&
+                labels.has(videoUrl(j)) &&
+                !j.payload.reencodeOf,
             detail: detail(j),
             available: workers.some(
                 (w) =>

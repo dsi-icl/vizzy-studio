@@ -35,6 +35,24 @@ export const $processing = createServerFn({ method: 'POST' })
     .handler(async ({ data, context }) =>
         processingPage(db, await mediaPool(), data, context.user.role === 'admin')
     );
+export const $reencodeVideo = createServerFn({ method: 'POST' })
+    .middleware([adminMiddleware])
+    .validator(libraryId)
+    .handler(async ({ data, context }) => {
+        const { reencodeVideo } = await import('../lib/jobs/reencodeVideo');
+        return reencodeVideo(data, context.user.email, (asset, session) =>
+            logAudit(
+                {
+                    action: 'MEDIA_VIDEO_REENCODE',
+                    actorId: context.user.email,
+                    resourceId: asset,
+                    authContext: context.authContext,
+                    changes: { originalJob: data }
+                },
+                session
+            )
+        );
+    });
 export const $retryJob = createServerFn({ method: 'POST' })
     .middleware([adminMiddleware])
     .validator(libraryId)

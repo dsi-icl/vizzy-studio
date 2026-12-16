@@ -118,19 +118,31 @@ export function ConfirmTask({
         >
             <DialogContent className="w-[min(92vw,430px)] space-y-4 p-6">
                 <DialogTitle className="font-semibold">
-                    {job === 'refresh' ? 'Check the library?' : 'Retry this job?'}
+                    {job.startsWith('encode:')
+                        ? 'Re-encode a copy?'
+                        : job === 'refresh'
+                          ? 'Check the library?'
+                          : 'Retry this job?'}
                 </DialogTitle>
                 <DialogDescription className="text-sm text-muted-foreground">
-                    {job === 'refresh'
-                        ? 'Refresh project checks and queue scans for eligible images. This may take time on large libraries.'
-                        : 'Reset the attempt count and requeue job ' +
-                          job +
-                          '. The worker will need the original file.'}
+                    {job.startsWith('encode:')
+                        ? 'Use the retained original for job ' +
+                          job.slice(7) +
+                          ' to create a separate library asset with the current encoding settings. Existing slides and published releases will stay unchanged.'
+                        : job === 'refresh'
+                          ? 'Refresh project checks and queue scans for eligible images. This may take time on large libraries.'
+                          : 'Reset the attempt count and requeue job ' +
+                            job +
+                            '. The worker will need the original file.'}
                 </DialogDescription>
                 <div className="flex justify-end gap-2">
                     <DialogClose className="rounded-lg border px-3 text-sm">Cancel</DialogClose>
                     <Button size="sm" onClick={submit}>
-                        {job === 'refresh' ? 'Start check' : 'Retry job'}
+                        {job.startsWith('encode:')
+                            ? 'Re-encode copy'
+                            : job === 'refresh'
+                              ? 'Start check'
+                              : 'Retry job'}
                     </Button>
                 </div>
             </DialogContent>

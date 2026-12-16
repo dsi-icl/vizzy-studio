@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -13,6 +13,7 @@ import { MongoClient, ObjectId } from 'mongodb';
 import sharp from 'sharp';
 
 import {
+    videoKey,
     assetKey,
     tileKey,
     assetReader,
@@ -37,6 +38,10 @@ const original = { kind: 'object' as const, name: 'assets/test.bin', hash: 'test
 assert.throws(() => checkArchiveCoverage([], archivePlan), /Archive missing assets/);
 assert.throws(() => checkArchiveCoverage([original], archivePlan), /Archive missing tiles/);
 checkArchiveCoverage([original, { ...original, name: 'tiles/img_123_v1/0/0/0.webp' }], archivePlan);
+assert.throws(
+    () => checkArchiveCoverage([original], { files: [], raw: { file: 'sample_raw.mp4' } }),
+    /Archive missing video-inputs/
+);
 const uri = new URL(process.env.VIZZY_TEST_MONGO ?? '');
 if (uri.protocol !== 'mongodb:' || !['localhost', '127.0.0.1'].includes(uri.hostname))
     throw Error('Use local Mongo');
@@ -101,9 +106,18 @@ async function verify(store: ObjectStore | null) {
             keys.push(assetKey(name));
             await write(name, 'data');
         }
+        const raw = stem + '_raw.webm';
+        if (store) {
+            keys.push(videoKey(raw));
+            await store.put(videoKey(raw), new Blob(['data']));
+        } else {
+            await mkdir(join(directory, '.video-inputs'), { recursive: true });
+            await writeFile(join(directory, '.video-inputs', raw), 'data');
+        }
         await rows.assets.insertOne({
             _id,
             projectId: project,
+            videoOriginal: { file: raw, bytes: 4 },
             url,
             previewUrl: poster,
             sizes: [640],
@@ -207,6 +221,11 @@ async function verify(store: ObjectStore | null) {
             );
         }
         await retireUpload(db, location, id, plan.token, 'tester');
+        if (store) assert.equal(await store.size(videoKey(raw)), null);
+        else
+            await assert.rejects(readFile(join(directory, '.video-inputs', raw)), {
+                code: 'ENOENT'
+            });
         assert.equal(await rows.imageText.findOne({ _id }), null);
         assert.equal(await rows.assets.findOne({ _id }), null);
         assert.equal((await rows.receipts.findOne({ _id }))?.status, 'completed');

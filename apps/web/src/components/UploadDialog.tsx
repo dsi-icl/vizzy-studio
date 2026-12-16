@@ -63,6 +63,7 @@ export function UploadDialog({
     const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
     const [timeLeft, setTimeLeft] = useState('');
     const [files, setFiles] = useState<FileProgress[]>([]);
+    const [keepOriginal, setKeepOriginal] = useState(false);
     const [dragOver, setDragOver] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const uppyRef = useRef<Uppy | null>(null);
@@ -85,6 +86,7 @@ export function UploadDialog({
                 uppyRef.current = null;
             }
             setToken(null);
+            setKeepOriginal(false);
             setQrDataUrl(null);
             setFiles([]);
         },
@@ -253,7 +255,12 @@ export function UploadDialog({
                         name: file.name,
                         type: file.type,
                         data: file,
-                        meta: { projectId, uploadToken: token, ...(data ? { kind: 'data' } : {}) }
+                        meta: {
+                            projectId,
+                            uploadToken: token,
+                            ...(keepOriginal && !data ? { keepVideoOriginal: 'yes' } : {}),
+                            ...(data ? { kind: 'data' } : {})
+                        }
                     });
                     newEntries.push({ name: file.name, progress: 0, status: 'uploading' });
                 } catch (e: any) {
@@ -265,7 +272,7 @@ export function UploadDialog({
 
             uppy.upload();
         },
-        [projectId, token]
+        [projectId, token, keepOriginal]
     );
 
     const handleDrop = useCallback(
@@ -366,6 +373,16 @@ export function UploadDialog({
 
                     {/* Right: Drag & Drop */}
                     <div className="flex w-1/2 flex-col p-6">
+                        {!createTokenFn && (
+                            <label className="mb-3 flex items-center gap-2 text-sm">
+                                <input
+                                    type="checkbox"
+                                    checked={keepOriginal}
+                                    onChange={(e) => setKeepOriginal(e.target.checked)}
+                                />
+                                Keep video originals for future encoding (uses extra storage)
+                            </label>
+                        )}
                         <input
                             ref={fileInputRef}
                             type="file"

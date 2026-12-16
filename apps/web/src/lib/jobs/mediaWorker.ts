@@ -28,6 +28,7 @@ import {
     markStalledRunningJobs
 } from './repo';
 import type { JobDocument, ProcessImageAssetPayload, ProcessVideoAssetPayload } from './types';
+import { videoEncoding } from './videoEncoding';
 
 const FFMPEG_COMMAND = process.env.FFMPEG_PATH || 'ffmpeg';
 const HEARTBEAT_INTERVAL_MS = 2_000;
@@ -214,29 +215,7 @@ async function processVideoJob(job: JobDocument, dir: string) {
 
     let lastProgressAt = 0;
     const result = await runFFmpegWithProgress(
-        [
-            '-y',
-            '-i',
-            sourcePath,
-            '-c:v',
-            'libx264',
-            '-preset',
-            'fast',
-            '-crf',
-            '22',
-            '-r',
-            '60',
-            '-g',
-            '60',
-            '-keyint_min',
-            '60',
-            '-sc_threshold',
-            '0',
-            '-an',
-            '-movflags',
-            '+faststart',
-            outputPath
-        ],
+        ['-y', '-i', sourcePath, ...videoEncoding, outputPath],
         (progress) => {
             // Numeric layer IDs are scoped to a slide. Only the upload ID identifies
             // this transcode across gateways. Unknown duration has no percentage.
@@ -283,7 +262,7 @@ async function processVideoJob(job: JobDocument, dir: string) {
     });
 
     // Only remove raw source after successful transcode so retries remain possible on failure.
-    if (accepted) {
+    if (accepted && !payload.keepOriginal) {
         if (payload.pooled) await objectStore()?.remove(videoKey(payload.sourceFilename));
         await unlink(sourcePath).catch(() => {});
     }

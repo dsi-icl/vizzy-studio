@@ -45,6 +45,8 @@ export interface ProcessVideoAssetPayload {
     sourceFilename: string;
     sourceExt: string;
     pooled?: boolean;
+    keepOriginal?: boolean;
+    reencodeOf?: string;
     duration: number;
     numericId: number;
     /** @deprecated Legacy field — use sourceFilename instead */

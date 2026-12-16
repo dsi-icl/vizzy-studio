@@ -17,7 +17,7 @@ import {
 import { ResourceTable } from '~/components/ResourceTable';
 import { libraryId } from '~/lib/projectLibrary';
 import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
-import { $processing, $retryJob, $refreshIndex } from '~/server/operations.fns';
+import { $reencodeVideo, $processing, $retryJob, $refreshIndex } from '~/server/operations.fns';
 
 export const Route = createFileRoute('/admin/processing')({
     validateSearch: (q: Record<string, unknown>): { job?: string } => ({
@@ -55,6 +55,12 @@ function JobList() {
     });
     const data = report.data;
     const c = data?.coverage;
+    const encode = useMutation({
+        mutationFn: (id: string) => $reencodeVideo({ data: id }),
+        onSuccess: () => {
+            void report.refetch();
+        }
+    });
     const action = useMutation({
         mutationFn: (id: string) => (id === 'refresh' ? $refreshIndex() : $retryJob({ data: id })),
         onSuccess: () => {
@@ -102,7 +108,8 @@ function JobList() {
                     close={() => setConfirm(undefined)}
                     submit={() => {
                         setConfirm(undefined);
-                        action.mutate(confirm);
+                        if (confirm.startsWith('encode:')) encode.mutate(confirm.slice(7));
+                        else action.mutate(confirm);
                     }}
                 />
             )}
@@ -124,6 +131,20 @@ function JobList() {
                 error={report.error}
                 retry={() => void report.refetch()}
             />
+            {encode.isError && (
+                <Notice state="error">
+                    Re-encoding failed. Check the job list before retrying.
+                </Notice>
+            )}
+            {encode.isSuccess && (
+                <output className={subtitle}>
+                    {encode.data === 'exists'
+                        ? 'A job already exists for this encoding profile.'
+                        : encode.data
+                          ? 'Queued a separate library copy. Existing presentations keep the previous video.'
+                          : 'Original unavailable. Upload the original file again from the asset library.'}
+                </output>
+            )}
             {action.isError && (
                 <Notice state="error" retry={() => void report.refetch()}>
                     Action failed. Refresh job status before retrying.
@@ -294,6 +315,11 @@ function JobList() {
                         cell: ({ row: { original: j } }) => (
                             <div>
                                 <div className="font-medium">{names[j.type]}</div>
+                                {j.videoName && (
+                                    <div className="max-w-56 truncate text-xs" title={j.videoName}>
+                                        {j.videoName}
+                                    </div>
+                                )}
                                 <div className="font-mono text-[11px] text-muted-foreground">
                                     {j.id}
                                 </div>
@@ -339,16 +365,27 @@ function JobList() {
                         id: 'retry',
                         header: '',
                         cell: ({ row: { original: j } }) =>
-                            admin &&
-                            ['stalled', 'failed'].includes(j.status) && (
+                            admin && j.reencode ? (
                                 <Button
                                     variant="outline"
                                     size="xs"
-                                    disabled={action.isPending}
-                                    onClick={() => setConfirm(j.id)}
+                                    disabled={encode.isPending}
+                                    onClick={() => setConfirm('encode:' + j.id)}
                                 >
-                                    Retry
+                                    Re-encode copy
                                 </Button>
+                            ) : (
+                                admin &&
+                                ['stalled', 'failed'].includes(j.status) && (
+                                    <Button
+                                        variant="outline"
+                                        size="xs"
+                                        disabled={action.isPending}
+                                        onClick={() => setConfirm(j.id)}
+                                    >
+                                        Retry
+                                    </Button>
+                                )
                             )
                     }
                 ]}
