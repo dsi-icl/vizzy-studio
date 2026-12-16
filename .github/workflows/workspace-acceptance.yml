@@ -1,5 +1,6 @@
 name: Workspace acceptance
 on:
+    pull_request:
     workflow_dispatch:
 
 permissions:
@@ -25,6 +26,7 @@ jobs:
             - run: |
                   docker compose -f docker-compose.test.yml up -d --wait mongo
                   docker compose -f docker-compose.test.yml run --rm mongo-init
+            - run: bun test apps/agent/tests/storage.test.ts
             - run: bash tooling/testing/workspace-acceptance.sh
             - if: always()
               run: docker compose -f docker-compose.test.yml down -v
