@@ -50,3 +50,43 @@ Keep any diagnostics off the audience output. Use a maintenance session with an 
 3. Record adjacent panels with one high-frame-rate camera during a time-coded video, procedural motion and an interrupted camera transition. Include seams across gateway assignments. Count the largest frame offset and divide by the capture rate for a time bound. Repeat after ten minutes. Browser timestamps alone cannot measure panel scanout.
 4. With site approval on staging, remove one gateway during motion. Check that controller actions apply once, the surviving owner continues the timeline and returning screens catch up. Record the recovery interval, missing frames and any repeated events. Restore the gateway before the next trial.
 5. Keep unresolved timing or geometry defects open until the same physical test passes. Repeat at the three-wall load once available. A successful single-machine HTTP rehearsal only establishes request handling.
+
+## Movement delivery experiment
+
+Keep the full movement stream enabled. Shadow diagnostics run **only** during an administrator's existing five-minute playback probe. Open **Admin → Walls**, select a wall with a running presentation and choose **Show timing for 5 minutes**. Allow a few seconds for the launch-scoped permission to reach each screen. Stop the overlay to end the experiment early. There is no new service, telemetry upload or default overlay.
+
+The screen processes its real binary move packets normally. A second, local model predicts which records a gateway might have sent. The model covers the sweep between successive targets with an enclosing radius for rotation, mirrored scaling and resizing. It adds a 22% screen margin and keeps a subscription for another 300 ms. A rejoining screen receives a simulated previous-target correction before the next move. The estimate charges 33 bytes for that correction. Initial moves and unknown or unsupported records pass through. Video, maps, external embeds, paths and layers with motion tracks stay on the conservative policy. Hydration, committed edits, playback anchors, clocks and backend state remain unconditional.
+
+Read the figures per screen and launch. The counters accumulate while the probe remains active. Reconnects and new launches start a new sample.
+
+| Indicator    | Interpretation                                                                                                                                                                          |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shadow moves | Estimated filtered bytes / received movement bytes including binary headers. Excludes WebSocket, TLS, cluster relay, media and unrelated messages.                                      |
+| Missing      | Real padded bounds were visible while the simulated layer was outside.                                                                                                                  |
+| Stale        | Simulated bounds would leave a layer visible after the real layer exited.                                                                                                               |
+| Drift        | Both were visible and at least one centre, size, rotation or scale coordinate differed by over 0.001 in its own units. This is a sensitive pose comparison, not a pixel mismatch count. |
+| Cold         | Completed loads of images or elements that reached the active region before readiness / completed loads, with maximum observed latency.                                                 |
+| Waiting      | Cumulative visible layer-frames awaiting readiness for loads started during the probe.                                                                                                  |
+
+These are layer-frame observations. The shadow uses local packet arrivals. It cannot measure transport delays that filtering itself would introduce, reconstruct missing packets upstream or establish physical scanout timing. A previous target alone cannot reconstruct the intermediate pose of an interrupted drag.
+
+### Reproduce without a wall
+
+From the repository root run the two independent experiments.
+
+```sh
+bun test apps/web/tests/unit/spatialShadow.test.ts
+bun --no-env-file apps/web/tools/spatial-delivery.ts
+```
+
+The first replay compares 64 full-stream renderers with the proposed subscriptions, including delay, reordered moves, a dropped final preview on selected tiles and a reset. A control keeps every packet. Over 20,256 simulated layer-frames the control had zero differences. The candidate used 126,588 of 632,874 movement bytes but produced 26 stale observations and 530 pose differences. An extra 1,920 pixels of margin used 233,112 bytes, removed stale observations and still produced 448 pose differences. Neither configuration passed the continuity check.
+
+The second experiment separates gateway selection from client geometry work. It simulates 512 objects, 16 × 4 Full HD tiles, two gateways and 300 ticks at 16 ms. It compares broadcasting, checking each local screen per moved object and indexing the swept rectangle directly into tile rows and columns. Both selective methods must emit identical records including corrections. Client runs compare visiting the full scene with caching settled geometry and revisiting moving objects until interpolation ends. This cache is experimental. A real implementation also has to invalidate for viewport changes, animation, resource readiness, eviction timers, style, edits and deletion.
+
+| Movement trace        | Broadcast bytes | Selective bytes | Screen checks in scan | Local candidate tiles in bins |
+| --------------------- | --------------: | --------------: | --------------------: | ----------------------------: |
+| One small object      |         633,600 |          63,030 |                19,200 |                           561 |
+| 32 small objects      |      20,275,200 |       2,820,609 |               614,400 |                        38,011 |
+| 32 wall-sized objects |      20,275,200 |      20,275,200 |               614,400 |                       614,400 |
+
+Both selective methods also visit retained subscriptions and build deliveries. Fewer geometric tests do not guarantee lower gateway CPU time. With 32 moving layers and full delivery, client caching reduced geometry checks from 9,830,400 to 645,120 with matching visibility checksums. The reported microseconds are medians of local elapsed computation time, combined across both logical gateways per tick or averaged per client per tick. Run on an idle host. This harness excludes actual socket writes, browser layout, media, GPU work and rendering. Use it to identify promising strategies, never as a venue capacity estimate.

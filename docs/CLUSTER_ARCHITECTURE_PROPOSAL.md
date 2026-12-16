@@ -142,6 +142,8 @@ For images, select source tiles from the inverse transform of the clipped screen
 
 ### Rollout and acceptance
 
+The [movement delivery experiment](WALL_LOAD.md#movement-delivery-experiment) now supports offline replay and opt-in shadow comparison on each wall screen. Full broadcast remains enabled.
+
 1. **Baseline.** Record trajectories and timing on the actual three walls. Track per-wall payload and media bytes, queue age, clock offset, frame time, missed frames, input-to-display delay, cross-screen transform disagreement, video time skew and late asset readiness. Keep signage running during the test.
 2. **Replay.** Compare the current arrival-based interpolation with shared-time sampling, holding media policy constant. Include slow and rapid rotation, 359° to 1°, mirrored scaling, simultaneous drag and resize, a long thin layer, corner crossings, abrupt reversals, jumps and a dropped final preview. Split adjacent screens across gateways and inject delay and reconnects.
 3. **Shadow mode.** Compute proposed resource choices without suppressing delivery. Compare predicted coverage with actual visible frames and measured cold-load times. Count every instance a needed resource would have been missing. Use the full-delivery renderer as the reference.
