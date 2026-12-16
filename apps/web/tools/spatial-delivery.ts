@@ -220,8 +220,8 @@ for (const [moving, wide] of [
         if (mode === 'bins' && reference)
             for (const t of tiles)
                 for (let i = 0; i < frames; i++) {
-                    const expected = reference[t.id][i],
-                        got = inbox[t.id][i];
+                    const expected: DataView[] = reference[t.id][i],
+                        got: DataView[] = inbox[t.id][i];
                     assert.equal(got.length, expected.length);
                     assert.ok(got.every((v, j) => v === expected[j]));
                 }
