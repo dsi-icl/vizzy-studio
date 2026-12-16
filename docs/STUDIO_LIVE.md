@@ -20,7 +20,7 @@ Tile numbers start at one in Studio and zero in the SDK. The Code preview isolat
 
 ## Switching a live wall
 
-A new build loads in a hidden frame while the previous frame stays visible. By default the host reports readiness after two animation frames. During synchronous setup an application can call `waitUntilReady(firstUsefulFrame)` with a promise. Wait for a usable first image and stream optional detail afterward. A rejected or never-settling promise may leave that tile on the old version until a successful rebuild or reconnect.
+A new build loads in a hidden frame while the previous frame stays visible. The host waits for an asynchronous entry point to return and mount its content, then waits two animation frames. During synchronous setup an application can call `waitUntilReady(firstUsefulFrame)` with a promise. Wait for a usable first image and stream optional detail afterward. A rejected or never-settling promise may leave that tile on the old version until a successful rebuild or reconnect.
 
 Each wall has its own round. Its gateways report once their local participants are ready. When everyone answers, the coordinator requests a switch 320 ms ahead. Every participant already has a fallback timestamp, 4.2 seconds after the build announcement. Whichever timestamp is earlier wins. A lost acknowledgement, slow tile or departed coordinator cannot hold the other prepared frames indefinitely. Late frames switch as soon as they are ready. A temporary seam is possible. Studio shows gateway counts, which do not measure physical scanout. No overlay is added to the presentation.
 
@@ -40,7 +40,9 @@ Full-screen apps and slide backgrounds stay mounted across all relevant tiles. M
 
 **Test & release** and **Preview & release** support one-shot invocations. **Load last test state** copies a previous result into the sample. Use this path to test a task explicitly.
 
-For a continuous session, open **Preview backend** in Code as a publisher. Choose the input and start the preview. Anyone editing this source can see the results. The starting tab renews every 12 seconds. The session expires after 45 seconds without renewal. Stop it explicitly to finish immediately. Reset discards test records, command receipts and checkpoints.
+Binding a live wall starts an isolated preview for a project with a server entry unless a session is already running. It uses empty recorded inputs and renews while a matching wall is bound, including while waiting for capacity. Visual layers appear over the project application. A slide with its own programmed background uses that program instead.
+
+For a manually controlled session, open **Preview backend** in Code as a publisher. Choose the input and start the preview. Anyone editing this source can see the results. The starting tab renews every 12 seconds. The session expires after 45 seconds without renewal. Stop it explicitly to finish immediately. Reset discards test records, command receipts and checkpoints.
 
 | Input     | Source                                                                                        | Draft services                                                   |
 | --------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |

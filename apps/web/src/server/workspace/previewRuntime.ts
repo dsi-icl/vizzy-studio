@@ -359,9 +359,6 @@ export function createPreviewRuntime(available: () => boolean) {
                             $set: {
                                 waitingFor: { $literal: waitingFor },
                                 delegated: { $literal: delegated },
-                                ...(row.automatic && targets.some((t) => t.wall !== '@studio')
-                                    ? { expires: { $add: ['$$NOW', 45000] } }
-                                    : {}),
                                 active: hash,
                                 updated: '$$NOW',
                                 checkpoint: { $literal: state },
@@ -480,7 +477,9 @@ export function createPreviewRuntime(available: () => boolean) {
                 recovered = true;
             }
             const list = await rows
-                .find(valid, { projection: { project: 1, mode: 1, automatic: 1 } })
+                .find(valid, {
+                    projection: { project: 1, mode: 1, automatic: 1, expires: 1, generation: 1 }
+                })
                 .toArray();
             const sources = new Set<string>();
             for (const s of list) {
@@ -501,7 +500,24 @@ export function createPreviewRuntime(available: () => boolean) {
                             slide: slide.slide,
                             program: slide.program
                         });
-                if (s.automatic && targets.length === 1) continue;
+                if (s.automatic) {
+                    if (targets.length === 1) continue;
+                    // A busy worker cannot renew on a successful tick. Keep queued drafts
+                    // alive while a matching wall is bound, without replacing manual sessions.
+                    if (s.expires.getTime() - Date.now() < 30000) {
+                        await rows.updateOne(
+                            {
+                                _id: s._id,
+                                generation: s.generation,
+                                automatic: true,
+                                expires: s.expires,
+                                ...valid
+                            },
+                            [{ $set: { expires: { $add: ['$$NOW', 45000] } } }],
+                            majority
+                        );
+                    }
+                }
                 sources.add(s._id);
                 if (s.mode === 'sandbox') projects.add(s.project);
                 active.set('preview/' + s._id, () =>

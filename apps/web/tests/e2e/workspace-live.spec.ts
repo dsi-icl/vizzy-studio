@@ -21,9 +21,11 @@ test('live code survives a bad edit and follows two gateways without publishing'
     const base = '/api/projects/' + id + '/workspace/';
     const tree = async () => (await page.request.get(base + 'tree')).json();
     const code = (text: string) =>
-        "import { defineElement,h } from '@dsi-icl/vizzy-sdk'\nexport default defineElement(()=> <main>" +
+        "import { defineElement,h,subscribe,dispatch } from '@dsi-icl/vizzy-sdk'\nexport default defineElement(()=>{const counter=<output/>; subscribe('*',s=>{if(s)counter.textContent='Votes '+s.votes});return <main><span>" +
         text +
-        '</main>)';
+        '</span>{counter}' +
+        (text === 'Live controls' ? "<button onClick={()=>dispatch('vote')}>Vote</button>" : '') +
+        '</main>})';
     const path = 'project/screen.tsx';
     const markerFile = await page.request.put(base + 'files/elements/Marker.tsx', {
         headers: { 'x-vizzy-workspace': '1' },
@@ -43,6 +45,14 @@ test('live code survives a bad edit and follows two gateways without publishing'
         data: { version: (await tree()).version, text: code('Live controls') }
     });
     expect(controller.ok(), await controller.text()).toBeTruthy();
+    const backend = await page.request.put(base + 'files/server/index.ts', {
+        headers: { 'x-vizzy-workspace': '1' },
+        data: {
+            version: (await tree()).version,
+            text: 'export default (s,e)=>{const votes=(s.votes??0)+e.commands.length;return {votes,public:{votes}}}'
+        }
+    });
+    expect(backend.ok(), await backend.text()).toBeTruthy();
     const start = await tree();
     const url = '/quarry/projects/' + id + '/code?file=' + path;
     const second = await browser.newPage({
@@ -113,6 +123,19 @@ test('live code survives a bad edit and follows two gateways without publishing'
                 .getByText('Live controls')
         ).toBeVisible({ timeout: 15000 });
         await gallery.close();
+        // No explicit preview session. Prove a real controller command reaches both
+        // gateways and the application beneath the visual editor's native layers.
+        const controls = gallery.frameLocator('iframe[title="controller/Project"]:visible');
+        await expect(controls.getByText('Votes 0')).toBeVisible({ timeout: 15000 });
+        await controls.getByRole('button', { name: 'Vote', exact: true }).click();
+        for (const view of [...displays, visual]) {
+            await expect(
+                view
+                    .frameLocator(frame + ':visible')
+                    .first()
+                    .getByText('Votes 1')
+            ).toBeVisible({ timeout: 15000 });
+        }
         // Inject one ordinary editor layer through the wall's layout callback. Then use its
         // real binary drag path, including interpolation, on both enrolled tiles.
         const tile = displays[0];
@@ -283,10 +306,10 @@ test('live code survives a bad edit and follows two gateways without publishing'
             if ((await screen.locator('body').getAttribute('data-activated')) === 'yes')
                 activations++;
         expect(activations).toBe(2);
-        // The application explicitly defers readiness on tile two, beyond the wall deadline.
+        // The application returns asynchronously on tile two, beyond the wall deadline.
         await page.keyboard.press('Control+a');
         await page.keyboard.insertText(
-            "import {defineElement,h,waitUntilReady} from '@dsi-icl/vizzy-sdk'\nexport default defineElement(({col})=>{if(col===1)waitUntilReady(new Promise(done=>setTimeout(done,6500)));return <main>Late sunset</main>})"
+            "import {defineElement,h} from '@dsi-icl/vizzy-sdk'\nexport default defineElement(async ({col})=>{if(col===1)await new Promise(done=>setTimeout(done,6500));return <main>Late sunset</main>})"
         );
         await expect(displays[0].locator(frame)).toHaveCount(2);
         await expect(
