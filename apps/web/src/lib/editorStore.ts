@@ -175,7 +175,6 @@ export const useEditorStore =
                   rectangleCornerRadius: 0,
                   editingTextLayerId: null,
                   boundWallId: null,
-                  wallNodeCounts: {},
                   connectionStatus: 'connecting' as ConnectionStatus,
                   commitId: null,
                   loading: true,

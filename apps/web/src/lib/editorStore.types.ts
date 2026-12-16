@@ -47,7 +47,6 @@ export interface EditorState {
 
     // ── Wall binding ──
     boundWallId: string | null;
-    wallNodeCounts: Record<string, number>;
 
     // ── Connection state ──
     connectionStatus: ConnectionStatus;

@@ -1,6 +1,7 @@
 import type { StoreApi } from 'zustand';
 
 import { projectAssetsQueryOptions } from '../server/projects.queries';
+import { wallsQueryOptions } from '../server/walls.queries';
 import { PUBLIC_ASSET_PROJECT_ID } from './constants';
 import { EditorEngine } from './editorEngine';
 import type { EditorState } from './editorStore.types';
@@ -64,16 +65,18 @@ export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => voi
                 });
             }
         } else if (data.type === 'wall_node_count') {
-            store.setState((st) => {
-                const next: Partial<EditorState> = {
-                    wallNodeCounts: { ...st.wallNodeCounts, [data.wallId]: data.connectedNodes }
-                };
-                if (st.boundWallId === data.wallId && data.connectedNodes <= 0) {
-                    next.boundWallId = null;
-                    engine.boundWallId = null;
-                }
-                return next;
-            });
+            // Let subsequent cluster snapshots correct missed events after reconnects.
+            getBrowserQueryClient().setQueryData(wallsQueryOptions().queryKey, (walls) =>
+                walls?.map((wall) =>
+                    wall.wallId === data.wallId
+                        ? { ...wall, connectedNodes: data.connectedNodes }
+                        : wall
+                )
+            );
+            if (s.boundWallId === data.wallId && data.connectedNodes <= 0) {
+                engine.boundWallId = null;
+                store.setState({ boundWallId: null });
+            }
         } else if (data.type === 'wall_binding_status') {
             const state = store.getState();
             const currentlyBound = state.boundWallId;
