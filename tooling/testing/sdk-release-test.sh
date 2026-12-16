@@ -38,7 +38,7 @@ grep -Fq 'Removed in `index.d.ts` — `removed`' notes.md
 gh() {
     case "$*" in
         api*releases*) echo sdk-v0.7.0 ;;
-        api*tags*) printf '%s\n' sdk-v0.7.0 sdk-v0.8.0 sdk-v0.8.1 sdk-v0.8.2 v1.0.0 ;;
+        api*tags*) printf '%s\n' sdk-v0.7.0 sdk-v0.8.0 sdk-v0.8.1 sdk-v0.8.2 sdk-v0.8.3 v1.0.0 ;;
         'workflow run '*) echo "$*" >> dispatched ;;
         'release view '*) [[ -f created ]] || return 1; echo '{"isDraft":false}' ;;
         'release create '*) echo "$*" >> created ;;
@@ -47,7 +47,7 @@ gh() {
 }
 curl() {
     if [[ "$*" == *http_code* ]]; then echo 404
-    else echo '{"versions":{"0.7.0":{},"0.8.0":{},"0.8.1":{}}}'; fi
+    else echo '{"versions":{"0.7.0":{},"0.8.0":{},"0.8.1":{},"0.8.2":{}}}'; fi
 }
 sleep() { :; }
 npm() {
@@ -69,7 +69,7 @@ test ! -s outputs
 grep -q 'Awaiting npm approval' summary
 bash reconcile.sh
 test "$(wc -l < dispatched)" -eq 1
-grep -q -- '--ref sdk-v0.8.1 -f operation=mirror' dispatched
+grep -q -- '--ref sdk-v0.8.2 -f operation=mirror' dispatched
 for attempt in 1 2; do
     bash mirror.sh
     bash release.sh

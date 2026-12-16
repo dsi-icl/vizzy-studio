@@ -39,7 +39,7 @@ jobs:
                   gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' > tags
                   curl -fsS 'https://registry.npmjs.org/@dsi-icl%2fvizzy-sdk' | jq -r '.versions | keys[]' > versions
                   while read -r tag; do
-                      [[ "$tag" =~ ^sdk-v[0-9]+\.[0-9]+\.[0-9]+$ && "$tag" != sdk-v0.8.0 ]] || continue
+                      [[ "$tag" =~ ^sdk-v[0-9]+\.[0-9]+\.[0-9]+$ && "$tag" != sdk-v0.8.0 && "$tag" != sdk-v0.8.1 ]] || continue
                       grep -Fxq "$tag" released && continue
                       grep -Fxq "${tag#sdk-v}" versions || continue
                       gh workflow run publish-sdk.yml --repo "$GITHUB_REPOSITORY" --ref "$tag" -f operation=mirror

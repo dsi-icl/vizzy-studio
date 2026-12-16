@@ -4,11 +4,13 @@
 
 [SDK 0.8.0](https://github.com/dsi-icl/vizzy-studio/releases/tag/sdk-v0.8.0) shipped from a standalone branch. Its original tag workflow is frozen. Use the process below for subsequent stable SDK releases once this workflow is on the default branch.
 
-## 0.8.1 candidate
+## Standalone 0.8.1
 
-This candidate adds stable component identity to local preview. A first-line `// @vizzy-id Name` on a slide or element preserves its identity after a Git move. Paired controllers follow the slide. Path-based discovery continues for unmarked files. The exported TypeScript API stays unchanged.
+[SDK 0.8.1](https://github.com/dsi-icl/vizzy-studio/tree/sdk-v0.8.1) uses the tested SDK tree from integration commit `1d21ec2a`. It adds stable slide and element identities, optional readiness, spatial visibility events, controller navigation and Portal image zoom. The host needs the corresponding Studio features for live wall support.
 
-The candidate is packaged on the integration branch. Both external demos can test the tarball in a disposable checkout with `bun add -d /absolute/path/to/vizzy-sdk.tgz`. Keep their registry pins at 0.8.0 until the new version is public. The setup script checks the manifest and LF-normalised runtime files separately. Regenerate both digests when changing the package version or runtime sources.
+The [original signed tag run](https://github.com/dsi-icl/vizzy-studio/actions/runs/49762885133) checks npm for three minutes after staging. If approval arrives later, first verify that `npm view @dsi-icl/vizzy-sdk@0.8.1 version` returns `0.8.1`. If the mirror did not run, rerun all jobs with `gh run rerun 49762885133 --repo dsi-icl/vizzy-studio`. Never rerun while approval is pending. The two standalone tags have no manual dispatch trigger and are excluded from scheduled reconciliation.
+
+The setup script checks the manifest and LF-normalised runtime files separately. Regenerate both digests when changing the package version or runtime sources.
 
 ## Maintainer steps
 
@@ -20,13 +22,13 @@ bash tooling/testing/sdk-package.sh
 bun --no-env-file apps/web/tools/sdk-playground.ts packages/sdk/dist/vizzy-sdk.tgz
 ```
 
-2. Check the target commit. Sign an annotated tag with a key registered with GitHub. The example assumes the upstream remote is called `dsi` and the package version is 0.8.1. Only push a tag when ready to submit it to npm.
+2. Check the target commit. Sign an annotated tag with a key registered with GitHub. The example assumes the upstream remote is called `dsi` and the package version is 0.8.2. Only push a tag when ready to submit it to npm.
 
 ```sh
 git fetch dsi main
 git log -1 FETCH_HEAD
-git tag -s sdk-v0.8.1 FETCH_HEAD -m "Vizzy SDK 0.8.1"
-git push dsi refs/tags/sdk-v0.8.1
+git tag -s sdk-v0.8.2 FETCH_HEAD -m "Vizzy SDK 0.8.2"
+git push dsi refs/tags/sdk-v0.8.2
 ```
 
 3. Review the CI submission in [npm staged packages](https://docs.npmjs.com/staged-publishing/). Check the exact package name, version and source. Approve it with 2FA. Never approve an old bootstrap submission. Release versions in order.
@@ -35,7 +37,7 @@ git push dsi refs/tags/sdk-v0.8.1
 
 The tag must be GitHub-verified and point directly to a commit on the history of `main`. The package version must match the tag. CI builds one archive, verifies a fresh installation, runs the browser tests and uses OIDC to stage the package with provenance. The staging job alone has permission to request an identity token.
 
-CI checks for public availability every 20 seconds for three minutes. If approval takes longer the job exits and a scheduled check at 00:23, 06:23, 12:23 and 18:23 UTC resumes approved versions missing a release page. GitHub can delay scheduled runs. The check only dispatches the mirror operation and excludes the standalone 0.8.0 tag. Unapproved versions stay unpublished.
+CI checks for public availability every 20 seconds for three minutes. If approval takes longer the job exits and a scheduled check at 00:23, 06:23, 12:23 and 18:23 UTC resumes approved versions missing a release page. GitHub can delay scheduled runs. The check only dispatches the mirror operation and excludes both standalone tags. Unapproved versions stay unpublished.
 
 Before mirroring, CI verifies the npm digest, registry signature, attestation, repository, workflow, tag and source commit. It publishes to GitHub Packages using the built-in GitHub token, downloads the package again and compares the bytes. A matching existing version is reused. The release job only runs after successful comparison.
 
@@ -46,7 +48,7 @@ Before mirroring, CI verifies the npm digest, registry signature, attestation, r
 To resume immediately after approval or retry a failed mirror or release page, run the following against the original tag.
 
 ```sh
-gh workflow run publish-sdk.yml --repo dsi-icl/vizzy-studio --ref sdk-v0.8.1 -f operation=mirror
+gh workflow run publish-sdk.yml --repo dsi-icl/vizzy-studio --ref sdk-v0.8.2 -f operation=mirror
 ```
 
 Use `operation=verify` for a read-only check. Use `operation=stage` only after confirming that a failed submission left nothing pending on npm. Never move a tag or reuse a published version. Resolve mismatched archives or provenance before retrying. A deleted release page can be regenerated by the next scheduled check.
