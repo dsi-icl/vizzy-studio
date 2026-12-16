@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 import { test, expect } from 'bun:test';
 
 import { accountRoles, effective, hasPermission, type RoleDefinition } from './permissions';

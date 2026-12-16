@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { defineHooks } from 'crossws';
+import { defineHooks, setWebSocketHooks } from 'crossws';
 
 import { buildInfo } from '~/lib/buildInfo';
 import {
@@ -564,7 +564,9 @@ const hooks = defineHooks({
 export const Route = createFileRoute('/bus')({
     server: {
         handlers: {
-            GET: async () => {
+            GET: async ({ request }) => {
+                // TanStack can rebuild the response before Nitro handles the upgrade.
+                setWebSocketHooks(request, hooks);
                 return Object.assign(
                     new Response('WebSocket upgrade is required.', { status: 426 }),
                     { crossws: hooks }
