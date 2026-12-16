@@ -68,6 +68,38 @@ async function openInteractionEditor(page: Page) {
         .toBe('connected');
 }
 
+test('the overview and stage settle at adjacent editor heights', async ({ page }) => {
+    await openInteractionEditor(page);
+    const unstable = await page.locator('#slate').evaluate(async (slot) => {
+        const board = slot.closest('main')!;
+        const overview = board.querySelector('.konvajs-content')!;
+        const canvas = slot.querySelector('.konvajs-content')!;
+        const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        // A 15% preview used to make fractional heights alternate by one CSS pixel.
+        // The failing height varies with the browser's scrollbar and font metrics.
+        for (let height = 636; height < 660; height++) {
+            board.style.height = height + 'px';
+            for (let i = 0; i < 6; i++) await frame();
+            const samples = new Set<string>();
+            for (let i = 0; i < 6; i++) {
+                await frame();
+                const rect = canvas.getBoundingClientRect();
+                samples.add(
+                    [
+                        slot.clientHeight,
+                        rect.x,
+                        rect.width,
+                        overview.getBoundingClientRect().x
+                    ].join('/')
+                );
+            }
+            if (samples.size > 1) return { height, samples: [...samples] };
+        }
+        return null;
+    });
+    expect(unstable).toBeNull();
+});
+
 async function resetInteractionLayers(page: Page) {
     await page.evaluate(
         ({ shapeLayer, textLayer }) => {

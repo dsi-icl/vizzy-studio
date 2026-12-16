@@ -64,7 +64,12 @@ export function SlatePreview({
     };
 
     return (
-        <div className="lineheig m-0 line-clamp-1 block overscroll-none p-0 text-center">
+        // Split the remaining height with the main stage using zero flex bases.
+        // An intrinsic preview height feeds the rounded canvas size back into its own scale.
+        <div
+            className="min-h-0 basis-0 overflow-hidden overscroll-none text-center"
+            style={{ flexGrow: PREVIEW_SCALE }}
+        >
             <Stage
                 width={logicalStageWidth * previewScale}
                 height={logicalStageHeight * previewScale}

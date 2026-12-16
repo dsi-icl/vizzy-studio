@@ -2113,7 +2113,7 @@ export function EditorSlate() {
                     onChange={(image) => setStill(image ? { key: stillKey, image } : undefined)}
                 />
             )}
-            <div ref={stageWrapper} className="flex min-h-0 grow flex-col overflow-hidden">
+            <div ref={stageWrapper} className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <div
                     ref={stageSlot}
                     id="slate"
@@ -2127,7 +2127,8 @@ export function EditorSlate() {
                                 ? 'none'
                                 : undefined
                     }}
-                    className="relative min-h-0 grow overflow-x-auto overflow-y-hidden border-b border-border bg-black"
+                    /* Reserve the horizontal gutter. Auto toggles it when scaling to clientHeight changes whether the stage fits. */
+                    className="relative min-h-0 min-w-0 flex-1 overflow-x-scroll overflow-y-hidden border-b border-border bg-black"
                 >
                     <div
                         style={{
