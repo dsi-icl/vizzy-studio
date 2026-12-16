@@ -378,9 +378,12 @@ if (app)
                     (await walls.findOne({ wallId: wall }))?.boundCommitId?.toString()
                 )
                 .toBe(release);
+            // Live requests use the active slide identity even when its implementation
+            // falls back to the project controller. The review above selects Project directly.
+            const controllerEntry = 'controller/' + (background?.name ?? 'Project');
             const embedded = gallery
                 .frameLocator('iframe[title="Controller for Harness Workspace Release"]')
-                .frameLocator('iframe[title="controller/Project"]');
+                .frameLocator('iframe[title="' + controllerEntry + '"]');
             await expect(embedded.locator('button').first()).toBeVisible({ timeout: 20000 });
             const initialConnections = authenticated;
             const marker = embedded.locator('body');
@@ -390,7 +393,7 @@ if (app)
                 .poll(() => authenticated, { timeout: 15000 })
                 .toBeGreaterThan(initialConnections);
             await expect(marker).toHaveAttribute('data-mounted', 'yes');
-            const afterRenewal = authenticated;
+            let afterRenewal = authenticated;
             const portalAudit = (action: string) =>
                 client
                     .db()
@@ -400,10 +403,12 @@ if (app)
                         projectId: new ObjectId(project),
                         actorId: 'portal:' + wall,
                         outcome: 'success',
+                        // This fixture supplies a project controller. The audit records
+                        // the resolved implementation, not the slide alias in the URL.
                         'executionContext.details.entry': 'controller/Project'
                     });
             await expect.poll(() => portalAudit('workspace.program')).toBeGreaterThan(0);
-            const call = 'call?entry=controller/Project&wall=' + wall + '&commit=' + release;
+            const call = 'call?entry=' + controllerEntry + '&wall=' + wall + '&commit=' + release;
             const state = async () => (await post(call, { name: '#public' })).result;
             await expect.poll(state, { timeout: 15000 }).toBeTruthy();
             async function checkElection(expected: Record<string, unknown>) {
@@ -482,7 +487,7 @@ if (app)
                 });
                 await p.goto('/' + kind + '?w=' + wall + '&c=' + c + '&r=' + r);
                 const frame = p.frameLocator(
-                    'iframe[title="' + (screen ? entry : 'controller/Project') + '"]'
+                    'iframe[title="' + (screen ? entry : controllerEntry) + '"]'
                 );
                 await expect(frame.locator(screen ? 'canvas' : 'button').first()).toBeVisible({
                     timeout: 15000
@@ -514,6 +519,7 @@ if (app)
                         Boolean((background || service) && i % 4)
                     )
                 );
+            expect(authenticated).toBe(afterRenewal);
             if (background) {
                 const slides = background.cues;
                 const firstScreen = screens[0].frame;
@@ -771,6 +777,12 @@ if (app)
                     'without rewinding Git or counter',
                     restoredCount
                 );
+            }
+            // Suspension and publication changes can reconnect Gallery independently of
+            // the panel we take offline below. Start a new observation after recovery.
+            if (service || process.env.TEST_WORKSPACE_ELECTION === '1') {
+                await expect(embedded.locator('button').first()).toBeVisible();
+                afterRenewal = authenticated;
             }
             const button = process.env.VIZZY_PORT_BUTTON;
             if (button) {

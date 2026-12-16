@@ -418,6 +418,8 @@ For a rolling change, run the previous and candidate gateway against the same di
 
 ### External background acceptance
 
+The release review previews the project controller. A live slide requests its own controller by slide ID, falling back to the project controller if necessary. The audit records the resolved implementation. The background fixture below expects this fallback.
+
 For a project with a canvas slide, controller and backend, set `VIZZY_PORT_PATH` to a clean native project checkout. In the disposable two-gateway environment described above, set `VIZZY_PORT_GRID=1,1,0,0` and supply `VIZZY_PORT_BACKGROUND` as JSON. For example:
 
 ```json

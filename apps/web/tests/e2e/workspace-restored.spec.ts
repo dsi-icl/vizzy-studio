@@ -1,4 +1,4 @@
-import { MongoClient } from 'mongodb';
+import { MongoClient, ObjectId } from 'mongodb';
 import { test, expect } from 'playwright/test';
 
 import { actorStorageState, installDeviceIdentity, readHarnessManifest } from '../support/harness';
@@ -46,12 +46,28 @@ test('restored installation serves the original release and advances its checkpo
             device: manifest.devices.dev_gallery_active,
             wallId: wall
         });
+        // Offscreen programmable frames detach. Enrol the tile containing the
+        // restored chart, which is placed at the editor's insertion centre.
+        const revision = await client
+            .db()
+            .collection('commits')
+            .findOne({ _id: new ObjectId(release), projectId: new ObjectId(project) });
+        const chart = revision?.content.slides[0].layers.find(
+            (layer: { url?: string }) => layer.url === 'vizzy:element/Chart'
+        );
+        expect(chart).toBeDefined();
+        const layout = (await client.db().collection('walls').findOne({ wallId: wall }))!
+            .layoutTemplate;
+        const col = Math.floor(chart.config.cx / layout.screenWidth),
+            row = Math.floor(chart.config.cy / layout.screenHeight);
+        expect(col >= 0 && col < layout.columns).toBeTruthy();
+        expect(row >= 0 && row < layout.rows).toBeTruthy();
         await installDeviceIdentity(screen.context(), {
             kind: 'wall',
             device: manifest.devices.dev_wall_gallery,
             wallId: wall,
-            col: 0,
-            row: 0
+            col,
+            row
         });
         await gallery.goto('/gallery?w=' + wall + '&c=0&r=0&enroll');
         await gallery
@@ -66,7 +82,7 @@ test('restored installation serves the original release and advances its checkpo
                 )?.boundCommitId?.toString()
             )
             .toBe(release);
-        await screen.goto('/wall?w=' + wall + '&c=0&r=0');
+        await screen.goto('/wall?w=' + wall + '&c=' + col + '&r=' + row);
         await expect(
             screen.frameLocator('iframe[title="element/Chart"]').locator('strong')
         ).toContainText('London tally', { timeout: 15000 });
