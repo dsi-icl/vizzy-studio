@@ -18,7 +18,7 @@ import {
 import { ResourceTable, SearchBox } from '~/components/ResourceTable';
 import { type ReportOptions, reviewLabels } from '~/lib/projectLibrary';
 import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
-import { $report, $history } from '~/server/operations.fns';
+import { $report, $history, $programHealth } from '~/server/operations.fns';
 
 export const Route = createFileRoute('/admin/')({
     component: Overview,
@@ -49,6 +49,12 @@ function Overview() {
         queryKey: ['governance', ...account, options],
         queryFn: () => $report({ data: options }),
         placeholderData: keepPreviousData
+    });
+    const health = useQuery({
+        queryKey: ['program-health', ...account],
+        queryFn: () => $programHealth(),
+        refetchInterval: 30000,
+        retry: false
     });
     const history = useQuery({
         queryKey: ['operations', ...account],
@@ -97,6 +103,38 @@ function Overview() {
     const storage = summary.bytes;
     return (
         <div className="space-y-5" aria-busy={report.isFetching}>
+            {health.isError || health.data?.state === 'unavailable' ? (
+                <div role="alert" className="rounded-lg border border-destructive p-4 text-sm">
+                    <strong>
+                        {health.isError
+                            ? 'Cannot verify programmable services'
+                            : 'Critical · Preview compiler unavailable'}
+                    </strong>
+                    <p>
+                        New previews and programmable releases may fail on this server. Check{' '}
+                        {health.data?.mode ?? 'the runtime'} and its logs. Existing slides can still
+                        display.
+                    </p>
+                    {health.data?.mode === 'Development Docker' && (
+                        <p>Start Docker and run bun run dev:setup to install the guest image.</p>
+                    )}
+                    <button className="underline" onClick={() => void health.refetch()}>
+                        Check again
+                    </button>
+                </div>
+            ) : (
+                <div className="text-sm text-muted-foreground">
+                    {health.data
+                        ? 'Programmability · ' +
+                          health.data.mode +
+                          ' · ' +
+                          health.data.state +
+                          ' · ' +
+                          health.data.free +
+                          ' free slots'
+                        : 'Checking programmability…'}
+                </div>
+            )}
             <RequestStatus
                 loading={false}
                 error={report.error}

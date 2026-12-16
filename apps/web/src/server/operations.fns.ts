@@ -87,3 +87,7 @@ export const $refreshIndex = createServerFn({ method: 'POST' })
         });
         return true;
     });
+
+export const $programHealth = createServerFn({ method: 'GET' })
+    .middleware([operatorMiddleware])
+    .handler(async () => (await import('./workspace/health')).programHealth());
