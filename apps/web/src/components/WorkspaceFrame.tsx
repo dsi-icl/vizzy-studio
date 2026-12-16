@@ -51,7 +51,7 @@ function LiveFrame(props: Props) {
     const [pending, setPending] = useState<Install['build']>();
     const [prepared, setPrepared] = useState('');
     const report = useRef<(() => void) | undefined>(undefined);
-    const newest = useRef(0);
+    const newest = useRef({ version: -1, at: 0 });
     const visible = useRef('');
     useEffect(() => {
         const receive = (e: Event) => {
@@ -60,10 +60,11 @@ function LiveFrame(props: Props) {
                 project !== props.project ||
                 commit !== props.commit ||
                 wall !== props.wall ||
-                build.at <= newest.current
+                build.version < newest.current.version ||
+                (build.version === newest.current.version && build.at <= newest.current.at)
             )
                 return;
-            newest.current = build.at;
+            newest.current = build;
             report.current = (e as CustomEvent<Install>).detail.register();
             if (visible.current === build.hash) {
                 report.current();

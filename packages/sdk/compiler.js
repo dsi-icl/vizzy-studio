@@ -10,7 +10,7 @@ globalThis.invoke = async ({ sources, entries, sdk }) => {
             entry.path +
             "';" +
             (client
-                ? 'Promise.resolve(run(globalThis.vizzyContext||{})).then(node=>{if(node!=null)document.body.replaceChildren(node)})'
+                ? 'const mounted=Promise.resolve(run(globalThis.vizzyContext||{})).then(node=>{if(node!=null)document.body.replaceChildren(node)});globalThis.vizzyWaitUntil?.(mounted);'
                 : entry.kind === 'backend' || entry.kind === 'task'
                   ? 'import {bindStorage} from "@dsi-icl/vizzy-sdk";globalThis.invoke=bindStorage(run,' +
                     (entry.kind === 'backend') +

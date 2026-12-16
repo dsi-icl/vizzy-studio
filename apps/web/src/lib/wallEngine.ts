@@ -212,7 +212,7 @@ export class WallEngine {
             // Hydrate can reuse numericIds across slides. Always refresh the cached layer
             // payload so stale visibility/position from a previous slide cannot leak.
             const preservedVideoPlayback =
-                layerPtr.type === 'video' && layer.type === 'video'
+                layerPtr.type === 'video' && layer.type === 'video' && layerPtr.url === layer.url
                     ? (layerPtr.playback ?? layer.playback)
                     : null;
 
@@ -228,7 +228,14 @@ export class WallEngine {
         }
         layerPtr.el = el; // Update ref if React re-rendered
         if (layerPtr.type !== 'video' || layer.type !== 'video') return;
-        layerPtr.playback = layer.playback; // Ensure we have the latest state
+        // VIDEO_SYNC can advance independently of the React layer snapshot.
+        // An explicit newer start anchor still wins, including on the same DOM node.
+        if (
+            layer.playback &&
+            (!layerPtr.playback ||
+                layer.playback.anchorServerTime > layerPtr.playback.anchorServerTime)
+        )
+            layerPtr.playback = layer.playback;
 
         // Evaluate the timeline and start playing/seeking immediately
         this.handlePlaybackStateChange(layerPtr);

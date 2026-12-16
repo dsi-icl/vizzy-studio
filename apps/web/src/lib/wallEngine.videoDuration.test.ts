@@ -79,4 +79,10 @@ test('a legacy video launched on the wall loops using its loaded media duration'
     layer.playback = { status: 'playing', anchorServerTime: 27000, anchorMediaTime: 2 };
     engine.registerLayer(layer, video);
     expect(video.currentTime).toBe(2);
+    const replacement = { ...video, currentTime: 0 } as HTMLVideoElement;
+    engine.registerLayer(
+        { ...layer, playback: { status: 'playing', anchorMediaTime: 0, anchorServerTime: 1000 } },
+        replacement
+    );
+    expect(replacement.currentTime).toBe(2);
 });
