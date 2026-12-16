@@ -118,6 +118,12 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends tini git ca-certificates curl xz-utils iputils-ping netcat-openbsd gosu libatomic1 ffmpeg; \
     rm -rf /var/lib/apt/lists/*
 
+# Fail the image build before upload tests if the packaged encoder or probe is unusable.
+RUN set -eu; \
+    "$FFMPEG_PATH" -v error -f lavfi -i color=size=32x32 -frames:v 1 -c:v libx264 -pix_fmt yuv420p /tmp/vizzy-encode.mp4; \
+    test "$(/usr/bin/ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 /tmp/vizzy-encode.mp4)" = h264; \
+    rm /tmp/vizzy-encode.mp4
+
 # Layer browser shared-library dependencies used by Playwright Chromium.
 RUN set -eux; \
     PW_VERSION="$(cat /app/.playwright-version)"; \
