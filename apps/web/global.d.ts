@@ -4,7 +4,7 @@ import type { EditorEngine } from '~/lib/editorEngine';
 import type { EditorStateCreator } from '~/lib/editorStore';
 import type { GalleryEngine } from '~/lib/galleryEngine';
 import type { GalleryStateCreator } from '~/lib/galleryStore';
-import type { GSMessage, Layer, ScopeKey, ScopeState } from '~/lib/types';
+import type { GSMessage, ScopeKey, ScopeState } from '~/lib/types';
 import type { WallEngine } from '~/lib/wallEngine';
 
 export {};
@@ -40,6 +40,7 @@ declare global {
             __DISCONNECT_DEVICE__?: (deviceId: string) => number;
             __REBOOT_WALL__?: (wallId: string, node?: { c: number; r: number }) => number;
             __REBOOT_DEVICE__?: (deviceId: string, publicKey?: string) => number;
+            __flushVizzyText?: (commitId?: string) => Promise<boolean>;
             __YJS_UPSERT_LAYER__?: (payload: {
                 projectId: string;
                 commitId: string;
@@ -48,7 +49,6 @@ declare global {
                 textHtml: string;
                 textState?: string;
                 textFormat?: number;
-                fallbackLayer?: Extract<Layer, { type: 'text' }>;
             }) => boolean | Promise<boolean>;
             __VSYNC_INTERVAL__?: ReturnType<typeof setInterval>;
             __AUTO_SAVE_INTERVAL__?: ReturnType<typeof setInterval>;

@@ -444,3 +444,31 @@ test('slide history survives cold reads, keeps peer names and stays off publishe
     expect(saved.success).toBe(true);
     expect((await commits.readCanvasHead(saved.commitId!))?.history).toBeUndefined();
 });
+
+test('a cold text-only writer cannot replace a checkpointed multi-layer slide', async () => {
+    const { storeLayer } = await import('../server/yjs/canvasBridge');
+    const empty = () => ({ ...scope, layers: new Map<number, Layer>(), dirty: false });
+    const a = empty();
+    scopedState.set(SCOPE_ID, a);
+    await seedScopeFromDb(SCOPE_ID);
+    const text = {
+        numericId: 901,
+        type: 'text',
+        config: { ...MAP.config },
+        textHtml: '<p>hello</p>',
+        textRevision: 1
+    } as Layer;
+    storeLayer(a, text, {});
+    markScopeDirty(a);
+    expect((await saveScope(SCOPE_ID, 'initial', true)).success).toBe(true);
+    const b = empty();
+    scopedState.set(SCOPE_ID, b);
+    storeLayer(b, text);
+    markScopeDirty(b);
+    expect((await saveScope(SCOPE_ID, 'cold writer', true)).success).toBe(false);
+    const reopened = empty();
+    scopedState.set(SCOPE_ID, reopened);
+    await seedScopeFromDb(SCOPE_ID);
+    expect(reopened.layers.get(MAP.numericId)).toEqual(MAP);
+    expect(reopened.layers.has(901)).toBe(true);
+});

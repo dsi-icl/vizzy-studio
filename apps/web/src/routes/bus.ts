@@ -22,6 +22,7 @@ import {
     reapStalePeers,
     resolveScopeId,
     saveScope,
+    seedScopeFromDb,
     scheduleWallUnbindGrace,
     scopeLabel,
     scopedState,
@@ -37,7 +38,7 @@ import { wallRevisions } from '~/lib/busState.state';
 import { markScopeDirty } from '~/lib/scopePersistence';
 import { STUDIO_READY, STUDIO_EDIT, readReady } from '~/lib/studioWire';
 import { probeActive, timingPong } from '~/lib/timingProbe';
-import { GSMessageSchema, makeScopeLabel, type GSMessage, type Layer } from '~/lib/types';
+import { GSMessageSchema, makeScopeLabel, type GSMessage } from '~/lib/types';
 import { WALL_MOVE, anchorMotion } from '~/lib/wallMotion';
 import { logAuditDenied } from '~/server/audit';
 import {
@@ -666,48 +667,17 @@ process.__REBOOT_DEVICE__ = (deviceId: string, publicKey?: string) => {
     return sent;
 };
 
-process.__YJS_UPSERT_LAYER__ = (payload: {
-    projectId: string;
-    commitId: string;
-    slideId: string;
-    layerId: number;
-    textHtml: string;
-    textState?: string;
-    textFormat?: number;
-    fallbackLayer?: Extract<Layer, { type: 'text' }>;
-}) => {
+process.__YJS_UPSERT_LAYER__ = async (payload) => {
     try {
-        const {
-            projectId,
-            commitId,
-            slideId,
-            layerId,
-            textHtml,
-            textState,
-            textFormat,
-            fallbackLayer
-        } = payload;
+        const { projectId, commitId, slideId, layerId, textHtml, textState, textFormat } = payload;
         const scopeId = internScope(projectId, commitId, slideId);
         const scope = getOrCreateScope(scopeId, projectId, commitId, slideId);
-
-        // textState and textHtml are projected together, so they are written
-        // together or not at all — a stale pairing must never be persisted.
-        const textFields = { textHtml, textState, textFormat };
+        if (!canvasFor(scope)) await seedScopeFromDb(scopeId);
+        if (scopedState.get(scopeId) !== scope || scope.retired || !canvasFor(scope)) return false;
         const existing = scope.layers.get(layerId);
-        const nextLayer =
-            existing?.type === 'text'
-                ? { ...existing, ...textFields }
-                : fallbackLayer
-                  ? { ...fallbackLayer, ...textFields }
-                  : null;
-
-        if (!nextLayer || nextLayer.type !== 'text') {
-            console.warn(
-                `[WS] YJS upsert ignored: text layer ${layerId} not found for scope ${makeScopeLabel(projectId, commitId, slideId)}`
-            );
-            return false;
-        }
-
+        // A projection cannot create a layer or restore stale geometry after deletion.
+        if (existing?.type !== 'text') return true;
+        const nextLayer = { ...existing, textHtml, textState, textFormat };
         storeLayer(scope, nextLayer);
         markScopeDirty(scope);
         invalidateHydrateCache(scopeId);
@@ -717,7 +687,7 @@ process.__YJS_UPSERT_LAYER__ = (payload: {
             layer: nextLayer
         } satisfies GSMessage;
         broadcastToScope(scopeId, message);
-        if (!canvasFor(scope)) relayScope(scopeId, JSON.stringify(message));
+
         return true;
     } catch (error) {
         console.error('[WS] YJS upsert bridge failed:', error);
@@ -834,6 +804,7 @@ lifecycle.__stopVizzyBus = async () => {
     clearInterval(process.__VSYNC_INTERVAL__);
     clearInterval(process.__AUTO_SAVE_INTERVAL__);
     clearInterval(process.__REAPER_INTERVAL__);
+    const projected = await process.__flushVizzyText?.();
     const saves = [...scopedState]
         .filter(([, s]) => s.dirty && !s.retired)
         .map(async ([id]) => {
@@ -845,7 +816,8 @@ lifecycle.__stopVizzyBus = async () => {
         persistDirtyProjectContexts(),
         closeAssetChangeStream()
     ]);
-    if (results.some((r) => r.status === 'rejected')) throw Error('Final bus flush failed');
+    if (projected === false || results.some((r) => r.status === 'rejected'))
+        throw Error('Final bus flush failed');
 };
 if (import.meta.hot) {
     import.meta.hot.dispose(() => {

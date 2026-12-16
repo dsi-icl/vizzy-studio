@@ -49,7 +49,6 @@ type BridgePayload = {
     textHtml: string;
     textState: string;
     textFormat: number;
-    fallbackLayer?: TextLayer;
 };
 
 const YJS_PEER_STATE_KEY = '__yjsState';
@@ -160,6 +159,20 @@ export function parseScope(docName: string): DocScope {
 export class YCrossws {
     persistence: Persistence;
     private readonly registry = new DocumentRegistry<SharedDoc>();
+    private readonly activeDocs = new Set<SharedDoc>();
+    private draining = false;
+    async flushText(commitId?: string) {
+        if (!commitId) this.draining = true;
+        const docs = [...this.activeDocs].filter((d) => !commitId || d.scope.commitId === commitId);
+        await Promise.all(
+            docs.map(async (doc) => {
+                if (!commitId) doc.stopSyncLoop();
+                await doc.flushPromise;
+                if (doc.dirty && !doc.isDestroyed) await this.flushDoc(doc);
+            })
+        );
+        return docs.every((doc) => !doc.dirty && !doc.flushPromise);
+    }
     peers: Set<Peer> = new Set();
 
     constructor() {
@@ -220,6 +233,7 @@ export class YCrossws {
                     throw new Error('forbidden');
                 }
 
+                if (this.draining || !getYjsPeerState(peer)) return;
                 const latestAuthed = getYjsPeerState(peer) ?? existing;
                 setYjsPeerState(peer, {
                     ...latestAuthed,
@@ -235,6 +249,7 @@ export class YCrossws {
                 this.peers.add(peer);
 
                 const doc = await this.getDoc(peer);
+                if (!this.peers.has(peer) || this.draining) return;
                 const encoder = encoding.createEncoder();
                 encoding.writeVarUint(encoder, messageSync);
                 syncProtocol.writeSyncStep1(encoder, doc);
@@ -309,6 +324,7 @@ export class YCrossws {
 
         try {
             const encoder = encoding.createEncoder();
+            if (this.draining || !this.peers.has(peer)) return;
             const data = message.uint8Array();
             const decoder = decoding.createDecoder(data);
             const messageType = decoding.readVarUint(decoder);
@@ -340,7 +356,9 @@ export class YCrossws {
     async onClose(peer: Peer) {
         this.peers.delete(peer);
         const state = getYjsPeerState(peer);
-        const doc = state?.doc;
+        clearYjsPeerState(peer);
+        await state?.openPromise?.catch(() => {});
+        const doc = state?.doc ?? getYjsPeerState(peer)?.doc;
         clearYjsPeerState(peer);
         if (!doc) return;
         if (!doc.peerIds.has(peer)) return;
@@ -360,6 +378,7 @@ export class YCrossws {
                     await this.persistence
                         .writeState(doc.name, doc)
                         .catch((error) => console.error('[YJS] Final save failed', error));
+                this.activeDocs.delete(doc);
                 doc.destroy();
             });
         }
@@ -392,7 +411,6 @@ export class YCrossws {
             const projection = await yDocToProjection(doc, doc.name);
             const nextHash = sha1(projection.html);
             if (doc.lastHtmlHash === nextHash) return;
-            doc.lastHtmlHash = nextHash;
 
             const payload: BridgePayload = {
                 projectId: doc.scope.projectId,
@@ -401,11 +419,12 @@ export class YCrossws {
                 layerId: doc.scope.layerId,
                 textHtml: projection.html,
                 textState: projection.state,
-                textFormat: TEXT_FORMAT_VERSION,
-                fallbackLayer: doc.fallbackLayer ?? undefined
+                textFormat: TEXT_FORMAT_VERSION
             };
 
             const sent = await process.__YJS_UPSERT_LAYER__?.(payload);
+            if (!sent) throw Error('Text projection was not accepted');
+            doc.lastHtmlHash = nextHash;
             debugLog('flushDoc', doc.name, { sent, hash: nextHash });
         })()
             .catch((error) => {
@@ -428,7 +447,6 @@ export class YCrossws {
 
         try {
             const layer = await loadTextLayer(scope);
-            doc.fallbackLayer = layer;
 
             const hydrated = await this.persistence.bindState(docName, doc);
             if (!hydrated) {
@@ -448,6 +466,7 @@ export class YCrossws {
                 doc.dirty = false;
             }
             attachYjs(doc);
+            this.activeDocs.add(doc);
             doc.startSyncLoop();
             return doc;
         } catch (error) {

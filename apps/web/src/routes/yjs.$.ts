@@ -4,6 +4,7 @@ import { defineHooks, setWebSocketHooks } from 'crossws';
 import { YCrossws } from '~/server/yjs/yjs.session';
 
 const yc = new YCrossws();
+process.__flushVizzyText = (commitId) => yc.flushText(commitId);
 
 const hooks = defineHooks({
     async open(peer) {

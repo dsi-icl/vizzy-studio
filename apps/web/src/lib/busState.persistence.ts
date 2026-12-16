@@ -307,6 +307,14 @@ export async function buildSlidesSnapshot(
         checkpoint?.set(source, captureScopeRevision(source));
         const canvas = canvasFor(source);
         const record = records?.get(slide.id);
+        if (
+            !canvas &&
+            (record ||
+                (!baselines.has(source) &&
+                    slide.layers.some((layer) => !source.layers.has(layer.numericId))))
+        ) {
+            throw Error('Cannot replace a slide from an unhydrated scope');
+        }
         if (canvas && record) {
             if (record.fingerprint !== fingerprint(slide.layers))
                 throw Error('Slide changed outside the canvas');

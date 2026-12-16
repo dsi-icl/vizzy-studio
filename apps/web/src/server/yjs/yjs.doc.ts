@@ -160,7 +160,6 @@ export class SharedDoc extends Y.Doc {
     syncTimer: ReturnType<typeof setInterval> | null = null;
     flushPromise: Promise<void> | null = null;
     lastHtmlHash: string | null = null;
-    fallbackLayer: TextLayer | null = null;
 
     constructor(name: string, scope: DocScope, yc: YcRef) {
         super();
@@ -171,8 +170,8 @@ export class SharedDoc extends Y.Doc {
         this.awareness.setLocalState(null);
         this.awareness.on('update', this.onAwarenessUpdate.bind(this));
         this.on('update', yc.onDocUpdate.bind(yc));
-        this.on('update', () => {
-            this.dirty = true;
+        this.on('update', (_update, origin) => {
+            if (origin !== replicated) this.dirty = true;
         });
     }
 

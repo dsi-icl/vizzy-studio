@@ -12,6 +12,7 @@ const pending = new Map<string, (peer: string, ok: boolean) => void>();
 // Do not hold a local commit queue slot while waiting for other gateways.
 // Two simultaneous manual saves must be able to checkpoint for each other.
 export async function flushPeers(commitId: string) {
+    if ((await process.__flushVizzyText?.(commitId)) === false) return false;
     const cluster = getCluster();
     if (!cluster) return true;
     const status = cluster.status();
@@ -47,6 +48,7 @@ export async function receiveFlush(
     getCluster()?.relay({ kind: 'canvas_flushed', request: event.request, ok }, from);
 }
 export async function flushLocal(commitId: string) {
+    if ((await process.__flushVizzyText?.(commitId)) === false) return false;
     let ok = true;
     try {
         for (const [id, s] of scopedState) {
