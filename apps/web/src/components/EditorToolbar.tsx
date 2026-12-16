@@ -51,7 +51,6 @@ import { AppearanceToolbar } from '~/components/AppearanceToolbar';
 import { BackgroundLayerPanel } from '~/components/BackgroundLayerPanel';
 import { FilterPanel } from '~/components/FilterPanel';
 import { PlaybackControls } from '~/components/PlaybackControls';
-import { SlidesJsonDialog } from '~/components/SlidesJsonDialog';
 import { VideoScrubber } from '~/components/VideoScrubber';
 import { WallBindingBar } from '~/components/WallBindingBar';
 import { WebLayerPanel } from '~/components/WebLayerPanel';
@@ -171,7 +170,6 @@ export function EditorToolbar({ fileInputRef, onUpload }: EditorToolbarProps) {
     // Save popover state
     const [commitMessage, setCommitMessage] = useState('');
     const [savePopoverOpen, setSavePopoverOpen] = useState(false);
-    const [jsonDialogOpen, setJsonDialogOpen] = useState(false);
     const [clearStageDialogOpen, setClearStageDialogOpen] = useState(false);
     const commitInputRef = useRef<HTMLInputElement>(null);
 
@@ -295,10 +293,6 @@ export function EditorToolbar({ fileInputRef, onUpload }: EditorToolbarProps) {
 
                 {/* Spacer */}
                 <div className="flex-1" />
-
-                <TipButton tip="Extract JSON" onClick={() => setJsonDialogOpen(true)}>
-                    <span className="font-mono text-xs">{'{}'}</span>
-                </TipButton>
 
                 {/* ── Live Preview ── */}
                 <WallBindingBar engine={engine} boundWallId={boundWallId} />
@@ -572,7 +566,6 @@ export function EditorToolbar({ fileInputRef, onUpload }: EditorToolbarProps) {
                     </div>
                 ) : null}
             </div>
-            <SlidesJsonDialog open={jsonDialogOpen} onOpenChange={setJsonDialogOpen} />
             <Dialog open={clearStageDialogOpen} onOpenChange={setClearStageDialogOpen}>
                 <DialogContent className="w-80 p-5">
                     <DialogTitle>Clear all layers</DialogTitle>

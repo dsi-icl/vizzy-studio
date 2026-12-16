@@ -9,40 +9,44 @@ export function WorkspaceInsert({ project }: { project: string }) {
     const branch = useEditorStore((s) => s.workspaceBranch);
     const add = useEditorStore((s) => s.addWebLayer);
     return (
-        <select
-            className="max-w-32 rounded border bg-background p-1 text-xs"
-            aria-label="Insert programmable element"
-            value=""
-            onFocus={() => {
-                void workspace<Tree>(branch ? project + ':' + branch : project, 'tree')
-                    .then((tree) => setItems(tree.entries.filter((e) => e.kind === 'element')))
-                    .catch(() => toast.error('Cannot load project code'));
-            }}
-            onChange={(e) => {
-                const value = e.target.value;
-                if (value === 'code') {
-                    window.open(
-                        '/quarry/projects/' +
-                            project +
-                            '/code' +
-                            (branch ? '?branch=' + branch : ''),
-                        '_blank',
-                        'noopener'
-                    );
-                    return;
+        <>
+            <a
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-sm font-medium hover:bg-accent"
+                href={
+                    '/quarry/projects/' +
+                    project +
+                    '/code' +
+                    (branch ? '?branch=' + encodeURIComponent(branch) : '')
                 }
-                if (value) add(value);
-            }}
-        >
-            <option value="" disabled>
-                Insert element
-            </option>
-            {items.map((e) => (
-                <option key={e.path} value={'vizzy:' + e.kind + '/' + e.name}>
-                    {e.name} · {e.kind}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open project code in a new tab"
+            >
+                <span aria-hidden="true">&lt;/&gt;</span> Code
+            </a>
+            <select
+                className="max-w-32 rounded border bg-background p-1 text-xs"
+                aria-label="Insert programmable element"
+                value=""
+                onFocus={() => {
+                    void workspace<Tree>(branch ? project + ':' + branch : project, 'tree')
+                        .then((tree) => setItems(tree.entries.filter((e) => e.kind === 'element')))
+                        .catch(() => toast.error('Cannot load project code'));
+                }}
+                onChange={(e) => {
+                    const value = e.target.value;
+                    if (value) add(value);
+                }}
+            >
+                <option value="" disabled>
+                    Insert element
                 </option>
-            ))}
-            <option value="code">Open Code tab…</option>
-        </select>
+                {items.map((e) => (
+                    <option key={e.path} value={'vizzy:' + e.kind + '/' + e.name}>
+                        {e.name} · {e.kind}
+                    </option>
+                ))}
+            </select>
+        </>
     );
 }
