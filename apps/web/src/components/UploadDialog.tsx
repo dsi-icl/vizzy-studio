@@ -28,7 +28,6 @@ interface UploadDialogProps {
     trigger: React.ReactNode;
     onUploadComplete?: () => void;
     createTokenFn?: (projectId: string) => Promise<{ token: string; expiresAt: number }>;
-    revokeTokenFn?: (token: string) => Promise<void>;
 }
 
 interface FileProgress {
@@ -63,8 +62,7 @@ function ProjectUploadDialog({
     projectId,
     trigger,
     onUploadComplete,
-    createTokenFn,
-    revokeTokenFn
+    createTokenFn
 }: UploadDialogProps) {
     const [open, setOpen] = useState(false);
     const [token, setToken] = useState<string | null>(null);
@@ -78,22 +76,18 @@ function ProjectUploadDialog({
     const uppyRef = useRef<Uppy | null>(null);
     const onUploadCompleteRef = useRef(onUploadComplete);
     const createTokenFnRef = useRef(createTokenFn);
-    const revokeTokenFnRef = useRef(revokeTokenFn);
     const openRef = useRef(false);
     const mountedRef = useRef(true);
-    const tokensToRevokeRef = useRef(new Set<string>());
+    const tokensToReleaseRef = useRef(new Set<string>());
 
     useEffect(() => {
         onUploadCompleteRef.current = onUploadComplete;
         createTokenFnRef.current = createTokenFn;
-        revokeTokenFnRef.current = revokeTokenFn;
-    }, [onUploadComplete, createTokenFn, revokeTokenFn]);
+    }, [onUploadComplete, createTokenFn]);
 
-    const revokeToken = useCallback((tokenToRevoke: string) => {
-        const revoke = revokeTokenFnRef.current
-            ? revokeTokenFnRef.current(tokenToRevoke)
-            : $revokeUploadToken({ data: { token: tokenToRevoke } });
-        void revoke.catch(() => {});
+    const releaseToken = useCallback((tokenToRelease: string) => {
+        const release = $revokeUploadToken({ data: { token: tokenToRelease, releaseOnly: true } });
+        void release.catch(() => {});
     }, []);
 
     const hasPendingUploads = useCallback(() => {
@@ -108,8 +102,8 @@ function ProjectUploadDialog({
 
     const cleanupFinishedUploads = useCallback(() => {
         if (hasPendingUploads()) return;
-        for (const oldToken of tokensToRevokeRef.current) revokeToken(oldToken);
-        tokensToRevokeRef.current.clear();
+        for (const oldToken of tokensToReleaseRef.current) releaseToken(oldToken);
+        tokensToReleaseRef.current.clear();
         const uppy = uppyRef.current;
         if (uppy) backgroundUploaders.delete(uppy);
         if (!openRef.current || !mountedRef.current) {
@@ -117,7 +111,7 @@ function ProjectUploadDialog({
             uppy?.destroy();
             if (mountedRef.current) setFiles([]);
         }
-    }, [hasPendingUploads, revokeToken]);
+    }, [hasPendingUploads, releaseToken]);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -134,7 +128,7 @@ function ProjectUploadDialog({
 
         let cancelled = false;
         let issuedToken: string | undefined;
-        const tokensToRevoke = tokensToRevokeRef.current;
+        const tokensToRelease = tokensToReleaseRef.current;
         const create = createTokenFnRef.current
             ? createTokenFnRef.current(projectId)
             : $createUploadToken({ data: { projectId } });
@@ -143,7 +137,7 @@ function ProjectUploadDialog({
             .then((result) => {
                 issuedToken = result.token;
                 if (cancelled) {
-                    revokeToken(result.token);
+                    releaseToken(result.token);
                     return null;
                 }
                 setToken(result.token);
@@ -171,7 +165,7 @@ function ProjectUploadDialog({
             });
         return () => {
             cancelled = true;
-            if (issuedToken) tokensToRevoke.add(issuedToken);
+            if (issuedToken) tokensToRelease.add(issuedToken);
             cleanupFinishedUploads();
             if (mountedRef.current) {
                 setToken(null);
@@ -179,7 +173,7 @@ function ProjectUploadDialog({
                 setQrDataUrl(null);
             }
         };
-    }, [open, projectId, cleanupFinishedUploads, revokeToken]);
+    }, [open, projectId, cleanupFinishedUploads, releaseToken]);
 
     // Countdown timer
     useEffect(() => {
@@ -205,7 +199,7 @@ function ProjectUploadDialog({
         (selectedFiles: File[], data = false) => {
             if (selectedFiles.length === 0) return;
             if (!token) {
-                toast.error('Upload token missing or expired. Reopen the dialog to refresh it.');
+                toast.error('Reopen the dialog to get a new upload link.');
                 return;
             }
             scrubInsecureTusResumeEntries();
@@ -465,7 +459,8 @@ function ProjectUploadDialog({
                         )}
                         {!token && tokenExpiresAt > 0 && (
                             <p className="text-xs text-destructive">
-                                Token expired. Close and reopen to get a new one.
+                                This link has expired. Uploads already started will continue. Reopen
+                                the dialog to start another upload.
                             </p>
                         )}
                     </div>

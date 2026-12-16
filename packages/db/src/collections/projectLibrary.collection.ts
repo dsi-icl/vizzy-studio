@@ -104,6 +104,14 @@ export function uploadCollections<Session extends Document = Document>(db: Db) {
         grants: db.collection<{ _id: string; projectId: string; userEmail: string; expires: Date }>(
             'uploadGrants'
         ),
+        accepted: db.collection<{
+            _id: string;
+            grant: string;
+            committed?: boolean;
+            projectId: string;
+            userEmail: string;
+            expires: Date;
+        }>('uploadAcceptances'),
         sessions: db.collection<Session>('sharedUploads')
     };
 }

@@ -321,6 +321,7 @@ export class ImageTileLeaseLost extends Error {
 }
 
 export async function acceptImageTileUpload(input: {
+    beforeAccept?: (session: ClientSession) => Promise<void>;
     id: string;
     nodeId: string;
     asset: Omit<AssetDocument, '_id' | 'id' | 'createdAt' | 'updatedAt'>;
@@ -339,6 +340,7 @@ export async function acceptImageTileUpload(input: {
                 }
                 return existing;
             }
+            await input.beforeAccept?.(session);
             const asset = await dbCol.assets.insertDeepZoomUpload(input.id, input.asset, session);
             await enqueueJob({
                 id: new ObjectId(input.id),
@@ -549,6 +551,7 @@ export async function findAcceptedImageTileUpload(
 }
 
 export async function finalizeImageTileUpload(input: {
+    beforeAccept?: (session: ClientSession) => Promise<void>;
     uploadId: string;
     projectId: string;
     createdBy: string;
@@ -591,14 +594,16 @@ export async function finalizeImageTileUpload(input: {
     }
     await publishAsset(input.filename, destination);
     const id = imageTileUploadId(input.projectId, input.uploadId);
+    const size = (await stat(destination)).size;
     return acceptImageTileUpload({
+        beforeAccept: input.beforeAccept,
         id,
         nodeId: input.settings.nodeId,
         asset: {
             projectId: input.projectId,
             name: input.name,
             url: input.filename,
-            size: (await stat(destination)).size,
+            size,
             mimeType: input.mimeType,
             public: input.projectId === PUBLIC_ASSET_PROJECT_ID,
             createdBy: input.createdBy,

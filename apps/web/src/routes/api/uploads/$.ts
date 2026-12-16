@@ -6,7 +6,7 @@ import { env } from '@repo/env';
 import { createFileRoute } from '@tanstack/react-router';
 import { FileStore } from '@tus/file-store';
 import { Server } from '@tus/server';
-import { ObjectId } from 'mongodb';
+import { ObjectId, type ClientSession } from 'mongodb';
 
 import {
     ASSET_MIME_TYPES,
@@ -23,7 +23,12 @@ import { jobSignalBus } from '~/lib/jobs/signalBus';
 import { readImageUploadPolicy, inspectNewImageUpload } from '~/lib/serverAssetUtils';
 import { UPLOAD_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { SharedUploads } from '~/lib/sharedUploads';
-import { validateUploadToken, grantDigest, validateGrantDigest } from '~/lib/uploadTokens';
+import {
+    validateUploadToken,
+    grantDigest,
+    validateGrantDigest,
+    uploadTransfers
+} from '~/lib/uploadTokens';
 import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
 import { dbCol } from '~/server/collections';
 import { ocrSource } from '~/server/imageTextPolicy';
@@ -128,6 +133,10 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
     respectForwardedHeaders: true,
     generateUrl: (_req, { path, id }) => `${path}/${id}`,
 
+    async onIncomingRequest(req, id) {
+        if (req.method !== 'PATCH') return;
+        await uploadTransfers.checkPatch(id, tusServer!.datastore);
+    },
     async onUploadCreate(req, upload) {
         const uploaderIp = getClientIpFromHeaders(req.headers);
         const rate = checkRateLimit({
@@ -153,6 +162,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
             throw { status_code: 400, body: 'Data files require a project and nonempty content' };
         const metadata: Record<string, string | null> = {
             ...upload.metadata,
+            acceptedTransfer: '1',
             grantDigest: grantDigest(uploadToken)
         };
         delete metadata.uploadToken;
@@ -160,6 +170,8 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
         if (metadata.resumeKey && /^[a-f0-9]{64}$/.test(metadata.resumeKey))
             metadata.resumeIdentity = identity(tokenData, metadata.resumeKey);
         delete metadata.resumeKey;
+        if (!(await uploadTransfers.accept(upload.id, grantDigest(uploadToken), tokenData)))
+            throw { status_code: 401, body: 'Upload link expired or closed' };
         return { metadata };
     },
     async onUploadFinish(req, upload) {
@@ -199,7 +211,18 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 console.warn('[Tus] Upload rejected: missing upload token');
                 throw new Error('Missing upload token');
             }
-            const tokenData = await validateGrantDigest(uploadToken);
+            const currentOwner = () =>
+                upload.metadata?.acceptedTransfer
+                    ? uploadTransfers.touch(upload.id, uploadToken)
+                    : validateGrantDigest(uploadToken);
+            const requireAccepted = async () => {
+                if (!(await currentOwner())) throw Error('Upload expired or cancelled');
+            };
+            const beforeAccept = (session: ClientSession) =>
+                upload.metadata?.acceptedTransfer
+                    ? uploadTransfers.commit(upload.id, uploadToken, session)
+                    : requireAccepted();
+            const tokenData = await currentOwner();
             if (!tokenData) {
                 await logAuditDenied({
                     action: 'UPLOAD_FINALIZE_DENIED',
@@ -274,6 +297,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 }
                 await mkdir(UPLOAD_DIR, { recursive: true });
                 await shared.materialize(upload.id, tusFilePath);
+                await requireAccepted();
             }
             const isData = upload.metadata?.kind === 'data';
             const keepOriginal =
@@ -325,6 +349,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                     const settings = readImageTileUploadSettings(env);
                     retainTusSource = true;
                     tiledAsset = await finalizeImageTileUpload({
+                        beforeAccept,
                         uploadId: upload.id,
                         projectId,
                         createdBy: userEmail,
@@ -343,6 +368,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 } else {
                     await copyFile(tusFilePath, finalPath);
                     await publishAsset(assetFilename, finalPath);
+                    await requireAccepted();
                     const imageJobId = await enqueueJob({
                         nodeId: await mediaPool(),
                         type: 'process_image_asset',
@@ -374,6 +400,7 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 if (store) await store.file(videoKey(upload.id + '_raw' + ext), tusFilePath);
                 else await copyFile(tusFilePath, rawPath);
 
+                await requireAccepted();
                 const videoJobId = await enqueueJob({
                     nodeId: await mediaPool(),
                     type: 'process_video_asset',
@@ -419,34 +446,43 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                     (await assetReader(ASSET_DIR).size(assetFilename)) ?? upload.size ?? 0;
 
                 const isPublicAsset = projectId === PUBLIC_ASSET_PROJECT_ID;
+
                 const created =
                     tiledAsset ??
-                    (await dbCol.assets.insert({
-                        projectId,
-                        name: originalName,
-                        url: assetFilename,
-                        ...(isVideo && keepOriginal
-                            ? {
-                                  videoOriginal: {
-                                      file: upload.id + '_raw' + ext,
-                                      bytes: upload.size!
-                                  }
-                              }
-                            : {}),
-                        size: fileSize,
-                        ...(isVideo && Number.isFinite(duration) && duration > 0
-                            ? { duration }
-                            : {}),
-                        mimeType,
-                        blurhash,
-                        previewUrl: previewFilename ?? undefined,
-                        sizes: sizes.length > 0 ? sizes : undefined,
-                        ...(!STRICT_BLOCKING && (isImage || isVideo)
-                            ? { mediaProcessing: true }
-                            : {}),
-                        public: isPublicAsset,
-                        createdBy: userEmail
-                    }));
+                    (await db.client.withSession((session) =>
+                        session.withTransaction(async () => {
+                            await beforeAccept(session);
+                            return dbCol.assets.insert(
+                                {
+                                    projectId,
+                                    name: originalName,
+                                    url: assetFilename,
+                                    ...(isVideo && keepOriginal
+                                        ? {
+                                              videoOriginal: {
+                                                  file: upload.id + '_raw' + ext,
+                                                  bytes: upload.size!
+                                              }
+                                          }
+                                        : {}),
+                                    size: fileSize,
+                                    ...(isVideo && Number.isFinite(duration) && duration > 0
+                                        ? { duration }
+                                        : {}),
+                                    mimeType,
+                                    blurhash,
+                                    previewUrl: previewFilename ?? undefined,
+                                    sizes: sizes.length > 0 ? sizes : undefined,
+                                    ...(!STRICT_BLOCKING && (isImage || isVideo)
+                                        ? { mediaProcessing: true }
+                                        : {}),
+                                    public: isPublicAsset,
+                                    createdBy: userEmail
+                                },
+                                session
+                            );
+                        })
+                    ));
                 if (!isPublicAsset && !tiledAsset && !created.mediaProcessing) {
                     const { wakeMediaIndexer } = await import('~/server/workspace/mediaIndexer');
                     wakeMediaIndexer();
@@ -539,6 +575,7 @@ async function handleTus({ request }: { request: Request }) {
             ...options,
             datastore: shared ?? new FileStore({ directory: UPLOAD_DIR })
         });
+        uploadTransfers.cleanupOnCompletion(tusServer);
     }
     if (request.method === 'POST' && new URL(request.url).pathname === '/api/uploads/resume') {
         if (!shared) return Response.json({});

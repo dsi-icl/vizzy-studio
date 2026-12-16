@@ -86,7 +86,7 @@ import {
     updateRuntimeStageLayout
 } from '~/lib/busState';
 import { KeyedSerialQueue } from '~/lib/scopePersistence';
-import { revokeUploadToken, validateUploadToken } from '~/lib/uploadTokens';
+import { revokeUploadToken, uploadOwnerForRevocation } from '~/lib/uploadTokens';
 import { logAuditSuccess } from '~/server/audit';
 import { dbCol, collections } from '~/server/collections';
 
@@ -1226,20 +1226,24 @@ export async function deleteSlideFromCommit(
 export async function revokeUploadTokenForActor(
     token: string,
     actorEmail: string,
-    auditContext?: ProjectAuditContext
+    auditContext?: ProjectAuditContext,
+    releaseOnly = false
 ): Promise<void> {
-    const tokenData = await validateUploadToken(token);
+    const tokenData = await uploadOwnerForRevocation(token);
     if (!tokenData) return;
 
     if (tokenData.userEmail === actorEmail) {
-        await revokeUploadToken(token);
+        await revokeUploadToken(token, releaseOnly);
         await logAuditSuccess({
             action: 'UPLOAD_TOKEN_REVOKED',
             actorId: actorEmail,
             projectId: tokenData.projectId,
             resourceType: 'upload_token',
             resourceId: tokenHint(token),
-            changes: { revokedBy: 'token_owner' },
+            changes: {
+                scope: releaseOnly ? 'link' : 'link_and_transfers',
+                revokedBy: 'token_owner'
+            },
             ...withProjectAuditContext(auditContext)
         });
         return;
@@ -1254,14 +1258,17 @@ export async function revokeUploadTokenForActor(
             (collaborator) => collaborator.email === actorEmail && collaborator.role === 'owner'
         );
         if (isOwner) {
-            await revokeUploadToken(token);
+            await revokeUploadToken(token, releaseOnly);
             await logAuditSuccess({
                 action: 'UPLOAD_TOKEN_REVOKED',
                 actorId: actorEmail,
                 projectId: tokenData.projectId,
                 resourceType: 'upload_token',
                 resourceId: tokenHint(token),
-                changes: { revokedBy: 'project_owner' },
+                changes: {
+                    scope: releaseOnly ? 'link' : 'link_and_transfers',
+                    revokedBy: 'project_owner'
+                },
                 ...withProjectAuditContext(auditContext)
             });
             return;
@@ -1273,14 +1280,14 @@ export async function revokeUploadTokenForActor(
         { projection: { _id: 1 } }
     );
     if (admin) {
-        await revokeUploadToken(token);
+        await revokeUploadToken(token, releaseOnly);
         await logAuditSuccess({
             action: 'UPLOAD_TOKEN_REVOKED',
             actorId: actorEmail,
             projectId: tokenData.projectId,
             resourceType: 'upload_token',
             resourceId: tokenHint(token),
-            changes: { revokedBy: 'admin' },
+            changes: { scope: releaseOnly ? 'link' : 'link_and_transfers', revokedBy: 'admin' },
             ...withProjectAuditContext(auditContext)
         });
         return;

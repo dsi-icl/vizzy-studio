@@ -45,7 +45,6 @@ import { isFontAsset, sortAssetsFontsLast } from '~/lib/mediaUtils';
 import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
 import { $adminDeletePublicAsset, $adminGetUploadToken } from '~/server/admin.fns';
 import { adminPublicAssetsQueryOptions } from '~/server/admin.queries';
-import { $revokeUploadToken } from '~/server/projects.fns';
 
 const assetColumnHelper = createColumnHelper<typeof features, Asset>();
 
@@ -349,7 +348,6 @@ function AdminAssetsTab() {
                     projectId={PUBLIC_ASSET_PROJECT_ID}
                     trigger={uploadTrigger}
                     createTokenFn={() => $adminGetUploadToken()}
-                    revokeTokenFn={(token) => $revokeUploadToken({ data: { token } })}
                     onUploadComplete={handleUploadComplete}
                 />
             </div>
@@ -379,7 +377,6 @@ function AdminAssetsTab() {
                             </button>
                         }
                         createTokenFn={() => $adminGetUploadToken()}
-                        revokeTokenFn={(token) => $revokeUploadToken({ data: { token } })}
                         onUploadComplete={handleUploadComplete}
                     />
                 </div>

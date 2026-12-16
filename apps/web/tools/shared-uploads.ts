@@ -7,12 +7,14 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
 import { uploadCollections } from '@repo/db/project-library';
+import { FileStore } from '@tus/file-store';
 import { Upload, Server } from '@tus/server';
 import { MongoClient } from 'mongodb';
 
 import { objectStore } from '../src/lib/assetStorage';
 import { SharedUploads } from '../src/lib/sharedUploads';
 import { resumeKey } from '../src/lib/tusClient';
+import { UploadTransfers } from '../src/lib/uploadTransfers';
 const inMemory = process.argv.includes('--memory');
 const uri = new URL(process.env.VIZZY_TEST_MONGO!);
 if (
@@ -51,18 +53,46 @@ const sessions = uploadCollections<{
     pending: string[];
     parts: { name: string }[];
 }>(db).sessions;
-const gateway = () => {
-    const datastore = new SharedUploads(db, store);
+const { grants, accepted } = uploadCollections(db);
+const owner = { userEmail: 'test@example.test', projectId: randomUUID() };
+const grant = randomUUID();
+const controller = new UploadTransfers(db);
+const gateway = (local = false) => {
+    const transfers = new UploadTransfers(db);
+    const datastore = local
+        ? new FileStore({ directory: join(temp, 'files') })
+        : new SharedUploads(db, store);
     const server = new Server({
         path: '/files',
         datastore,
         generateUrl: (_, { id }) => '/files/' + id,
+        onIncomingRequest: async (req, id) => {
+            if (req.method === 'PATCH') await transfers.checkPatch(id, datastore);
+        },
+        onUploadCreate: async (_, upload) => {
+            if (!(await transfers.accept(upload.id, grant, owner)))
+                throw { status_code: 401, body: 'expired' };
+            return { metadata: { acceptedTransfer: '1', grantDigest: grant } };
+        },
         onUploadFinish: async (_, upload) => {
-            await datastore.materialize(upload.id, dest);
-            await datastore.finish(upload.id);
+            assert.deepEqual(
+                await transfers.touch(upload.id, upload.metadata?.grantDigest ?? ''),
+                owner
+            );
+            if (datastore instanceof SharedUploads) await datastore.materialize(upload.id, dest);
+            await mongo.withSession((session) =>
+                session.withTransaction(async () => {
+                    await transfers.commit(upload.id, grant, session);
+                    await db
+                        .collection('testAssets')
+                        .insertOne({ transfer: upload.id }, { session });
+                })
+            );
+            if (datastore instanceof SharedUploads) await datastore.finish(upload.id);
             return {};
         }
     });
+    transfers.cleanupOnCompletion(server);
     return (
         path: string,
         method: string,
@@ -78,6 +108,7 @@ const gateway = () => {
         );
 };
 try {
+    await grants.insertOne({ _id: grant, ...owner, expires: new Date(Date.now() + 900000) });
     const a = gateway(),
         b = gateway();
     const first = new Uint8Array(5 * 1024 * 1024).fill(7);
@@ -148,6 +179,88 @@ try {
     console.log(
         'PASS concurrent writers, independent gateway resume, exact assembly and staging cleanup'
     );
+    await rm(dest);
+    const link = await a('/files', 'POST', { 'Upload-Length': '4' });
+    const url = link.headers.get('location')!;
+    const transfer = url.split('/').pop()!;
+    const second = await b('/files', 'POST', { 'Upload-Length': '4' });
+    const secondPath = second.headers.get('location')!;
+    assert.equal((await a(url, 'PATCH', patch, new Uint8Array([1, 2]))).status, 204);
+    await grants.updateOne({ _id: grant }, { $set: { expires: new Date(0) } });
+    assert.equal((await b('/files', 'POST', { 'Upload-Length': '4' })).status, 401);
+    // Simulate TTL collection and ordinary dialog cleanup.
+    await controller.release(grant);
+    assert.equal((await controller.owner(grant))?.userEmail, owner.userEmail);
+    assert.equal(await controller.touch(transfer, 'different grant'), null);
+    assert.equal((await b(secondPath, 'DELETE')).status, 204);
+    assert.deepEqual(await controller.touch(transfer, grant), owner);
+    assert.equal(
+        (await gateway()(url, 'PATCH', { ...patch, 'Upload-Offset': '2' }, new Uint8Array([3, 4])))
+            .status,
+        204
+    );
+    assert.deepEqual([...(await readFile(dest))], [1, 2, 3, 4]);
+    await grants.insertOne({ _id: grant, ...owner, expires: new Date(Date.now() + 900000) });
+    const start = async () => {
+        const response = await a('/files', 'POST', { 'Upload-Length': '4' });
+        assert.equal(response.status, 201);
+        return response.headers.get('location')!;
+    };
+    const resumable = await start();
+    const resumeId = resumable.split('/').pop()!;
+    await db
+        .collection<{ _id: string }>('sharedUploads')
+        .updateOne({ _id: resumeId }, { $set: { 'metadata.resumeIdentity': key } });
+    assert.equal(await survivor.resume(key, 'fresh'), resumeId);
+    assert.equal((await survivor.getUpload(resumeId)).metadata?.grantDigest, grant);
+    const local = gateway(true);
+    const localStart = async () =>
+        (await local('/files', 'POST', { 'Upload-Length': '4' })).headers.get('location')!;
+    const localAccepted = await localStart(),
+        localRevoked = await localStart();
+    const inactive = await start();
+    await accepted.updateOne(
+        { _id: inactive.split('/').pop()! },
+        { $set: { expires: new Date(0) } }
+    );
+    assert.equal((await b(inactive, 'PATCH', patch, new Uint8Array([1]))).status, 410);
+    const denied = await start();
+    const deniedId = denied.split('/').pop()!;
+    await controller.release(grant);
+    assert.equal(
+        (await local(localAccepted, 'PATCH', patch, new Uint8Array([1, 2, 3, 4]))).status,
+        204
+    );
+    assert.ok(await controller.touch(deniedId, grant));
+    let revoked = false;
+    await assert.rejects(
+        mongo.withSession((session) =>
+            session.withTransaction(async () => {
+                await db.collection('testAssets').insertOne({ transfer: deniedId }, { session });
+                // Revoke from a different client operation after this transaction
+                // has a snapshot. A retry must observe the revocation.
+                if (!revoked) {
+                    assert.ok(await accepted.findOne({ _id: deniedId }, { session }));
+                    await controller.revoke(grant);
+                    revoked = true;
+                }
+                await controller.commit(deniedId, grant, session);
+            })
+        ),
+        /expired or cancelled/
+    );
+    assert.ok(revoked);
+    assert.equal((await local(localRevoked, 'PATCH', patch, new Uint8Array([1]))).status, 410);
+    console.log('PASS local file transfers after link release and explicit revocation');
+    assert.equal(await survivor.resume(key, 'fresh'), null);
+
+    assert.equal(await db.collection('testAssets').countDocuments({ transfer: deniedId }), 0);
+    assert.equal(await db.collection('testAssets').countDocuments({ transfer }), 1);
+    assert.equal(await controller.touch(deniedId, grant), null);
+    assert.equal(await controller.owner(grant), null);
+    assert.ok([404, 410].includes((await b(denied, 'PATCH', patch, new Uint8Array([1]))).status));
+    assert.equal(await controller.accept(randomUUID(), grant, owner), false);
+    console.log('PASS expiry, link release, cancellation, revocation and cross-gateway completion');
 } finally {
     await sessions.updateMany({}, { $set: { expires: new Date(0) } });
     await new SharedUploads(db, store).deleteExpired();

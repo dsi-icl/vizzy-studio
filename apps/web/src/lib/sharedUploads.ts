@@ -7,6 +7,7 @@ import { DataStore, Upload, ERRORS } from '@tus/server';
 import type { Db } from 'mongodb';
 
 import type { ObjectStore } from './assetStorage';
+import { UploadTransfers } from './uploadTransfers';
 
 type Part = { name: string; bytes: number };
 type Session = {
@@ -34,9 +35,11 @@ const key = (name: string) => 'upload-parts/' + name;
 export class SharedUploads extends DataStore {
     private sessions;
     private store;
+    private transfers;
     constructor(db: Db, store: Bucket) {
         super();
         this.extensions = ['creation', 'creation-with-upload', 'termination'];
+        this.transfers = new UploadTransfers(db);
         this.store = store;
         this.sessions = uploadCollections<Session>(db).sessions;
     }
@@ -64,6 +67,18 @@ export class SharedUploads extends DataStore {
         // A final PATCH can die after persisting all the bytes. Replay only its
         // last part, once the finaliser has stopped renewing its reservation.
         if (rewind && (!last || !row.retryAfter || row.retryAfter > new Date())) return false;
+        // A fresh link proves the same owner is resuming. Keep the original
+        // acceptance so revocation remains effective across gateway changes.
+        if (
+            row.metadata?.acceptedTransfer &&
+            !(await this.transfers.touch(row._id, row.metadata.grantDigest ?? ''))
+        ) {
+            await this.sessions.updateOne(
+                { ...base, _id: row._id },
+                { $set: { deleting: true, expires: new Date() } }
+            );
+            return null;
+        }
         const result = await this.sessions.updateOne(
             {
                 ...base,
@@ -72,7 +87,10 @@ export class SharedUploads extends DataStore {
                 ...(rewind ? { retryAfter: row.retryAfter } : {})
             },
             {
-                $set: { 'metadata.grantDigest': grant, expires: expiry() },
+                $set: {
+                    ...(row.metadata?.acceptedTransfer ? {} : { 'metadata.grantDigest': grant }),
+                    expires: expiry()
+                },
                 ...(rewind && last
                     ? {
                           $pop: { parts: 1 as const },

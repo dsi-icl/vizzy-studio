@@ -1,5 +1,6 @@
 import '@tanstack/react-start/server-only';
 import type {
+    ClientSession,
     ChangeStream,
     ChangeStreamOptions,
     Collection,
@@ -197,7 +198,7 @@ export abstract class BaseCollection<TDoc extends BaseDoc> {
     // ── Write ─────────────────────────────────────────────────────────────────
 
     /** Insert a new document. `_id`, `createdAt`, `updatedAt`, and `_version` are auto-generated. */
-    async insert(data: InsertData<TDoc>): Promise<PublicDoc<TDoc>> {
+    async insert(data: InsertData<TDoc>, session?: ClientSession): Promise<PublicDoc<TDoc>> {
         const now = Date.now();
         const doc: Document = {
             _id: new OID(),
@@ -206,7 +207,7 @@ export abstract class BaseCollection<TDoc extends BaseDoc> {
             _version: this.currentVersion,
             ...this.toRaw(data)
         };
-        await this.raw.insertOne(doc);
+        await this.raw.insertOne(doc, { session });
         return this.expose(this.fromDB(doc));
     }
 

@@ -1200,7 +1200,7 @@ export const $createUploadToken = createServerFn({ method: 'POST' })
     });
 
 export const $revokeUploadToken = createServerFn({ method: 'POST' })
-    .validator(z.object({ token: z.string() }))
+    .validator(z.object({ token: z.string(), releaseOnly: z.boolean().optional() }))
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const projectId = await resolveProjectIdForUploadToken(data.token);
@@ -1230,7 +1230,8 @@ export const $revokeUploadToken = createServerFn({ method: 'POST' })
         await revokeUploadTokenForActor(
             data.token,
             context.user.email,
-            buildProjectFnAuditContext(context, '$revokeUploadToken')
+            buildProjectFnAuditContext(context, '$revokeUploadToken'),
+            data.releaseOnly
         );
     });
 

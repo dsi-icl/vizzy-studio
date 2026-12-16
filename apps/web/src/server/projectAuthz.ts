@@ -3,7 +3,7 @@ import type { AuthContext, ProjectDocument } from '@repo/db/documents';
 
 import { isAdmin, evaluateAssetReadAccess } from '~/lib/authz';
 import { publishedMediaLookup } from '~/lib/publishedMedia';
-import { validateUploadToken } from '~/lib/uploadTokens';
+import { uploadOwnerForRevocation } from '~/lib/uploadTokens';
 import { dbCol } from '~/server/collections';
 import { resolveWallMediaCookieAuthContext } from '~/server/wallMediaCookie';
 
@@ -72,7 +72,7 @@ export async function resolveProjectIdForAsset(assetId: string): Promise<string 
 }
 
 export async function resolveProjectIdForUploadToken(token: string) {
-    const data = await validateUploadToken(token);
+    const data = await uploadOwnerForRevocation(token);
     return data?.projectId ?? null;
 }
 
