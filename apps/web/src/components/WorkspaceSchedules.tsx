@@ -10,13 +10,11 @@ type RecordVersion = { version: number; value: Settings };
 export function WorkspaceSchedules({
     project,
     services,
-    tasks,
-    changed
+    tasks
 }: {
     project: string;
     services: string[];
     tasks: string[];
-    changed: () => void;
 }) {
     const [data, setData] = useState<RecordVersion>();
     const [feed, setFeed] = useState<Inputs>();
@@ -67,7 +65,7 @@ export function WorkspaceSchedules({
                     boundTasks: Object.keys(schedules).filter((n) => values.has('bound:' + n))
                 }
             });
-            changed();
+
             setData(undefined);
             setError('');
             toast.success('Schedules saved for the next release');

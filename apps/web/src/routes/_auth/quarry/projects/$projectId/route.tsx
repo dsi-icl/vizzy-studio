@@ -140,6 +140,8 @@ function ProjectLayout() {
     const location = useLocation();
     const navigate = useNavigate();
     const currentTab = getTabFromPath(location.pathname);
+    const coding = currentTab === 'code';
+    const sourceBranch = new URLSearchParams(location.searchStr).get('branch');
     const hasCustomRender = !!project.customRenderUrl;
     const defaultStage =
         project.stages.find(({ id }) => id === project.defaultStageId) ?? project.stages[0];
@@ -204,8 +206,18 @@ function ProjectLayout() {
             <div
                 className={`flex h-full flex-col overflow-hidden pb-14 ${isImpersonating ? 'pt-24' : 'pt-14'}`}
             >
-                <div className="mx-auto w-full max-w-6xl shrink-0 px-6 pt-4">
-                    <div className="mb-6 flex items-center gap-3">
+                <div
+                    className={
+                        coding
+                            ? 'mx-auto w-full max-w-screen-2xl shrink-0 px-3 pt-2 sm:px-6'
+                            : 'mx-auto w-full max-w-6xl shrink-0 px-6 pt-4'
+                    }
+                >
+                    <div
+                        className={
+                            coding ? 'mb-1 flex items-center gap-3' : 'mb-6 flex items-center gap-3'
+                        }
+                    >
                         <Button
                             render={<Link to="/quarry" />}
                             variant="ghost"
@@ -223,7 +235,10 @@ function ProjectLayout() {
                                 className="order-last ml-auto"
                                 nativeButton={false}
                                 render={
-                                    <a href={'/quarry/projects/' + projectId + '/code?git=1'} />
+                                    <a
+                                        aria-label="Clone repository"
+                                        href={'/quarry/projects/' + projectId + '/code?git=1'}
+                                    />
                                 }
                             >
                                 <GitBranchIcon />
@@ -294,11 +309,16 @@ function ProjectLayout() {
                             if (tab) {
                                 navigate({
                                     from: '/quarry/projects/$projectId',
-                                    to: tab.to
+                                    to: tab.to,
+                                    search:
+                                        sourceBranch &&
+                                        (tab.key === 'runtime' || tab.key === 'code')
+                                            ? { branch: sourceBranch }
+                                            : {}
                                 });
                             }
                         }}
-                        className="mb-0"
+                        className="mb-0 scrollbar-none overflow-x-auto"
                     >
                         <TabsList variant="line">
                             {tabs.map((tab) => (
@@ -312,32 +332,58 @@ function ProjectLayout() {
                         </TabsList>
                     </Tabs>
 
-                    <div className="mt-6 flex items-start justify-between">
-                        <div>
-                            <h3 className="text-base font-medium">
-                                {TAB_SUBHEADERS[currentTab].title}
-                            </h3>
-                            {TAB_SUBHEADERS[currentTab].description && (
-                                <p className="mt-1 text-sm text-muted-foreground">
-                                    {TAB_SUBHEADERS[currentTab].description}
-                                </p>
-                            )}
+                    {!coding && (
+                        <div className="mt-6 flex items-start justify-between">
+                            <div>
+                                <h3 className="text-base font-medium">
+                                    {TAB_SUBHEADERS[currentTab].title}
+                                </h3>
+                                {TAB_SUBHEADERS[currentTab].description && (
+                                    <p className="mt-1 text-sm text-muted-foreground">
+                                        {TAB_SUBHEADERS[currentTab].description}
+                                    </p>
+                                )}
+                            </div>
+                            <SubHeaderSlotOutlet />
                         </div>
-                        <SubHeaderSlotOutlet />
-                    </div>
+                    )}
                 </div>
 
-                <div className="relative mx-auto min-h-0 w-full max-w-6xl flex-1">
-                    <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-linear-to-b from-background to-transparent" />
+                <div
+                    className={
+                        coding
+                            ? 'relative mx-auto min-h-0 w-full max-w-screen-2xl flex-1'
+                            : 'relative mx-auto min-h-0 w-full max-w-6xl flex-1'
+                    }
+                >
+                    {!coding && (
+                        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-linear-to-b from-background to-transparent" />
+                    )}
                     <div
                         data-scroll-restoration-id="project-content"
-                        className="h-full scrollbar-none overflow-y-auto px-6 pt-8 pb-6"
+                        className={
+                            coding
+                                ? 'h-full overflow-auto px-3 py-3 sm:px-6'
+                                : 'h-full scrollbar-none overflow-y-auto px-6 pt-8 pb-6'
+                        }
                     >
-                        <div className="relative grid">
+                        <div
+                            className={
+                                coding
+                                    ? 'relative grid h-full grid-cols-1 grid-rows-1'
+                                    : 'relative grid'
+                            }
+                        >
                             <AnimatePresence mode="sync" initial={false}>
                                 <motion.div
-                                    key={resolvedPathname}
-                                    className="col-start-1 row-start-1 w-full"
+                                    // The outgoing Outlet also resolves the incoming route. Keep one
+                                    // instance when switching between the editor and runtime controls.
+                                    key={
+                                        coding || currentTab === 'runtime'
+                                            ? 'workspace'
+                                            : resolvedPathname
+                                    }
+                                    className="col-start-1 row-start-1 min-h-0 w-full min-w-0"
                                     variants={slidePanelVariants}
                                     initial="enter"
                                     animate="center"
@@ -349,7 +395,9 @@ function ProjectLayout() {
                             </AnimatePresence>
                         </div>
                     </div>
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-linear-to-t from-background to-transparent" />
+                    {!coding && (
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-linear-to-t from-background to-transparent" />
+                    )}
                 </div>
             </div>
         </SubHeaderSlotProvider>

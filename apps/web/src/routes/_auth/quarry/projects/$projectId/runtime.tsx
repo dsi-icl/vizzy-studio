@@ -4,7 +4,8 @@ import { useLocation, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
-import { workspace } from '~/lib/workspaceClient';
+import { WorkspaceSchedules } from '~/components/WorkspaceSchedules';
+import { workspace, type Tree } from '~/lib/workspaceClient';
 import type { deployment } from '~/server/workspace/deployment';
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/runtime')({
@@ -13,7 +14,45 @@ export const Route = createFileRoute('/_auth/quarry/projects/$projectId/runtime'
 type RuntimeReport = Awaited<ReturnType<typeof deployment>>;
 function Runtime() {
     const { projectId } = Route.useParams();
-    return <RuntimePanel id={projectId} key={projectId} />;
+    const branch = useLocation({
+        select: (loc) => new URLSearchParams(loc.searchStr).get('branch')
+    });
+    const source = branch && /^[a-f0-9]{32}$/.test(branch) ? projectId + ':' + branch : projectId;
+    const tree = useQuery({
+        queryKey: ['runtime-tree', source],
+        queryFn: () => workspace<Tree>(source, 'tree')
+    });
+    return (
+        <div className="space-y-4">
+            <section id="settings" className="rounded-lg border bg-muted/20 p-4 text-sm">
+                <h3 className="font-semibold">Task schedules and feeds</h3>
+                {tree.data ? (
+                    <>
+                        <p className="my-2 break-words text-muted-foreground">
+                            Schedules apply to the next release from{' '}
+                            <code>{tree.data.refName ?? 'main'}</code>. Project feed changes take
+                            effect on the next tick.
+                        </p>
+                        <WorkspaceSchedules
+                            key={source}
+                            project={source}
+                            services={tree.data.entries
+                                .filter((e) => e.kind === 'service')
+                                .map((e) => e.name)}
+                            tasks={tree.data.entries
+                                .filter((e) => e.kind === 'task')
+                                .map((e) => e.name)}
+                        />
+                    </>
+                ) : tree.isError ? (
+                    <p role="alert">Could not load source settings.</p>
+                ) : (
+                    <p>Loading source settings…</p>
+                )}
+            </section>
+            <RuntimePanel id={projectId} key={projectId} />
+        </div>
+    );
 }
 function History({ run }: { run?: RuntimeReport['current'][number] }) {
     const rows = run?.history;
@@ -72,6 +111,9 @@ function Deployment({
     refresh: () => void;
 }) {
     const [busy, setBusy] = useState(false);
+    const branch = useLocation({
+        select: (loc) => new URLSearchParams(loc.searchStr).get('branch')
+    });
     const primary = data.stages.find((s) => s.primary);
     function revision(commit: string | null) {
         if (!commit) return <span className="block text-muted-foreground">Unpublished</span>;
@@ -141,7 +183,16 @@ function Deployment({
                 <h3 className="text-base font-semibold">Published stages</h3>
                 <div className="flex gap-4 underline">
                     <a href={'/quarry/projects/' + id + '/commits'}>Stages</a>
-                    <a href={'/quarry/projects/' + id + '/code'}>Code</a>
+                    <a
+                        href={
+                            '/quarry/projects/' +
+                            id +
+                            '/code' +
+                            (branch ? '?branch=' + encodeURIComponent(branch) : '')
+                        }
+                    >
+                        Code
+                    </a>
                 </div>
             </div>
             <div className="divide-y rounded-lg border">

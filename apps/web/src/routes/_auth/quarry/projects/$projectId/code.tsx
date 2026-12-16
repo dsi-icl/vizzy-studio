@@ -1,7 +1,24 @@
+import {
+    GitBranchIcon,
+    GitCommitIcon,
+    ClockCounterClockwiseIcon,
+    SidebarSimpleIcon,
+    FilePlusIcon,
+    FilesIcon,
+    ImagesIcon,
+    DotsThreeIcon,
+    CodeIcon,
+    TerminalWindowIcon,
+    GitForkIcon,
+    XIcon,
+    PlayIcon,
+    CheckCircleIcon,
+    CalendarBlankIcon
+} from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { createFileRoute, useBlocker } from '@tanstack/react-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import * as Y from 'yjs';
 
@@ -9,7 +26,6 @@ import { WorkspaceAssets } from '~/components/WorkspaceAssets';
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
-import { WorkspaceSchedules } from '~/components/WorkspaceSchedules';
 import { kinds, scaffold, type Kind } from '~/lib/workspace';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions, commitsQueryOptions } from '~/server/projects.queries';
@@ -158,16 +174,66 @@ function Editor({
             doc.destroy();
         };
     }, [id, path, status]);
-    return <div ref={host} className="h-[52vh] min-h-80 overflow-hidden bg-white text-slate-900" />;
+    return <div ref={host} className="min-h-48 flex-1 overflow-hidden bg-white text-slate-900" />;
 }
 
+const panels = {
+    branches: 'Source branches',
+    create: 'New file',
+    clone: 'Develop locally',
+    history: 'Commit history',
+    commit: 'Commit changes',
+    file: 'File actions',
+    assets: 'Linked media',
+    build: 'Build preview'
+};
+type Panel = keyof typeof panels;
+function PanelDialog({
+    panel,
+    close,
+    children
+}: {
+    panel: Panel;
+    close: () => void;
+    children: React.ReactNode;
+}) {
+    const ref = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        const d = ref.current!;
+        d.showModal();
+        return () => d.close();
+    }, []);
+    return (
+        <dialog
+            ref={ref}
+            aria-labelledby="code-panel-title"
+            onCancel={close}
+            className={
+                'fixed inset-0 m-auto max-h-[90dvh] w-[94vw] overflow-y-auto rounded-xl border bg-background p-0 text-foreground shadow-xl backdrop:bg-black/40 ' +
+                (['clone', 'build', 'assets'].includes(panel) ? 'max-w-5xl' : 'max-w-lg')
+            }
+        >
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-background px-5 py-3">
+                <h3 className="text-base font-semibold" id="code-panel-title">
+                    {panels[panel]}
+                </h3>
+                <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={close}>
+                    <XIcon />
+                </Button>
+            </div>
+            <div className="space-y-4 p-5 text-sm">{children}</div>
+        </dialog>
+    );
+}
 function Code() {
     const { projectId } = Route.useParams();
-    const branch =
+    const requestedBranch =
         typeof window !== 'undefined'
             ? new URLSearchParams(window.location.search).get('branch')
             : null;
-    const id = branch && /^[a-f0-9]{32}$/.test(branch) ? projectId + ':' + branch : projectId;
+    const branch =
+        requestedBranch && /^[a-f0-9]{32}$/.test(requestedBranch) ? requestedBranch : null;
+    const id = branch ? projectId + ':' + branch : projectId;
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const [stage, setStage] = useState(project.defaultStageId);
     const { data: commits } = useSuspenseQuery(commitsQueryOptions(projectId, stage));
@@ -191,10 +257,15 @@ function Code() {
             '/quarry/projects/' + projectId + '/code' + (key ? '?branch=' + key : '')
         );
     }
-    const [showAssets, setShowAssets] = useState(false);
-    const [git, setGit] = useState<boolean>();
-    const showGit =
-        git ?? (!!tree && new URLSearchParams(window.location.search).get('git') === '1');
+    const [panel, setPanel] = useState<Panel | null>(null);
+    const [collapsed, setCollapsed] = useState(false);
+    const [unsaved, setUnsaved] = useState(false);
+    useBlocker({
+        shouldBlockFn: () =>
+            unsaved && !window.confirm('Changes have not reached Studio. Leave and discard them?'),
+        enableBeforeUnload: false
+    });
+
     const load = async () => {
         const next = await workspace<Tree>(id, 'tree');
         setTree((old) => (!old || old.version <= next.version ? next : old));
@@ -203,13 +274,15 @@ function Code() {
         void workspace<Tree>(id, 'tree')
             .then((tree) => {
                 setTree(tree);
+                if (new URLSearchParams(window.location.search).get('git') === '1')
+                    setPanel('clone');
                 const requested = new URLSearchParams(window.location.search).get('file');
                 if (requested && tree.files.some((f) => f.path === requested)) setPath(requested);
             })
             .catch((err) => setProblem(err.message));
     }, [id]);
     useEffect(() => {
-        if (!showGit) return;
+        if (panel !== 'clone' && panel !== 'branches' && tree?.version !== 0) return;
         const refresh = () => {
             void workspace<SourceBranch[]>(projectId, 'branches')
                 .then(setRefs)
@@ -224,7 +297,7 @@ function Code() {
         refresh();
         window.addEventListener('focus', refresh);
         return () => window.removeEventListener('focus', refresh);
-    }, [showGit, projectId, id, tree?.version]);
+    }, [panel, projectId, id, tree?.version]);
     async function action(f: () => Promise<void>) {
         setBusy(true);
         setProblem('');
@@ -254,471 +327,758 @@ function Code() {
     );
     const blocked = busy || (!!path && sync !== 'Saved draft');
     function open(file: string) {
+        setUnsaved(false);
         setSync('Opening');
         setPath(file);
         setGeneration((g) => g + 1);
         setArtifact('');
     }
+    const updateStatus = useCallback((sync: Sync) => {
+        setSync(sync);
+        if (sync === 'Saving') setUnsaved(true);
+        else if (sync === 'Saved draft') setUnsaved(false);
+    }, []);
     const singleton = ['application', 'controller', 'backend'].includes(kind);
-    return (
-        <section className="space-y-3 text-sm">
-            {problem && (
-                <p role="alert" className="rounded border border-destructive p-3">
-                    {problem}
-                </p>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-                <label>
-                    Source branch{' '}
-                    <select
-                        className="rounded border bg-background p-1"
-                        aria-label="Source branch"
-                        disabled={blocked}
-                        value={branch ?? ''}
-                        onFocus={() =>
-                            void workspace<SourceBranch[]>(projectId, 'branches')
-                                .then(setRefs)
-                                .catch(() => setProblem('Cannot load branches'))
-                        }
-                        onChange={(e) => switchRef(e.target.value)}
-                    >
-                        {!refs.length && (
-                            <option value={branch ?? ''}>{tree?.refName ?? 'main'}</option>
-                        )}
-                        {refs.map((r) => (
-                            <option key={r.name} value={r.key}>
-                                {r.name}
-                                {r.dirty ? ' · draft' : ''}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                <input
-                    className="rounded border p-1"
-                    placeholder="feat/chart"
-                    aria-label="New source branch"
-                    value={newRef}
-                    onChange={(e) => setNewRef(e.target.value)}
-                />
-                <Button
-                    variant="outline"
-                    disabled={blocked || !tree?.commit || tree.dirty || !newRef}
-                    onClick={() =>
-                        action(async () =>
-                            switchRef(
-                                (
-                                    await workspace<SourceBranch>(id, 'branches', 'POST', {
-                                        version: tree!.version,
-                                        name: newRef
-                                    })
-                                ).key
-                            )
-                        )
-                    }
-                >
-                    Branch from commit
-                </Button>
-                {tree?.namedRef && (
-                    <>
-                        <Button
-                            variant="outline"
-                            disabled={blocked || !newRef || newRef === tree.refName}
-                            onClick={() => changeRef({ name: newRef })}
-                        >
-                            Rename branch
-                        </Button>
-                        <Button
-                            variant="outline"
-                            disabled={blocked}
-                            onClick={() => changeRef({ hidden: !tree.gitHidden })}
-                        >
-                            {tree.gitHidden ? 'Restore in Git' : 'Hide from Git'}
-                        </Button>
-                        {tree.gitHidden && (
-                            <span className="text-sm">
-                                Hidden from Git. Studio and pinned releases keep this source.
-                            </span>
-                        )}
-                    </>
-                )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-                <select
-                    aria-label="New entry type"
-                    className="rounded border bg-background p-2"
-                    value={kind}
-                    onChange={(e) => setKind(e.target.value as typeof kind)}
-                >
-                    {[...kinds, 'file' as const].map((k) => (
-                        <option key={k} value={k}>
-                            {names[k]}
-                        </option>
-                    ))}
-                </select>
-                {!singleton && (
-                    <input
-                        className="rounded border p-2"
-                        aria-label="Entry name"
-                        placeholder={kind === 'file' ? 'shared/util.ts' : 'PopulationChart'}
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                    />
-                )}
-                <Button
-                    disabled={!tree || blocked}
-                    onClick={() =>
-                        action(async () => {
-                            const entry =
-                                kind === 'file'
-                                    ? { path: name, text: '' }
-                                    : scaffold(kind, singleton ? 'Project' : name);
-                            if (tree!.files.some((f) => f.path === entry.path))
-                                throw Error('This file already exists');
-                            setTree(
-                                await workspace<Tree>(id, 'files/' + entry.path, 'PUT', {
-                                    version: tree!.version,
-                                    text: entry.text
-                                })
-                            );
-                            setName('');
-                            open(entry.path);
-                        })
-                    }
-                >
-                    Create
-                </Button>
-                <Button
-                    variant="outline"
-                    className="ml-auto"
-                    aria-expanded={showGit}
-                    onClick={() => setGit(!showGit)}
-                >
-                    Git access
-                </Button>
-                <Button
-                    variant="outline"
-                    aria-expanded={showAssets}
-                    onClick={() => setShowAssets(!showAssets)}
-                >
-                    Code assets
-                </Button>
-                <Button
-                    variant="outline"
-                    onClick={() =>
-                        action(async () =>
-                            setHistory(
-                                history.length ? [] : await workspace<string[]>(id, 'history')
-                            )
-                        )
-                    }
-                >
-                    History
-                </Button>
-                <Button
-                    variant="outline"
-                    onClick={() => window.location.assign('/quarry/projects/' + id + '/runtime')}
-                >
-                    Runtime
-                </Button>
-            </div>
-            {showAssets && tree && (
-                <WorkspaceAssets
-                    key={'assets:' + id}
-                    id={id}
-                    tree={tree}
-                    changed={() => setArtifact('')}
-                />
-            )}
 
-            {showGit && tree && (
-                <WorkspaceGit
-                    refs={refs}
-                    key={'git:' + id}
-                    projectId={projectId}
-                    tree={tree}
-                    blocked={blocked}
-                    action={action}
-                    initialize={() =>
-                        void action(async () => {
-                            const initialized = await workspace<Tree>(id, 'initialize', 'POST', {
-                                version: tree.version
-                            });
-                            setTree(initialized);
-                            setHistory([]);
-                            setGit(false);
-                            open('elements/Welcome.tsx');
-                            toast.success('Created the first commit on main');
-                        })
-                    }
-                />
-            )}
-            {tree && (
-                <WorkspaceSchedules
-                    key={'schedule:' + id}
-                    project={id}
-                    services={tree.entries.filter((e) => e.kind === 'service').map((e) => e.name)}
-                    tasks={tree.entries.filter((e) => e.kind === 'task').map((e) => e.name)}
-                    changed={() => setArtifact('')}
-                />
-            )}
-            {history.length > 0 && (
-                <ol className="max-h-40 overflow-auto rounded border p-3 font-mono">
-                    {history.map((h) => (
-                        <li key={h}>{h}</li>
-                    ))}
-                </ol>
-            )}
-            <div className="grid overflow-hidden rounded-lg border md:grid-cols-[15rem_minmax(0,1fr)]">
-                <aside className="space-y-2 overflow-auto border-r bg-muted/30 p-3">
-                    <div className="mb-3 flex items-center justify-between gap-2">
-                        <strong>Files</strong>
-                        <span className="rounded bg-muted px-2 font-mono text-xs">
-                            {tree?.files.length ?? 0}
-                        </span>
-                    </div>
-                    {tree?.files.map((f) => {
-                        const entry = tree.entries.find((e) => e.path === f.path);
-                        return (
-                            <button
-                                type="button"
-                                disabled={blocked || f.size > 256_000}
-                                title={
-                                    f.size > 256_000 ? 'Update large files through Git' : undefined
-                                }
-                                key={f.path}
-                                className="block w-full rounded p-2 text-left break-all hover:bg-muted aria-pressed:bg-accent"
-                                aria-pressed={path === f.path}
-                                onClick={() => open(f.path)}
-                            >
-                                {entry && (
-                                    <span className="block font-medium">
-                                        {names[entry.kind]} · {entry.name}
-                                    </span>
-                                )}
-                                <code className="text-xs text-muted-foreground">{f.path}</code>
-                                {f.size > 256_000 && (
-                                    <small className="block">
-                                        Git only · {Math.ceil(f.size / 1000)} kB
-                                    </small>
-                                )}
-                            </button>
-                        );
-                    })}
-                </aside>
-                <div className="min-w-0">
-                    {path ? (
-                        <>
-                            <div className="flex flex-wrap items-center gap-2 border-b p-2">
-                                <code>{path}</code>
-                                <span className="ml-auto text-muted-foreground">{sync}</span>
-                                {sync === 'Conflict' && (
-                                    <Button
-                                        onClick={() => {
-                                            if (
-                                                confirm(
-                                                    'Copy any local edits first. Reload the remote version?'
-                                                )
-                                            ) {
-                                                open(path);
-                                                void load();
-                                            }
-                                        }}
-                                    >
-                                        Reload file
-                                    </Button>
-                                )}
-                                <Button
-                                    variant="outline"
-                                    disabled={blocked}
-                                    onClick={() =>
-                                        action(async () => {
-                                            if (!confirm('Delete ' + path + '?')) return;
-                                            setTree(
-                                                await workspace<Tree>(
-                                                    id,
-                                                    'files/' + path,
-                                                    'DELETE',
-                                                    { version: tree!.version }
-                                                )
-                                            );
-                                            open('');
-                                        })
-                                    }
-                                >
-                                    Delete
-                                </Button>
-                            </div>
-                            {sync === 'Editor unavailable' && (
-                                <div role="alert" className="p-4">
-                                    The editor failed to download. Check your connection, then
-                                    reload this page.{' '}
-                                    <Button onClick={() => window.location.reload()}>
-                                        Reload editor
-                                    </Button>
-                                </div>
-                            )}
-                            <Editor
-                                key={id + generation + path}
-                                id={id}
-                                path={path}
-                                status={setSync}
-                                refresh={() => void load().catch(() => {})}
-                            />
-                        </>
-                    ) : (
-                        <div className="grid min-h-80 place-content-center p-8 text-center">
-                            <h3 className="text-xl font-semibold">
-                                {tree?.files.length ? 'Open a file' : 'Create your first element'}
-                            </h3>
-                            <p className="mt-2 max-w-sm text-muted-foreground">
-                                Elements fit onto existing slides. Slides fill the stage. Project
-                                code and services can span slides.
-                            </p>
-                            {tree && !tree.commit && !tree.files.length && !showGit && (
-                                <Button
-                                    className="mx-auto mt-4"
-                                    variant="outline"
-                                    onClick={() => setGit(true)}
-                                >
-                                    Set up repository
-                                </Button>
-                            )}
-                        </div>
-                    )}
-                </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-                <code>
-                    {tree?.refName ?? 'main'} · {tree?.commit.slice(0, 8) || 'No commits'}
-                    {tree?.dirty ? ' · Changes' : ''}
-                </code>
-                <input
-                    className="min-w-40 flex-1 rounded border p-2"
-                    placeholder="Describe this revision"
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                />
-                <Button
-                    disabled={blocked || !tree?.dirty || !message.trim()}
-                    onClick={() =>
-                        action(async () => {
-                            setTree(
-                                await workspace<Tree>(id, 'commits', 'POST', {
-                                    version: tree!.version,
-                                    message
-                                })
-                            );
-                            setMessage('');
-                            open(path);
-                            setHistory([]);
-                        })
-                    }
-                >
-                    Commit all
-                </Button>
-                <Button
-                    variant="outline"
-                    disabled={blocked || tree?.dirty || !tree?.commit}
-                    onClick={() =>
-                        action(async () => {
-                            const build = await workspace<{ hash: string }>(id, 'builds', 'POST', {
-                                version: tree!.version
-                            });
-                            setArtifact(build.hash);
-                        })
-                    }
-                >
-                    Build
-                </Button>
-            </div>
-            {artifact && !tree?.dirty && (
-                <>
-                    <p>
-                        Built revision {tree?.commit.slice(0, 8)} · {artifact.slice(0, 12)}
+    const mainStage = project.stages.find((s) => s.id === project.defaultStageId);
+    const published = mainStage?.publishedCommitId;
+    const current = tree?.refName ?? 'main';
+    if (!tree) return <output>{problem || 'Loading project code…'}</output>;
+    const initialize = () =>
+        void action(async () => {
+            const initialized = await workspace<Tree>(id, 'initialize', 'POST', {
+                version: tree.version
+            });
+            setTree(initialized);
+            setHistory([]);
+            setPanel(null);
+            open('elements/Welcome.tsx');
+            toast.success('Created the first commit on main');
+        });
+    const close = () => {
+        setPanel(null);
+        setProblem('');
+        setNewRef('');
+    };
+    const error = problem && (
+        <p role="alert" className="rounded border border-destructive p-3 break-words">
+            {problem}
+        </p>
+    );
+    const branchButton = (
+        <Button
+            size="sm"
+            variant="outline"
+            aria-label={'Manage branches: ' + current}
+            title={current}
+            onClick={() => setPanel('branches')}
+        >
+            <GitBranchIcon />
+            <span className="max-w-[min(11rem,35vw)] truncate">{current}</span>
+            {tree?.gitHidden ? ' (hidden)' : ''}
+        </Button>
+    );
+    const createButton = (
+        <Button size="sm" variant="outline" disabled={blocked} onClick={() => setPanel('create')}>
+            <FilePlusIcon />
+            New file
+        </Button>
+    );
+    const assetsButton = (
+        <Button size="sm" variant="ghost" onClick={() => setPanel('assets')}>
+            <ImagesIcon />
+            Linked media
+        </Button>
+    );
+    const tasks = (
+        <a
+            className="inline-flex min-h-8 items-center gap-2 rounded-md px-2 text-sm hover:bg-muted hover:underline"
+            href={
+                '/quarry/projects/' +
+                projectId +
+                '/runtime' +
+                (branch ? '?branch=' + branch : '') +
+                '#settings'
+            }
+        >
+            <CalendarBlankIcon size={16} />
+            Task settings ↗
+        </a>
+    );
+    const starter =
+        !!tree &&
+        refs.length === 1 &&
+        !refs[0]?.key &&
+        !tree.version &&
+        !tree.commit &&
+        !tree.files.length &&
+        !tree.dirty &&
+        !branch;
+
+    return (
+        <section
+            aria-label="Project code"
+            className="flex h-full min-h-96 min-w-0 flex-col gap-2 text-sm"
+        >
+            {!panel && error}
+            {starter ? (
+                <div className="mx-auto my-auto w-full max-w-3xl py-6">
+                    <h3 className="text-xl font-semibold tracking-tight">
+                        Add code to your presentation
+                    </h3>
+                    <p className="mt-2 text-muted-foreground">
+                        Start with a Welcome element and a local preview. Your slides stay unchanged
+                        until you add the element and publish.
                     </p>
-                    {tree?.entries.some(
-                        (e) =>
-                            e.path === path &&
-                            ['backend', 'service', 'task', 'function'].includes(e.kind)
-                    ) && (
-                        <WorkspaceDebug
-                            key={artifact + path}
-                            id={id}
-                            artifact={artifact}
-                            path={path}
-                        />
-                    )}
-                    {preview && (
-                        <div className="aspect-video overflow-hidden rounded border">
-                            <WorkspaceFrame
-                                project={id}
-                                preview={artifact}
-                                entry={preview.kind + '/' + preview.name}
-                            />
+                    <div className="my-6 grid gap-4 sm:grid-cols-2">
+                        <div className="flex flex-col items-start gap-3 rounded-xl border bg-background p-6 shadow-sm">
+                            <CodeIcon size={28} />
+                            <h4 className="font-semibold">Work in your browser</h4>
+                            <p className="mb-2 flex-1 text-muted-foreground">
+                                Create the first commit on main and open the example in the shared
+                                editor.
+                            </p>
+                            <Button disabled={blocked} onClick={initialize}>
+                                Edit in Studio
+                            </Button>
                         </div>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                        <select
-                            className="rounded border bg-background p-2"
-                            aria-label="Stage"
-                            value={stage}
-                            onChange={(e) => {
-                                setStage(e.target.value);
-                                setStageCommit('');
-                            }}
-                        >
-                            {project.stages.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                    {s.name}
-                                </option>
-                            ))}
-                        </select>
-                        <select
-                            className="max-w-xs rounded border bg-background p-2"
-                            aria-label="Stage revision"
-                            value={stageCommit}
-                            onChange={(e) => setStageCommit(e.target.value)}
-                        >
-                            <option value="">Choose saved stage revision</option>
-                            {commits
-                                .filter(
-                                    (c) =>
-                                        c.workspaceBranch === (branch ?? undefined) &&
-                                        !c.isMutableHead &&
-                                        !c.isAutoSave &&
-                                        !project.stages.some((s) => s.publishedCommitId === c.id)
-                                )
-                                .map((c) => (
-                                    <option key={c.id} value={c.id}>
-                                        {c.id.slice(-8)} · {c.message}
-                                    </option>
-                                ))}
-                        </select>
-                        <Button
-                            disabled={blocked || !stageCommit}
-                            onClick={() =>
-                                action(async () => {
-                                    if (
-                                        !confirm(
-                                            'Permanently pin this code to the chosen stage revision? Publishing enables scheduled tasks and, on the default stage, replaces the project’s active services.'
-                                        )
-                                    )
-                                        return;
-                                    await workspace(id, 'releases', 'POST', {
-                                        version: tree!.version,
-                                        stageCommit,
-                                        artifact
-                                    });
-                                    toast.success(
-                                        'Code pinned. Use Stages to publish this revision.'
-                                    );
-                                })
-                            }
-                        >
-                            Pin release
-                        </Button>
+                        <div className="flex flex-col items-start gap-3 rounded-xl border bg-background p-6 shadow-sm">
+                            <TerminalWindowIcon size={28} />
+                            <h4 className="font-semibold">Use your own editor</h4>
+                            <p className="mb-2 flex-1 text-muted-foreground">
+                                Get the Git URL and preview commands. The first clone creates the
+                                same commit.
+                            </p>
+                            <Button variant="outline" onClick={() => setPanel('clone')}>
+                                Develop locally
+                            </Button>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-muted-foreground">Start without the example</span>
+                        {createButton}
+                        {assetsButton}
+                    </div>
+                </div>
+            ) : (
+                <>
+                    <div className="flex min-h-96 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
+                        <div className="flex flex-wrap items-center gap-1 border-b p-2">
+                            <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                aria-label={collapsed ? 'Show files' : 'Hide files'}
+                                aria-expanded={!collapsed}
+                                title="Toggle file explorer"
+                                onClick={() => setCollapsed(!collapsed)}
+                            >
+                                <SidebarSimpleIcon />
+                            </Button>
+                            {branchButton}
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={() =>
+                                    action(async () => {
+                                        setHistory(await workspace<string[]>(id, 'history'));
+                                        setPanel('history');
+                                    })
+                                }
+                            >
+                                <ClockCounterClockwiseIcon />
+                                History
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setPanel('clone')}>
+                                <GitForkIcon />
+                                Clone
+                            </Button>
+                            <output className="ml-auto flex items-center gap-1.5 px-2 text-xs text-muted-foreground">
+                                {sync === 'Saved draft' && !!path && (
+                                    <CheckCircleIcon size={15} className="text-emerald-600" />
+                                )}
+                                {path ? sync : tree.dirty ? 'Uncommitted changes' : ''}
+                            </output>
+                            <Button
+                                size="sm"
+                                disabled={blocked || !tree.dirty}
+                                variant={tree.dirty ? 'default' : 'outline'}
+                                onClick={() => setPanel('commit')}
+                            >
+                                <GitCommitIcon />
+                                Commit changes
+                            </Button>
+                            <Button
+                                size="sm"
+                                title={
+                                    tree.dirty
+                                        ? 'Commit changes to build a preview'
+                                        : 'Build the committed code for preview'
+                                }
+                                disabled={blocked || tree?.dirty || !tree?.commit}
+                                onClick={() =>
+                                    action(async () => {
+                                        const build = await workspace<{ hash: string }>(
+                                            id,
+                                            'builds',
+                                            'POST',
+                                            {
+                                                version: tree!.version
+                                            }
+                                        );
+                                        setArtifact(build.hash);
+                                        setPanel('build');
+                                    })
+                                }
+                            >
+                                <PlayIcon /> Build preview
+                            </Button>
+                        </div>
+                        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+                            {!collapsed && (
+                                <aside
+                                    className="flex max-h-52 shrink-0 flex-col border-b bg-muted/20 md:max-h-none md:w-64 md:border-r md:border-b-0"
+                                    aria-label="File explorer"
+                                >
+                                    <div className="flex items-center justify-between p-2">
+                                        <strong className="flex items-center gap-2 pl-1">
+                                            <FilesIcon />
+                                            Files{' '}
+                                            <span className="text-xs font-normal text-muted-foreground">
+                                                {tree.files.length}
+                                            </span>
+                                        </strong>
+                                        {createButton}
+                                    </div>
+                                    <div className="min-h-0 flex-1 space-y-1 overflow-auto px-2 pb-2">
+                                        {tree?.files.map((f) => {
+                                            const entry = tree.entries.find(
+                                                (e) => e.path === f.path
+                                            );
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    disabled={blocked || f.size > 256_000}
+                                                    title={
+                                                        f.size > 256_000
+                                                            ? 'Update large files through Git'
+                                                            : undefined
+                                                    }
+                                                    key={f.path}
+                                                    className="block w-full rounded p-2 text-left break-all hover:bg-muted aria-pressed:bg-muted aria-pressed:ring-1 aria-pressed:ring-border aria-pressed:ring-inset"
+                                                    aria-pressed={path === f.path}
+                                                    onClick={() => {
+                                                        open(f.path);
+                                                        if (
+                                                            window.matchMedia('(max-width: 767px)')
+                                                                .matches
+                                                        )
+                                                            setCollapsed(true);
+                                                    }}
+                                                >
+                                                    {entry && (
+                                                        <span className="block font-medium">
+                                                            {names[entry.kind]} · {entry.name}
+                                                        </span>
+                                                    )}
+                                                    <code className="text-xs text-muted-foreground">
+                                                        {f.path}
+                                                    </code>
+                                                    {f.size > 256_000 && (
+                                                        <small className="block">
+                                                            Git only · {Math.ceil(f.size / 1000)} kB
+                                                        </small>
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <div className="flex flex-wrap items-start gap-1 border-t p-2 md:flex-col">
+                                        {assetsButton}
+                                        {tasks}
+                                    </div>
+                                </aside>
+                            )}
+                            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                                {path ? (
+                                    <>
+                                        <div className="flex items-center gap-2 border-b bg-muted/20 px-3 py-1.5">
+                                            <code
+                                                className="min-w-0 flex-1 truncate text-xs"
+                                                title={path}
+                                            >
+                                                {path}
+                                            </code>
+                                            {sync === 'Conflict' && (
+                                                <Button
+                                                    onClick={() => {
+                                                        if (
+                                                            confirm(
+                                                                'Copy any local edits first. Reload the remote version?'
+                                                            )
+                                                        ) {
+                                                            open(path);
+                                                            void load();
+                                                        }
+                                                    }}
+                                                >
+                                                    Reload file
+                                                </Button>
+                                            )}
+
+                                            <Button
+                                                size="icon-sm"
+                                                variant="ghost"
+                                                aria-label="File actions"
+                                                onClick={() => setPanel('file')}
+                                            >
+                                                <DotsThreeIcon weight="bold" />
+                                            </Button>
+                                        </div>
+                                        {sync === 'Editor unavailable' && (
+                                            <div role="alert" className="p-4">
+                                                The editor failed to download. Check your
+                                                connection, then reload this page.{' '}
+                                                <Button onClick={() => window.location.reload()}>
+                                                    Reload editor
+                                                </Button>
+                                            </div>
+                                        )}
+                                        <Editor
+                                            key={id + generation + path}
+                                            id={id}
+                                            path={path}
+                                            status={updateStatus}
+                                            refresh={() => void load().catch(() => {})}
+                                        />
+                                    </>
+                                ) : (
+                                    <div className="grid min-h-48 flex-1 place-content-center justify-items-center gap-2 px-5 text-center">
+                                        <CodeIcon size={32} className="text-muted-foreground" />
+                                        <h3 className="text-base font-semibold">
+                                            {tree.files.length ? 'Open a file' : 'Create a file'}
+                                        </h3>
+                                        <p className="max-w-xs text-muted-foreground">
+                                            {tree.files.length
+                                                ? 'Select a file in the explorer to edit the shared draft.'
+                                                : 'Add an element, slide or backend to this branch.'}
+                                        </p>
+                                        {collapsed && (
+                                            <Button
+                                                variant="outline"
+                                                onClick={() => setCollapsed(false)}
+                                            >
+                                                Show explorer
+                                            </Button>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                            <span title={tree.commit}>
+                                Last commit{' '}
+                                <code className="text-foreground" data-git-variable>
+                                    {tree.commit.slice(0, 8) || 'None'}
+                                </code>
+                            </span>
+                            <span>
+                                {tree.dirty
+                                    ? 'Draft differs from commit'
+                                    : tree.commit
+                                      ? 'No pending changes'
+                                      : 'No changes'}
+                            </span>
+                            <a
+                                href={'/quarry/projects/' + projectId + '/commits'}
+                                className="ml-auto hover:underline"
+                                title={published ?? undefined}
+                            >
+                                Default stage ·{' '}
+                                {published ? 'Published ' + published.slice(-8) : 'Unpublished'} ↗
+                            </a>
+                        </div>
                     </div>
                 </>
+            )}
+
+            {panel && (
+                <PanelDialog panel={panel} close={close}>
+                    {error}
+                    {panel === 'clone' && (
+                        <WorkspaceGit
+                            refs={refs}
+                            projectId={projectId}
+                            tree={tree}
+                            blocked={blocked}
+                            action={action}
+                            initialize={initialize}
+                        />
+                    )}
+                    {panel === 'branches' && (
+                        <div className="flex flex-wrap items-center gap-3 [&_input]:w-full [&_label]:w-full [&_select]:max-w-full">
+                            <label>
+                                Source branch{' '}
+                                <select
+                                    className="mt-1 block w-full rounded border bg-background p-2"
+                                    aria-label="Source branch"
+                                    disabled={blocked}
+                                    value={branch ?? ''}
+                                    onFocus={() =>
+                                        void workspace<SourceBranch[]>(projectId, 'branches')
+                                            .then(setRefs)
+                                            .catch(() => setProblem('Cannot load branches'))
+                                    }
+                                    onChange={(e) => switchRef(e.target.value)}
+                                >
+                                    {!refs.length && (
+                                        <option value={branch ?? ''}>
+                                            {tree?.refName ?? 'main'}
+                                        </option>
+                                    )}
+                                    {refs.map((r) => (
+                                        <option key={r.name} value={r.key}>
+                                            {r.name}
+                                            {r.dirty ? ' · draft' : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                            <p className="w-full break-all text-muted-foreground">
+                                {tree.dirty
+                                    ? 'Commit changes before branching.'
+                                    : tree.commit
+                                      ? 'Create a branch from ' +
+                                        current +
+                                        ' at ' +
+                                        tree.commit.slice(0, 10) +
+                                        '.'
+                                      : 'Create the first commit before branching.'}
+                            </p>
+                            <label htmlFor="branch-name">New source branch</label>
+                            <input
+                                id="branch-name"
+                                className="rounded border p-1"
+                                placeholder="feat/chart"
+
+                                value={newRef}
+                                onChange={(e) => setNewRef(e.target.value)}
+                            />
+                            <Button
+                                variant="outline"
+                                disabled={blocked || !tree?.commit || tree.dirty || !newRef}
+                                onClick={() =>
+                                    action(async () =>
+                                        switchRef(
+                                            (
+                                                await workspace<SourceBranch>(
+                                                    id,
+                                                    'branches',
+                                                    'POST',
+                                                    {
+                                                        version: tree!.version,
+                                                        name: newRef
+                                                    }
+                                                )
+                                            ).key
+                                        )
+                                    )
+                                }
+                            >
+                                Branch from commit
+                            </Button>
+                            {tree?.namedRef && (
+                                <>
+                                    <Button
+                                        variant="outline"
+                                        disabled={blocked || !newRef || newRef === tree.refName}
+                                        onClick={() => changeRef({ name: newRef })}
+                                    >
+                                        Rename branch
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        disabled={blocked}
+                                        onClick={() => changeRef({ hidden: !tree.gitHidden })}
+                                    >
+                                        {tree.gitHidden ? 'Restore in Git' : 'Hide from Git'}
+                                    </Button>
+                                    {tree.gitHidden && (
+                                        <span className="text-sm">
+                                            Hidden from Git. Studio and pinned releases keep this
+                                            source.
+                                        </span>
+                                    )}
+                                </>
+                            )}
+
+                            <p className="text-xs text-muted-foreground">
+                                Renaming or hiding a Git branch keeps its Studio history and
+                                published releases intact.
+                            </p>
+                        </div>
+                    )}
+                    {panel === 'create' && (
+                        <div className="flex flex-col gap-3">
+                            <label htmlFor="entry-type">File type</label>
+                            <select
+                                id="entry-type"
+                                className="rounded border bg-background p-2"
+                                value={kind}
+                                onChange={(e) => setKind(e.target.value as typeof kind)}
+                            >
+                                {[...kinds, 'file' as const].map((k) => (
+                                    <option key={k} value={k}>
+                                        {names[k]}
+                                    </option>
+                                ))}
+                            </select>
+                            {!singleton && (
+                                <label className="grid gap-2">
+                                    {kind === 'file' ? 'File path' : 'Entry name'}
+                                    <input
+                                        className="rounded border p-2"
+
+                                        placeholder={
+                                            kind === 'file' ? 'shared/util.ts' : 'PopulationChart'
+                                        }
+                                        value={name}
+                                        onChange={(e) => setName(e.target.value)}
+                                    />
+                                </label>
+                            )}
+                            <p className="text-muted-foreground">
+                                This adds a file to the shared draft on{' '}
+                                <code className="break-all">{current}</code>. It will be included in
+                                your next commit.
+                            </p>
+                            <Button
+                                disabled={blocked || (!singleton && !name.trim())}
+                                onClick={() =>
+                                    action(async () => {
+                                        const entry =
+                                            kind === 'file'
+                                                ? { path: name, text: '' }
+                                                : scaffold(kind, singleton ? 'Project' : name);
+                                        if (tree!.files.some((f) => f.path === entry.path))
+                                            throw Error('This file already exists');
+                                        setTree(
+                                            await workspace<Tree>(
+                                                id,
+                                                'files/' + entry.path,
+                                                'PUT',
+                                                {
+                                                    version: tree!.version,
+                                                    text: entry.text
+                                                }
+                                            )
+                                        );
+                                        setName('');
+                                        close();
+                                        setCollapsed(
+                                            window.matchMedia('(max-width: 767px)').matches
+                                        );
+                                        open(entry.path);
+                                    })
+                                }
+                            >
+                                Create file
+                            </Button>
+                        </div>
+                    )}
+                    {panel === 'file' && (
+                        <>
+                            <code className="block break-all">{path}</code>
+                            <p>
+                                Deletion changes the shared draft. Existing commits and releases
+                                keep the file.
+                            </p>
+                            <Button
+                                variant="destructive"
+                                disabled={blocked}
+                                onClick={() =>
+                                    action(async () => {
+                                        if (!confirm('Delete ' + path + '?')) return;
+                                        setTree(
+                                            await workspace<Tree>(id, 'files/' + path, 'DELETE', {
+                                                version: tree!.version
+                                            })
+                                        );
+                                        open('');
+                                        close();
+                                    })
+                                }
+                            >
+                                Delete file
+                            </Button>
+                        </>
+                    )}
+                    {panel === 'assets' && (
+                        <>
+                            <p>
+                                Link library media by path. Media files stay outside Git and
+                                releases pin their versions.
+                            </p>
+                            <WorkspaceAssets id={id} tree={tree} changed={() => setArtifact('')} />
+                        </>
+                    )}
+                    {panel === 'history' && (
+                        <>
+                            <p className="break-all">
+                                Recent commits on <strong>{current}</strong>
+                            </p>
+                            {history.length ? (
+                                <ol className="divide-y font-mono text-xs">
+                                    {history.map((h) => (
+                                        <li key={h} className="py-3 break-all">
+                                            {h}
+                                        </li>
+                                    ))}
+                                </ol>
+                            ) : (
+                                <p>No commits yet.</p>
+                            )}
+                        </>
+                    )}
+                    {panel === 'commit' && (
+                        <div className="flex flex-col gap-3">
+                            <p className="break-words">
+                                Commit all shared draft changes to <strong>{current}</strong>,
+                                including edits by collaborators. The published stage stays
+                                unchanged.
+                            </p>
+                            <input
+                                className="min-w-40 flex-1 rounded border p-2"
+                                aria-label="Commit message"
+                                placeholder="Describe this revision"
+                                value={message}
+                                onChange={(e) => setMessage(e.target.value)}
+                            />
+                            <Button
+                                disabled={blocked || !tree?.dirty || !message.trim()}
+                                onClick={() =>
+                                    action(async () => {
+                                        setTree(
+                                            await workspace<Tree>(id, 'commits', 'POST', {
+                                                version: tree!.version,
+                                                message
+                                            })
+                                        );
+                                        setMessage('');
+                                        open(path);
+                                        setHistory([]);
+                                        close();
+                                    })
+                                }
+                            >
+                                Commit all
+                            </Button>
+                        </div>
+                    )}
+                    {panel === 'build' && (
+                        <>
+                            <p>
+                                Preview this build or pin it to a saved stage revision. Publish
+                                separately in Stages.
+                            </p>
+                            {artifact && !tree?.dirty && (
+                                <>
+                                    <p>
+                                        Built revision {tree?.commit.slice(0, 8)} ·{' '}
+                                        {artifact.slice(0, 12)}
+                                    </p>
+                                    {tree?.entries.some(
+                                        (e) =>
+                                            e.path === path &&
+                                            ['backend', 'service', 'task', 'function'].includes(
+                                                e.kind
+                                            )
+                                    ) && (
+                                        <WorkspaceDebug
+                                            key={artifact + path}
+                                            id={id}
+                                            artifact={artifact}
+                                            path={path}
+                                        />
+                                    )}
+                                    {preview && (
+                                        <div className="aspect-video overflow-hidden rounded border">
+                                            <WorkspaceFrame
+                                                project={id}
+                                                preview={artifact}
+                                                entry={preview.kind + '/' + preview.name}
+                                            />
+                                        </div>
+                                    )}
+                                    <div className="flex flex-wrap gap-2">
+                                        <select
+                                            className="max-w-full rounded border bg-background p-2"
+                                            aria-label="Stage"
+                                            value={stage}
+                                            onChange={(e) => {
+                                                setStage(e.target.value);
+                                                setStageCommit('');
+                                            }}
+                                        >
+                                            {project.stages.map((s) => (
+                                                <option key={s.id} value={s.id}>
+                                                    {s.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                        <select
+                                            className="max-w-full rounded border bg-background p-2"
+                                            aria-label="Stage revision"
+                                            value={stageCommit}
+                                            onChange={(e) => setStageCommit(e.target.value)}
+                                        >
+                                            <option value="">Choose saved stage revision</option>
+                                            {commits
+                                                .filter(
+                                                    (c) =>
+                                                        c.workspaceBranch ===
+                                                            (branch ?? undefined) &&
+                                                        !c.isMutableHead &&
+                                                        !c.isAutoSave &&
+                                                        !project.stages.some(
+                                                            (s) => s.publishedCommitId === c.id
+                                                        )
+                                                )
+                                                .map((c) => (
+                                                    <option key={c.id} value={c.id}>
+                                                        {c.id.slice(-8)} · {c.message}
+                                                    </option>
+                                                ))}
+                                        </select>
+                                        <Button
+                                            disabled={blocked || !stageCommit}
+                                            onClick={() =>
+                                                action(async () => {
+                                                    if (
+                                                        !confirm(
+                                                            'Permanently pin this code to the chosen stage revision? Publishing enables scheduled tasks and, on the default stage, replaces the project’s active services.'
+                                                        )
+                                                    )
+                                                        return;
+                                                    await workspace(id, 'releases', 'POST', {
+                                                        version: tree!.version,
+                                                        stageCommit,
+                                                        artifact
+                                                    });
+                                                    toast.success(
+                                                        'Code pinned. Use Stages to publish this revision.'
+                                                    );
+                                                })
+                                            }
+                                        >
+                                            Pin release
+                                        </Button>
+                                    </div>
+                                </>
+                            )}
+                        </>
+                    )}
+                </PanelDialog>
             )}
         </section>
     );
