@@ -227,6 +227,10 @@ async function seed() {
 
     const now = Date.now();
     await markBootstrapComplete(db, now);
+    // Compose starts the gateway before this reset, so replay startup policy setup.
+    const { RolesCollection } = await import('@repo/db/roles');
+    await new RolesCollection(db).migrate();
+
     const privateProjectId = new ObjectId('000000000000000000000101');
     const publicProjectId = new ObjectId('000000000000000000000102');
     const renderingProjectId = new ObjectId('000000000000000000000103');
