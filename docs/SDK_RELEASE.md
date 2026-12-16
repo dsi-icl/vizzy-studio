@@ -14,7 +14,7 @@ The setup script checks the manifest and LF-normalised runtime files separately.
 
 ## Maintainer steps
 
-1. Merge the reviewed SDK changes into `main`. Update the version, lockfile, example commands and setup pins together. Test from the repository root with Bun 1.4.4, Node 26 and Chromium installed.
+1. Merge the reviewed SDK changes into `main`. Update the version, lockfile, example commands and setup pins together. Test from the repository root with Bun 1.4.5, Node 26 and Chromium installed.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts

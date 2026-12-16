@@ -168,9 +168,11 @@ async function seed() {
     ensureEnvDefaults();
 
     // collections only exports Better Auth / jobs handles; app-owned collections use db directly.
-    const [, { db }, { auth }] = await Promise.all([
+    const { db } = await import('@repo/db');
+    // Better Auth builds indexes at import. Reset the disposable database first.
+    await resetDatabase(db);
+    const [, { auth }] = await Promise.all([
         import('../../apps/web/src/server/collections.ts'),
-        import('@repo/db'),
         import('@repo/auth/auth')
     ]);
     const authContext = await auth.$context;
@@ -180,8 +182,6 @@ async function seed() {
             'Better Auth test helpers are unavailable. Ensure NODE_ENV=test and testUtils plugin is enabled.'
         );
     }
-
-    await resetDatabase(db);
 
     const actors = {
         user_admin: await createActor(testHelpers, {

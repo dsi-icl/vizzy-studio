@@ -1,5 +1,5 @@
 /// <reference types="bun" />
-// Disposable loopback-only fixture. Supply a verified SeaweedFS 4.57 weed executable.
+// Disposable loopback-only fixture. Supply a verified SeaweedFS 4.58 weed executable.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';

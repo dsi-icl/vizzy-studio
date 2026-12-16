@@ -111,7 +111,7 @@ By default the test issues raw requests and reports failures without retrying. S
 
 ## Restoring a programmable project in a disposable fixture
 
-Set `VIZZY_TEST_MONGO` to a disposable replica set, then run from the checkout root with a verified SeaweedFS 4.57 binary and Git installed.
+Set `VIZZY_TEST_MONGO` to a disposable replica set, then run from the checkout root with a verified SeaweedFS 4.58 binary and Git installed.
 
 ```sh
 bun --no-env-file --conditions=production apps/web/tools/seaweed-smoke.ts /path/to/weed --archive-only
@@ -142,7 +142,7 @@ This is a logical offline backup of ordinary application collections and current
 
 ## Restart a disposable installation
 
-Run from an isolated Linux checkout with the [workspace acceptance prerequisites](WORKSPACE_STAGING.md) and SeaweedFS 4.57 with `weed mini` on PATH. Use the local replica set URI for your disposable test host.
+Run from an isolated Linux checkout with the [workspace acceptance prerequisites](WORKSPACE_STAGING.md) and SeaweedFS 4.58 with `weed mini` on PATH. Use the local replica set URI for your disposable test host.
 
 ```sh
 VIZZY_TEST_MONGO='mongodb://127.0.0.1:37018/?directConnection=true' bash tooling/testing/workspace-acceptance.sh --restore

@@ -59,7 +59,8 @@ function mount(children: ReactNode) {
         onError,
         onError,
         onError,
-        () => {}
+        () => {},
+        null
     );
     const render = (next: ReactNode) => {
         KonvaRenderer.flushSyncFromReconciler(() => {

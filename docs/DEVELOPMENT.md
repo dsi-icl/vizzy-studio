@@ -2,13 +2,13 @@
 
 Choose the workflow that matches what you are changing.
 
-- **Presentation authors** need Git, Bun 1.4.4 and Node 26. With an existing Vizzy installation, use [Create and preview a project](#create-and-preview-a-project). You can also try the [SDK example](../packages/sdk/README.md#without-vite) from this repository without running Vizzy.
+- **Presentation authors** need Git, Bun 1.4.5 and Node 26. With an existing Vizzy installation, use [Create and preview a project](#create-and-preview-a-project). You can also try the [SDK example](../packages/sdk/README.md#without-vite) from this repository without running Vizzy.
 - **Vizzy contributors** can start the application and its dependencies with the instructions below. Use a dedicated checkout and a local Docker engine with Compose v2 or later.
 - **Release and backend developers** also need [Linux execution](#linux-execution). The browser playground simulates backend code on Windows, macOS and Linux.
 
 ## Start a local installation
 
-Run from the repository root. Install Git, Bun 1.4.4, Node.js 26 and Docker with Compose. Use a local engine on a trusted development machine. Install FFmpeg and ffprobe for video processing and Tesseract for OCR. You can exercise ordinary project creation and the SDK without those media tools.
+Run from the repository root. Install Git, Bun 1.4.5, Node.js 26 and Docker with Compose. Use a local engine on a trusted development machine. Install FFmpeg and ffprobe for video processing and Tesseract for OCR. You can exercise ordinary project creation and the SDK without those media tools.
 
 ```sh
 bun install --frozen-lockfile

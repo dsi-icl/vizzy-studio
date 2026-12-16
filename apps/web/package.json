@@ -64,7 +64,7 @@
         "blurhash": "catalog:",
         "codemirror": "6.0.2",
         "date-fns": "catalog:",
-        "fast-xml-parser": "5.11.1",
+        "fast-xml-parser": "5.12.1",
         "happy-dom": "catalog:",
         "lexical": "catalog:",
         "maplibre-gl": "catalog:",

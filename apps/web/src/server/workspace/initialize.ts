@@ -51,7 +51,7 @@ export default defineElement(() => (
 `,
         'README.md': `# Vizzy workspace
 
-Install Bun 1.4.4 and Node.js 26, then run \`bun install\`. The SDK comes from the Vizzy installation
+Install Bun 1.4.5 and Node.js 26, then run \`bun install\`. The SDK comes from the Vizzy installation
 where the workspace was created. If you move to another server, update the SDK
 URL in package.json before installing.
 

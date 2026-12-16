@@ -4,7 +4,7 @@ set -euo pipefail
 # --outage owns every process it suspends, including the replica set.
 outage_mongo=''
 if [[ "${1:-}" == --outage ]]; then
-    outage_mongo=$(docker run --rm -d -p 127.0.0.1:29478:27017 mongo:7.0 --replSet vizzyDrill --bind_ip_all)
+    outage_mongo=$(docker run --rm -d -p 127.0.0.1:29478:27017 mongo:7.0.50 --replSet vizzyDrill --bind_ip_all)
     [[ "$outage_mongo" =~ ^[0-9a-f]{64}$ ]]
     remove_drill_db(){
         docker unpause "$outage_mongo" >/dev/null 2>&1 || true

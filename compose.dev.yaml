@@ -1,7 +1,7 @@
 name: vizzy-dev
 services:
     mongo:
-        image: mongo:7.0
+        image: mongo:7.0.50
         command: ['mongod', '--replSet', 'rs0', '--bind_ip_all']
         ports:
             - '127.0.0.1:37018:27017'
@@ -30,7 +30,7 @@ services:
             - '127.0.0.1:31025:1025'
             - '127.0.0.1:38025:8025'
     storage:
-        image: chrislusf/seaweedfs:4.57
+        image: chrislusf/seaweedfs:4.58
         command:
             - mini
             - -dir=/data

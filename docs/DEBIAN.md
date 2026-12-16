@@ -66,7 +66,7 @@ On failed readiness the CLI attempts to restore the previously active images. Us
 
 ## Local verification
 
-Run `bun test apps/agent/tests` and `bash deploy/debian/test.sh` on Linux with apt-utils, GnuPG, Bun 1.4.4 and dpkg. Set `QUADLET=/usr/libexec/podman/quadlet` to check generated systemd units. The test builds two versions with an ephemeral key, uses isolated APT state, checks tamper rejection and runs the compiled CLI. The default test does not install packages. The disposable CI runner also installs, upgrades and purges the DEB, and runs `deploy/debian/guest-smoke.ts` against a locally built rootless Podman image. The agent suite simulates activation failure.
+Run `bun test apps/agent/tests` and `bash deploy/debian/test.sh` on Linux with apt-utils, GnuPG, Bun 1.4.5 and dpkg. Set `QUADLET=/usr/libexec/podman/quadlet` to check generated systemd units. The test builds two versions with an ephemeral key, uses isolated APT state, checks tamper rejection and runs the compiled CLI. The default test does not install packages. The disposable CI runner also installs, upgrades and purges the DEB, and runs `deploy/debian/guest-smoke.ts` against a locally built rootless Podman image. The agent suite simulates activation failure.
 
 ## Deployment validation
 

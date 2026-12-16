@@ -4,7 +4,7 @@ After 0.8.1 is published, install it with `npm install --save-dev --save-exact @
 
 Open **Clone repository** in Studio and copy the command. The [first clone](../../docs/WORKSPACE_STAGING.md#first-clone) of an untouched project creates a Vite workspace with this SDK and a Welcome element. Run `bun install` and `bun run dev` in the clone. To import an existing application instead, push it before any clone, fetch or `git ls-remote`.
 
-A Vizzy-generated workspace points to the versioned SDK archive on the installation that created it. Keep that host running during installation. Bun 1.4.4 and Node 26 are the tested toolchain. A registry release is unnecessary for a first clone. For contributors running the full server see [local setup](../../docs/DEVELOPMENT.md).
+A Vizzy-generated workspace points to the versioned SDK archive on the installation that created it. Keep that host running during installation. Bun 1.4.5 and Node 26 are the tested toolchain. A registry release is unnecessary for a first clone. For contributors running the full server see [local setup](../../docs/DEVELOPMENT.md).
 
 ## Workspace layout
 
@@ -80,8 +80,8 @@ A Gallery controller with a Portal grant can request zoom on a visible image in 
 Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/dsi-icl-vizzy-sdk-0.8.1.tgz` from the Vite project. The generated project keeps its Vite setup at the branch root. Keep host-only dependencies out of programmable entry points. Add the plugin to the existing Vite configuration.
 
 ```ts
-import { defineConfig } from 'vite';
 import { vizzy } from '@dsi-icl/vizzy-sdk/vite';
+import { defineConfig } from 'vite';
 
 export default defineConfig({
     plugins: [vizzy()]
@@ -94,7 +94,7 @@ Start the usual Vite dev server and open its base URL. With a base of `/demo/`, 
 - `entry` defaults to `project/screen.tsx`. Use forward slashes relative to the workspace.
 - The SDK detects backend, service, function and task entries automatically. Set `simulate: false` or pass `--mock` to the CLI for mock responses.
 - Set `shell: false` to preserve an existing Vite homepage. The shared shell remains available at `__vizzy/` under the Vite base.
-- `bun` optionally specifies the Bun executable. Vite can run on Node. Each changed revision compiles in a short-lived Bun process. Tested with Bun 1.4.4.
+- `bun` optionally specifies the Bun executable. Vite can run on Node. Each changed revision compiles in a short-lived Bun process. Tested with Bun 1.4.5.
 
 ### Without Vite
 

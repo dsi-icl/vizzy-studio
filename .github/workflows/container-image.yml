@@ -32,7 +32,7 @@ jobs:
             owner: ${{ steps.prep.outputs.owner_lc }}
         steps:
             - name: Checkout
-              uses: actions/checkout@v6
+              uses: actions/checkout@v7
 
             - name: Normalize image owner
               id: prep
@@ -59,7 +59,7 @@ jobs:
 
             - name: Build OCI image with Buildah
               id: build
-              uses: redhat-actions/buildah-build@v2
+              uses: redhat-actions/buildah-build@v3
               with:
                   image: ${{ steps.prep.outputs.owner_lc }}/vizzy-studio
                   tags: |
@@ -112,12 +112,12 @@ jobs:
         permissions:
             contents: write
         steps:
-            - uses: actions/checkout@v6
+            - uses: actions/checkout@v7
               with:
                   persist-credentials: false
             - uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
             - run: sudo apt-get update && sudo apt-get install -y apt-utils podman
             - name: Verify signed upgrades and rootless Quadlets
               run: QUADLET=/usr/libexec/podman/quadlet bash deploy/debian/test.sh
@@ -144,7 +144,7 @@ jobs:
                   gh release view "$GITHUB_REF_NAME" >/dev/null ||
                     gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
                   gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP"/repository/site/*.deb "$RUNNER_TEMP"/repository/site/SHA256SUMS
-            - uses: actions/upload-pages-artifact@v4
+            - uses: actions/upload-pages-artifact@v5
               with:
                   path: ${{ runner.temp }}/repository/site
 
@@ -157,4 +157,4 @@ jobs:
         environment: github-pages
         concurrency: vizzy-apt-pages
         steps:
-            - uses: actions/deploy-pages@v4
+            - uses: actions/deploy-pages@v5

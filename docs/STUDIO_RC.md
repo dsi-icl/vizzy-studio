@@ -2,7 +2,15 @@
 
 Start with [installation and recovery](OPERATIONS.md) and the [permissions review](PERMISSIONS.md#review-before-merging-or-deploying).
 
-Use `rc/studio-programmability.1` for staging the source of [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201). The integration base is `8a98d7f8`. This tag does not trigger the stable `v*` image, APT or Pages publication workflow. Verify the signed tag, record the full commit, and build from a clean checkout. Use [the deployment guide](DEBIAN.md) to prepare signed packages and record all three immutable image digests before any rollout. Keep the previous package and image digests available offline.
+Use `rc/studio-programmability.2` for staging the source of [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201). The integration base is `8a98d7f8`. This tag does not trigger the stable `v*` image, APT or Pages publication workflow. Verify the signed tag, record the full commit, and build from a clean checkout. Use [the deployment guide](DEBIAN.md) to prepare signed packages and record all three immutable image digests before any rollout. Keep the previous package and image digests available offline.
+
+## RC2 upgrade checks
+
+Review [role assignments](ROLES.md) and the [publishing and signage changes](OPERATIONS.md) before opening writes. Run the role rehearsal against a copy of the existing installation. Investigate any difference before rollout. Test a second gateway after changing an assignment and keep the previous binaries offline while custom roles are in use.
+
+Build with Bun 1.4.5, Node 26.15 and the checked-in lockfile. The development stack uses MongoDB 7.0.50 and SeaweedFS 4.58. Back up both stores before upgrading. Schedule any MongoDB major upgrade separately and keep the current data directory on its supported major. Restoring the application alone does not roll back storage changes.
+
+TanStack Table stays on 8 for the current table API. The wall renderer uses MapLibre 5 transforms and Deck.gl uses math.gl 4 matrix types. Upgrading those majors requires adapting the renderers and checking wall alignment.
 
 ## Review decisions and stop conditions
 

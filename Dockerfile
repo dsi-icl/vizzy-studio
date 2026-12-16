@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
 
-FROM docker.io/node:26.0.0-bookworm-slim AS image-worker-node
+FROM docker.io/node:26.15.0-bookworm-slim AS image-worker-node
 
-FROM docker.io/oven/bun:1.4.4 AS source
+FROM docker.io/oven/bun:1.4.5 AS source
 ARG BUILD_SOURCEMAPS=false
 ARG VITE_GIT_SHA=
 ARG APP_COMMIT_SHA=
@@ -64,7 +64,7 @@ ENTRYPOINT ["tini", "--", "sh", "-ec", \
     fi; \
     exec node /app/image-worker/queue.mjs"]
 
-FROM docker.io/oven/bun:1.4.4 AS runtime
+FROM docker.io/oven/bun:1.4.5 AS runtime
 ARG KEEP_SOURCE_MAPS=false
 
 ARG OCI_CREATED=unknown
@@ -82,7 +82,7 @@ LABEL org.opencontainers.image.title="vizzy-studio" \
       org.opencontainers.image.revision="${OCI_REVISION}" \
       org.opencontainers.image.created="${OCI_CREATED}" \
       org.opencontainers.image.vendor="florian-guitton" \
-      org.opencontainers.image.base.name="docker.io/oven/bun:1.4.4"
+      org.opencontainers.image.base.name="docker.io/oven/bun:1.4.5"
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

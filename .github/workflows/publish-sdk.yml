@@ -54,7 +54,7 @@ jobs:
             archive: ${{ steps.pack.outputs.archive }}
             digest: ${{ steps.pack.outputs.digest }}
         steps:
-            - uses: actions/checkout@v6
+            - uses: actions/checkout@v7
               with:
                   fetch-depth: 0
                   persist-credentials: false
@@ -71,13 +71,13 @@ jobs:
                     '.verification.verified and .tag == $name and .object.type == "commit" and .object.sha == $commit'
                   git merge-base --is-ancestor HEAD origin/main
                   [[ "sdk-v$(jq -r .version packages/sdk/package.json)" == "$GITHUB_REF_NAME" ]]
-            - uses: actions/setup-node@v6
+            - uses: actions/setup-node@v7
               with:
                   node-version: '26'
                   package-manager-cache: false
             - uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.4
+                  bun-version: 1.4.5
             - run: bun install --frozen-lockfile --ignore-scripts
             - run: bunx playwright install --with-deps chromium
             - name: Test the exact release archive with npm, Bun and Vite
@@ -97,7 +97,7 @@ jobs:
                       404) echo 'public=false' >> "$GITHUB_OUTPUT" ;;
                       *) echo "Unexpected registry status $status" >&2; exit 1 ;;
                   esac
-            - uses: actions/upload-artifact@v6
+            - uses: actions/upload-artifact@v7
               with:
                   name: ${{ steps.pack.outputs.archive }}
                   path: packages/sdk/dist/vizzy-sdk.tgz
@@ -113,11 +113,11 @@ jobs:
             contents: read
             id-token: write
         steps:
-            - uses: actions/setup-node@v6
+            - uses: actions/setup-node@v7
               with:
                   node-version: '26'
                   package-manager-cache: false
-            - uses: actions/download-artifact@v7
+            - uses: actions/download-artifact@v8
               with:
                   name: ${{ needs.verify.outputs.archive }}
             - name: Stage with npm trusted publishing and provenance
@@ -125,7 +125,7 @@ jobs:
                   DIGEST: ${{ needs.verify.outputs.digest }}
               run: |
                   echo "$DIGEST  vizzy-sdk.tgz" | sha512sum --check -
-                  npm install --global npm@11.21.3 --ignore-scripts
+                  npm install --global npm@12.2.3 --ignore-scripts
                   npm stage publish ./vizzy-sdk.tgz --registry=https://registry.npmjs.org --access public --provenance --ignore-scripts
 
     approved:
@@ -139,15 +139,15 @@ jobs:
         outputs:
             ready: ${{ steps.check.outputs.ready }}
         steps:
-            - uses: actions/checkout@v6
+            - uses: actions/checkout@v7
               with:
                   fetch-depth: 0
                   persist-credentials: false
-            - uses: actions/setup-node@v6
+            - uses: actions/setup-node@v7
               with:
                   node-version: '26'
                   package-manager-cache: false
-            - uses: actions/download-artifact@v7
+            - uses: actions/download-artifact@v8
               with:
                   name: ${{ needs.verify.outputs.archive }}
                   path: packages/sdk/dist
@@ -171,7 +171,7 @@ jobs:
                       esac
                   done
                   echo "Awaiting npm approval. Scheduled reconciliation will resume this release." >> "$GITHUB_STEP_SUMMARY"
-            - uses: actions/upload-artifact@v6
+            - uses: actions/upload-artifact@v7
               if: steps.check.outputs.ready == 'true'
               with:
                   name: notes-${{ needs.verify.outputs.archive }}
@@ -189,13 +189,13 @@ jobs:
             contents: read
             packages: write
         steps:
-            - uses: actions/setup-node@v6
+            - uses: actions/setup-node@v7
               with:
                   node-version: '26'
                   package-manager-cache: false
                   registry-url: https://npm.pkg.github.com
                   scope: '@dsi-icl'
-            - uses: actions/download-artifact@v7
+            - uses: actions/download-artifact@v8
               with:
                   name: ${{ needs.verify.outputs.archive }}
             - name: Publish the identical approved tarball to GitHub Packages
@@ -225,7 +225,7 @@ jobs:
         permissions:
             contents: write
         steps:
-            - uses: actions/download-artifact@v7
+            - uses: actions/download-artifact@v8
               with:
                   name: notes-${{ needs.verify.outputs.archive }}
             - name: Publish release notes once for the signed tag

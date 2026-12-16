@@ -11,7 +11,7 @@ Choose the procedure that matches your installation.
 | An update failed                                         | [Recovery](#recovery)                                                         |
 | I maintain release packages                              | [Build and sign releases](DEBIAN.md#release-setup)                            |
 
-**RC1 is a source candidate.** Its tag does not publish an APT package. For a staging rehearsal, obtain a reviewed build and matching image digests from your release maintainer. Do not assume that installing the latest public package selects this candidate.
+**RC2 is a source candidate.** Its tag does not publish an APT package. For a staging rehearsal, obtain a reviewed build and matching image digests from your release maintainer. Do not assume that installing the latest public package selects this candidate.
 
 ## First installation
 

@@ -10,7 +10,7 @@ Vizzy Studio lets multiple users edit decks in real time and publish synchronize
 
 ## Start developing
 
-For a new checkout install Bun 1.4.4, Node.js 26, Git and Docker Compose, then run
+For a new checkout install Bun 1.4.5, Node.js 26, Git and Docker Compose, then run
 
 ```sh
 bun install --frozen-lockfile
