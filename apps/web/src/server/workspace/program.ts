@@ -125,6 +125,8 @@ export async function program(
         )
             throw forbidden();
         const bound = await dbCol.walls.findByWallId(wall);
+        if (query.has('draft') && (bound?.boundSource !== 'live' || bound.programPreview))
+            throw forbidden();
         if (!bound || bound.boundProjectId !== repo.id || bound.boundCommitId !== commit)
             throw forbidden();
         if (
@@ -141,6 +143,12 @@ export async function program(
             bound.programPreview.until > Date.now()
         ) {
             preview = hash = bound.programPreview.artifact;
+        } else if (bound.boundSource === 'live' && !bound.programPreview) {
+            const current = await (
+                await import('./live')
+            ).liveArtifact(repo.id, commit, query.get('draft'));
+            if (!current) return { code: null };
+            preview = hash = current;
         } else {
             if (!['gallery', 'signage'].includes(bound.boundSource ?? '')) throw forbidden();
             const release = await db.releases.findOne({ _id: commit, project: repo.id });
@@ -163,6 +171,7 @@ export async function program(
     if (!call)
         return {
             code: screen?.code ?? null,
+            draft: preview ? hash : undefined,
             defaults:
                 screen?.kind === 'element'
                     ? Object.fromEntries(

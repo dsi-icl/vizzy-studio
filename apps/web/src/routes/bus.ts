@@ -301,6 +301,22 @@ function dispatchJsonMessage(
         return;
     }
 
+    if (
+        data.type === 'studio_ready' &&
+        (entry.meta.specimen === 'wall' || entry.meta.specimen === 'controller')
+    ) {
+        void import('~/server/workspace/studioBus').then((m) => m.prepared(entry, data.id));
+        return;
+    }
+    if (data.type === 'studio' && entry.meta.specimen === 'editor') {
+        void enforceWsRateLimit(peer, 'studio', { entry })
+            .then(async (ok) => {
+                if (ok)
+                    await (await import('~/server/workspace/studioBus')).studioMessage(entry, data);
+            })
+            .catch(() => {});
+        return;
+    }
     const handler = handlers.get(data.type);
     if (handler) {
         const scopeId = resolveScopeId(entry.meta);

@@ -157,6 +157,11 @@ async function receive(event: Relay, from: string) {
             return receiveCanvas(event);
         case 'yjs':
             return (await import('../yjs/replication')).receiveYjs(event);
+        case 'studio':
+            return (await import('../workspace/studioBus')).deliverStudio(
+                event.source,
+                JSON.parse(event.payload)
+            );
         case 'binding':
             return refreshBinding(event.wallId);
         case 'decision':

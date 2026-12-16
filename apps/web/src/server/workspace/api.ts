@@ -485,6 +485,7 @@ async function handleRequest(
                     })
                 });
             }
+            if (path === 'sessions') return json(await (await import('./live')).sessions(repo));
             if (path === 'tree') return json(summary(base));
             if (path === 'history') return json(await history(repo, base));
             if (file) {
@@ -639,6 +640,10 @@ async function handleRequest(
                         body.requestId
                     )
                 );
+            if (path === 'draft-build' && method === 'POST') {
+                audit.readOnly = true;
+                return json(await (await import('./live')).compileDraft(repo, base));
+            }
             if (path === 'builds' && method === 'POST')
                 return json(await buildRevision(repo, base, await settings(repo)));
             if (path === 'releases' && method === 'POST' && body.stageCommit)
@@ -651,8 +656,15 @@ async function handleRequest(
                 return json(summary(await editFile(repo, base, file, null)));
             if (file && method === 'PUT' && body.text !== undefined)
                 return json(summary(await editFile(repo, base, file, body.text)));
-            if (file && method === 'POST' && body.update)
-                return json(summary(await merge(repo, base, file, body.update)));
+            if (file && method === 'POST' && body.update) {
+                const next = await merge(repo, base, file, body.update);
+                (await import('./studioBus')).announce(next._id, {
+                    type: 'change',
+                    path: file,
+                    version: next.version
+                });
+                return json(summary(next));
+            }
             if (path === 'commits' && method === 'POST')
                 return json(summary(await commitFiles(repo, base, body.message ?? '')));
         }

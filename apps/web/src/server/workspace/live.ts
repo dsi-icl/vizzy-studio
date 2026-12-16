@@ -1,0 +1,152 @@
+import { randomUUID } from 'node:crypto';
+
+import { ObjectId } from 'mongodb';
+
+import { dbCol, collections } from '../collections';
+import { buildRevision } from './build';
+import { settings } from './settings';
+import { conflict, type Repository, type Head, WorkspaceError } from './store';
+import { coordinate } from './studioBus';
+
+export type Draft = {
+    _id: string;
+    version: number;
+    config: number;
+    owner?: string;
+    until?: number;
+    hash?: string;
+    at?: number;
+    error?: string;
+    previous?: string;
+};
+const drafts = collections.draftPreviews;
+export const sourceKey = (project: string, branch?: string) =>
+    branch ? project + ':' + branch : project;
+
+// One fenced compiler per source. A failed compile never replaces the last good artifact.
+export async function compileDraft(repo: Repository, base: Head) {
+    const config = await settings(repo);
+    const _id = sourceKey(repo.id, repo.branch);
+    const version = base.version;
+    const key = { _id, version, config: config.version };
+    const owner = randomUUID();
+    for (let attempt = 0; attempt < 60; attempt++) {
+        const last = await drafts.findOne({ _id });
+        if (last && (last.version > version || last.config > config.version)) throw conflict();
+        if (
+            last?.version === version &&
+            last.config === config.version &&
+            !last.owner &&
+            (last.error ? (last.until ?? 0) > Date.now() : last.hash)
+        )
+            return { hash: last.hash, error: last.error, version };
+        if (last?.owner && (last.until ?? 0) > Date.now()) {
+            await new Promise((r) => setTimeout(r, 150));
+            continue;
+        }
+        try {
+            const acquired = await drafts.updateOne(
+                last
+                    ? {
+                          _id,
+                          version: last.version,
+                          config: last.config,
+                          owner: last.owner ?? { $exists: false }
+                      }
+                    : { _id, version: { $exists: false } },
+                {
+                    $set: { version, config: config.version, owner, until: Date.now() + 30000 },
+                    $unset: { error: '' }
+                },
+                { upsert: !last }
+            );
+            if (!acquired.matchedCount && !acquired.upsertedCount) continue;
+        } catch (e) {
+            if ((e as { code?: number }).code === 11000) continue;
+            throw e;
+        }
+        let hash: string;
+        try {
+            hash = (await buildRevision(repo, base, config, true)).hash;
+        } catch (e) {
+            const error = e instanceof WorkspaceError ? e.message : 'Draft compiler unavailable';
+            await drafts.updateOne(
+                { ...key, owner },
+                { $set: { error, until: Date.now() + 750 }, $unset: { owner: '' } }
+            );
+            return { error, hash: last?.hash, version };
+        }
+        if (
+            (await repo.head()).version !== version ||
+            (await settings(repo)).version !== config.version
+        ) {
+            await drafts.updateOne({ ...key, owner }, { $set: { until: 0 } });
+            throw conflict();
+        }
+        const at = Date.now() + 4200;
+        const won = await drafts.updateOne(
+            { ...key, owner },
+            {
+                $set: { hash, at, ...(last?.hash ? { previous: last.hash } : {}) },
+                $unset: { owner: '', until: '', error: '' }
+            }
+        );
+        if (!won.matchedCount) throw conflict();
+        coordinate(_id, { type: 'built', hash, at, version, id: randomUUID() });
+        return { hash, version };
+    }
+    throw new WorkspaceError('Compiler busy', 409);
+}
+
+export async function liveArtifact(project: string, commit: string, requested: string | null) {
+    const head = await dbCol.commits.findById(commit);
+    if (!head?.isMutableHead || head.projectId !== project) return;
+    const row = await drafts.findOne({ _id: sourceKey(project, head.workspaceBranch) });
+    if (!row?.hash) return;
+    if (requested && requested !== row.hash && requested !== row.previous) return;
+    return requested || row.hash;
+}
+
+export async function sessions(repo: Repository) {
+    const project = await dbCol.projects.findById(repo.id);
+    const walls = await dbCol.walls.find({ boundProjectId: repo.id, boundSource: 'live' });
+    const result = [];
+    const heads = await dbCol.commits.find({
+        projectId: new ObjectId(repo.id),
+        isMutableHead: true
+    });
+    for (const head of heads) {
+        const stage = project?.stages.find((s) => s.id === head.stageId && !s.archivedAt);
+        if (!stage || head.workspaceBranch !== repo.branch) continue;
+        for (const slide of head.content.slides) {
+            result.push({
+                commit: head.id,
+                stage:
+                    stage.name + (stage.headCommitId === head.id ? '' : ' · ' + head.id.slice(-6)),
+                layout: stage.layout,
+                slide: slide.id,
+                name: slide.name,
+                program: slide.program,
+                entries: [
+                    ...(slide.program ? ['slide/' + slide.program.name] : []),
+                    ...slide.layers.flatMap((layer) =>
+                        layer.type === 'web' &&
+                        typeof layer.url === 'string' &&
+                        layer.url.startsWith('vizzy:')
+                            ? [layer.url.slice(6)]
+                            : []
+                    )
+                ],
+                walls: walls
+                    .filter(
+                        (w) =>
+                            !w.programPreview &&
+                            w.boundCommitId === head.id &&
+                            w.boundSlideId === slide.id
+                    )
+                    .map((w) => w.wallId)
+            });
+        }
+    }
+    return result;
+}

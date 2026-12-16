@@ -96,9 +96,10 @@ export async function indexLargeAssets(
 export async function buildRevision(
     repo: Repository,
     base: Head,
-    config: { version: number; value: Settings }
+    config: { version: number; value: Settings },
+    draft = false
 ) {
-    if (base.dirty || !base.commit)
+    if (!draft && (base.dirty || !base.commit))
         throw new WorkspaceError('Commit all changes before building', 409);
     if (base.files.some((f) => f.path === 'vizzy.json'))
         throw new WorkspaceError(
@@ -131,6 +132,7 @@ export async function buildRevision(
                 media,
                 ...(Object.keys(assetParts).length ? { assetParts } : {}),
                 configVersion: config.version,
+                ...(draft ? { draftVersion: base.version } : {}),
                 commit: base.commit
             })
         )

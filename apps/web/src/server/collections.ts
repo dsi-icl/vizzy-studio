@@ -30,6 +30,7 @@ export type WorkspaceDocuments = {
     access: Access;
 };
 export const collections = {
+    draftPreviews: db.collection<import('./workspace/live').Draft>('workspaceDraftPreviews'),
     portalGrants: db.collection<PortalGrant>('vizzyPortalGrants'),
     workspace: workspaceCollections<WorkspaceDocuments>(db),
     cluster: {

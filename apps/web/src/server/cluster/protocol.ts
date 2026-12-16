@@ -33,6 +33,11 @@ export const relaySchema = z.discriminatedUnion('kind', [
         awareness: z.boolean(),
         bytes: z.string()
     }),
+    z.object({
+        kind: z.literal('studio'),
+        source: z.string().max(57),
+        payload: z.string().max(4096)
+    }),
     z.object({ kind: z.literal('binding'), wallId: wall }),
     z.object({ kind: z.literal('snapshot_request'), wallId: wall, revision }),
     address.extend({

@@ -22,6 +22,7 @@ export const WS_RATE_LIMIT_STRIKE_LIMIT = Math.max(
 );
 
 export const WS_MUTATION_MESSAGE_TYPES = new Set([
+    'studio',
     'clear_stage',
     'upsert_layer',
     'transform_history',
