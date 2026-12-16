@@ -15,10 +15,13 @@ const client = new MongoClient(target);
 const db = client.db('vizzy_rc_' + crypto.randomUUID().replaceAll('-', ''));
 const repos = createCollections(db);
 const names = ['projects', 'commits', 'walls', 'assets', 'ydocs', 'signageSlideshows'] as const;
+// Raw BSON comparisons must bypass lazy repository migrations and never target a running gateway.
+// oxlint-disable-next-line repo/no-direct-db-collection -- Only the randomly named disposable database.
+const scratch = (name: (typeof names)[number]) => db.collection(name);
 const snapshot = async () =>
     Promise.all(
         names.map(async (n) =>
-            BSON.serialize({ docs: await db.collection(n).find().sort({ _id: 1 }).toArray() })
+            BSON.serialize({ docs: await scratch(n).find().sort({ _id: 1 }).toArray() })
         )
     );
 try {
@@ -29,7 +32,7 @@ try {
     assert.equal(ports, 0, 'Review port-based Serve projects before upgrading');
     for (const n of names) {
         const rows = await source.db().collection(n).find().toArray();
-        if (rows.length) await db.collection(n).insertMany(rows);
+        if (rows.length) await scratch(n).insertMany(rows);
         console.log(
             n,
             rows.length,
@@ -48,7 +51,7 @@ try {
         boundCommitId: 'c',
         boundSlideId: i === 3 ? null : 's'
     }));
-    await db.collection('walls').insertMany(samples);
+    await scratch('walls').insertMany(samples);
     const migrate = async () => {
         const upgraded = await Promise.all([
             repos.walls.upgradeLegacyBindings(),
@@ -58,9 +61,7 @@ try {
             await repos[n].find();
             for (
                 let i = 0;
-                await db
-                    .collection(n)
-                    .countDocuments({ _version: { $ne: repos[n].currentVersion } });
+                await scratch(n).countDocuments({ _version: { $ne: repos[n].currentVersion } });
                 i++
             ) {
                 assert(i < 100, 'Migration writeback failed on ' + n);
@@ -71,7 +72,7 @@ try {
     };
     assert((await migrate()) >= 4);
     for (const row of samples) {
-        const updated = await db.collection('walls').findOne({ _id: row._id });
+        const updated = await scratch('walls').findOne({ _id: row._id });
         assert.equal(updated?.bindingRevision, 1);
         assert.equal(
             updated?.boundProjectId,
@@ -81,7 +82,7 @@ try {
     const first = await snapshot();
     assert.equal(await migrate(), 0);
     assert(
-        (await snapshot()).every((bytes, i) => bytes.equals(first[i]!)),
+        (await snapshot()).every((bytes, i) => Buffer.from(bytes).equals(first[i]!)),
         'Second pass changed documents'
     );
     for (const [i, n] of names.entries()) {
@@ -94,19 +95,19 @@ try {
                 !(n === 'walls' && doc.boundProjectId && doc.bindingRevision === undefined)
             ) {
                 assert(
-                    BSON.serialize(doc).equals(
-                        BSON.serialize((await db.collection(n).findOne({ _id: doc._id }))!)
+                    Buffer.from(BSON.serialize(doc)).equals(
+                        BSON.serialize((await scratch(n).findOne({ _id: doc._id }))!)
                     ),
                     n + ' changed unexpectedly'
                 );
             }
         }
-        await db.collection(n).deleteMany({});
+        await scratch(n).deleteMany({});
         const original = BSON.deserialize(before[i]!).docs;
-        if (original.length) await db.collection(n).insertMany(original);
+        if (original.length) await scratch(n).insertMany(original);
     }
     assert(
-        (await snapshot()).every((bytes, i) => bytes.equals(before[i]!)),
+        (await snapshot()).every((bytes, i) => Buffer.from(bytes).equals(before[i]!)),
         'Snapshot replay mismatch'
     );
     console.log('PASS binding races, repository reads, second pass and BSON document replay');
