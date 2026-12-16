@@ -113,6 +113,7 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
         await build("export default ()=>{throw Error('invalid state')}");
         await expect.poll(async () => (await status()).error, { timeout: 12000 }).toBeTruthy();
         expect((await status()).active).toEqual(first.active);
+        expect((await status()).rejected).toEqual((await status()).requested);
         await expect(frame.locator('output')).toHaveText('First 42 1');
         await build(backend('Second'));
         await expect(second.locator('output')).toHaveText('Second 42 1', { timeout: 18000 });

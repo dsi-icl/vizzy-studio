@@ -11,7 +11,7 @@ import { publishSnapshots } from './publicBus';
 import { routing, type Invocation, type Snapshot } from './routing';
 import { leaseMs, readBundle } from './runs';
 import { repository, WorkspaceError } from './store';
-import { coordinate, studioSnapshot } from './studioBus';
+import { announce, coordinate, studioSnapshot } from './studioBus';
 
 const rows = collections.previewSessions;
 const majority = { writeConcern: { w: 'majority' as const } };
@@ -404,6 +404,7 @@ export function createPreviewRuntime(available: () => boolean) {
                     },
                     majority
                 );
+                if (candidate && !temporary) announce(source, { type: 'preview' });
             } finally {
                 clearInterval(renewal);
             }

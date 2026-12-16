@@ -126,7 +126,8 @@ function Editor({
                         import('@codemirror/view'),
                         import('@codemirror/lang-javascript'),
                         import('y-codemirror.next'),
-                        import('codemirror')
+                        import('codemirror'),
+                        import('~/lib/studioEditor')
                     ]).catch(() => null);
                     if (disposed || !host.current) return;
                     // Chromium caches a rejected module import for this document.
@@ -139,15 +140,18 @@ function Editor({
                         { EditorView, keymap },
                         { javascript },
                         { yCollab, yUndoManagerKeymap },
-                        { basicSetup }
+                        { basicSetup },
+                        { studioEditor }
                     ] = modules;
                     const text = doc.getText('source');
                     detach = link.attach(path, seed, awareness);
+                    const tools = studioEditor(path);
                     const view = new EditorView({
                         parent: host.current,
                         doc: text.toString(),
                         extensions: [
                             keymap.of(yUndoManagerKeymap),
+                            tools.extensions,
                             basicSetup,
                             javascript({ typescript: true, jsx: true }),
                             yCollab(text, awareness),
@@ -157,7 +161,11 @@ function Editor({
                             })
                         ]
                     });
-                    close = () => view.destroy();
+                    tools.attach(view);
+                    close = () => {
+                        tools.close();
+                        view.destroy();
+                    };
                     doc.on('update', (update, origin) => {
                         if (origin !== remote) {
                             updates.push(update);
@@ -211,7 +219,9 @@ function Editor({
             doc.destroy();
         };
     }, [id, path, status, link]);
-    return <div ref={host} className="min-h-48 flex-1 overflow-hidden bg-white text-slate-900" />;
+    return (
+        <div ref={host} className="min-h-48 flex-1 overflow-hidden bg-background text-foreground" />
+    );
 }
 
 const panels = {
@@ -310,7 +320,7 @@ function Code() {
     useEffect(() => {
         void workspace<Tree>(id, 'tree')
             .then((tree) => {
-                setTree(tree);
+                setTree((old) => (old && old.version > tree.version ? old : tree));
                 if (new URLSearchParams(window.location.search).get('git') === '1')
                     setPanel('clone');
                 const requested = new URLSearchParams(window.location.search).get('file');
@@ -367,9 +377,16 @@ function Code() {
     );
     const { link, people } = useStudioLink(id, () => void load().catch(() => {}));
     const draft = useDraft(id, tree?.entries.length ? tree.version : undefined);
+    const [hiddenError, hideError] = useState<number>();
+    const showError = !!draft.error && hiddenError !== tree?.version;
     const hasBackend =
         tree?.entries.some((e) => e.kind === 'backend' || e.kind === 'service') ?? false;
     const runtime = usePreviewRuntime(id, hasBackend);
+    const { refetch: refreshRuntime } = runtime;
+    useEffect(() => {
+        if (!link || !hasBackend) return;
+        return link.watchPreview(() => void refreshRuntime());
+    }, [link, hasBackend, refreshRuntime]);
     const [checkpoints] = useState(() => new Map<string, unknown>());
     const [session, setSession] = useState<Session>();
     const [auto, setAuto] = useState(true);
@@ -440,6 +457,8 @@ function Code() {
     );
     const tasks = (
         <a
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex min-h-8 items-center gap-2 rounded-md px-2 text-sm hover:bg-muted hover:underline"
             href={
                 '/quarry/projects/' +
@@ -487,16 +506,28 @@ function Code() {
                                     }
                                 />
                             )}
-                            <output>
-                                {draft.updating
-                                    ? 'Updating preview…'
-                                    : draft.error
-                                      ? draft.hash
-                                          ? 'Showing last working preview'
-                                          : 'Preview failed'
-                                      : draft.hash
-                                        ? 'Preview ready'
-                                        : ''}
+                            <output className="w-52 truncate text-right" aria-live="polite">
+                                {draft.updating ? (
+                                    'Updating preview…'
+                                ) : draft.error ? (
+                                    <button
+                                        type="button"
+                                        aria-expanded={showError}
+                                        title="Toggle compiler error"
+                                        className="cursor-pointer underline underline-offset-2"
+                                        onClick={() =>
+                                            hideError(showError ? tree?.version : undefined)
+                                        }
+                                    >
+                                        {draft.hash
+                                            ? 'Showing last working preview'
+                                            : 'Preview failed'}
+                                    </button>
+                                ) : draft.hash ? (
+                                    'Preview ready'
+                                ) : (
+                                    ''
+                                )}
                             </output>
                             {preview && (
                                 <Button variant="ghost" size="xs" onClick={() => setAuto(!auto)}>
@@ -505,17 +536,6 @@ function Code() {
                             )}
                         </div>
                     )}
-                </div>
-            )}
-            {draft.error && (
-                <div
-                    role="alert"
-                    className="max-h-24 overflow-auto rounded border border-destructive px-3 py-2 break-words"
-                >
-                    {draft.error}{' '}
-                    <Button size="xs" onClick={draft.retry}>
-                        Retry preview
-                    </Button>
                 </div>
             )}
             {starter ? (
@@ -711,7 +731,28 @@ function Code() {
                                     </div>
                                 </aside>
                             )}
-                            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+                                {showError && (
+                                    <div
+                                        role="alert"
+                                        className="absolute inset-x-2 bottom-2 z-10 flex max-h-24 items-start gap-2 rounded-md border border-destructive/40 bg-popover p-2 text-popover-foreground shadow-md"
+                                    >
+                                        <pre className="max-h-20 min-w-0 flex-1 overflow-auto text-xs wrap-anywhere whitespace-pre-wrap">
+                                            {draft.error}
+                                        </pre>
+                                        <Button size="xs" onClick={draft.retry}>
+                                            Retry preview
+                                        </Button>
+                                        <Button
+                                            size="icon-xs"
+                                            variant="ghost"
+                                            aria-label="Dismiss compiler error"
+                                            onClick={() => hideError(tree?.version)}
+                                        >
+                                            <XIcon />
+                                        </Button>
+                                    </div>
+                                )}
                                 {path ? (
                                     <>
                                         <div className="flex items-center gap-2 border-b bg-muted/20 px-3 py-1.5">
@@ -789,16 +830,23 @@ function Code() {
                                     </div>
                                 )}
                             </div>
-                            {auto && preview && draft.hash && (
+                            {auto && preview && (
                                 <div className="min-h-36 shrink-0 overflow-hidden border-l md:min-h-0 md:w-1/3">
-                                    <StudioPreview
-                                        session={session}
-                                        key={path}
-                                        project={id}
-                                        continuous={runtime.data?.generation}
-                                        preview={runtime.data?.active ?? draft.hash}
-                                        entry={preview.kind + '/' + preview.name}
-                                    />
+                                    {draft.hash && (
+                                        <StudioPreview
+                                            session={session}
+                                            key={path}
+                                            project={id}
+                                            continuous={runtime.data?.generation}
+                                            preview={
+                                                runtime.data?.rejected === draft.hash &&
+                                                runtime.data.active
+                                                    ? runtime.data.active
+                                                    : draft.hash
+                                            }
+                                            entry={preview.kind + '/' + preview.name}
+                                        />
+                                    )}
                                 </div>
                             )}
                         </div>

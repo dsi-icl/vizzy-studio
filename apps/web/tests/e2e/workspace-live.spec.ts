@@ -10,7 +10,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
         process.env.TEST_WORKSPACE_RUNNER !== '1' || !process.env.TEST_SECOND_GATEWAY,
         'Disposable two gateway test'
     );
-    test.setTimeout(85000);
+    test.setTimeout(150000);
     page.setDefaultTimeout(8500);
     const manifest = readHarnessManifest();
     const {
@@ -114,7 +114,9 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await page.getByRole('button', { name: /Test Grid Wall/ }).click();
         await expect(second.getByText('Live · ' + wall)).toBeVisible({ timeout: 14000 });
         for (const screen of displays)
-            await expect(screen.frameLocator(frame).getByText('Blue ocean')).toBeVisible({
+            await expect(
+                screen.frameLocator(frame + ':visible').getByText('Blue ocean')
+            ).toBeVisible({
                 timeout: 15000
             });
         await expect(
@@ -122,7 +124,6 @@ test('live code survives a bad edit and follows two gateways without publishing'
                 .frameLocator('iframe[title="controller/Project"]:visible')
                 .getByText('Live controls')
         ).toBeVisible({ timeout: 15000 });
-        await gallery.close();
         // No explicit preview session. Prove a real controller command reaches both
         // gateways and the application beneath the visual editor's native layers.
         const controls = gallery.frameLocator('iframe[title="controller/Project"]:visible');
@@ -136,6 +137,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
                     .getByText('Votes 1')
             ).toBeVisible({ timeout: 15000 });
         }
+        await gallery.close();
         // Inject one ordinary editor layer through the wall's layout callback. Then use its
         // real binary drag path, including interpolation, on both enrolled tiles.
         const tile = displays[0];
@@ -261,17 +263,50 @@ test('live code survives a bad edit and follows two gateways without publishing'
         expect(motion[0][0].length).toBe(69);
         expect(motion[0][0].readFloatLE(41)).toBe(1920);
         expect(motion[0][0].readFloatLE(5)).toBe(1930);
+        await expect(page.getByRole('link', { name: /Task settings/ })).toHaveAttribute(
+            'target',
+            '_blank'
+        );
+        const keyword = page.locator('.cm-line span').first();
+        const color = () => keyword.evaluate((node) => getComputedStyle(node).color);
+        let light = '';
+        for (const theme of ['Light', 'Dark', 'Light']) {
+            await page.locator('button[title="Theme"]').click();
+            await page.getByRole('menuitemcheckbox', { name: theme }).click();
+            await page.keyboard.press('Escape');
+            await expect(page.getByRole('menuitemcheckbox', { name: theme })).toBeHidden();
+            await expect(page.locator('html')).toHaveClass(new RegExp(theme.toLowerCase()));
+            if (theme === 'Dark') await expect.poll(color).not.toBe(light);
+            else if (light) await expect.poll(color).toBe(light);
+            else light = await color();
+        }
+        const top = () => editor.evaluate((node) => node.getBoundingClientRect().top);
+        const before = await top();
         await editor.click();
         await page.keyboard.press('Control+End');
-        await page.keyboard.insertText('\nconst broken =');
+        await page.keyboard.insertText('\nconst broken = ; defineElement(ctx=>{ctx.layout?.');
         await expect(page.getByText('Showing last working preview')).toBeVisible({
             timeout: 15000
         });
+        expect(await top()).toBe(before);
+        await page.getByRole('button', { name: 'Dismiss compiler error' }).click();
+        await expect(page.getByRole('button', { name: 'Retry preview' })).toBeHidden();
+        await page.getByRole('button', { name: 'Showing last working preview' }).click();
+        await expect(page.getByRole('button', { name: 'Retry preview' })).toBeVisible();
+        await editor.focus();
+        await page.keyboard.press('Control+End');
+        await page.keyboard.press('Control+Space');
+        await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('screenHeight', {
+            timeout: 12000
+        });
+        await page.keyboard.press('Escape');
         expect(socketWrites).toBeGreaterThan(0);
         await expect(second.locator('.cm-content')).toContainText('broken');
         await expect(second.locator('.cm-ySelectionCaret').first()).toBeAttached();
         for (const screen of displays)
-            await expect(screen.frameLocator(frame).getByText('Blue ocean')).toBeVisible();
+            await expect(
+                screen.frameLocator(frame + ':visible').getByText('Blue ocean')
+            ).toBeVisible();
         // Hold the second gateway's tile beyond the old fixed 1.4s switch.
         let activations = 0;
         for (const screen of displays)
@@ -290,9 +325,20 @@ test('live code survives a bad edit and follows two gateways without publishing'
             await route.continue();
         });
         await page.keyboard.press('Control+a');
+        const started = Date.now();
         await page.keyboard.insertText(code('Green ocean'));
-        await expect(displays[0].locator(frame)).toHaveCount(2);
-        await displays[0].waitForTimeout(1600);
+        await Promise.all([
+            (async () => {
+                await expect(displays[0].locator(frame)).toHaveCount(2);
+                await displays[0].waitForTimeout(1600);
+            })(),
+            ...[page, second].map(async (tab, i) => {
+                await expect(tab.frameLocator(frame).getByText('Green ocean')).toBeVisible({
+                    timeout: 12000
+                });
+                console.log('Code preview gateway', i + 1, Date.now() - started, 'ms');
+            })
+        ]);
         await expect(
             displays[0].frameLocator(frame + ':visible').getByText('Blue ocean')
         ).toBeVisible({ timeout: 450 });
@@ -312,9 +358,10 @@ test('live code survives a bad edit and follows two gateways without publishing'
             if ((await screen.locator('body').getAttribute('data-activated')) === 'yes')
                 activations++;
         expect(activations).toBe(2);
+        await second.locator('.cm-content').click();
         // The application returns asynchronously on tile two, beyond the wall deadline.
-        await page.keyboard.press('Control+a');
-        await page.keyboard.insertText(
+        await second.keyboard.press('Control+a');
+        await second.keyboard.insertText(
             "import {defineElement,h} from '@dsi-icl/vizzy-sdk'\nexport default defineElement(async ({col})=>{if(col===1)await new Promise(done=>setTimeout(done,6500));return <main>Late sunset</main>})"
         );
         await expect(displays[0].locator(frame)).toHaveCount(2);
@@ -327,6 +374,8 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await expect(
             displays[1].frameLocator(frame + ':visible').getByText('Late sunset')
         ).toBeVisible({ timeout: 6000 });
+        for (const tab of [page, second])
+            await expect(tab.frameLocator(frame).getByText('Late sunset')).toBeVisible();
         expect((await tree()).commit).toBe(start.commit);
         await visual.close();
         await expect(page.getByText('Live · ' + wall)).toBeVisible();

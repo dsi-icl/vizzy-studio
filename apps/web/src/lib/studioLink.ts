@@ -55,6 +55,13 @@ export class StudioLink {
         total: number;
         done: boolean;
     }) => void;
+    private onPreview?: () => void;
+    watchPreview(listener: () => void) {
+        this.onPreview = listener;
+        return () => {
+            if (this.onPreview === listener) this.onPreview = undefined;
+        };
+    }
     onChange?: () => void;
     onSessions?: () => void;
     onPeers?: (list: Collaborator[]) => void;
@@ -82,6 +89,7 @@ export class StudioLink {
                 if (data.type === 'wall_binding_status') this.onSessions?.();
                 if (data.type !== 'studio' || data.source !== source) return;
                 const ev = data.event;
+                if (ev.type === 'preview') this.onPreview?.();
                 if (ev.type === 'progress') this.onProgress?.(ev);
                 if (ev.type === 'change') {
                     if (ev.path === this.path) this.onDocument?.();
@@ -98,6 +106,8 @@ export class StudioLink {
             this.broadcast();
             this.onSessions?.();
             this.onDocument?.();
+            this.onChange?.();
+            this.onPreview?.();
         });
         this.pulse = setInterval(() => {
             this.broadcast();

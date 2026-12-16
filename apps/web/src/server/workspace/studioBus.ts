@@ -31,6 +31,7 @@ const packet = z.object({
     update: z.string().max(900000).optional()
 });
 type Event =
+    | { type: 'preview' }
     | { type: 'prepared'; id: string; boot: string }
     | { type: 'progress'; wall: string; ready: number; total: number; at: number; done: boolean }
     | { type: 'activate'; id: string; at: number }
@@ -61,6 +62,8 @@ const coordinators = new Map<
 >();
 // One round per wall. A lost gateway cannot prevent a prepared screen's fallback.
 export async function coordinate(source: string, candidate: Build) {
+    // Studio can load the activated draft immediately, even without a bound wall.
+    announce(source, { type: 'preview' });
     const project = source.split(':')[0];
     const walls = await dbCol.walls.find({ boundProjectId: project, boundSource: 'live' });
     for (const wall of walls) {

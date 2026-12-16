@@ -37,7 +37,7 @@ export function useDraft(source: string, version?: number) {
                             error: e.message
                         }));
                 });
-        }, 400);
+        }, 110);
         return () => {
             cancelled = true;
             clearTimeout(timer);

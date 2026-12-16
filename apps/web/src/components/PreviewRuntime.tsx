@@ -12,6 +12,7 @@ type Status = {
     delegated?: string[];
     active?: string;
     requested?: string;
+    rejected?: string;
     updated?: string;
 };
 export function usePreviewRuntime(id: string, enabled: boolean) {
@@ -41,7 +42,7 @@ export function usePreviewRuntime(id: string, enabled: boolean) {
         const next = await refetch();
         own(next.data?.generation ?? '');
     }
-    return { data, change, mine: !!mine && data?.generation === mine };
+    return { data, refetch, change, mine: !!mine && data?.generation === mine };
 }
 export function PreviewRuntime({
     runtime,

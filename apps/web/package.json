@@ -11,7 +11,10 @@
         "ui": "bunx shadcn@latest"
     },
     "dependencies": {
+        "@codemirror/autocomplete": "6.20.4",
         "@codemirror/lang-javascript": "6.2.5",
+        "@codemirror/language": "6.13.1",
+        "@codemirror/state": "6.7.6",
         "@codemirror/view": "6.44.3",
         "@deck.gl/core": "catalog:",
         "@deck.gl/geo-layers": "catalog:",
@@ -34,6 +37,7 @@
         "@lexical/table": "catalog:",
         "@lexical/utils": "catalog:",
         "@lexical/yjs": "catalog:",
+        "@lezer/highlight": "1.2.5",
         "@math.gl/core": "catalog:",
         "@phosphor-icons/react": "catalog:",
         "@react-three/drei": "catalog:",
@@ -87,6 +91,7 @@
         "sonner": "catalog:",
         "tesseract-wasm": "catalog:",
         "three": "catalog:",
+        "typescript-editor": "npm:typescript@6.0.3",
         "y-codemirror.next": "0.3.6",
         "y-protocols": "^1.0.7",
         "y-websocket": "catalog:",

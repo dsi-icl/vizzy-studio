@@ -679,12 +679,16 @@ async function handleRequest(
                         audit.record(session, { stageCommit: body.stageCommit! })
                     )
                 );
-            if (file && method === 'DELETE')
-                return json(summary(await editFile(repo, base, file, null)));
-            if (file && method === 'PUT' && body.text !== undefined)
-                return json(summary(await editFile(repo, base, file, body.text)));
-            if (file && method === 'POST' && body.update) {
-                const next = await merge(repo, base, file, body.update);
+            if (
+                file &&
+                (method === 'DELETE' ||
+                    (method === 'PUT' && body.text !== undefined) ||
+                    (method === 'POST' && body.update))
+            ) {
+                const next =
+                    method === 'POST'
+                        ? await merge(repo, base, file, body.update!)
+                        : await editFile(repo, base, file, method === 'DELETE' ? null : body.text!);
                 (await import('./studioBus')).announce(next._id, {
                     type: 'change',
                     path: file,

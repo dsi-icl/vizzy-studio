@@ -59,6 +59,7 @@ export async function status(source: string) {
                 generation: 1,
                 active: 1,
                 requested: 1,
+                rejected: 1,
                 updated: 1,
                 error: 1,
                 waitingFor: 1,
