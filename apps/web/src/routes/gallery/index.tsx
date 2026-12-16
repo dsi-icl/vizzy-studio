@@ -786,6 +786,7 @@ function HomePage() {
                                             }}
                                         >
                                             <GalleryProjectCard
+                                                bindings={walls}
                                                 project={project}
                                                 allowWallActions={!galleryEnrollmentGateActive}
                                                 availableWalls={availableWalls}

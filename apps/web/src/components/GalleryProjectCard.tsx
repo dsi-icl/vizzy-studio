@@ -1,7 +1,7 @@
 import { useAuth } from '@repo/auth/tanstack/hooks';
 import type { Project } from '@repo/ui/components/project-card';
 import { ProjectCard } from '@repo/ui/components/project-card';
-import { useCallback } from 'react';
+import { useCallback, useRef, useLayoutEffect } from 'react';
 import { toast } from 'sonner';
 
 import { bindGalleryWallAndWait } from '~/lib/galleryBindAck';
@@ -17,6 +17,12 @@ interface GalleryProjectCardProps {
         id: string;
         publishedCommitId?: string | null;
     };
+    bindings: Array<{
+        wallId: string;
+        boundProjectId?: string | null;
+        boundSource?: string | null;
+        boundCommitId?: string | null;
+    }>;
     autoOpenSignal?: string | number | null;
     forceDemoteFullscreenSignal?: string | number | null;
     forceCloseMinimizedSignal?: string | number | null;
@@ -32,6 +38,7 @@ interface GalleryProjectCardProps {
 
 export function GalleryProjectCard({
     project,
+    bindings,
     autoOpenSignal,
     forceDemoteFullscreenSignal,
     forceCloseMinimizedSignal,
@@ -96,6 +103,11 @@ export function GalleryProjectCard({
         }
     }, []);
 
+    // Publishing changes the next launch only. Keep the grant effect stable across catalogue refreshes.
+    const current = useRef({ bindings, published: project.publishedCommitId });
+    useLayoutEffect(() => {
+        current.current = { bindings, published: project.publishedCommitId };
+    }, [bindings, project.publishedCommitId]);
     const handleControllerTokenRequest = useCallback(
         async (wallId: string, launchId?: string) => {
             const isWallNotBoundError = (error: unknown) => {
@@ -111,16 +123,18 @@ export function GalleryProjectCard({
             const maxAttempts = 8;
             for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
                 try {
+                    const bound = current.current.bindings.find(
+                        (w) =>
+                            w.wallId === wallId &&
+                            w.boundSource === 'gallery' &&
+                            w.boundProjectId === project.id
+                    );
+                    const commit = bound?.boundCommitId ?? current.current.published;
+                    if (!commit) return null;
                     const result = await $issueControllerPortalToken({
                         data: {
                             wallId,
-                            expected: project.publishedCommitId
-                                ? {
-                                      project: project.id,
-                                      commit: project.publishedCommitId,
-                                      launchId
-                                  }
-                                : undefined
+                            expected: { project: project.id, commit, launchId }
                         },
                         fetch: createSignedServerFnFetch({
                             deviceKind: 'gallery',
@@ -135,7 +149,7 @@ export function GalleryProjectCard({
                                     event.wallId === wallId &&
                                     event.bound &&
                                     event.projectId === project.id &&
-                                    event.commitId === project.publishedCommitId &&
+                                    event.commitId === commit &&
                                     event.revision !== undefined
                                 )
                                     refresh(event.revision);
@@ -157,7 +171,7 @@ export function GalleryProjectCard({
 
             return null;
         },
-        [project.id, project.publishedCommitId]
+        [project.id]
     );
 
     const hasCustomRenderUrl =
