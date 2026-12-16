@@ -15,7 +15,6 @@ import {
     deleteControllerTransientLayer,
     deleteControllerTransientLayerForScope,
     deleteYDocForLayer,
-    editorsByScope,
     EMPTY_HYDRATE,
     estimatePlaybackLeadMs,
     getEditorHydratePayload,
@@ -756,7 +755,10 @@ handlers.set('bind_wall', ({ entry, data }) => {
             data.slideId,
             source,
             false,
-            entry.meta.specimen === 'controller' ? (wallRevisions.get(data.wallId) ?? 0) : undefined
+            entry.meta.specimen === 'controller'
+                ? (wallRevisions.get(data.wallId) ?? 0)
+                : undefined,
+            entry.meta.specimen === 'editor' ? entry.meta.authContext?.user?.email : undefined
         );
     })();
 });
@@ -831,7 +833,8 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
                 resolvedSlideId,
                 'live',
                 true,
-                revision
+                revision,
+                userEmail
             );
             sendBindOverrideResult(entry.peer.id, {
                 type: 'bind_override_result',
@@ -847,18 +850,12 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             return;
         }
 
-        // If the wall is live-bound and the requester is already in the currently-bound
-        // scope (i.e. same user navigating slides — switch_scope is async so their scope
-        // entry still reflects the old slide when this message is processed), let them
-        // re-bind without going through the gallery override flow.
+        // Scope membership moves asynchronously and may be hosted by another gateway.
         const isSameUser =
             hasConflict &&
-            userEmail !== undefined &&
+            !!userEmail &&
             wallBindingSources.get(data.wallId) === 'live' &&
-            [...(editorsByScope.get(currentScopeId!) ?? [])].some(
-                (e) => e.meta.specimen === 'editor' && e.meta.authContext?.user?.email === userEmail
-            );
-
+            (await dbCol.walls.ownsLiveBinding(data.wallId, revision, userEmail));
         if (!hasConflict || isSameUser) {
             const result = await performLiveBind(
                 data.wallId,
@@ -867,7 +864,8 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
                 resolvedSlideId,
                 'live',
                 false,
-                revision
+                revision,
+                userEmail
             );
             sendBindOverrideResult(entry.peer.id, {
                 type: 'bind_override_result',
@@ -898,7 +896,8 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
                 resolvedSlideId,
                 'live',
                 false,
-                revision
+                revision,
+                userEmail
             );
             sendBindOverrideResult(entry.peer.id, {
                 type: 'bind_override_result',
@@ -936,6 +935,7 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             requestId: data.requestId,
             revision,
             requesterPeerId: entry.peer.id,
+            requesterEmail: userEmail,
             wallId: data.wallId,
             projectId: data.projectId,
             commitId: data.commitId,

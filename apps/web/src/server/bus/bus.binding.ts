@@ -41,6 +41,7 @@ const wallBindQueues = new Map<string, Promise<unknown>>();
 export interface PendingBindOverride {
     requestId: string;
     requesterPeerId: string;
+    requesterEmail?: string;
     wallId: string;
     projectId: string;
     commitId: string;
@@ -317,7 +318,8 @@ async function performLiveBindNow(
     requestedSlideId: string,
     source: 'live' | 'gallery' = 'live',
     signageLease = false,
-    expectedRevision?: number
+    expectedRevision?: number,
+    boundByEmail?: string
 ): Promise<{ ok: boolean; resolvedSlideId?: string; error?: string }> {
     try {
         cancelWallUnbindGrace(wallId);
@@ -383,6 +385,7 @@ async function performLiveBindNow(
                 slideId: resolvedSlideId,
                 launchId,
                 bindingTime,
+                boundByEmail,
                 source
             }))
         )
@@ -490,7 +493,8 @@ export async function performLiveBind(
     requestedSlideId: string,
     source: 'live' | 'gallery' = 'live',
     signageLease = false,
-    expectedRevision?: number
+    expectedRevision?: number,
+    boundByEmail?: string
 ): Promise<{ ok: boolean; resolvedSlideId?: string; error?: string }> {
     return queueWall(wallId, () =>
         performLiveBindNow(
@@ -500,7 +504,8 @@ export async function performLiveBind(
             requestedSlideId,
             source,
             signageLease,
-            expectedRevision
+            expectedRevision,
+            boundByEmail
         )
     );
 }
@@ -626,7 +631,8 @@ export function applyDecision(data: { wallId: string; requestId: string; allow: 
             pending.slideId,
             'live',
             false,
-            pending.revision
+            pending.revision,
+            pending.requesterEmail
         );
         sendBindOverrideResult(pending.requesterPeerId, {
             type: 'bind_override_result',

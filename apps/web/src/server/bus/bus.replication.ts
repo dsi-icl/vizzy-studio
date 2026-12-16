@@ -18,6 +18,8 @@ import {
     scopeLabel,
     unregisterActiveVideo,
     upsertControllerTransientLayer,
+    updateRuntimeStageLayout,
+    updateProjectCustomRenderSettings,
     wallBindings,
     wallBindingSources,
     wallsByWallId,
@@ -185,6 +187,21 @@ async function receive(event: Relay, from: string) {
                 event.source,
                 JSON.parse(event.payload)
             );
+        case 'project_runtime': {
+            const project = await dbCol.projects.findById(event.projectId);
+            if (!project) return;
+            if (event.stageId) {
+                const stage = project.stages.find((s) => s.id === event.stageId);
+                if (stage) updateRuntimeStageLayout(project.id, stage.id, stage.layout);
+            } else
+                updateProjectCustomRenderSettings(
+                    project.id,
+                    project.customRenderUrl || undefined,
+                    project.customRenderCompat,
+                    project.customRenderProxy
+                );
+            return;
+        }
         case 'binding':
             return refreshBinding(event.wallId);
         case 'decision':

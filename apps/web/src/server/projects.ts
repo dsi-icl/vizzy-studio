@@ -5,7 +5,6 @@ import type {
     CommitDocument,
     ProjectStage
 } from '@repo/db/documents';
-import '@tanstack/react-start/server-only';
 import {
     DEFAULT_STAGE_LAYOUT,
     StageLayout,
@@ -14,10 +13,12 @@ import {
     type CollaboratorRole,
     type ProjectVisibility
 } from '@repo/db/schema';
+import '@tanstack/react-start/server-only';
 
 import { requiresPrograms } from '~/lib/releaseChecks';
 import type { AuditExecutionContextInput } from '~/server/audit';
 
+import { getCluster } from './cluster/access';
 import { recordSlides } from './yjs/slideHistory';
 
 const INITIAL_STAGE_NAME = 'DO';
@@ -384,9 +385,12 @@ export async function updateProject(
         'customRenderCompat' in updates ||
         'customRenderProxy' in updates
     ) {
+        getCluster()?.relay({ kind: 'project_runtime', projectId });
         updateProjectCustomRenderSettings(
             projectId,
-            updates.customRenderUrl ?? existing.customRenderUrl ?? undefined,
+            'customRenderUrl' in updates
+                ? updates.customRenderUrl || undefined
+                : (existing.customRenderUrl ?? undefined),
             updates.customRenderCompat,
             updates.customRenderProxy
         );
@@ -497,6 +501,7 @@ async function updateStageSerialized(
     if (!updated) throw new Error('Stages changed. Refresh before saving.');
     if (!stageLayoutsEqual(existingStage.layout, layout)) {
         updateRuntimeStageLayout(projectId, stageId, layout);
+        getCluster()?.relay({ kind: 'project_runtime', projectId, stageId });
     }
 
     await logAuditSuccess({

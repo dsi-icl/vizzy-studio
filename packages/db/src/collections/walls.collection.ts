@@ -38,15 +38,20 @@ export class WallsCollection extends BaseCollection<WallDocument> {
     }
 
     protected fromDB(doc: Document): WallDocument {
-        const base = super.fromDB(doc) as unknown as WallDocument & {
+        const {
+            boundByEmail: _owner,
+            workspaceTaskFence: _fence,
+            navigationLog: _log,
+            ...visible
+        } = doc;
+        const base = super.fromDB(visible) as unknown as WallDocument & {
             wallId: unknown;
             name: unknown;
             boundProjectId?: unknown;
             boundCommitId?: unknown;
             boundSlideId?: unknown;
         };
-        Reflect.deleteProperty(base, 'workspaceTaskFence');
-        Reflect.deleteProperty(base, 'navigationLog');
+
         return {
             ...base,
             wallId: typeof base.wallId === 'string' ? base.wallId : String(base.wallId ?? ''),
@@ -55,6 +60,13 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             boundCommitId: base.boundCommitId ? String(base.boundCommitId) : null,
             boundSlideId: base.boundSlideId ? String(base.boundSlideId) : null
         };
+    }
+
+    async ownsLiveBinding(wallId: string, bindingRevision: number, boundByEmail: string) {
+        return !!(await this.raw.findOne(
+            { wallId, bindingRevision, boundByEmail, boundSource: 'live' },
+            { projection: { _id: 1 } }
+        ));
     }
 
     async navigationLog(wallId: string, launchId: string, commit: string) {
@@ -81,6 +93,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             slideId: string;
             launchId?: string;
             bindingTime?: number;
+            boundByEmail?: string;
             programPreview?: WallDocument['programPreview'];
             source: NonNullable<WallDocument['boundSource']>;
         } | null
@@ -105,6 +118,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             },
             {
                 $set: {
+                    boundByEmail: next?.source === 'live' ? (next.boundByEmail ?? null) : null,
                     programPreview: next?.programPreview ?? null,
                     launchId: next?.launchId ?? null,
                     bindingTime: next?.bindingTime ?? Date.now(),
@@ -156,6 +170,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             {
                 $set: {
                     ...desired,
+                    boundByEmail: null,
                     launchId: null,
                     bindingTime: Date.now(),
                     updatedAt: Date.now()
