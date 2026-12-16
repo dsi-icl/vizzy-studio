@@ -263,6 +263,25 @@ function PanelDialog({
         </dialog>
     );
 }
+// The default storage argument reads localStorage during server rendering.
+// Keep resizing usable when the browser also disallows persistent storage.
+const panelStorage: Pick<Storage, 'getItem' | 'setItem'> = {
+    getItem(key) {
+        try {
+            return globalThis.localStorage?.getItem(key) ?? null;
+        } catch {
+            return null;
+        }
+    },
+    setItem(key, value) {
+        try {
+            globalThis.localStorage?.setItem(key, value);
+        } catch {
+            /* Session-only layout. */
+        }
+    }
+};
+
 function Code() {
     const { projectId } = Route.useParams();
     const requestedBranch =
@@ -384,6 +403,7 @@ function Code() {
     const showPreview = auto && !!preview;
     const { defaultLayout, onLayoutChanged } = useDefaultLayout({
         id: 'studio-code',
+        storage: panelStorage,
         panelIds: [
             ...(!collapsed ? ['code-explorer'] : []),
             'code-source',

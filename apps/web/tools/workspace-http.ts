@@ -532,7 +532,7 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             await page.context().addCookies(cookies);
             page.on('pageerror', (e) => console.error(e.message.slice(0, 170)));
             await page.goto(origin + '/quarry/projects/' + project + '/code');
-            await page.getByText('elements/Clock.tsx', { exact: true }).click({ timeout: 10000 });
+            await page.locator('button[data-node="elements/Clock.tsx"]').click({ timeout: 10000 });
             await page.locator('.cm-content').waitFor({ timeout: 6000 });
             if (eligible) {
                 await page.getByText('Preview ready', { exact: true }).waitFor();
@@ -543,15 +543,17 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             }
 
             const codeUrl = page.url();
+            const opened = page.waitForEvent('popup');
             await page.getByRole('link', { name: /Task settings/ }).click();
-            await page.getByRole('button', { name: 'Tasks and feeds' }).click();
-            const feed = page.getByRole('checkbox', { name: /Project input · ticker/ });
+            const runtimeTab = await opened;
+            await runtimeTab.getByRole('button', { name: 'Tasks and feeds' }).click();
+            const feed = runtimeTab.getByRole('checkbox', { name: /Project input · ticker/ });
             await feed.waitFor();
             assert.ok(await feed.isEnabled());
             assert.ok(!(await feed.isChecked()));
             for (const enabled of [true, false]) {
                 const [saved] = await Promise.all([
-                    page.waitForResponse(
+                    runtimeTab.waitForResponse(
                         (r) =>
                             decodeURIComponent(r.url()).includes('inputs') &&
                             r.request().method() === 'PUT'
@@ -567,13 +569,13 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
                     .waitFor();
                 assert.equal((await request('inputs')).inputs[0].enabled, enabled);
             }
-            await page.getByRole('button', { name: 'Tasks and feeds' }).click();
+            await runtimeTab.getByRole('button', { name: 'Tasks and feeds' }).click();
             await setConfigValue({ key: 'workspace-inputs.catalog', updatedBy: email, value: [] });
-            await page.getByRole('button', { name: 'Tasks and feeds' }).click();
-            const interval = page.getByRole('spinbutton', { name: /refresh/ });
+            await runtimeTab.getByRole('button', { name: 'Tasks and feeds' }).click();
+            const interval = runtimeTab.getByRole('spinbutton', { name: /refresh/ });
             assert.equal(await interval.inputValue(), '60');
             await interval.fill('90');
-            await page.getByRole('button', { name: 'Save schedules' }).click();
+            await runtimeTab.getByRole('button', { name: 'Save schedules' }).click();
             await interval.waitFor({ state: 'hidden', timeout: 5000 });
             assert.equal((await request('settings')).value.schedules.refresh, 90);
             const pinned = await legacyDatabase
@@ -581,8 +583,9 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
                 .findOne({ project: String(project) });
             if (eligible) assert.equal(pinned?.configVersion, 2);
             console.log('Schedule editor passed');
-            await page.goto(codeUrl);
-            await page.getByText('elements/Clock.tsx', { exact: true }).click();
+            await runtimeTab.close();
+            assert.equal(page.url(), codeUrl);
+            await page.locator('button[data-node="elements/Clock.tsx"]').click();
             const branchPage = await ctx.newPage();
             await branchPage.goto(page.url());
             await branchPage.getByRole('button', { name: /Manage branches/ }).click();
@@ -600,7 +603,7 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             console.log('Studio branch creation and switching passed');
             const peer = await page.context().newPage();
             await peer.goto(page.url());
-            await peer.getByText('elements/Clock.tsx', { exact: true }).click({ timeout: 10000 });
+            await peer.locator('button[data-node="elements/Clock.tsx"]').click({ timeout: 10000 });
             const remote = peer.locator('.cm-content');
             await remote.waitFor({ timeout: 6000 });
             const first = page.locator('.cm-content');

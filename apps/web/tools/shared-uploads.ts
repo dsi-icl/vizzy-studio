@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 
-import { uploadCollections } from '@repo/db/project-library';
+import { uploadCollections, projectLibraryCollections } from '@repo/db/project-library';
 import { FileStore } from '@tus/file-store';
 import { Upload, Server } from '@tus/server';
 import { MongoClient } from 'mongodb';
@@ -46,6 +46,7 @@ const store = inMemory
     : objectStore()!;
 const temp = await mkdtemp(join(tmpdir(), 'vizzy-upload-'));
 const dest = join(temp, 'result');
+const { assets } = projectLibraryCollections(db);
 const sessions = uploadCollections<{
     _id: string;
     expires: Date;
@@ -83,9 +84,7 @@ const gateway = (local = false) => {
             await mongo.withSession((session) =>
                 session.withTransaction(async () => {
                     await transfers.commit(upload.id, grant, session);
-                    await db
-                        .collection('testAssets')
-                        .insertOne({ transfer: upload.id }, { session });
+                    await assets.insertOne({ transfer: upload.id }, { session });
                 })
             );
             if (datastore instanceof SharedUploads) await datastore.finish(upload.id);
@@ -208,9 +207,7 @@ try {
     };
     const resumable = await start();
     const resumeId = resumable.split('/').pop()!;
-    await db
-        .collection<{ _id: string }>('sharedUploads')
-        .updateOne({ _id: resumeId }, { $set: { 'metadata.resumeIdentity': key } });
+    await sessions.updateOne({ _id: resumeId }, { $set: { 'metadata.resumeIdentity': key } });
     assert.equal(await survivor.resume(key, 'fresh'), resumeId);
     assert.equal((await survivor.getUpload(resumeId)).metadata?.grantDigest, grant);
     const local = gateway(true);
@@ -236,7 +233,7 @@ try {
     await assert.rejects(
         mongo.withSession((session) =>
             session.withTransaction(async () => {
-                await db.collection('testAssets').insertOne({ transfer: deniedId }, { session });
+                await assets.insertOne({ transfer: deniedId }, { session });
                 // Revoke from a different client operation after this transaction
                 // has a snapshot. A retry must observe the revocation.
                 if (!revoked) {
@@ -254,8 +251,8 @@ try {
     console.log('PASS local file transfers after link release and explicit revocation');
     assert.equal(await survivor.resume(key, 'fresh'), null);
 
-    assert.equal(await db.collection('testAssets').countDocuments({ transfer: deniedId }), 0);
-    assert.equal(await db.collection('testAssets').countDocuments({ transfer }), 1);
+    assert.equal(await assets.countDocuments({ transfer: deniedId }), 0);
+    assert.equal(await assets.countDocuments({ transfer }), 1);
     assert.equal(await controller.touch(deniedId, grant), null);
     assert.equal(await controller.owner(grant), null);
     assert.ok([404, 410].includes((await b(denied, 'PATCH', patch, new Uint8Array([1]))).status));
