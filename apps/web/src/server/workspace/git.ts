@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gunzip } from 'node:zlib';
 
 import {
     editorLimit,
@@ -321,7 +322,12 @@ export function gitHttp(repo: Repository, base: Head, request: Request, path: st
         }
         let input = await limitedBody(request, 10000000);
         if (request.headers.get('content-encoding') === 'gzip')
-            input = gunzipSync(input, { maxOutputLength: 10000000 });
+            input = await promisify(gunzip)(input, { maxOutputLength: 10000000 }).catch(() => {
+                throw new WorkspaceError(
+                    'Invalid compressed Git request or expanded size exceeds 10 MB',
+                    400
+                );
+            });
         const execute = () =>
             git(
                 [
