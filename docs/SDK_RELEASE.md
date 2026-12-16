@@ -4,6 +4,12 @@
 
 [SDK 0.8.0](https://github.com/dsi-icl/vizzy-studio/releases/tag/sdk-v0.8.0) shipped from a standalone branch. Its original tag workflow is frozen. Use the process below for subsequent stable SDK releases once this workflow is on the default branch.
 
+## 0.8.1 candidate
+
+This candidate adds stable component identity to local preview. A first-line `// @vizzy-id Name` on a slide or element preserves its identity after a Git move. Paired controllers follow the slide. Path-based discovery continues for unmarked files. The exported TypeScript API stays unchanged.
+
+The candidate is packaged on the integration branch. Both external demos can test the tarball in a disposable checkout with `bun add -d /absolute/path/to/vizzy-sdk.tgz`. Keep their registry pins at 0.8.0 until the new version is public. The setup script checks the manifest and LF-normalised runtime files separately. Regenerate both digests when changing the package version or runtime sources.
+
 ## Maintainer steps
 
 1. Merge the reviewed SDK changes into `main`. Update the version, lockfile, example commands and setup pins together. Test from the repository root with Bun 1.4.4, Node 26 and Chromium installed.

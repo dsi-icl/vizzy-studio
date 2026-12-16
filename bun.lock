@@ -212,7 +212,7 @@
     },
     "packages/sdk": {
       "name": "@dsi-icl/vizzy-sdk",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "bin": {
         "vizzy-playground": "./playground.ts",
         "vizzy-vendor": "./vendor.ts",

@@ -1,6 +1,6 @@
 {
     "name": "@dsi-icl/vizzy-sdk",
-    "version": "0.8.0",
+    "version": "0.8.1",
     "description": "Vizzy programmable presentation SDK and local screen preview",
     "license": "MIT",
     "repository": {

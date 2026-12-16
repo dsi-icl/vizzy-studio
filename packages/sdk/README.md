@@ -1,6 +1,6 @@
 # Vizzy SDK
 
-Install a published release with `npm install --save-dev --save-exact @dsi-icl/vizzy-sdk@0.8.0` or `bun add -d --exact @dsi-icl/vizzy-sdk@0.8.0`. Install Vite in the host project for the preview plugin. Both the Vite plugin and standalone commands need Bun on PATH. The [release guide](https://github.com/dsi-icl/vizzy-studio/blob/main/docs/SDK_RELEASE.md) covers npm provenance and the GitHub Packages mirror.
+After 0.8.1 is published, install it with `npm install --save-dev --save-exact @dsi-icl/vizzy-sdk@0.8.1` or `bun add -d --exact @dsi-icl/vizzy-sdk@0.8.1`. Install Vite in the host project for the preview plugin. Both the Vite plugin and standalone commands need Bun on PATH. The [release guide](https://github.com/dsi-icl/vizzy-studio/blob/main/docs/SDK_RELEASE.md) covers npm provenance and the GitHub Packages mirror.
 
 Open **Clone repository** in Studio and copy the command. The [first clone](../../docs/WORKSPACE_STAGING.md#first-clone) of an untouched project creates a Vite workspace with this SDK and a Welcome element. Run `bun install` and `bun run dev` in the clone. To import an existing application instead, push it before any clone, fetch or `git ls-remote`.
 
@@ -31,7 +31,7 @@ Use only the entries you need. Named entries start with a letter and may contain
 
 ### Existing Vite application
 
-Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/dsi-icl-vizzy-sdk-0.8.0.tgz` from the Vite project. The generated project keeps its Vite setup at the branch root. Keep host-only dependencies out of programmable entry points. Add the plugin to the existing Vite configuration.
+Install the SDK in the host app. For a local package, run `bun pm pack` inside `packages/sdk`, then `bun add -d /path/to/dsi-icl-vizzy-sdk-0.8.1.tgz` from the Vite project. The generated project keeps its Vite setup at the branch root. Keep host-only dependencies out of programmable entry points. Add the plugin to the existing Vite configuration.
 
 ```ts
 import { defineConfig } from 'vite';
@@ -300,4 +300,4 @@ Use `timelineProgress(at, duration, serverNow(), coastMs)` with `interpolate(fro
 
 ## Keeping an entry stable across renames
 
-New Studio slide and element templates start with `// @vizzy-id OriginalName`. Keep this first line when moving the file or renaming its directory. Existing projects can add the marker with the current entry name before moving it. A paired slide controller follows the slide identity. Change the marker when copying a component to create a distinct entry. IDs are unique within each kind. The build rejects duplicates. Files without the marker keep their path-derived names. Previously pinned releases stay immutable. The published 0.8.0 local preview still derives names from paths until the updated SDK is released.
+New Studio slide and element templates start with `// @vizzy-id OriginalName`. Keep this first line when moving the file or renaming its directory. Existing projects can add the marker with the current entry name before moving it. A paired slide controller follows the slide identity. Change the marker when copying a component to create a distinct entry. IDs are unique within each kind. The build rejects duplicates. Files without the marker keep their path-derived names. Previously pinned releases stay immutable. Local preview supports stable IDs starting in SDK 0.8.1. SDK 0.8.0 derives names from paths.
