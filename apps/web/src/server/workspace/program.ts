@@ -107,7 +107,8 @@ export async function program(
     const entry = query.get('entry');
     let continuous = query.get('continuous') === '1' && !!query.get('preview');
     let source = repo.branch ? repo.id + ':' + repo.branch : repo.id;
-    let preview = query.get('preview');
+    const studioPreview = query.get('preview');
+    let preview = studioPreview;
     const actor = actorFromAuthContext(auth);
     let hash = '';
     const db = collections.workspace;
@@ -254,7 +255,7 @@ export async function program(
         preview &&
         (name === '#public' || name === '#dispatch' || name === '#dispatchOnce')
     ) {
-        const target = query.has('preview') ? '@studio' : wall;
+        const target = studioPreview ? '@studio' : wall;
         const runtime = await import('./previewSession');
         if (name === '#public')
             return { result: (await runtime.previewState(source, hash, target))?.value ?? null };
@@ -270,7 +271,7 @@ export async function program(
                 screen.kind + '/' + screen.name,
                 name === '#dispatchOnce' ? input.value : input,
                 name === '#dispatchOnce' ? input.key : undefined,
-                query.has('preview') ? (query.get('session') ?? '') : undefined
+                studioPreview ? (query.get('session') ?? '') : undefined
             )
         };
     }

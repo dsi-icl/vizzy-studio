@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { GalleryProjectCard } from '~/components/GalleryProjectCard';
+import { LiveGalleryController } from '~/components/LiveGalleryController';
 import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { initGalleryStore, useGalleryStore } from '~/lib/galleryStore';
@@ -582,6 +583,7 @@ function HomePage() {
         );
     }, [effectiveActiveTag, projectsData]);
 
+    const liveWall = walls.find((w) => w.wallId === wallId && w.boundSource === 'live');
     const autoOpenBindingSignature = useMemo(() => {
         if (!wallId) return null;
         const targetWall = walls.find((wall) => wall.wallId === wallId);
@@ -642,6 +644,20 @@ function HomePage() {
 
     return (
         <div className="flex h-full flex-col overflow-hidden pt-30 pb-30">
+            {wallId && liveWall?.boundProjectId && liveWall.boundCommitId && (
+                <LiveGalleryController
+                    key={[
+                        wallId,
+                        liveWall.boundProjectId,
+                        liveWall.boundCommitId,
+                        autoOpenRevision
+                    ].join(':')}
+                    wall={wallId}
+                    project={liveWall.boundProjectId}
+                    commit={liveWall.boundCommitId}
+                    slide={liveWall.boundSlideId ?? ''}
+                />
+            )}
             {pendingOverride ? (
                 <div className="fixed inset-0 z-80 flex items-center justify-center">
                     <div className="absolute inset-0 bg-background/90" />

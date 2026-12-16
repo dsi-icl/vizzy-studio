@@ -390,6 +390,11 @@ async function performLiveBindNow(
         previewWalls.delete(wallId);
         wallNavigation.set(wallId, { launchId, sequence: revision + 1, effectiveAt: bindingTime });
         applyBinding(wallId, revision + 1, scopeId, source);
+        if (source === 'live') {
+            void import('../workspace/live')
+                .then((m) => m.prepareLiveDraft(projectId, commitId))
+                .catch(() => console.warn('[Workspace] Could not prepare live draft', projectId));
+        }
         getCluster()?.relay({ kind: 'binding', wallId });
         console.log(
             `[WS] Wall ${wallId} bound to scope=${makeScopeLabel(projectId, commitId, resolvedSlideId)}`

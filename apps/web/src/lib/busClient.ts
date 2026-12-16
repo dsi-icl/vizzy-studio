@@ -269,6 +269,14 @@ export class BusClient {
         }
         if (parsed.type === 'studio_install') {
             const auth = this.opts.auth;
+            if (auth?.kind === 'gallery' && auth.wallId === parsed.wall) {
+                window.dispatchEvent(
+                    new CustomEvent('vizzy:install', {
+                        detail: { ...parsed, register: () => () => {} }
+                    })
+                );
+                return true;
+            }
             if (
                 (auth?.kind === 'wall' || auth?.kind === 'controller') &&
                 (!auth.wallId || auth.wallId === parsed.wall)
@@ -298,7 +306,9 @@ export class BusClient {
         if (parsed.type === 'workspace_public') {
             const auth = this.opts.auth;
             if (
-                (auth?.kind === 'wall' || auth?.kind === 'controller') &&
+                (auth?.kind === 'wall' ||
+                    auth?.kind === 'controller' ||
+                    (auth?.kind === 'gallery' && auth.wallId === parsed.wall)) &&
                 (!auth.wallId || auth.wallId === parsed.wall)
             )
                 acceptSnapshot(this, parsed);

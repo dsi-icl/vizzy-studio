@@ -172,6 +172,16 @@ export async function deliverStudio(source: string, event: Event) {
             ...{ build: event }
         });
         for (const entry of peers.values()) {
+            // Gallery observes the draft but never holds up a wall activation.
+            if (
+                entry.meta.specimen === 'gallery' &&
+                entry.meta.wallId === wall &&
+                (entry.meta.authContext?.user?.role === 'admin' ||
+                    (entry.meta.authContext?.device?.kind === 'gallery' &&
+                        entry.meta.authContext.device.wallId === wall))
+            ) {
+                toSend.set(entry.peer.id, notice);
+            }
             if (
                 (entry.meta.specimen === 'wall' || entry.meta.specimen === 'controller') &&
                 entry.meta.wallId === wall
@@ -183,13 +193,14 @@ export async function deliverStudio(source: string, event: Event) {
     }
     const notify = () =>
         announce(source, { type: 'prepared', id: event.id, boot: getCluster()?.boot ?? 'local' });
-    if (!recipients.size) {
+    if (!toSend.size) {
         notify();
         return;
     }
-    rounds.set(event.id, { recipients, waiting: new Set(recipients), notify });
+    rounds.set(event.id, { recipients: new Set(toSend.keys()), waiting: recipients, notify });
     setTimeout(() => rounds.delete(event.id), 4500);
     for (const [id, notice] of toSend) peers.get(id)?.peer.send(notice);
+    if (!recipients.size) notify();
 }
 export function announce(source: string, event: Event) {
     void deliverStudio(source, event).catch(() => {});

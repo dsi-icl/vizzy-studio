@@ -38,6 +38,11 @@ test('live code survives a bad edit and follows two gateways without publishing'
         data: { version: (await tree()).version, text: code('Blue ocean') }
     });
     expect(init.ok(), await init.text()).toBeTruthy();
+    const controller = await page.request.put(base + 'files/project/controller.tsx', {
+        headers: { 'x-vizzy-workspace': '1' },
+        data: { version: (await tree()).version, text: code('Live controls') }
+    });
+    expect(controller.ok(), await controller.text()).toBeTruthy();
     const start = await tree();
     const url = '/quarry/projects/' + id + '/code?file=' + path;
     const second = await browser.newPage({
@@ -69,6 +74,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
         })
     );
     const visual = await page.context().newPage();
+    const gallery = await page.context().newPage();
     try {
         let socketWrites = 0;
         page.on('websocket', (socket) =>
@@ -77,6 +83,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
             })
         );
         await Promise.all([
+            gallery.goto('/gallery?w=' + wall),
             page.goto(url),
             second.goto(url),
             visual.goto('/quarry/editor/' + id + '/' + commit + '/' + slide)
@@ -89,6 +96,10 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await expect(second.locator('.cm-content')).toContainText('Blue ocean');
         await expect(page.getByLabel('Presentation and slide for live editing')).toBeVisible();
         await expect(page.getByRole('link', { name: /Show in presentation/ })).toBeVisible();
+        await expect(visual.getByRole('link', { name: 'Code', exact: true })).toHaveAttribute(
+            'href',
+            '/quarry/projects/' + id + '/code'
+        );
         await page.getByLabel('Launch live preview', { exact: true }).click();
         await page.getByRole('button', { name: /Test Grid Wall/ }).click();
         await expect(second.getByText('Live · ' + wall)).toBeVisible({ timeout: 14000 });
@@ -96,6 +107,12 @@ test('live code survives a bad edit and follows two gateways without publishing'
             await expect(screen.frameLocator(frame).getByText('Blue ocean')).toBeVisible({
                 timeout: 15000
             });
+        await expect(
+            gallery
+                .frameLocator('iframe[title="controller/Project"]:visible')
+                .getByText('Live controls')
+        ).toBeVisible({ timeout: 15000 });
+        await gallery.close();
         // Inject one ordinary editor layer through the wall's layout callback. Then use its
         // real binary drag path, including interpolation, on both enrolled tiles.
         const tile = displays[0];
@@ -287,6 +304,6 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await page.getByRole('button', { name: 'Disconnect wall' }).click();
         await expect(second.getByText('Live · ' + wall)).toBeHidden({ timeout: 12000 });
     } finally {
-        await Promise.all([...displays, second, visual].map((p) => p.close()));
+        await Promise.all([...displays, second, visual, gallery].map((p) => p.close()));
     }
 });

@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 import { ObjectId } from 'mongodb';
 
+import { objectStore } from '~/lib/assetStorage';
+
 import { dbCol, collections } from '../collections';
 import { buildRevision } from './build';
 import { settings } from './settings';
-import { conflict, type Repository, type Head, WorkspaceError } from './store';
+import { conflict, repository, type Repository, type Head, WorkspaceError } from './store';
 import { coordinate } from './studioBus';
 
 export type Draft = {
@@ -104,6 +106,17 @@ export async function compileDraft(repo: Repository, base: Head) {
         return { hash, version };
     }
     throw new WorkspaceError('Compiler busy', 409);
+}
+
+// A visual-editor bind must work before anyone opens Studio Code.
+export async function prepareLiveDraft(project: string, commit: string) {
+    const source = await dbCol.commits.liveSource(project, commit);
+    if (!source) return;
+    const repo = repository(collections.workspace, objectStore(), project, source.branch);
+    const base = await repo.head();
+    if (!base.files.length) return;
+    const result = await compileDraft(repo, base);
+    if (result.error) console.warn('[Workspace] Live preview build failed', project);
 }
 
 export async function liveArtifact(project: string, commit: string, requested: string | null) {

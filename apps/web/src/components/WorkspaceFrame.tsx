@@ -165,7 +165,7 @@ function Frame({
     const params = new URLSearchParams({
         entry,
         commit: commit ?? '',
-        preview: preview ?? '',
+        ...(preview ? { preview } : {}),
         wall: wall ?? '',
         ...(continuous ? { continuous: '1', session: continuous } : {}),
         ...(draft ? { draft } : {})

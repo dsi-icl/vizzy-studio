@@ -4,7 +4,7 @@ Choose the workflow that matches what you are changing.
 
 - **Presentation authors** need Git, Bun 1.4.5 and Node 26. With an existing Vizzy installation, use [Create and preview a project](#create-and-preview-a-project). You can also try the [SDK example](../packages/sdk/README.md#without-vite) from this repository without running Vizzy.
 - **Vizzy contributors** can start the application and its dependencies with the instructions below. Use a dedicated checkout and a local Docker engine with Compose v2 or later.
-- **Release and backend developers** also need [Linux execution](#linux-execution). The browser playground simulates backend code on Windows, macOS and Linux.
+- **Release and backend developers** can use Docker guests on Windows, macOS and Linux or [Linux execution](#linux-execution). The browser playground simulates backend code on Windows, macOS and Linux.
 
 ## Start a local installation
 
@@ -40,7 +40,7 @@ On a new Compose installation, `dev:local` configures local mail, creates the fi
 
 Choose **Launch wall** on Dual display. Open **Wall gallery**, wait for the 2 × 1 layout, choose **Dual panorama**, then **Load project**. The two independent screens and the controller share the same wall. Laboratory has four screens. Data Observatory launches eight screens at a time, with column selection. The seed inserts zero device keys. Launching Laboratory through /dev registers four screen identities and one controller. Wall gallery adds a sixth identity. The managed Vite plugin accepts same-origin requests to /dev/device on loopback for seeded walls only. The browser generates P-256 keys and keeps them in local storage by role, wall, display and position. The plugin registers only the public key. Reopening the same simulator reuses its identity. Revoked or reassigned devices stay blocked. Ordinary connections to localhost receive no automatic approval. Keep this trusted, loopback-only setup separate from production. Clearing browser storage creates new identities. The dashboard is a Vite serve plugin, excluded from production builds.
 
-Seven published examples have separate editable drafts. They include a media folder with an image and video, a two-location atlas and layout-specific calibration stages. The atlas needs a vector basemap. Empty Project, Programmable Dashboard and Background Tasks start as drafts. The latter two have Git-backed source in Code. Review and publish them with a Linux execution runner. Schedule Summary in Studio to exercise the task. The local SDK can simulate these without the production runner.
+Seven published examples have separate editable drafts. They include a media folder with an image and video, a two-location atlas and layout-specific calibration stages. The atlas needs a vector basemap. Empty Project, Programmable Dashboard and Background Tasks start as drafts. The latter two have Git-backed source in Code. Use **Code** next to **Insert element** in the visual editor. The link opens the same branch in a new tab. Schedule Summary in Studio to exercise the task. The local SDK can simulate these without the production runner.
 
 | Command                         | Behaviour                                                                                                                             |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -117,6 +117,14 @@ bun run dev
 Open the URL printed by Vite. Expect the Welcome element with your project name and organisation. Try the wall grid, then open `/wall` separately. Add a controller to exercise `/controller`. The [SDK guide](../packages/sdk/README.md) covers file conventions, simulation and controller selection. The generated workspace uses the SDK tarball served by Studio. Vite comes from the package registry.
 
 Change `elements/Welcome.tsx`, commit and push. In Studio place the element on a slide, review the linked source branch and publish through Stages. Git pushes leave current playback unchanged. Use [Linked media](WORKSPACE_MEDIA.md) for library uploads and [mixed slides](MIXED_SLIDES.md) for custom slides and persistent backgrounds.
+
+## Local programmable previews
+
+The managed loopback development server runs Studio and the media worker on your host. Docker runs the data services and isolated Linux guests for compilation, functions and backends. Use Docker Desktop in Linux container mode on Windows or macOS, or Docker Engine on Linux. Run `bun run dev:setup` to fetch the guest image after upgrading an existing checkout. This preserves projects and settings. Start with `bun run dev:local`. The host account needs Docker CLI access. Do not expose the development server or mount the Docker socket into a guest.
+
+**Admin → Overview** checks the compiler on the responding gateway. A failed check affects new programmable builds. Check Docker, the guest image and available capacity before retrying. A configured supervisor takes precedence. Production does not use the development Docker launcher.
+
+To exercise **Programmable Dashboard**, launch **Dual display** and open **Wall gallery**. In the visual editor choose **Launch live preview → Dual display**. The Gallery and controller show the project controller when the draft is ready. Studio retains slide navigation. For Vote, open **Code → Preview backend**, choose **Recorded inputs** with an empty object and start the preview backend. Keep the Code tab open. Preview state is separate from published state.
 
 ## Linux execution
 

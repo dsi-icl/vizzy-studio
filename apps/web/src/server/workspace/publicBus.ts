@@ -2,6 +2,7 @@ import type { Collection } from 'mongodb';
 
 import {
     controllersByWallId,
+    galleriesByWallId,
     wallsByWallId,
     wallBindings,
     wallBindingSources,
@@ -35,7 +36,9 @@ export async function publishSnapshots(
                 ? source !== 'live'
                 : source !== 'gallery' && source !== 'signage') ||
             previewWalls.has(wall) ||
-            (!wallsByWallId.get(wall)?.size && !controllersByWallId.get(wall)?.size)
+            (!wallsByWallId.get(wall)?.size &&
+                !controllersByWallId.get(wall)?.size &&
+                !(previewGeneration && galleriesByWallId.get(wall)?.size))
         )
             continue;
         const scope = scopedState.get(id);
@@ -84,7 +87,11 @@ export async function publishSnapshots(
             updated: run.updated?.getTime() ?? 0,
             value
         });
-        for (const peers of [wallsByWallId.get(wall), controllersByWallId.get(wall)]) {
+        for (const peers of [
+            wallsByWallId.get(wall),
+            controllersByWallId.get(wall),
+            previewGeneration ? galleriesByWallId.get(wall) : undefined
+        ]) {
             if (!peers) continue;
             for (const entry of peers) {
                 const auth = entry.meta.authContext;
