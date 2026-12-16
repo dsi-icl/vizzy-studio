@@ -583,7 +583,7 @@ export function scheduler(
             } else {
                 let session = live.get(id);
                 if (!session) {
-                    if (live.size >= 12) throw Error('Local runtime capacity reached');
+                    // isolate() enforces the supervisor and per-project budgets, including reserved request slots.
                     session = {
                         vm: await isolate(program.code, repo.id, 'backend', listener),
                         attempt: run.attempt,
