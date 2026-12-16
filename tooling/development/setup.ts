@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
@@ -6,7 +7,7 @@ import { MongoClient } from 'mongodb';
 import { parse } from '../../apps/agent/src/deployment';
 import { resolveStorage } from '../../apps/agent/src/storage';
 import { createObjectStore } from '../../apps/web/src/lib/assetStorage';
-import { uri } from './catalog';
+import { guestImage, uri } from './catalog';
 import { compose } from './stack';
 
 const mode = process.argv[2] ?? 'up';
@@ -85,6 +86,11 @@ if (mode === '--prepare') {
     process.exit(0);
 }
 if (mode === 'up') {
+    try {
+        execFileSync('docker', ['image', 'inspect', guestImage], { stdio: 'ignore' });
+    } catch {
+        execFileSync('docker', ['pull', guestImage], { stdio: 'inherit' });
+    }
     compose('up', '--wait', '--wait-timeout', '150');
 }
 const client = new MongoClient(uri, { serverSelectionTimeoutMS: 8000 });

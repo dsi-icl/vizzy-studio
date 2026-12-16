@@ -1,3 +1,4 @@
+export const guestImage = 'oven/bun:1.4.5';
 export const uri = 'mongodb://127.0.0.1:37018/vizzy_dev?replicaSet=rs0&directConnection=true';
 export const layouts = [
     ['desktop', 'Desktop', 1, 1],

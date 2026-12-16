@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { availableParallelism, totalmem } from 'node:os';
 
@@ -108,6 +109,10 @@ function command() {
 }
 
 const pool = projectPool();
+// Defined only by the managed loopback Vite plugin. Never read from guest input or host environment.
+declare const __VIZZY_DEV_GUEST_IMAGE__: string;
+const developmentImage =
+    typeof __VIZZY_DEV_GUEST_IMAGE__ === 'string' ? __VIZZY_DEV_GUEST_IMAGE__ : undefined;
 let running = 0;
 let supervisor: { path: string; capacity: number } | undefined;
 export function runtimeSlots() {
@@ -144,6 +149,11 @@ export function hasRuntimeCapacity(project?: string, kind: 'backend' | 'request'
             : 16)
     );
 }
+export function executionMode() {
+    if (process.env.VIZZY_SUPERVISOR_SOCKET) return 'Supervisor';
+    if (developmentImage) return 'Development Docker';
+    return 'Linux Bubblewrap';
+}
 async function start(
     maxOutput = 256000,
     project?: string,
@@ -155,13 +165,45 @@ async function start(
         throw new WorkspaceError('Local runtime capacity reached', 503);
     const socket = process.env.VIZZY_SUPERVISOR_SOCKET;
     const remote = socket ? createConnection(socket) : null;
+    const local = executionMode() === 'Development Docker';
+    const name = local ? 'vizzy-dev-guest-' + randomUUID() : undefined;
     const child = remote
         ? null
-        : spawn('/usr/bin/systemd-run', command(), {
-              cwd: '/',
-              env: { PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: '/run/user/' + process.getuid!() },
-              stdio: ['pipe', 'pipe', 'ignore']
-          });
+        : name
+          ? spawn(
+                'docker',
+                [
+                    'run',
+                    '--pull=never',
+                    '--rm',
+                    '-i',
+                    '--name',
+                    name,
+                    '--network=none',
+                    '--read-only',
+                    '--cap-drop=ALL',
+                    '--security-opt=no-new-privileges',
+                    '--user=1000:1000',
+                    '--memory=256m',
+                    '--memory-swap=256m',
+                    '--pids-limit=48',
+                    '--cpus=1',
+                    '--tmpfs=/tmp:rw,noexec,nosuid,size=8m',
+                    '--workdir=/tmp',
+                    '--entrypoint=bun',
+                    developmentImage!,
+                    '--no-env-file',
+                    '--no-macros',
+                    '-e',
+                    guest
+                ],
+                { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }
+            )
+          : spawn('/usr/bin/systemd-run', command(), {
+                cwd: '/',
+                env: { PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: '/run/user/' + process.getuid!() },
+                stdio: ['pipe', 'pipe', 'ignore']
+            });
     const release = project ? pool.reserve(project, kind) : undefined;
     running++;
     if (project?.endsWith(':preview')) previewCount++;
@@ -177,7 +219,16 @@ async function start(
             remote?.destroy();
             child?.stdin.destroy();
             child?.stdout.destroy();
-            if (child?.pid) child.kill('SIGKILL');
+            if (child?.pid && child.exitCode === null) {
+                if (name) {
+                    // Killing only the Docker CLI would leave a busy guest behind.
+                    spawn('docker', ['rm', '-f', name], { windowsHide: true, stdio: 'ignore' }).on(
+                        'error',
+                        () => {}
+                    );
+                }
+                child.kill('SIGKILL');
+            }
         },
         maxOutput
     );
@@ -195,7 +246,7 @@ async function start(
             throw unavailable();
         }
     }
-    if ((await exchange(remote ? hello : undefined, remote ? 20000 : 5000)) !== 'ready') {
+    if ((await exchange(remote ? hello : undefined, remote || local ? 20000 : 5000)) !== 'ready') {
         channel.close();
         throw unavailable();
     }
