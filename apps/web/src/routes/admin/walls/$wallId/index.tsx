@@ -142,8 +142,9 @@ function WallInfoTab() {
             <section className="space-y-2 rounded-lg border p-4">
                 <h3 className="font-medium">Playback diagnostics</h3>
                 <p className="text-sm text-muted-foreground">
-                    Shows timing on every screen for this launch for up to five minutes. Allow a few
-                    seconds for changes.
+                    Shows timing and estimated movement traffic on each screen for up to five
+                    minutes. All updates still arrive. Missing, stale and drift counts compare
+                    simulated filtering with the displayed layers. Allow a few seconds for changes.
                 </p>
                 <Button
                     type="button"

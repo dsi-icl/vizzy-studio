@@ -30,6 +30,20 @@ function geometry(p: Pose): Pose {
 }
 // Sample the actual interpolated pose. Forecasting can only warm a layer, never hide it.
 export class LayerWindow {
+    private request?: { start: number; late: boolean; report: (ms: number, late: boolean) => void };
+    measure(report?: (ms: number, late: boolean) => void) {
+        this.request = report
+            ? { start: performance.now(), late: this.current?.phase === 'active', report }
+            : undefined;
+    }
+    get awaitingReady() {
+        return !!this.request;
+    }
+    ready() {
+        const load = this.request;
+        this.request = undefined;
+        if (load) load.report(performance.now() - load.start, load.late);
+    }
     current?: WindowState;
     private lastNear = -Infinity;
     private lastTime = 0;
@@ -41,6 +55,7 @@ export class LayerWindow {
         };
     }
     sample(p: Pose, target: Pose, tile: Tile, visible: boolean, now: number) {
+        if (visible && this.request) this.request.late = true;
         const previous = this.current;
         const pad = Math.max(tile.w, tile.h) * 0.22;
         const dt = now - this.lastTime;

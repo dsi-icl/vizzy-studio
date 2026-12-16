@@ -241,6 +241,7 @@ function Frame({
                 port.current = channel.port1;
                 channel.port1.onmessage = async ({ data }) => {
                     if (data?.type === 'studio_ready') {
+                        if (!draft) visibility?.ready();
                         refs.current.prepared?.();
                         return;
                     }

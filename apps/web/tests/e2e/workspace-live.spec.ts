@@ -92,6 +92,12 @@ test('live code survives a bad edit and follows two gateways without publishing'
         // Inject one ordinary editor layer through the wall's layout callback. Then use its
         // real binary drag path, including interpolation, on both enrolled tiles.
         const tile = displays[0];
+        const admin = await page.context().newPage();
+        await expect(tile.getByText(/shadow moves/)).toHaveCount(0);
+        await admin.goto('/admin/walls/' + wall);
+        await admin.getByRole('button', { name: 'Show timing for 5 minutes' }).click();
+        for (const screen of displays)
+            await expect(screen.getByText(/shadow moves/)).toBeVisible({ timeout: 12000 });
         const width = await tile.evaluate(
             () =>
                 (window as unknown as { __WALL_ENGINE__: { viewport: { w: number } } })
@@ -158,6 +164,10 @@ test('live code survives a bad edit and follows two gateways without publishing'
             'rgba(0, 0, 0, 0)'
         );
         await expect(displays[1].locator(marker)).toHaveCount(0);
+        await move(width * 0.23);
+        await tile.waitForTimeout(460);
+        await move(width * 0.2);
+        await expect(displays[1].getByText(/shadow moves 33\/66 B/)).toBeVisible();
         await move(width * 0.8);
         await expect(displays[1].frameLocator(marker).locator('output')).toHaveText('preloading');
         await move(width);
@@ -184,6 +194,9 @@ test('live code survives a bad edit and follows two gateways without publishing'
                 for (const notify of e.layoutCallbacks)
                     notify({ type: 'delete_layer', numericId: 58471 });
             });
+        await admin.getByRole('button', { name: 'Stop timing overlay' }).click();
+        await expect(tile.getByText(/shadow moves/)).toHaveCount(0, { timeout: 10000 });
+        await admin.close();
         await editor.click();
         await page.keyboard.press('Control+End');
         await page.keyboard.insertText('\nconst broken =');

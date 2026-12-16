@@ -46,7 +46,9 @@ export function TimingOverlay({
                     ' ms  max ' +
                     max.toFixed(1) +
                     ' ms  ' +
-                    videos.join(' ');
+                    videos.join(' ') +
+                    ' ' +
+                    (engine.spatialShadow?.summary() ?? '');
                 gaps.length = 0;
                 last = time;
             }

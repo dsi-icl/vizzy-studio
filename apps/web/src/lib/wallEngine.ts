@@ -2,6 +2,8 @@
 
 import { BusClient } from './busClient';
 import { PlaybackClock, syncVideo, presentationTime, DecodedFrameGuard } from './playbackTiming';
+import { SpatialShadow } from './spatialShadow';
+import { getCullingPadding } from './stageGeometry';
 import { probeLease } from './timingProbe';
 import {
     GSMessageSchema,
@@ -31,6 +33,10 @@ export class WallEngine {
     private playbackDriftRafs = new Map<number, number>();
 
     // Clock Sync State
+    private experiment?: SpatialShadow;
+    get spatialShadow() {
+        return this.experiment && this.showDiagnostics() ? this.experiment : undefined;
+    }
     private diagnosticLaunch?: string;
     private diagnosticUntil = 0;
     public showDiagnostics() {
@@ -60,6 +66,7 @@ export class WallEngine {
             onOpen: () => {
                 console.log('Wall Engine: Connected to Master Server');
                 this.clock.reconnect();
+                this.experiment = undefined;
                 this.diagnosticUntil = 0;
                 if (this.pingTimer) clearTimeout(this.pingTimer);
             },
@@ -122,6 +129,7 @@ export class WallEngine {
             if (!viewport) throw new Error('Viewport must be provided on first initialization');
             window.__WALL_ENGINE__ = new WallEngine(wallId, viewport);
         } else if (viewport) {
+            window.__WALL_ENGINE__.experiment = undefined;
             window.__WALL_ENGINE__.viewport = viewport;
         }
         return window.__WALL_ENGINE__;
@@ -142,6 +150,7 @@ export class WallEngine {
         // An unrelated React render must not rewind an in-flight drag to its last persisted pose.
         const sameLayer = layerPtr?.el === el && registered.get(el) === layer;
         registered.set(el, layer);
+        if (!sameLayer) this.experiment?.reset(layer.numericId);
         if (!layerPtr) {
             layerPtr = {
                 ...layer,
@@ -217,9 +226,10 @@ export class WallEngine {
                 const t1 = view.getFloat64(9, true);
                 const t2 = view.getFloat64(17, true);
                 this.handlePong({ t0, t1, t2 });
-                this.diagnosticUntil =
-                    performance.now() +
-                    probeLease(view, this.diagnosticLaunch, this.getServerTime());
+                const duration = probeLease(view, this.diagnosticLaunch, this.getServerTime());
+                if (!duration) this.experiment = undefined;
+                else if (!this.spatialShadow) this.experiment = new SpatialShadow(this.viewport);
+                this.diagnosticUntil = performance.now() + duration;
                 return;
             }
 
@@ -248,7 +258,11 @@ export class WallEngine {
 
             if (opcode === 0x05) {
                 // Opcode: Batched Move
+                if (view.byteLength < 3) return;
                 const count = view.getUint16(1, true);
+                if (view.byteLength !== 3 + 30 * count) return;
+                const shadow = this.spatialShadow;
+                shadow?.begin(count);
                 let offset = 3;
                 for (let i = 0; i < count; i++) {
                     const id = view.getUint16(offset, true);
@@ -271,10 +285,41 @@ export class WallEngine {
                             rotation: view.getFloat32(offset + 26, true)
                         };
                         layer.animStartTime = this.getServerTime();
-                        layer.animDuration = 100; // Matches expected editor broadcast rate
-                    }
+                        layer.animDuration = LAYER_ANIMATION_DURATION;
+                        if (shadow) {
+                            if (
+                                !layer.config.visible ||
+                                layer.config.motion ||
+                                !(
+                                    layer.type === 'image' ||
+                                    layer.type === 'shape' ||
+                                    layer.type === 'text' ||
+                                    (layer.type === 'web' && layer.url.startsWith('vizzy:'))
+                                )
+                            )
+                                shadow.keep(id);
+                            else
+                                shadow.move(
+                                    id,
+                                    layer.startPos,
+                                    layer.targetPos,
+                                    layer.animStartTime,
+                                    getCullingPadding(layer, {
+                                        scaleX: Math.max(
+                                            Math.abs(layer.startPos.scaleX),
+                                            Math.abs(layer.targetPos.scaleX)
+                                        ),
+                                        scaleY: Math.max(
+                                            Math.abs(layer.startPos.scaleY),
+                                            Math.abs(layer.targetPos.scaleY)
+                                        )
+                                    })
+                                );
+                        }
+                    } else shadow?.keep(id);
                     offset += 30;
                 }
+                shadow?.end();
             }
             return;
         }
@@ -283,8 +328,12 @@ export class WallEngine {
         if (typeof event.data === 'string') {
             const data = GSMessageSchema.parse(JSON.parse(event.data));
 
+            if (data.type === 'delete_layer') this.experiment?.reset(data.numericId);
             if (data.type === 'hydrate') {
-                if (this.diagnosticLaunch !== data.navigation?.launchId) this.diagnosticUntil = 0;
+                if (this.diagnosticLaunch !== data.navigation?.launchId) {
+                    this.diagnosticUntil = 0;
+                    this.experiment = undefined;
+                } else this.experiment?.reset();
                 this.diagnosticLaunch = data.navigation?.launchId;
                 this.customRenderUrl = data.customRender?.url;
                 this.boundSource = data.boundSource;

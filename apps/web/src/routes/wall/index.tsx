@@ -368,6 +368,7 @@ function WallApp() {
         let frameId: number;
         const loop = (frame = performance.now()) => {
             const now = engine?.frameTime(frame) ?? Date.now();
+            const shadow = engine?.spatialShadow;
             engine?.layers.forEach((layer) => {
                 if (!layer.el) return;
                 if (!layer.config.visible) {
@@ -436,6 +437,7 @@ function WallApp() {
                     effectivePos.cy + radiusY > myViewport.y &&
                     effectivePos.cy - radiusY < myViewport.y + myViewport.h;
 
+                shadow?.observe(layer.numericId, effectivePos, isVisible, cullingPadding, now);
                 spatial.get(layer.numericId)?.(
                     effectivePos,
                     layer.targetPos,
@@ -638,18 +640,20 @@ function WallApp() {
                         <SpatialLayer
                             id={layer.numericId}
                             registry={spatial}
+                            engine={engine}
                             skip={() => markIframeReady('img:' + layer.numericId, iframeGateCycle)}
                         >
-                            {() =>
+                            {(visibility) =>
                                 layer.deepZoom ? (
                                     <TiledImage
                                         image={layer.deepZoom}
-                                        onReady={() =>
+                                        onReady={() => {
+                                            visibility.ready();
                                             markIframeReady(
                                                 `img:${layer.numericId}`,
                                                 iframeGateCycle
-                                            )
-                                        }
+                                            );
+                                        }}
                                     />
                                 ) : engine &&
                                   imageEpoch !== null &&
@@ -660,12 +664,13 @@ function WallApp() {
                                         src={layer.url}
                                         engine={engine}
                                         epoch={imageEpoch}
-                                        ready={() =>
+                                        ready={() => {
+                                            visibility.ready();
                                             markIframeReady(
                                                 `img:${layer.numericId}`,
                                                 iframeGateCycle
-                                            )
-                                        }
+                                            );
+                                        }}
                                     />
                                 ) : (
                                     <img
@@ -677,12 +682,13 @@ function WallApp() {
                                         height="100%"
                                         decoding="async"
                                         className="block h-full w-full object-fill"
-                                        onLoad={() =>
+                                        onLoad={() => {
+                                            visibility.ready();
                                             markIframeReady(
                                                 `img:${layer.numericId}`,
                                                 iframeGateCycle
-                                            )
-                                        }
+                                            );
+                                        }}
                                         onError={() =>
                                             markIframeReady(
                                                 `img:${layer.numericId}`,
@@ -740,6 +746,7 @@ function WallApp() {
                             <SpatialLayer
                                 id={layer.numericId}
                                 registry={spatial}
+                                engine={engine}
                                 skip={() =>
                                     markIframeReady('web:' + layer.numericId, iframeGateCycle)
                                 }
