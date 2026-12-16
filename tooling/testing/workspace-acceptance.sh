@@ -38,6 +38,7 @@ weed_pid=''
 export SERVER_DATABASE_URL
 tmp=$(mktemp -d)
 pids=()
+proxies=()
 monitor=''
 stop_servers(){
     if [[ -n "$monitor" ]]; then
@@ -61,6 +62,7 @@ stop_servers(){
     return "$failed"
 }
 cleanup(){
+    for proxy in "${proxies[@]}"; do kill "$proxy" 2>/dev/null || true; wait "$proxy" || true; done
     local failed=0
     if [[ -n "$outage_mongo" ]]; then
         docker unpause "$outage_mongo" >/dev/null 2>&1 || true
@@ -92,6 +94,12 @@ if [[ "${1:-}" == --application ]]; then
     : "${VIZZY_PORT_COMMAND:?set a JSON command}"
     : "${VIZZY_PORT_EXPECT:?set the expected public state subset}"
     specs=(workspace-application)
+elif [[ "${1:-}" == --balanced ]]; then
+    command -v haproxy >/dev/null
+    specs=(editor-convergence)
+    export TEST_BASE_URL=http://localhost:29488 TEST_SECOND_GATEWAY=http://localhost:29489
+    export VITE_BASE_URL="$TEST_BASE_URL" ALLOWED_HOSTS="$TEST_BASE_URL,$TEST_SECOND_GATEWAY" TRUSTED_ORIGINS="$TEST_BASE_URL,$TEST_SECOND_GATEWAY"
+    TEST_WORKER_PARTITION=1 run workspace-services
 elif [[ "${1:-}" == --handover ]]; then
     specs=(editor-convergence)
     # Pace the tiny fixture so shutdown deterministically overlaps a real transcode.
@@ -164,17 +172,58 @@ for port in 29486 29487; do
 done
 }
 start_servers
-if [[ "${1:-}" == --handover ]]; then
+if [[ "${1:-}" == --balanced ]]; then
+    for front in 29488 29489; do
+        cat >"$tmp/$front.cfg" <<EOF
+defaults
+    mode http
+    timeout connect 3s
+    timeout client 60s
+    timeout server 60s
+    timeout tunnel 120s
+listen vizzy
+    bind 127.0.0.1:$front
+    balance roundrobin
+    option httpchk
+    http-check send meth GET uri /api/ready ver HTTP/1.1 hdr Host localhost:$front
+    http-check expect status 200
+    http-response set-header X-Test-Node %[srv_name]
+    default-server inter 200ms fall 2 rise 2 init-state fully-down
+    server a 127.0.0.1:29486 check
+    server b 127.0.0.1:29487 check
+EOF
+        haproxy -db -f "$tmp/$front.cfg" &
+        proxies+=("$!")
+    done
+fi
+if [[ "${1:-}" == --handover || "${1:-}" == --balanced ]]; then
     export VIZZY_TEST_DRAIN_REQUEST="$tmp/drain"
     for port in 29486 29487; do
         curl -fsS --retry 25 --retry-all-errors --retry-delay 1 "http://localhost:$port/api/ready" >/dev/null
     done
+    if [[ "$1" == --balanced ]]; then
+        for proxy in "${proxies[@]}"; do kill -0 "$proxy"; done
+        sleep 1
+    fi
     (
         while [[ ! -s "$VIZZY_TEST_DRAIN_REQUEST" ]]; do sleep 0.05; done
         kill -USR2 "${pids[0]}"
         for attempt in {1..40}; do
             if curl -sS http://localhost:29486/api/ready | grep -q '"draining"'; then
                 curl -fsS http://localhost:29487/api/ready >/dev/null
+                if [[ "$1" == --balanced ]]; then
+                    for front in 29488 29489; do
+                        hits=0
+                        for attempt in {1..60}; do
+                            if curl -fsS -D - -o /dev/null "http://localhost:$front/api/ready" | grep -qi '^x-test-node: b'; then
+                                hits=$((hits+1))
+                            else hits=0; fi
+                            if ((hits>=4)); then break; fi
+                            sleep 0.1
+                        done
+                        ((hits>=4)) || exit 1
+                    done
+                fi
                 kill -TERM "${pids[0]}"
                 exit 0
             fi
@@ -183,7 +232,7 @@ if [[ "${1:-}" == --handover ]]; then
         exit 1
     ) &
     monitor=$!
-    run playback-drift --handover
+    if [[ "$1" == --balanced ]]; then run balanced; else run playback-drift --handover; fi
     wait "$monitor"
     monitor=''
     for attempt in {1..50}; do
@@ -196,6 +245,7 @@ if [[ "${1:-}" == --handover ]]; then
     NODE_ENV=production VIZZY_NODE_ID=test-29486 PORT=29486 bun --no-env-file apps/web/.output/server/index.mjs &
     pids+=("$!")
     curl -fsS --retry 25 --retry-all-errors --retry-delay 1 http://localhost:29486/api/ready >/dev/null
+    if [[ "$1" == --balanced ]]; then sleep 1; run balanced --rejoined; fi
     echo 'PASS retired gateway rejoined before collaborative editing'
 fi
 # The release test pushes through the second gateway and uses Studio through the first.

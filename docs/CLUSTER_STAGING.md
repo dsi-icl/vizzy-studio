@@ -132,6 +132,21 @@ The gateway stops new runtime work, closes worker change streams, waits for acti
 
 The [restore drill](SHARED_STORAGE.md#restart-a-disposable-installation) fails when shutdown needs a forced exit. Its ten-second budget covers the test fixtures. Configure production supervisors for the longest in-flight work you intend to drain. The rehearsal does not establish a bound on long transcodes, streaming responses or MongoDB outages.
 
+### Test a worker partition and two round-robin balancers
+
+On a disposable Linux build host with the workspace test prerequisites, install HAProxy for the rehearsal only. Use a local test replica with direct connections. Reserve loopback ports 29486–29489. The test creates its own databases and removes them on exit.
+
+```sh
+export VIZZY_TEST_MONGO='mongodb://127.0.0.1:29478/?directConnection=true'
+bash tooling/testing/workspace-acceptance.sh --balanced
+```
+
+The worker fixture gives each of two running workers its own TCP path to MongoDB. It interrupts only the current owner's path during a publication, checks the successor and source revision, restores the old worker, rolls back and repeats the cut without a publication. A separate observer checks that state still matches the durable sequence after rejoin. The election fixture uses a different topology and runs separately.
+
+Two HAProxy processes then serve the same pair of production gateways without affinity. Each listener checks /api/ready, alternates HTTP requests, and opens two authenticated editor WebSockets. The test waits until both listeners exclude a draining gateway before termination. One socket per listener should close with 1012 and reconnect through its original URL while its sibling stays open. Both listeners must return to alternation after restart. Four collaboration checks run through those listeners. X-Test-Node identifies the upstream only in the fixture.
+
+This models a storage partition and planned retirement on one machine. A peer-only partition, abrupt loss of a balancer, site TLS settings, real network latency, Portal reconnects and signage recovery require separate checks. Do not infer availability or capacity from the local timings.
+
 ### Rehearse a gateway retirement
 
 Use an isolated Linux checkout with the [workspace rehearsal prerequisites](WORKSPACE_STAGING.md), Chromium, FFmpeg with H.264 support and a loopback replica set. Run the drills sequentially from the repository root. They share ports and disposable browser fixtures.

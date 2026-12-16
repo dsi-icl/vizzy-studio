@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 
 import { ObjectId } from 'mongodb';
 
+import { workerLink } from './worker-link';
+
 const url = new URL(process.env.VIZZY_TEST_MONGO!);
 assert.ok(['localhost', '127.0.0.1'].includes(url.hostname));
 const worker = process.argv[2];
@@ -41,6 +43,8 @@ if (worker) {
         await db.client.close();
     });
 } else {
+    const partition = process.env.TEST_WORKER_PARTITION === '1';
+    const links = new Map<string, Awaited<ReturnType<typeof workerLink>>>();
     const workers = new Map<string, ReturnType<typeof Bun.spawn>>();
     function spawn(node: string) {
         const child = Bun.spawn(
@@ -52,7 +56,15 @@ if (worker) {
                 node,
                 database
             ],
-            { env: { ...process.env, VIZZY_NODE_ID: node }, stdout: 'inherit', stderr: 'inherit' }
+            {
+                env: {
+                    ...process.env,
+                    VIZZY_NODE_ID: node,
+                    VIZZY_TEST_MONGO: links.get(node)?.url ?? process.env.VIZZY_TEST_MONGO
+                },
+                stdout: 'inherit',
+                stderr: 'inherit'
+            }
         );
         workers.set(node, child);
         return child;
@@ -120,6 +132,10 @@ if (worker) {
             approvedBy: 'fixture',
             created: new Date()
         });
+        if (partition) {
+            assert.notEqual(process.env.TEST_WORKSPACE_ELECTION, '1');
+            for (const node of ['a', 'b']) links.set(node, await workerLink(url));
+        }
         spawn('a');
         spawn('b');
         await wait(
@@ -169,14 +185,43 @@ if (worker) {
             async () => (await wall())?.count >= 3,
             'Pinned wall did not hydrate from active service'
         );
-        assert.equal((await row())!.source, 'abc');
-        await dbCol.projects.setStagePublishedCommit(
-            String(project),
-            'main',
-            String(old),
-            String(commit)
-        );
-        await wait(async () => (await wall())?.count === -1, 'Release did not switch');
+        const beforeSwitch = (await row())!;
+        assert.equal(beforeSwitch.source, 'abc');
+        const switching = links.get(beforeSwitch.workerNode!);
+        switching?.cut();
+        try {
+            await dbCol.projects.setStagePublishedCommit(
+                String(project),
+                'main',
+                String(old),
+                String(commit)
+            );
+            await wait(async () => (await wall())?.count === -1, 'Release did not switch');
+            if (switching) {
+                const after = (await row())!;
+                assert.notEqual(after.owner, beforeSwitch.owner);
+                assert.equal(after.source, 'previous');
+                assert.equal(after.release, String(old));
+            }
+        } finally {
+            switching?.heal();
+        }
+        if (switching) {
+            await wait(
+                () =>
+                    cluster
+                        .status()
+                        .members.some(
+                            (m) =>
+                                m.node === beforeSwitch.workerNode &&
+                                m.connected &&
+                                m.seen > Date.now() - 1000
+                        ),
+                'Publisher did not rejoin'
+            );
+            assert.equal((await row())!.source, 'previous');
+            console.log('PASS publication while the old owner cannot reach MongoDB');
+        }
         await dbCol.projects.setStagePublishedCommit(
             String(project),
             'main',
@@ -204,8 +249,8 @@ if (worker) {
         assert(original.history.length <= 60);
         assert.equal(original.completedGeneration, original.generation);
         const first = workers.get(original.workerNode!)!;
-        // A suspended owner loses both peer connectivity and renewal. It can resume
-        // with a stale cached guest and must still be fenced by MongoDB.
+        // A suspended owner loses peer connectivity and renewal. The partition case
+        // keeps the process running with only its own database path unavailable.
         const election = process.env.TEST_WORKSPACE_ELECTION === '1';
         const adminDb = db.client.db('admin');
         let priorPrimary = '';
@@ -219,7 +264,9 @@ if (worker) {
             assert.equal(status.members.filter((m: { state: number }) => m.state === 2).length, 2);
             priorPrimary = (await adminDb.command({ hello: 1 })).primary;
         }
-        first.kill('SIGSTOP');
+        const link = links.get(original.workerNode!);
+        if (link) link.cut();
+        else first.kill('SIGSTOP');
         const start = Date.now();
         try {
             if (election) {
@@ -241,7 +288,8 @@ if (worker) {
                 return !!r && r.owner !== original.owner && r.sequence! > original.sequence!;
             }, 'No takeover on partition');
         } finally {
-            first.kill('SIGCONT');
+            if (link) link.heal();
+            else first.kill('SIGCONT');
         }
         const successor = (await row())!;
         const elapsed = Date.now() - start;
@@ -249,9 +297,15 @@ if (worker) {
             () => routing.candidates(id).length === 2 && sequence > successor.sequence! + 2,
             'No peer rejoin'
         );
+        assert.equal(first.exitCode, null);
         assert.equal((await row())!.owner, successor.owner);
         assert.equal(JSON.parse(successor.state!).count, successor.sequence);
-        console.log('PASS off-wall service, peer RPC, suspended owner and rejoin', elapsed, 'ms');
+        console.log(
+            'PASS off-wall service, peer RPC, takeover and rejoin',
+            link ? 'MongoDB partition' : 'suspended owner',
+            elapsed,
+            'ms'
+        );
         const draining = workers.get(successor.workerNode!)!;
         const since = Date.now();
         draining.kill('SIGUSR2');
@@ -419,6 +473,7 @@ if (worker) {
     } finally {
         for (const child of workers.values()) if (child.exitCode === null) child.kill('SIGKILL');
         await Promise.all([...workers.values()].map((c) => c.exited));
+        for (const link of links.values()) link.close();
         await cluster.stop();
         await db.dropDatabase();
         await db.client.close();
