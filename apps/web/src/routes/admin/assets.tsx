@@ -32,7 +32,7 @@ import {
 import { ProjectImage } from '@repo/ui/components/project-image';
 import { useLocalStorageValue } from '@repo/ui/hooks/use-localstorage-value';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useHydrated } from '@tanstack/react-router';
 import { createColumnHelper, flexRender, useTable, type SortingState } from '@tanstack/react-table';
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -89,7 +89,7 @@ function AdminAssetsTab() {
         'media'
     );
     const [sorting, setSorting] = useAdminState<SortingState>('assets:sort', []);
-    const [hydrated] = useState(() => typeof window !== 'undefined');
+    const hydrated = useHydrated();
     const [preview, setPreview] = useState<{
         src: string;
         name: string;

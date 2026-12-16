@@ -65,6 +65,14 @@ test('link an external Git branch, compare builds and restore a pin without movi
         JSON.parse((await runs.findOne({ _id: release + ':backend:' + wall }))?.state ?? '{}')
             .public?.count ?? 0;
     try {
+        const hydrationErrors: string[] = [];
+        page.on('console', (message) => {
+            if (
+                message.type() === 'error' &&
+                /hydration failed|react error #418/i.test(message.text())
+            )
+                hydrationErrors.push(message.text());
+        });
         const filename = 'Chart-' + project + '.png';
         await page.goto('/quarry/projects/' + project + '/assets');
         await page
@@ -72,6 +80,7 @@ test('link an external Git branch, compare builds and restore a pin without movi
             .filter({ hasText: /^Upload assets$/ })
             .click();
         await expect(page.getByAltText('Upload QR Code')).toBeVisible();
+        expect(hydrationErrors).toEqual([]);
         const inputAsset = {
             name: filename,
             mimeType: 'image/png',
