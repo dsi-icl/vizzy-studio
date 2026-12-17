@@ -15,8 +15,18 @@ export type FileEntry = {
     draft?: string;
     seed?: string;
     resolvedBy?: string;
+    revision?: string;
+};
+export type Activity = {
+    _id: string;
+    at: Date;
+    by: string;
+    version: number;
+    commit: string;
+    path?: string;
 };
 export type Head = {
+    moves?: { from: string; to: string }[];
     lastPush?: { by: string; commit: string; version: number };
     refName?: string;
     gitHidden?: boolean;
@@ -31,6 +41,7 @@ export type Access = { _id: string; project: string; email: string; expires: Dat
 export type Stored = { _id: string; data: string };
 export type WorkspaceDB = {
     client: MongoClient;
+    activity?: Collection<Activity>;
     heads: Collection<Head>;
     objects: Collection<Stored>;
     access: Collection<Access>;
@@ -134,10 +145,41 @@ export function repository(
             ({ _id: headId, version: 0, files: [], dirty: false, pack: '', commit: '' } as Head)
         );
     }
+    async function activity(before: number) {
+        if (!db.activity) return [];
+        return db.activity
+            .find({ _id: { $gt: headId + '/', $lt: eventKey(headId, before) } })
+            .sort({ _id: -1 })
+            .limit(30)
+            .toArray();
+    }
+    function eventKey(source: string, version: number) {
+        return source + '/' + String(version).padStart(16, '0');
+    }
+    async function record(
+        next: Head,
+        by: string,
+        path: string | undefined,
+        session: ClientSession
+    ) {
+        if (!db.activity) throw Error('Missing workspace activity storage');
+        await db.activity.insertOne(
+            {
+                _id: eventKey(next._id, next.version),
+                at: new Date(),
+                by,
+                version: next.version,
+                commit: next.commit,
+                path
+            },
+            { session }
+        );
+    }
     async function save(
         base: Head,
-        patch: Partial<Pick<Head, 'files' | 'pack' | 'commit' | 'dirty' | 'lastPush'>>,
-        initialize?: InitialCommit
+        patch: Partial<Pick<Head, 'files' | 'pack' | 'commit' | 'dirty' | 'lastPush' | 'moves'>>,
+        initialize?: InitialCommit,
+        resolution?: { by: string; path: string }
     ) {
         const next = { ...base, ...patch, version: base.version + 1 };
         validateTree(next.files);
@@ -163,6 +205,24 @@ export function repository(
                                 throw conflict();
                             await db.heads.insertOne(next, { session });
                             await initialize(session, next.commit);
+                            return next;
+                        },
+                        { ...majority, readConcern: { level: 'snapshot' } }
+                    )
+                );
+            }
+            const by = resolution?.by ?? patch.lastPush?.by;
+            if (by) {
+                return await db.client.withSession((session) =>
+                    session.withTransaction(
+                        async () => {
+                            const result = await db.heads.replaceOne(
+                                { _id: headId, version: base.version },
+                                next,
+                                { session, upsert: base.version === 0 }
+                            );
+                            if (!result.matchedCount && !result.upsertedCount) throw conflict();
+                            await record(next, by, resolution?.path, session);
                             return next;
                         },
                         { ...majority, readConcern: { level: 'snapshot' } }
@@ -237,6 +297,8 @@ export function repository(
                 async () => {
                     await reserveRef(name, session);
                     await db.heads.insertOne(created, { session });
+                    if (created.lastPush)
+                        await record(created, created.lastPush.by, undefined, session);
                 },
                 { ...majority, readConcern: { level: 'snapshot' } }
             )
@@ -302,6 +364,20 @@ export function repository(
             );
         return tree;
     }
-    return { id, branch, head, save, put, read, entry, source, refs, createNamed, changeRef, at };
+    return {
+        id,
+        branch,
+        head,
+        activity,
+        save,
+        put,
+        read,
+        entry,
+        source,
+        refs,
+        createNamed,
+        changeRef,
+        at
+    };
 }
 export type Repository = ReturnType<typeof repository>;

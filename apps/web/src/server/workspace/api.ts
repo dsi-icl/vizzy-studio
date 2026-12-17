@@ -15,7 +15,7 @@ import { actorFromAuthContext, canEditProject, canPublishProject } from '~/serve
 
 import { buildRevision } from './build';
 import { deployment, serviceControl } from './deployment';
-import { document, editFile, merge } from './drafts';
+import { document, editFile, merge, resolveFile } from './drafts';
 import {
     validateBranch,
     pinnedFiles,
@@ -39,7 +39,7 @@ const json = (value: unknown, status = 200) =>
     Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 export function summary(head: Head) {
     const files = head.files
-        .map((f) => ({ path: f.path, hash: f.hash, size: f.size }))
+        .map((f) => ({ path: f.path, hash: f.hash, size: f.size, revision: f.revision }))
         .sort((a, b) => a.path.localeCompare(b.path));
     return {
         version: head.version,
@@ -522,7 +522,31 @@ async function handleRequest(
                 });
             }
             if (path === 'sessions') return json(await (await import('./live')).sessions(repo));
-            if (path === 'tree') return json(summary(base));
+            if (path === 'tree') {
+                if (
+                    new URL(request.url).searchParams.has('recovery') &&
+                    !auth.user?.impersonatedBy
+                ) {
+                    const account = await collections.users.findOne(
+                        { email: actor.email },
+                        { projection: { _id: 1 } }
+                    );
+                    if (account)
+                        return json({
+                            ...summary(base),
+                            scope: digest(String(account._id) + '/' + base._id)
+                        });
+                }
+                return json(summary(base));
+            }
+            if (path === 'activity') {
+                const before = Number(
+                    new URL(request.url).searchParams.get('before') ?? Number.MAX_SAFE_INTEGER
+                );
+                if (!Number.isSafeInteger(before) || before < 1)
+                    throw new WorkspaceError('Invalid activity cursor');
+                return json(await repo.activity(before));
+            }
             if (path === 'history') return json(await history(repo, base));
             if (file) {
                 const current = base.files.find((f) => f.path === file);
@@ -535,12 +559,22 @@ async function handleRequest(
                         version: base.version,
                         commit: base.commit,
                         lastPush: base.lastPush,
+                        movedTo: !current
+                            ? base.moves?.find(
+                                  (m) =>
+                                      m.from === file &&
+                                      base.files.some(
+                                          (f) => f.path === m.to && f.size <= editorLimit
+                                      )
+                              )?.to
+                            : undefined,
                         unavailable: current ? 'large' : 'deleted'
                     });
                 const doc = await document(repo, base, file);
                 try {
                     return json({
                         seed: base.commit + ':' + (current!.seed ?? current!.hash),
+                        revision: current!.revision ?? current!.hash,
                         pristine: !current!.draft,
                         resolvedBy: current!.resolvedBy,
                         commit: base.commit,
@@ -621,12 +655,14 @@ async function handleRequest(
                     requestId: z.uuid().optional(),
                     artifact: z.string().optional(),
                     resolve: z.boolean().optional(),
+                    revision: z.string().min(1).max(64).optional(),
                     text: z.string().optional(),
                     message: z.string().optional(),
                     update: z.string().optional()
                 })
                 .parse(JSON.parse(raw));
-            if (body.version !== base.version) throw conflict();
+            const resolving = !!file && method === 'PUT' && body.resolve && body.text !== undefined;
+            if (!(resolving && body.revision) && body.version !== base.version) throw conflict();
             if (path === 'initialize' && method === 'POST') {
                 if (branch || auth.user?.impersonatedBy)
                     return json({ error: 'Initialize main as yourself' }, 403);
@@ -713,14 +749,21 @@ async function handleRequest(
                 const next =
                     method === 'POST'
                         ? await merge(repo, base, file, body.update!)
-                        : await editFile(
-                              repo,
-                              base,
-                              file,
-                              method === 'DELETE' ? null : body.text!,
-                              undefined,
-                              method === 'PUT' && body.resolve ? actor.email : undefined
-                          );
+                        : resolving
+                          ? await resolveFile(
+                                repo,
+                                base,
+                                file,
+                                body.text!,
+                                actor.email,
+                                body.revision
+                            )
+                          : await editFile(
+                                repo,
+                                base,
+                                file,
+                                method === 'DELETE' ? null : body.text!
+                            );
                 (await import('./studioBus')).announce(next._id, {
                     type: 'change',
                     path: file,

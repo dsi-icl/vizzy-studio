@@ -27,13 +27,45 @@ export async function editFile(
         entries.push({
             ...(await repo.entry(path, text)),
             draft,
+            revision: crypto.randomUUID(),
             resolvedBy: draft ? base.files.find((f) => f.path === path)?.resolvedBy : resolvedBy,
             seed: draft
                 ? (base.files.find((f) => f.path === path)?.seed ??
                   base.files.find((f) => f.path === path)?.hash)
                 : crypto.randomUUID()
         });
-    return repo.save(base, { files: entries, dirty: true });
+    return repo.save(
+        base,
+        { files: entries, dirty: true },
+        undefined,
+        resolvedBy ? { by: resolvedBy, path } : undefined
+    );
+}
+
+// If another file changed between read and CAS, rebuild on the newer head.
+// Never retry against changed contents, even if the bytes were later reverted.
+export async function resolveFile(
+    repo: Repository,
+    head: Head,
+    path: string,
+    text: string,
+    by: string,
+    revision?: string
+) {
+    let base = head;
+    for (let attempt = 0; ; attempt++) {
+        if (revision) {
+            const current = base.files.find((f) => f.path === path);
+            if (!current || (current.revision ?? current.hash) !== revision) throw conflict();
+        }
+        try {
+            return await editFile(repo, base, path, text, undefined, by);
+        } catch (e) {
+            if (!revision || attempt >= 2 || !(e instanceof WorkspaceError) || e.status !== 409)
+                throw e;
+            base = await repo.head();
+        }
+    }
 }
 
 export async function document(repo: Repository, head: Head, path: string) {

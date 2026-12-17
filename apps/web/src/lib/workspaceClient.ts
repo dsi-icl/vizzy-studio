@@ -8,7 +8,7 @@ export type Tree = {
     version: number;
     commit: string;
     dirty: boolean;
-    files: { path: string; hash: string; size: number }[];
+    files: { path: string; hash: string; size: number; revision?: string }[];
     entries: ReturnType<typeof discover>;
 };
 export function workspaceUrl(id: string) {

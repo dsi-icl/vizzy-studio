@@ -82,6 +82,7 @@ export function workspaceCollections<
         partitions: Document;
         journal: Document;
         runs: Document;
+        activity: Document;
         heads: Document;
         objects: Document;
         access: Document;
@@ -93,6 +94,7 @@ export function workspaceCollections<
         partitions: db.collection<T['partitions']>('workspacePartitions'),
         journal: db.collection<T['journal']>('workspaceJournal'),
         runs: db.collection<T['runs']>('workspaceRuns'),
+        activity: db.collection<T['activity']>('workspaceActivity'),
         heads: db.collection<T['heads']>('workspaceHeads'),
         objects: db.collection<T['objects']>('workspaceObjects'),
         access: db.collection<T['access']>('workspaceAccess')

@@ -110,18 +110,43 @@ async function advance(
     initialize?: InitialCommit,
     lastPush?: Head['lastPush']
 ) {
+    const previous = new Map(base.files.map((file) => [file.path, file]));
+    const moves: NonNullable<Head['moves']> = [];
+    if (lastPush && base.commit) {
+        // Valid workspace paths exclude tabs, newlines and Git quoting characters.
+        const changes = await git([
+            'diff-tree',
+            '--no-commit-id',
+            '-r',
+            '--name-status',
+            '--diff-filter=R',
+            '-M60%',
+            '-l200',
+            base.commit,
+            commit
+        ]);
+        for (const line of changes.toString().trimEnd().split('\n')) {
+            const [kind, from, to] = line.split('\t');
+            if (kind.startsWith('R') && previous.has(from) && files.some((f) => f.path === to))
+                moves.push({ from, to });
+        }
+    }
     const pack = await repo.put(await git(['pack-objects', '--stdout', '--revs'], commit + '\n'));
     return repo.save(
         base,
         {
             commit,
-            ...(lastPush ? { lastPush } : {}),
+            ...(lastPush ? { lastPush, moves } : {}),
             pack,
             dirty: false,
             files: files.map(({ path, hash, size, identity }) => ({
                 path,
                 hash,
                 size,
+                revision:
+                    previous.get(path)?.hash === hash
+                        ? previous.get(path)?.revision
+                        : crypto.randomUUID(),
                 ...(identity ? { identity } : {})
             }))
         },

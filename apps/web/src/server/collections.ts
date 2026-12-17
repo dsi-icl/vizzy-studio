@@ -10,7 +10,7 @@ import type { Member, WallMonitor } from '~/server/cluster/registry';
 
 import type { Partition } from './workspace/persistence';
 import type { Release, Run } from './workspace/runs';
-import type { Access, Head, Stored } from './workspace/store';
+import type { Access, Activity, Head, Stored } from './workspace/store';
 import type { Journal } from './workspace/trace';
 // ── Typed collection layer ────────────────────────────────────────────────────
 
@@ -25,6 +25,7 @@ export type WorkspaceDocuments = {
     partitions: Partition;
     journal: Journal;
     runs: Run;
+    activity: Activity;
     heads: Head;
     objects: Stored;
     access: Access;
