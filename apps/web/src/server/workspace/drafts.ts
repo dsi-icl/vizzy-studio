@@ -14,7 +14,8 @@ export async function editFile(
     base: Head,
     path: string,
     text: string | null,
-    draft?: string
+    draft?: string,
+    resolvedBy?: string
 ) {
     checkPath(path);
     const entries = base.files.filter((f) => f.path !== path);
@@ -26,10 +27,11 @@ export async function editFile(
         entries.push({
             ...(await repo.entry(path, text)),
             draft,
+            resolvedBy: draft ? base.files.find((f) => f.path === path)?.resolvedBy : resolvedBy,
             seed: draft
                 ? (base.files.find((f) => f.path === path)?.seed ??
                   base.files.find((f) => f.path === path)?.hash)
-                : undefined
+                : crypto.randomUUID()
         });
     return repo.save(base, { files: entries, dirty: true });
 }

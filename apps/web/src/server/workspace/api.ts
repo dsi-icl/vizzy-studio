@@ -33,7 +33,7 @@ import { program, pin } from './program';
 import { freeze, review } from './review';
 import { controlTask } from './runs';
 import { openWorkspace, settings, updateSettings } from './settings';
-import { repository, WorkspaceError, conflict, digest, type Head } from './store';
+import { repository, WorkspaceError, conflict, digest, editorLimit, type Head } from './store';
 
 const json = (value: unknown, status = 200) =>
     Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -43,6 +43,7 @@ export function summary(head: Head) {
         .sort((a, b) => a.path.localeCompare(b.path));
     return {
         version: head.version,
+        lastPush: head.lastPush,
         namedRef: !!head.refName,
         gitHidden: !!head.gitHidden,
         refName:
@@ -220,7 +221,12 @@ async function handleRequest(
                     audit.action = 'git';
                 }
             }
-            return await gitHttp(repo, head, request, path);
+            const { announce } = await import('./studioBus');
+            return await gitHttp(repo, head, request, path, {
+                by: user.email,
+                changed: (next) =>
+                    announce(next._id, { type: 'change', path: '', version: next.version })
+            });
         }
         const actor = actorFromAuthContext(auth);
         if (method !== 'GET' && request.headers.get('x-vizzy-workspace') !== '1')
@@ -519,11 +525,26 @@ async function handleRequest(
             if (path === 'tree') return json(summary(base));
             if (path === 'history') return json(await history(repo, base));
             if (file) {
+                const current = base.files.find((f) => f.path === file);
+                // A single head snapshot also fences a restore after a remote deletion.
+                if (
+                    new URL(request.url).searchParams.has('review') &&
+                    (!current || current.size > editorLimit)
+                )
+                    return json({
+                        version: base.version,
+                        commit: base.commit,
+                        lastPush: base.lastPush,
+                        unavailable: current ? 'large' : 'deleted'
+                    });
                 const doc = await document(repo, base, file);
-                const current = base.files.find((f) => f.path === file)!;
                 try {
                     return json({
-                        seed: base.commit + ':' + (current.seed ?? current.hash),
+                        seed: base.commit + ':' + (current!.seed ?? current!.hash),
+                        pristine: !current!.draft,
+                        resolvedBy: current!.resolvedBy,
+                        commit: base.commit,
+                        lastPush: base.lastPush,
                         version: base.version,
                         text: doc.getText('source').toString(),
                         update: Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64')
@@ -599,6 +620,7 @@ async function handleRequest(
                     contentRevision: z.number().int().nonnegative().optional(),
                     requestId: z.uuid().optional(),
                     artifact: z.string().optional(),
+                    resolve: z.boolean().optional(),
                     text: z.string().optional(),
                     message: z.string().optional(),
                     update: z.string().optional()
@@ -691,7 +713,14 @@ async function handleRequest(
                 const next =
                     method === 'POST'
                         ? await merge(repo, base, file, body.update!)
-                        : await editFile(repo, base, file, method === 'DELETE' ? null : body.text!);
+                        : await editFile(
+                              repo,
+                              base,
+                              file,
+                              method === 'DELETE' ? null : body.text!,
+                              undefined,
+                              method === 'PUT' && body.resolve ? actor.email : undefined
+                          );
                 (await import('./studioBus')).announce(next._id, {
                     type: 'change',
                     path: file,
@@ -699,8 +728,15 @@ async function handleRequest(
                 });
                 return json(summary(next));
             }
-            if (path === 'commits' && method === 'POST')
-                return json(summary(await commitFiles(repo, base, body.message ?? '')));
+            if (path === 'commits' && method === 'POST') {
+                const next = await commitFiles(repo, base, body.message ?? '');
+                (await import('./studioBus')).announce(next._id, {
+                    type: 'change',
+                    path: '',
+                    version: next.version
+                });
+                return json(summary(next));
+            }
         }
         return json({ error: 'Unknown operation' }, 404);
     } catch (e) {

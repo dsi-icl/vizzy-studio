@@ -94,6 +94,7 @@
         "codemirror": "6.0.2",
         "crossws": "^0.4.17",
         "date-fns": "catalog:",
+        "diff": "8.0.4",
         "fast-xml-parser": "5.12.1",
         "happy-dom": "catalog:",
         "lexical": "catalog:",

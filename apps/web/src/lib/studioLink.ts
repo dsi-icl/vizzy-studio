@@ -92,7 +92,7 @@ export class StudioLink {
                 if (ev.type === 'preview') this.onPreview?.();
                 if (ev.type === 'progress') this.onProgress?.(ev);
                 if (ev.type === 'change') {
-                    if (ev.path === this.path) this.onDocument?.();
+                    if (!ev.path || ev.path === this.path) this.onDocument?.();
                     this.onChange?.();
                 }
                 if (ev.type === 'cursor') {

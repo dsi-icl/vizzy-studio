@@ -32,6 +32,7 @@ import { SourceExplorer, NewSource } from '~/components/SourceExplorer';
 import { People, StudioLive, useDraft, useStudioLink } from '~/components/StudioLive';
 import { StudioPreview } from '~/components/StudioPreview';
 import { WorkspaceAssets } from '~/components/WorkspaceAssets';
+import { WorkspaceChanges, snapshot, type Change } from '~/components/WorkspaceChanges';
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
 import type { Session } from '~/lib/studioLink';
@@ -48,15 +49,19 @@ function Editor({
     id,
     path,
     status,
+    changed,
     refresh
 }: {
     id: string;
     path: string;
     link: StudioLink;
     status: (s: Sync) => void;
+    changed: (change: Change) => void;
     refresh: (saved?: Tree) => void;
 }) {
     const host = useRef<HTMLDivElement>(null);
+    const onChange = useRef(changed);
+    onChange.current = changed;
     const notify = useRef(refresh);
     useEffect(() => {
         notify.current = refresh;
@@ -66,6 +71,8 @@ function Editor({
             local = 0,
             saved = 0,
             seed = '',
+            pristine = false,
+            before = '',
             version = -1;
         let close: (() => void) | undefined;
         let timeout: ReturnType<typeof setTimeout>;
@@ -87,7 +94,6 @@ function Editor({
             timeout = setTimeout(sync, 90);
         }
         link.onDocument = queue;
-        const file = 'files/' + path;
         const warn = (e: BeforeUnloadEvent) => {
             if (local !== saved) e.preventDefault();
         };
@@ -97,15 +103,37 @@ function Editor({
             inFlight = true;
             try {
                 if (reconcile || !close || local === saved) {
-                    const data = await workspace<{ update: string; version: number; seed: string }>(
-                        id,
-                        file
-                    );
+                    const data = await snapshot(id, path);
                     if (disposed) return;
-                    if (seed !== data.seed && seed) {
-                        status('Conflict');
+                    // A push to another file leaves an immutable blob's initial Yjs IDs intact.
+                    // A compacted draft, even with identical text, has a new item history.
+                    const compatible =
+                        !data.unavailable &&
+                        pristine &&
+                        data.pristine &&
+                        seed.split(':')[1] === data.seed.split(':')[1];
+                    if (data.unavailable || (seed && seed !== data.seed && !compatible)) {
+                        const text = doc.getText('source').toString();
+                        const pending = local !== saved && text !== data.text && text !== before;
+                        // Stop accepting input before handing the snapshot to React.
+                        close?.();
+                        close = undefined;
+                        detach?.();
+                        detach = undefined;
+                        onChange.current({
+                            path,
+                            before,
+                            local: pending ? text : undefined,
+                            incoming: data
+                        });
                         return;
                     }
+                    if (seed && seed !== data.seed && close) {
+                        detach?.();
+                        detach = link.attach(path, data.seed, awareness);
+                    }
+                    before = data.text;
+                    pristine = data.pristine;
                     if (version !== data.version) {
                         Y.applyUpdate(doc, decode(data.update), remote);
                         if (version >= 0) notify.current();
@@ -171,9 +199,12 @@ function Editor({
                 if (local !== saved) {
                     const batch = local;
                     const count = updates.length;
+                    const submitted = doc.getText('source').toString();
                     const tree = await link.save(path, version, Y.mergeUpdates(updates));
                     updates.splice(0, count);
                     if (disposed) return;
+                    before = submitted;
+                    pristine = false;
                     saved = batch;
                     version = tree.version;
                     notify.current(tree);
@@ -181,10 +212,6 @@ function Editor({
                 status(local === saved ? 'Saved draft' : 'Saving');
             } catch (e) {
                 if (disposed) return;
-                if ((e as { status?: number }).status === 404) {
-                    status('Conflict');
-                    return;
-                }
                 reconcile = true;
                 if ((e as { status?: number }).status === 409) {
                     rerun = true;
@@ -301,6 +328,8 @@ function Code() {
     const [message, setMessage] = useState('');
     const [sync, setSync] = useState<Sync>('Opening');
     const [generation, setGeneration] = useState(0);
+    const [change, setChange] = useState<Change>();
+    const resolving = change?.local !== undefined;
 
     const [history, setHistory] = useState<string[]>([]);
     const [busy, setBusy] = useState(false);
@@ -319,7 +348,7 @@ function Code() {
     useBlocker({
         shouldBlockFn: () =>
             unsaved && !window.confirm('Changes have not reached Studio. Leave and discard them?'),
-        enableBeforeUnload: false
+        enableBeforeUnload: resolving
     });
 
     const load = async (saved?: Tree) => {
@@ -386,6 +415,32 @@ function Code() {
         (e) => e.path === path && ['slide', 'application', 'element', 'controller'].includes(e.kind)
     );
     const { link, people } = useStudioLink(id, () => void load().catch(() => {}));
+    const lastSeen = useRef<number>(-1);
+    useEffect(() => {
+        if (!tree) return;
+        const push = tree.lastPush;
+        if (push && lastSeen.current >= 0 && push.version > lastSeen.current) {
+            toast.info(
+                push.by +
+                    ' pushed ' +
+                    push.commit.slice(0, 8) +
+                    ' to ' +
+                    (tree.refName ?? 'main') +
+                    '.'
+            );
+            setHistory([]);
+            setArtifact('');
+        }
+        lastSeen.current = tree.version;
+    }, [tree]);
+    useEffect(() => {
+        // Catch missed relays even when no document is open or autosave is paused.
+        if (path && !resolving) return; // The open editor checks its document version.
+        const timer = setInterval(() => {
+            if (!document.hidden) void load().catch(() => {});
+        }, 5500);
+        return () => clearInterval(timer);
+    }, [id, path, resolving]);
     const draft = useDraft(id, tree?.entries.length ? tree.version : undefined);
     const [hiddenError, hideError] = useState<number>();
     const showError = !!draft.error && hiddenError !== tree?.version;
@@ -413,6 +468,7 @@ function Code() {
     });
     const blocked = busy || (!!path && sync !== 'Saved draft');
     function open(file: string) {
+        setChange(undefined);
         setUnsaved(false);
         setSync('Opening');
         setPath(file);
@@ -552,6 +608,19 @@ function Code() {
             className="flex h-full min-h-96 min-w-0 flex-col gap-2 text-sm"
         >
             {!panel && error}
+            {change && (
+                <WorkspaceChanges
+                    key={change.path + ':' + change.incoming.version}
+                    id={id}
+                    change={change}
+                    version={tree.version}
+                    dismiss={() => setChange(undefined)}
+                    finish={(next) => {
+                        open('unavailable' in next && next.unavailable ? '' : change.path);
+                        void load('files' in next ? next : undefined).catch(() => {});
+                    }}
+                />
+            )}
             {!starter && link && (
                 <StudioLive
                     onSelect={setSession}
@@ -804,23 +873,6 @@ function Code() {
                                                         Show preview
                                                     </Button>
                                                 )}
-                                                {sync === 'Conflict' && (
-                                                    <Button
-                                                        onClick={() => {
-                                                            if (
-                                                                confirm(
-                                                                    'Copy any local edits first. Reload the remote version?'
-                                                                )
-                                                            ) {
-                                                                open(path);
-                                                                void load();
-                                                            }
-                                                        }}
-                                                    >
-                                                        Reload file
-                                                    </Button>
-                                                )}
-
                                                 <Button
                                                     size="icon-sm"
                                                     variant="ghost"
@@ -863,13 +915,40 @@ function Code() {
                                                     </Button>
                                                 </div>
                                             )}
-                                            {link && (
+                                            {resolving && (
+                                                <p className="m-auto max-w-md p-5 text-center">
+                                                    Review your unsent edits above to resume
+                                                    editing. The preview shows the shared draft.
+                                                </p>
+                                            )}
+                                            {link && !resolving && (
                                                 <Editor
                                                     link={link}
                                                     key={id + generation + path}
                                                     id={id}
                                                     path={path}
                                                     status={updateStatus}
+                                                    changed={(incoming) => {
+                                                        const {
+                                                            local,
+                                                            before,
+                                                            incoming: latest
+                                                        } = incoming;
+                                                        if (local !== undefined) {
+                                                            setSync('Conflict');
+                                                            setUnsaved(true);
+                                                            setChange(incoming);
+                                                        } else {
+                                                            open(
+                                                                latest.unavailable
+                                                                    ? ''
+                                                                    : incoming.path
+                                                            );
+                                                            if (before !== latest.text)
+                                                                setChange(incoming);
+                                                        }
+                                                        void load().catch(() => {});
+                                                    }}
                                                     refresh={(saved) =>
                                                         void load(saved).catch(() => {})
                                                     }
@@ -946,11 +1025,13 @@ function Code() {
                                 </code>
                             </span>
                             <span>
-                                {tree.dirty
-                                    ? 'Draft differs from commit'
-                                    : tree.commit
-                                      ? 'No pending changes'
-                                      : 'No changes'}
+                                {resolving
+                                    ? 'Unsent edits in this tab'
+                                    : tree.dirty
+                                      ? 'Draft differs from commit'
+                                      : tree.commit
+                                        ? 'No pending changes'
+                                        : 'No changes'}
                             </span>
                             <a
                                 href={'/quarry/projects/' + projectId + '/commits'}
@@ -1101,6 +1182,12 @@ function Code() {
                             <p className="break-all">
                                 Recent commits on <strong>{current}</strong>
                             </p>
+                            {tree.lastPush && (
+                                <p className="break-all">
+                                    Last Git push by {tree.lastPush.by} ·{' '}
+                                    <code>{tree.lastPush.commit.slice(0, 8)}</code>
+                                </p>
+                            )}
                             {history.length ? (
                                 <ol className="divide-y font-mono text-xs">
                                     {history.map((h) => (

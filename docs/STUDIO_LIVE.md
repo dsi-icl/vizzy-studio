@@ -2,9 +2,31 @@
 
 Open **Code**, select a stage and slide, and use **Show in presentation** to open the visual editor in another tab. The default follows a live slide on the selected source branch when one exists. The selector can inspect another slide. The wall button uses the same binding and permission checks as the visual editor. If several walls follow the same slide, select the wall to disconnect. Disconnect the live wall before leaving if you want it to stop immediately.
 
-Code saves a shared draft. Other users see names and relative Yjs selections on the same document. Cursor positions are transient. Small updates use the authenticated bus with HTTP fallback for large payloads. Reopening or reconnecting reconciles with the stored document. A conflicting replacement of a file can still require manual reconciliation.
+Code saves a shared draft. Other users see names and relative Yjs selections on the same document. Cursor positions are transient. Small updates use the authenticated bus with HTTP fallback for large payloads. Reopening or reconnecting reconciles with the stored document.
 
 After a short pause the server builds the branch draft, sharing a fenced build across tabs and gateways. The last successful build remains available on compiler errors. If the preview compiler is unavailable, editing continues. Retry once the gateway has an execution supervisor. A draft does not create a Git commit, advance the presentation history or repin a Gallery release. Commit and explicitly pin a revision for publication. A live binding uses the mutable presentation head's source branch. A separately pinned review takes precedence.
+
+## What happens when someone pushes from Git?
+
+**Saved draft** means Studio holds the shared changes. Git can only advance a clean branch. When a Studio save wins the race, the push fails even if it changes a different file. Commit the shared draft in Studio, then fetch, integrate that commit locally and retry the push. Force pushes cannot bypass this check.
+
+When a push wins, Studio notifies editors on that source branch through the gateways. Reconnection and periodic reads catch missed messages. Code refreshes the tree and preview. A live wall following the draft may receive a new build. Published releases and the presentation history keep their existing pins.
+
+| What happened                                        | What to do                                                                                                        |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| A clean open file changed                            | Studio reloads it. Choose **View changes** to compare with the previous text or download that copy.               |
+| The file disappeared or grew beyond the editor limit | Studio closes the clean file. Check the explorer for a renamed file. Large files need a local Git checkout.       |
+| The browser still had unsent edits                   | Autosave pauses for that tab. Choose **Resolve conflict** and compare both versions against the last synced text. |
+| Another editor saved while you were reviewing        | Choose **Review latest**. Check the new shared file and your proposed result before saving again.                 |
+| Git reports that the branch advanced                 | Refresh the branch and check the latest draft and Git history before retrying.                                    |
+
+For a conflict, **Download my edits** first if you need a backup. Unsent text and your proposed result live only in this tab. Closing the comparison keeps them available. Leaving the page or losing the browser tab can lose them. Other collaborators cannot see those edits until you save.
+
+Edit **Combined result** to include both changes. **Copy my version into result** replaces the proposed text with your copy. Compare the result against the shared file before saving. **Save shared draft** updates the whole file for everyone and resumes collaboration. A deleted file can be restored at its original path. **Discard my edits** only discards this tab's changes. If the incoming file is too large, download your edits and reconcile locally.
+
+Each save checks the exact branch version shown in the comparison. Only one resolution of a given version can succeed. Even changes in other files may require another review. Normal simultaneous typing on the same Yjs document continues to merge automatically. Git replacements and Studio commits can reset that document's item history, so Studio never blindly replays pending edits onto an incompatible document.
+
+**History** shows the most recent Git push recorded for this branch. Attribution identifies the Vizzy account that issued the Git credential, which can differ from the commit author. Earlier pushes made before this feature have no recorded account here. Never share a Git credential.
 
 ## Preview surfaces
 

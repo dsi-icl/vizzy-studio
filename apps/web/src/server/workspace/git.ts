@@ -107,13 +107,15 @@ async function advance(
     git: Git,
     commit: string,
     files: Head['files'],
-    initialize?: InitialCommit
+    initialize?: InitialCommit,
+    lastPush?: Head['lastPush']
 ) {
     const pack = await repo.put(await git(['pack-objects', '--stdout', '--revs'], commit + '\n'));
     return repo.save(
         base,
         {
             commit,
+            ...(lastPush ? { lastPush } : {}),
             pack,
             dirty: false,
             files: files.map(({ path, hash, size, identity }) => ({
@@ -299,7 +301,13 @@ function commands(input: Buffer) {
     if (!refs.length) throw new WorkspaceError('Missing Git ref');
     return { refs, capabilities };
 }
-export function gitHttp(repo: Repository, base: Head, request: Request, path: string) {
+export function gitHttp(
+    repo: Repository,
+    base: Head,
+    request: Request,
+    path: string,
+    push?: { by: string; changed: (head: Head) => void }
+) {
     const advertise = request.method === 'GET' && path === 'info/refs';
     const service = advertise ? new URL(request.url).searchParams.get('service') : path;
     if (
@@ -405,12 +413,19 @@ export function gitHttp(repo: Repository, base: Head, request: Request, path: st
                 }
             }
             const files = await importTree(target, git, tip);
+            const lastPush = push && {
+                by: push.by,
+                commit: tip,
+                version: creating ? 1 : current.version + 1
+            };
+            let written: Head;
             if (creating) {
                 const pack = await repo.put(
                     await git(['pack-objects', '--stdout', '--revs'], tip + '\n')
                 );
-                await repo.createNamed(name, { commit: tip, pack, files });
-            } else await advance(target, current, git, tip, files);
+                written = await repo.createNamed(name, { commit: tip, pack, files, lastPush });
+            } else written = await advance(target, current, git, tip, files, undefined, lastPush);
+            push?.changed(written);
             return result(service, false, bytes);
         } catch (error) {
             if (error instanceof WorkspaceError) return reject(error.message);

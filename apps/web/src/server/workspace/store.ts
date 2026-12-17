@@ -14,8 +14,10 @@ export type FileEntry = {
     identity?: string;
     draft?: string;
     seed?: string;
+    resolvedBy?: string;
 };
 export type Head = {
+    lastPush?: { by: string; commit: string; version: number };
     refName?: string;
     gitHidden?: boolean;
     _id: string;
@@ -134,7 +136,7 @@ export function repository(
     }
     async function save(
         base: Head,
-        patch: Partial<Pick<Head, 'files' | 'pack' | 'commit' | 'dirty'>>,
+        patch: Partial<Pick<Head, 'files' | 'pack' | 'commit' | 'dirty' | 'lastPush'>>,
         initialize?: InitialCommit
     ) {
         const next = { ...base, ...patch, version: base.version + 1 };
@@ -214,7 +216,10 @@ export function repository(
     }
     // The namespace counter serializes concurrent foo and foo/bar creations.
     // Existing heads still use independent compare-and-swap writes.
-    async function createNamed(name: string, patch: Pick<Head, 'files' | 'commit' | 'pack'>) {
+    async function createNamed(
+        name: string,
+        patch: Pick<Head, 'files' | 'commit' | 'pack' | 'lastPush'>
+    ) {
         validateTree(patch.files);
         const key = randomUUID().replaceAll('-', '');
         const created: Head = {
@@ -224,7 +229,8 @@ export function repository(
             refName: name,
             files: patch.files,
             commit: patch.commit,
-            pack: patch.pack
+            pack: patch.pack,
+            lastPush: patch.lastPush
         };
         await db.client.withSession((session) =>
             session.withTransaction(
