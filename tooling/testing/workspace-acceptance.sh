@@ -107,7 +107,8 @@ elif [[ "${1:-}" == --handover ]]; then
     VIZZY_DRILL_FFMPEG=$(command -v "${FFMPEG_PATH:-ffmpeg}")
     printf '%s\n' '#!/bin/sh' 'exec "$VIZZY_DRILL_FFMPEG" -re "$@"' > "$tmp/ffmpeg-paced"
     chmod +x "$tmp/ffmpeg-paced"
-    FFMPEG_PATH="$tmp/ffmpeg-paced" run media-drain
+    # The pacing wrapper has no sibling ffprobe. Keep using the installed probe.
+    FFPROBE_PATH="${FFPROBE_PATH:-$(command -v ffprobe)}" FFMPEG_PATH="$tmp/ffmpeg-paced" run media-drain
     run worker-takeover
     run workspace-services
 elif [[ "${1:-}" == --restore ]]; then
@@ -172,6 +173,15 @@ for port in 29486 29487; do
     kill -0 "$!"
 done
 }
+if [[ -z "${1:-}" || "${1:-}" == --handover ]]; then
+    # A readiness-only gateway must drain even if the bus route never loaded.
+    env -u CI NODE_ENV=production VIZZY_NODE_ID=test-29486 PORT=29486 bun --no-env-file apps/web/.output/server/index.mjs &
+    pids=("$!")
+    curl -fsS --retry 25 --retry-all-errors --retry-delay 1 http://127.0.0.1:29486/api/ready >/dev/null
+    stop_servers
+    pids=()
+    echo "PASS readiness-only gateway stopped cleanly"
+fi
 start_servers
 if [[ "${1:-}" == --balanced ]]; then
     for front in 29488 29489; do

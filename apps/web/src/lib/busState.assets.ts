@@ -4,12 +4,6 @@ import { dbCol } from '~/server/collections';
 
 import { broadcastAssetToEditorsByProject } from './busState.broadcast';
 
-export { broadcastAssetToEditorsByProject };
-
-// Re-export here so callers that used to import from busState still resolve correctly.
-// The implementation lives in broadcast.ts to keep asset-specific logic separate.
-// (busState.broadcast already exports it; this file is the canonical module for assets.)
-
 function startAssetChangeStream() {
     try {
         const changeStream = dbCol.assets.watch(
@@ -77,7 +71,9 @@ function retry() {
         lifecycle.__ASSET_CHANGE_STREAM__ ??= startAssetChangeStream();
     }, 3000);
 }
-if (!lifecycle.__ASSET_RETRY__) lifecycle.__ASSET_CHANGE_STREAM__ ??= startAssetChangeStream();
+export function watchAssetsForEditors() {
+    if (!lifecycle.__ASSET_RETRY__) lifecycle.__ASSET_CHANGE_STREAM__ ??= startAssetChangeStream();
+}
 export async function closeAssetChangeStream() {
     clearTimeout(lifecycle.__ASSET_RETRY__);
     lifecycle.__ASSET_RETRY__ = undefined;

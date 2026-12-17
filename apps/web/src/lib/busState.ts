@@ -98,6 +98,7 @@ export {
     broadcastToScopeRaw,
     broadcastToScope,
     broadcastToEditorsByCommit,
+    broadcastAssetToEditorsByProject,
     notifyControllersByCommit,
     hydrateWallNodes,
     updateProjectCustomRenderSettings,
@@ -110,5 +111,3 @@ export {
     broadcastVideoSyncBatchToWalls,
     encodeVideoSyncBinary
 } from './busState.video';
-
-export { broadcastAssetToEditorsByProject } from './busState.assets';

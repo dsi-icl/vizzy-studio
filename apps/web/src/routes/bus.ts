@@ -31,7 +31,7 @@ import {
     wallsByWallId,
     type PeerEntry
 } from '~/lib/busState';
-import { closeAssetChangeStream } from '~/lib/busState.assets';
+import { closeAssetChangeStream, watchAssetsForEditors } from '~/lib/busState.assets';
 import { reconcileCanvases } from '~/lib/busState.persistence';
 import { persistDirtyProjectContexts } from '~/lib/busState.projectContext';
 import { wallRevisions } from '~/lib/busState.state';
@@ -790,6 +790,9 @@ process.__REAPER_INTERVAL__ = setInterval(() => {
 }, 10_000);
 
 const lifecycle = process as typeof process & { __stopVizzyBus?: () => Promise<void> };
+// Readiness probes can load the shared bus helpers without loading this route.
+// Keep the stream and its shutdown hook on the same lifecycle.
+watchAssetsForEditors();
 lifecycle.__stopVizzyBus = async () => {
     retiring = true;
     for (const timer of pendingHandshakeTimers.values()) clearTimeout(timer);
