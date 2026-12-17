@@ -9,6 +9,8 @@ import {
     getClientIpFromHeaders
 } from '~/server/rateLimit';
 
+import { galleryMayActOnWall } from './bus.galleryScope';
+
 export const editorProjectPermissions = new Map<
     string,
     { projectId: string; canView: boolean; canEdit: boolean }
@@ -190,7 +192,8 @@ export function isWsMessageAuthorized(
             }
             return isControllerDevice(entry) || isAdminUser(entry);
         }
-        if (entry.meta.specimen === 'gallery') return isAdminUser(entry) || isGalleryDevice(entry);
+        if (entry.meta.specimen === 'gallery')
+            return galleryMayActOnWall(entry.meta.authContext, type, data.wallId);
         return isAdminUser(entry);
     }
     if (type === 'unbind_wall' || type === 'reboot') {
@@ -202,7 +205,8 @@ export function isWsMessageAuthorized(
             }
             return isControllerDevice(entry) || isAdminUser(entry);
         }
-        if (entry.meta.specimen === 'gallery') return isAdminUser(entry) || isGalleryDevice(entry);
+        if (entry.meta.specimen === 'gallery')
+            return galleryMayActOnWall(entry.meta.authContext, type, data.wallId);
         if (
             type === 'unbind_wall' &&
             entry.meta.specimen === 'editor' &&
