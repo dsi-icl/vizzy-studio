@@ -1,3 +1,4 @@
+import { tabState } from '@repo/ui/lib/browser-storage';
 // Session storage survives a reload without putting the editor key in a project or URL.
 let tab: string | undefined;
 export function editorHistoryId() {
@@ -5,9 +6,9 @@ export function editorHistoryId() {
     const key = 'vizzy.editor.history';
     tab = crypto.randomUUID();
     try {
-        const existing = sessionStorage.getItem(key);
+        const existing = tabState.getItem(key);
         if (existing && /^[0-9a-f-]{36}$/.test(existing)) tab = existing;
-        sessionStorage.setItem(key, tab);
+        tabState.setItem(key, tab);
     } catch {
         /* A private browser can still reconnect in the current page. */
     }

@@ -104,7 +104,10 @@ function RootDocument({ children }: { readonly children: React.ReactNode }) {
                     {`
                     document.documentElement.classList.toggle(
                         'dark',
-                        localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)
+                        (() => {
+                            let theme;
+                            try { theme = localStorage.getItem('vizzy:browser:theme')?.replace(/^v1:/, '') ?? localStorage.getItem('theme') } catch {}
+                            return theme === 'dark' || (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches) })()
                     );
                     const hasTouch = navigator.maxTouchPoints > 0 || window.matchMedia('(any-pointer: coarse)').matches;
                     const hasHover = window.matchMedia('(any-hover: hover)').matches;

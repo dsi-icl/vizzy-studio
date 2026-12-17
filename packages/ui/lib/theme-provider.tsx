@@ -1,5 +1,7 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState } from 'react';
 
+import { preferences } from '../lib/browser-storage';
+
 type Theme = 'dark' | 'light' | 'system';
 const MEDIA = '(prefers-color-scheme: dark)';
 
@@ -32,7 +34,7 @@ export function ThemeProvider({
 }: ThemeProviderProps) {
     const [theme, setTheme] = useState<Theme>(
         () =>
-            (typeof window !== 'undefined' ? (localStorage.getItem(storageKey) as Theme) : null) ||
+            (typeof window !== 'undefined' ? (preferences.getItem(storageKey) as Theme) : null) ||
             defaultTheme
     );
 
@@ -65,10 +67,10 @@ export function ThemeProvider({
         let targetTheme: string;
 
         if (theme === 'system') {
-            localStorage.removeItem(storageKey);
+            preferences.removeItem(storageKey);
             targetTheme = window.matchMedia(MEDIA).matches ? 'dark' : 'light';
         } else {
-            localStorage.setItem(storageKey, theme);
+            preferences.setItem(storageKey, theme);
             targetTheme = theme;
         }
 

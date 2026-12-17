@@ -1,3 +1,4 @@
+import { preferences } from '@repo/ui/lib/browser-storage';
 export function scrubInsecureTusResumeEntries() {
     if (typeof window === 'undefined') return;
     if (window.location.protocol !== 'https:') return;
@@ -43,8 +44,8 @@ export function enableUploadRecovery(uppy: import('@uppy/core').default) {
         if (!globalThis.crypto?.subtle) return;
         let device;
         try {
-            device = localStorage.getItem('vizzy-upload-device') || crypto.randomUUID();
-            localStorage.setItem('vizzy-upload-device', device);
+            device = preferences.getItem('vizzy-upload-device') || crypto.randomUUID();
+            preferences.setItem('vizzy-upload-device', device);
         } catch {
             return;
         }

@@ -228,10 +228,12 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await expect(secondPage.getByText('New Slide', { exact: true })).toBeVisible();
         // A load balancer preserves origin. The local harness uses different ports, so carry
         // the same tab identifier across origins for this reload only.
-        const tab = await firstPage.evaluate(() => sessionStorage.getItem('vizzy.editor.history'));
+        const tab = await firstPage.evaluate(() =>
+            sessionStorage.getItem('vizzy:browser:vizzy.editor.history')
+        );
         expect(tab).toBeTruthy();
         await firstPage.addInitScript(
-            (id) => sessionStorage.setItem('vizzy.editor.history', id!),
+            (id) => sessionStorage.setItem('vizzy:browser:vizzy.editor.history', id!),
             tab
         );
         const reassigned = await prepareEditor(

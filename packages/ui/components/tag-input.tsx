@@ -1,6 +1,7 @@
 import { XIcon } from '@phosphor-icons/react';
 import * as React from 'react';
 
+import { preferences } from '../lib/browser-storage';
 import { cn } from '../lib/utils';
 import { Badge } from './badge';
 
@@ -41,7 +42,7 @@ export function TagInput({
     React.useEffect(() => {
         if (typeof window === 'undefined') return;
         try {
-            const raw = window.localStorage.getItem(storageKey);
+            const raw = preferences.getItem(storageKey);
             if (!raw) return;
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed)) return;
@@ -57,7 +58,7 @@ export function TagInput({
             new Set([...value.map(normalizeTag), ...historySuggestions.map(normalizeTag)])
         ).filter(Boolean);
         try {
-            window.localStorage.setItem(storageKey, JSON.stringify(next.slice(0, 200)));
+            preferences.setItem(storageKey, JSON.stringify(next.slice(0, 200)));
             setHistorySuggestions(next.slice(0, 200));
         } catch {
             // ignore storage quota errors

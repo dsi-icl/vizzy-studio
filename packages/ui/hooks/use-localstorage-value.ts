@@ -1,11 +1,12 @@
 'use client';
-
 import { useState, useEffect, useCallback, useRef } from 'react';
+
+import { preferences } from '../lib/browser-storage';
 
 export function useLocalStorageValue<T extends string>(key: string, defaultValue: T) {
     const [value, setValue] = useState<T>(() => {
         if (typeof window === 'undefined') return defaultValue;
-        const saved = localStorage.getItem(key);
+        const saved = preferences.getItem(key);
         return saved !== null ? (saved as T) : defaultValue;
     });
 
@@ -15,7 +16,7 @@ export function useLocalStorageValue<T extends string>(key: string, defaultValue
     const setStoredValue = useCallback(
         (newValue: T) => {
             if (typeof window === 'undefined') return;
-            localStorage.setItem(key, newValue);
+            preferences.setItem(key, newValue);
             setValue(newValue);
 
             // Set the flag, dispatch, then reset after the event loop tick
@@ -32,7 +33,7 @@ export function useLocalStorageValue<T extends string>(key: string, defaultValue
             // If THIS instance triggered the change, don't update state again
             if (isBroadcasting.current) return;
 
-            const saved = localStorage.getItem(key);
+            const saved = preferences.getItem(key);
             const current = saved !== null ? (saved as T) : defaultValue;
 
             setValue(current);
