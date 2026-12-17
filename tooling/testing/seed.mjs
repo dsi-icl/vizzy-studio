@@ -121,7 +121,17 @@ async function createActor(testHelpers, input) {
             emailVerified: true
         })
     );
-    const login = await testHelpers.login({ userId: user.id });
+    const cookies = await loginCookies(testHelpers, user.id);
+    return {
+        id: user.id,
+        email: user.email,
+        role: user.role ?? input.role,
+        cookieHeader: toCookieHeader(cookies),
+        cookies
+    };
+}
+async function loginCookies(testHelpers, userId) {
+    const login = await testHelpers.login({ userId });
     // The seed process runs in test mode so Better Auth exposes its helpers, while
     // the harness server intentionally runs in production mode. Mirror the
     // production cookie name/attributes without changing the signed token.
@@ -130,13 +140,7 @@ async function createActor(testHelpers, input) {
         name: cookie.name.startsWith('__Secure-') ? cookie.name : `__Secure-${cookie.name}`,
         secure: true
     }));
-    return {
-        id: user.id,
-        email: user.email,
-        role: user.role ?? input.role,
-        cookieHeader: toCookieHeader(cookies),
-        cookies
-    };
+    return cookies;
 }
 
 function createWebCaptureLayers() {
@@ -1150,6 +1154,14 @@ async function seed() {
 
     const authDir = resolve('apps/web/tests/.auth');
     await mkdir(authDir, { recursive: true });
+    // Independent login for testing sign-out and return on a shared browser.
+    if (process.env.TEST_SECOND_GATEWAY) {
+        const cookies = await loginCookies(testHelpers, actors.user_admin.id);
+        await writeFile(
+            resolve(authDir, 'recovery_owner.json'),
+            JSON.stringify(toPlaywrightStorageState(baseUrl, cookies))
+        );
+    }
     for (const name of ['user_operator', 'user_signage']) {
         await writeFile(
             resolve(authDir, name + '.json'),

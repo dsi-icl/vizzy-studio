@@ -34,7 +34,11 @@ Return to Code on the same origin, browser profile, account, project and source 
 
 Studio attempts to save unsent text and manually edited results in IndexedDB and removes the record after acknowledgement or discard. Copies expire seven days after the last local write and are cleaned up when recovery opens. Browser quotas, private browsing, clearing site data or closing before a write completes can prevent recovery. Impersonated sessions do not load or persist these copies.
 
-These copies are local plaintext. Use separate browser profiles on shared computers. The account check controls what Studio offers to recover, and cannot protect against someone with access to your browser storage. Signing out does not erase unsent work.
+Studio encrypts the file path, text and conflict details with AES-GCM before writing them. The browser keeps the keys in memory. Only a signed-in editor with access to the original project and branch can request their own keys. Programmable previews receive no recovery keys through the SDK. Other users of the same browser can still see record counts, timestamps and approximate sizes, or delete site data.
+
+**On a shared computer**, sign out before handing it over. Other open Code tabs lock on sign-out. Signing out preserves encrypted copies for your next session. Use separate browser profiles where possible. Encryption cannot protect an unlocked editor, downloaded files, compromised Studio scripts or a compromised server. Older plaintext copies remain readable in browser storage until migrated or removed. See [browser upgrades](STUDIO_RC.md#browser-data-during-upgrades).
+
+**If recovery is unavailable**, reconnect and open Code over HTTPS with your own account. An already unlocked editor can keep saving offline for up to 24 hours or until its session expires, whichever comes first. A denied renewal locks the editor. If Studio cannot encrypt a copy, it will not save a new plaintext one. Download unsent work before closing the tab if saving is unavailable.
 
 ## Preview surfaces
 

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,6 +8,7 @@ import { test, expect, type Page } from 'playwright/test';
 
 import { STUDIO_EDIT } from '../../src/lib/studioWire';
 import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { checkRecovery } from '../support/recovery';
 
 test.use({ storageState: actorStorageState('user_admin') });
 test('Git push refreshes connected editors and fences concurrent resolutions', async ({
@@ -61,6 +62,12 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
     try {
         await git('clone', baseURL + api + '/git', '.');
         await git('switch', '-c', name);
+        await mkdir(join(dir, 'elements'), { recursive: true });
+        await writeFile(
+            join(dir, 'elements/Recovery.tsx'),
+            "import {h,defineElement} from '@dsi-icl/vizzy-sdk';export default defineElement(()=><strong>Recovery preview</strong>);"
+        );
+        await git('add', 'elements/Recovery.tsx');
         await save('first');
         await git('push', 'origin', name);
         const refs = await (await page.request.get(base + 'branches')).json();
@@ -69,6 +76,7 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         const branchApi = base + 'branches/' + branch + '/';
         const { scope } = await (await page.request.get(branchApi + 'tree?recovery=1')).json();
         expect(scope).toMatch(/^[a-f0-9]{64}$/);
+        await checkRecovery(browser, baseURL!, branchApi, url, scope);
         await page.goto('/quarry');
         await page.evaluate(
             async ({ scope, file }) => {
