@@ -19,6 +19,7 @@ import { requiresPrograms } from '~/lib/releaseChecks';
 import type { AuditExecutionContextInput } from '~/server/audit';
 
 import { getCluster } from './cluster/access';
+import { retrySlideCopy } from './yjs/retrySlideCopy';
 import { recordSlides } from './yjs/slideHistory';
 
 const INITIAL_STAGE_NAME = 'DO';
@@ -1031,7 +1032,6 @@ export async function getProjectCommits(projectId: string, stageId: string) {
 
 /**
  * Copy a slide's layers within a commit, assigning fresh numericIds to all copied layers.
- * Returns the new slide's id.
  */
 export async function copySlideInCommit(
     commitId: string,
@@ -1048,88 +1048,84 @@ export async function copySlideInCommit(
     // Read-modify-write of the whole slides array, so it must serialize against
     // scope saves and other slide mutations on the same commit.
     return runCommitPersistenceTask(commitId, async () => {
-        const commit = await dbCol.commits.readCanvasHead(commitId);
-        if (!commit?.content?.slides) throw new Error('Commit not found');
+        const projectId = await retrySlideCopy(async () => {
+            const commit = await dbCol.commits.readCanvasHead(commitId);
+            if (!commit?.isMutableHead || !commit.content?.slides)
+                throw new Error('Commit not found');
 
-        const slides = commit.content.slides as Array<{
-            id: string;
-            order: number;
-            name?: string;
-            layers: Array<Record<string, unknown>>;
-        }>;
-        const source = slides.find((s) => s.id === sourceSlideId);
-        if (!source) throw new Error('Source slide not found');
+            const slides = commit.content.slides as Array<{
+                id: string;
+                order: number;
+                name?: string;
+                layers: Array<Record<string, unknown>>;
+            }>;
+            const source = slides.find((s) => s.id === sourceSlideId);
+            if (!source) throw new Error('Source slide not found');
 
-        // Prefer live bus scope layers (may have unsaved changes) over commit data
-        let sourceLayers: Array<Record<string, unknown>> = source.layers ?? [];
-        for (const scope of scopedState.values()) {
-            if (
-                scope.commitId === commitId &&
-                scope.slideId === sourceSlideId &&
-                (scope.dirty || scope.layers.size > 0)
-            ) {
-                sourceLayers = Array.from(scope.layers.values()) as Array<Record<string, unknown>>;
-                break;
-            }
-        }
+            if (slides.some((s) => s.id === newSlideId)) throw Error('Slide already exists');
+            // All gateways flushed before entering the queue. A cached canvas can
+            // lag a newer checkpoint from a peer, especially on a retry.
+            const sourceLayers = source.layers ?? [];
 
-        const used = new Set<number>();
-        for (const slide of slides) {
-            for (const layer of slide.layers ?? []) {
-                if (typeof layer.numericId === 'number') used.add(layer.numericId);
-            }
-        }
-        // Also check all live scopes for the same commit (other slides may have unsaved layers)
-        for (const scope of scopedState.values()) {
-            if (scope.commitId === commitId) {
-                for (const [numericId] of scope.layers) {
-                    used.add(numericId);
+            const used = new Set<number>();
+            for (const slide of slides) {
+                for (const layer of slide.layers ?? []) {
+                    if (typeof layer.numericId === 'number') used.add(layer.numericId);
                 }
             }
-        }
+            // Also check all live scopes for the same commit (other slides may have unsaved layers)
+            for (const scope of scopedState.values()) {
+                if (scope.commitId === commitId) {
+                    for (const [numericId] of scope.layers) {
+                        used.add(numericId);
+                    }
+                }
+            }
 
-        // Deep-copy layers with new numericIds
-        let candidate = 1;
-        const allocate = () => {
-            while (used.has(candidate)) candidate++;
-            if (candidate > 65535) throw Error('No free layer IDs');
-            return candidate++;
-        };
-        const copiedLayers = sourceLayers.map((layer) => ({
-            ...JSON.parse(JSON.stringify(layer)),
-            numericId: allocate()
-        }));
+            // Deep-copy layers with new numericIds
+            let candidate = 1;
+            const allocate = () => {
+                while (used.has(candidate)) candidate++;
+                if (candidate > 65535) throw Error('No free layer IDs');
+                return candidate++;
+            };
+            const copiedLayers = sourceLayers.map((layer) => ({
+                ...JSON.parse(JSON.stringify(layer)),
+                numericId: allocate()
+            }));
 
-        const newSlide = {
-            ...source,
-            id: newSlideId,
-            order: source.order + 0.5,
-            name: newSlideName,
-            layers: copiedLayers
-        };
+            const newSlide = {
+                ...source,
+                id: newSlideId,
+                order: source.order + 0.5,
+                name: newSlideName,
+                layers: copiedLayers
+            };
 
-        const updatedSlides = [...slides, newSlide]
-            .sort((a, b) => a.order - b.order)
-            .map((s, i) => ({ ...s, order: i }));
+            const updatedSlides = [...slides, newSlide]
+                .sort((a, b) => a.order - b.order)
+                .map((s, i) => ({ ...s, order: i }));
 
-        await dbCol.commits.updateSlides(
-            commitId,
-            updatedSlides as CommitDocument['content']['slides'],
-            commit.contentRevision ?? 0,
-            undefined,
-            undefined,
-            undefined,
-            recordSlides(
-                commit,
+            await dbCol.commits.updateSlides(
+                commitId,
                 updatedSlides as CommitDocument['content']['slides'],
-                actorEmail + '#' + (historyId ?? 'legacy')
-            )
-        );
+                commit.contentRevision ?? 0,
+                undefined,
+                undefined,
+                undefined,
+                recordSlides(
+                    commit,
+                    updatedSlides as CommitDocument['content']['slides'],
+                    actorEmail + '#' + (historyId ?? 'legacy')
+                )
+            );
+            return commit.projectId;
+        });
 
         await logAuditSuccess({
             action: 'COMMIT_SLIDE_COPIED',
             actorId: actorEmail,
-            projectId: commit.projectId,
+            projectId,
             resourceType: 'commit',
             resourceId: commitId,
             changes: {

@@ -15,7 +15,7 @@ export { buildMigrationWriteback } from './_migration';
 export type { BaseDoc, MigrationFn, MigrationMap, PublicDoc } from './_base';
 export { AuditsCollection } from './audits.collection';
 export { AssetsCollection } from './assets.collection';
-export { CommitsCollection } from './commits.collection';
+export { CommitsCollection, SlideRevisionConflict } from './commits.collection';
 export { DevicesCollection } from './devices.collection';
 export { ProjectsCollection } from './projects.collection';
 export {

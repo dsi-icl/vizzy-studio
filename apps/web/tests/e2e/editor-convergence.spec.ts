@@ -383,6 +383,9 @@ test('slide copy and deletion can be replayed from another connection', async ({
             )
                 return route.continue();
             const response = await route.fetch();
+            // A server function can return a serialized error with HTTP 200.
+            expect(response.ok()).toBe(true);
+            expect(await response.text()).not.toContain('$TSR/Error');
             await duplicate.waitFor({ state: 'visible', timeout: 8000 });
             await route.fulfill({ response });
             acknowledge();

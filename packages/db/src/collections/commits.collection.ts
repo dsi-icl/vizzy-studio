@@ -9,6 +9,12 @@ import { migrateCommitV2ToV3 } from './stageMigrations';
 export type CanvasCheckpoint = { slideId: string; fingerprint: string; update: string };
 type CommitInsertData = Omit<CommitDocument, '_id' | 'id' | 'createdAt' | 'updatedAt' | '_version'>;
 
+export class SlideRevisionConflict extends Error {
+    constructor() {
+        super('Working copy changed during save. Retry the save.');
+    }
+}
+
 export class CommitsCollection extends BaseCollection<CommitDocument> {
     readonly collectionName = 'commits';
     readonly currentVersion = 3;
@@ -291,6 +297,6 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             },
             { writeConcern: { w: 'majority' } }
         );
-        if (!result.matchedCount) throw Error('Working copy changed during save. Retry the save.');
+        if (!result.matchedCount) throw new SlideRevisionConflict();
     }
 }
