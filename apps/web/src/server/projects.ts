@@ -18,6 +18,7 @@ import {
 import { customRenderTarget, isCustomProject, withoutLegacyCustomUrls } from '~/lib/customProject';
 import { serveWallPath } from '~/lib/serveUrls';
 import type { AuditExecutionContextInput } from '~/server/audit';
+import { resolveControlUrl } from '~/server/portalController';
 
 const INITIAL_STAGE_NAME = 'DO';
 
@@ -196,7 +197,7 @@ export async function listPublishedProjects(viewerEmail?: string | null) {
         { sort: { updatedAt: -1 } }
     );
 
-    const visibleProjects = projectDocs.filter((project) => {
+    const publishedProjects = projectDocs.filter((project) => {
         if (!project.stages.some((stage) => !stage.archivedAt && stage.publishedCommitId))
             return false;
         if (project.visibility === 'public') return true;
@@ -206,6 +207,13 @@ export async function listPublishedProjects(viewerEmail?: string | null) {
             project.collaborators.some((collaborator) => collaborator.email === viewerEmail)
         );
     });
+
+    const visibleProjects = await Promise.all(
+        publishedProjects.map(async (project) => ({
+            ...project,
+            customControlUrl: await resolveControlUrl(project.id, project.customControlUrl)
+        }))
+    );
 
     const heroFilenames = Array.from(
         new Set(
