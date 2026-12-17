@@ -8,12 +8,12 @@ The first package targets amd64 Linux hosts with systemd, cgroup v2 and Podman 4
 
 The [OCI workflow](../.github/workflows/container-image.yml) publishes Studio, the image worker and the guest runtime as a set. The PR checks build and test without publishing. A manual OCI dispatch builds Studio for diagnostics only.
 
-| Push                          | GHCR tags for each image                                      | APT and Pages         |
-| ----------------------------- | ------------------------------------------------------------- | --------------------- |
-| `develop`                     | `edge`, `sha-<commit>`                                        | No                    |
-| `main`                        | `main`, `sha-<commit>`                                        | No                    |
-| `rc/studio-programmability.4` | `rc-studio-programmability.4`, `sha-<commit>`                 | No                    |
-| `vX.Y.Z`                      | Numeric release with its `v` prefix, `latest`, `sha-<commit>` | When configured below |
+| Push                            | GHCR tags for each image                                      | APT and Pages         |
+| ------------------------------- | ------------------------------------------------------------- | --------------------- |
+| `develop`                       | `edge`, `sha-<commit>`                                        | No                    |
+| `main`                          | `main`, `sha-<commit>`                                        | No                    |
+| `rc/studio-programmability.5.2` | `rc-studio-programmability.5.2`, `sha-<commit>`               | No                    |
+| `vX.Y.Z`                        | Numeric release with its `v` prefix, `latest`, `sha-<commit>` | When configured below |
 
 The registry owner follows the repository that receives the push. A fork tag does not publish to the upstream organisation. Verify all three digests before deploying. The workflow reuses existing commit images and promotes the three digests in order, with Studio last. Registries cannot atomically change three tags. If publication fails partway, keep the previous pinned release active and retry the same commit. APT approval covers the installer and repository. It does not gate stable container publication. Protect stable tags separately.
 

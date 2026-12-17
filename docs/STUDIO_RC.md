@@ -2,7 +2,34 @@
 
 Start with [installation and recovery](OPERATIONS.md) and the [permissions review](PERMISSIONS.md#review-before-merging-or-deploying).
 
-Use `rc/studio-programmability.4` for staging the source of [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201). The integration base is `8a98d7f8`. This tag does not trigger the stable `v*` image, APT or Pages publication workflow. Verify the signed tag, record the full commit, and build from a clean checkout. Use [the deployment guide](DEBIAN.md) to prepare signed packages and record all three immutable image digests before any rollout. Keep the previous package and image digests available offline.
+Use `rc/studio-programmability.5.2` for staging the source of [PR #201](https://github.com/dsi-icl/vizzy-studio/pull/201). The integration base is `8a98d7f8`. This tag does not trigger the stable `v*` image, APT or Pages publication workflow. Verify the signed tag, record the full commit, and build from a clean checkout. Use [the deployment guide](DEBIAN.md) to prepare signed packages and record all three immutable image digests before any rollout. Keep the previous package and image digests available offline.
+
+## RC5 decision and candidate history
+
+**Keep #201 in draft. Stage RC5.2 only.** Obtain independent engineering review and physical qualification before merging. Never move a signed tag to include a fix. Resolve the tag to a commit, check the signature against a trusted signing key and compare all three image revisions with that commit. A tag on the integration fork publishes to the fork's GHCR namespace. It does not publish a stable installer or promote images in the DSI registry.
+
+| Source                          | What changed                                                                                                                                                                  | Evidence and limits                                                                                                                                                                                                                                                            |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| RC5 · `81222928`                | Git push reconciliation, per-file conflict resolution, encrypted draft recovery and editor changes since RC4.                                                                 | The Studio container became ready and served the app. After restart with readiness probes alone, a MongoDB asset watcher reopened during shutdown and Docker forced exit 137. Retain for diagnosis only.                                                                       |
+| RC5.1 · `495efd8f`              | Start the watcher with its bus shutdown hook. Exercise a gateway with no browser traffic and use the installed probe during the FFmpeg drain drill.                           | The locally rebuilt Studio image exited with code 0 on three stops. The handover drill covered live transcoding, worker replacement, task checkpoints, editor reconnection and gateway rejoin. A subsequent concurrent run exposed a slide-copy revision conflict.             |
+| RC5.2 · code through `1a820d8f` | Re-read the committed canvas and allocate fresh layer IDs after a rejected revision check. Stop after three attempts. Unknown write outcomes are never retried automatically. | The slide-copy test holds the HTTP response until the bus delivers the copy. It checks for a serialized server error even on HTTP 200. Run the [concurrent gateway drill](CLUSTER_STAGING.md#test-a-worker-partition-and-two-round-robin-balancers) before site qualification. |
+
+### Upgrade rehearsal and review
+
+- A read-only mount of the stopped development volume supplied an isolated MongoDB copy. The rehearsal counted 12 projects, 20 commits, five walls, nine assets, one Yjs document and one signage playlist. Additional legacy fixtures covered concurrent binding migration, Yjs and signage. A second pass made no changes. BSON replay passed. The roles rehearsal found zero permission differences across four development accounts and 16 fixtures.
+- The separate RC5 SeaweedFS rehearsal linked an external Git branch, rolled a publication pin back without moving source, re-encoded an original video, stopped writers and restored into a fresh database and bucket. A browser opened the restored release and verified the scheduled task advanced from its checkpoint. Repeat with the final site backup, including Git history, configuration, keys, device approvals and pending uploads. Verify decrypted browser recovery on its original origin.
+- The implementation review covered revision checks, slide history, upload expiry versus revocation, key delivery, snapshot recovery and gateway shutdown. **Independent sign-off remains open.** Compare `rc/studio-programmability.4..rc/studio-programmability.5.2` in a clean checkout. Recheck the [access matrix](PERMISSIONS.md#review-before-merging-or-deploying), Git and visual edits from different gateways, owner changes during continuous execution and the two regressions above. Record reviewer, commit, open findings and disposition.
+- Standard PR checks include workspace acceptance. The concurrent HAProxy, handover and storage recovery modes run separately. Single-host measurements cannot establish a production latency bound or availability across failure domains.
+
+### Physical qualification before merge
+
+Record the commit, installer and three image digests, storage and gateway topology, browser and GPU versions, operator and date. Retain captures and results for each step. Stop on lost edits, conflicting owners, inaccessible releases, unexpected access, manual recovery of a drained node or visible playback defects that operators cannot accept.
+
+1. On the 16 × 4 Observatory wall, verify the 64 tile identities, row and column mapping, bezel alignment and continuity across seams. Check the controller, signage transitions and the other two walls. Keep audience diagnostics off unless explicitly enabled.
+2. Use both load balancers without affinity. Move and rotate layers across boundaries while editing Code. Push a conflicting change, reconcile from two clients, undo and redo a slide copy, publish and roll back. Confirm the live controller and wall show the intended revision.
+3. Compare native video playback and clock behaviour during seek, pause and reconnect. Exercise simultaneous tile requests, media processing and sustained playback. Capture actual WebGPU output inside a sandboxed frame, including device loss and recovery.
+4. Drain and restart each gateway in turn. Verify the owner and checkpoint of an off-wall service, the wall backend, in-flight uploads and task execution. Check reconnection through both listeners and perform the separate database election and storage outage drills in staging.
+5. Collect sign-off and open issues before changing PR status. Production still requires a tested restore point, a maintenance window and operator approval.
 
 ## RC4 merge review
 
@@ -16,7 +43,7 @@ The separate SeaweedFS 4.58 loopback rehearsal verified archive restore, Git his
 
 ## Review follow-up on the integration branch
 
-The changes after RC4 require a new candidate. Keep PR #201 on hold pending independent review and physical qualification. The following evidence applies to the integration branch through `561a9048`. RC4 images do not contain these corrections.
+RC5 supersedes this historical review. Keep PR #201 on hold pending independent review and physical qualification. The following evidence applies to the integration branch through `561a9048`. RC4 images do not contain these corrections.
 
 | Area                 | Local evidence                                                                                                                                                         | Remaining acceptance work                                                                                                                                                                                         |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -75,6 +102,7 @@ On a trusted host, supply `VIZZY_UPGRADE_SOURCE` privately with the source datab
 ```sh
 export VIZZY_TEST_MONGO='mongodb://127.0.0.1:29478/?directConnection=true'
 bun --no-env-file --conditions=production tooling/testing/upgrade-rehearsal.ts
+bun --no-env-file --conditions=production tooling/testing/roles-rehearsal.ts
 ```
 
 This small-installation check copies six collections into a randomly named database in memory-sized batches, runs concurrent wall upgrades and repository reads twice, checks BSON stability and replays the original documents. It drops its scratch database on exit. Destroy the disposable replica set afterwards. It loads whole collections into memory. Use the [offline archive and restore procedure](SHARED_STORAGE.md#offline-application-archive) for a full rehearsal including indexes and objects.
@@ -111,7 +139,7 @@ For future schema changes, append a migration in `packages/ui/lib/browser-storag
 
 ## Evidence and outstanding acceptance
 
-- The existing development installation supplied 12 projects (one v2), 20 commits, five walls and nine assets. No port-based records, Yjs documents or signage playlists were present. Additional wall fixtures exercised Gallery, signage, live and incomplete bindings. Production inventory and a populated backup rehearsal remain required.
+- The earlier RC4 rehearsal used 12 projects (one v2), 20 commits, five walls and nine assets. No port-based records, Yjs documents or signage playlists were present. Additional wall fixtures exercised Gallery, signage, live and incomplete bindings. Production inventory and a populated backup rehearsal remain required.
 - The single-host restore and dual HAProxy drills covered release rollback, fresh storage, HTTP distribution, WebSocket reconnection and collaborative editing. They do not establish independent failure domains or physical wall timing.
 - A fresh Ubuntu 26.04 KVM guest ran the local fixture DEB, rootless Podman, Quadlets, Studio, the image worker and supervisor. Three locally built images were loaded offline and the fixture release file pinned to their imported digests. MongoDB ran outside the VM. Storage was local. Setup, doctor, workspace host, two independent guest calls and shutdown passed. One conmon warning referenced a missing memory.events file. Check cgroup monitoring on staging. Registry pulls, signed production APT distribution and multi-host storage failover remain open.
 - Run `node tooling/testing/frame-gpu.mjs` with Edge on Windows or Playwright Chromium on Linux. It compares direct, plain frame, the actual opaque workspace host and a nested host. A green GPU readback with a white screenshot fails the check. Edge 158 passed all four on this host. Linux Chromium 149 with SwiftShader read back green but captured white in all four. Check other browser versions, actual display drivers, embedding policies, large geometry and recovery from device loss before relying on WebGPU. Keep the sandbox intact.
