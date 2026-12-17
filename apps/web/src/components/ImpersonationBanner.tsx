@@ -6,6 +6,7 @@ import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { lockRecoveryTabs } from '~/lib/recoverySession';
 import { $adminStopImpersonation } from '~/server/admin.fns';
 
 function getImpersonatedBy(session: unknown): string | null {
@@ -43,6 +44,7 @@ export function ImpersonationBanner() {
                         setEnding(true);
                         try {
                             await $adminStopImpersonation();
+                            lockRecoveryTabs();
                             await queryClient.cancelQueries();
                             queryClient.clear();
                             await router.invalidate();

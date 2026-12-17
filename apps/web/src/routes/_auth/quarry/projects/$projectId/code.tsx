@@ -37,6 +37,7 @@ import { WorkspaceAssets } from '~/components/WorkspaceAssets';
 import { WorkspaceChanges, snapshot, type Change } from '~/components/WorkspaceChanges';
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
+import { DraftVault } from '~/lib/draftVault';
 import {
     keepDraft,
     claimCopy,
@@ -45,6 +46,7 @@ import {
     markOpen,
     type StoredDraft
 } from '~/lib/localDrafts';
+import { watchRecoveryLock } from '~/lib/recoverySession';
 import type { Session } from '~/lib/studioLink';
 import type { StudioLink } from '~/lib/studioLink';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
@@ -59,7 +61,7 @@ function Editor({
     id,
     path,
     status,
-    scope,
+    vault,
     draftKey,
     changed,
     refresh
@@ -68,11 +70,12 @@ function Editor({
     path: string;
     link: StudioLink;
     status: (s: Sync) => void;
-    scope: string;
+    vault?: DraftVault;
     draftKey: string;
     changed: (change: Change) => void;
     refresh: (saved?: Tree) => void;
 }) {
+    const scope = vault?.scope;
     const host = useRef<HTMLDivElement>(null);
     const onChange = useRef(changed);
     onChange.current = changed;
@@ -205,8 +208,8 @@ function Editor({
                         if (origin !== remote) {
                             updates.push(update);
                             local++;
-                            if (scope)
-                                void keepDraft({
+                            if (scope && vault)
+                                void keepDraft(vault, {
                                     scope,
                                     key: draftKey,
                                     path,
@@ -228,10 +231,10 @@ function Editor({
                     before = submitted;
                     pristine = false;
                     saved = batch;
-                    if (scope) {
+                    if (scope && vault) {
                         if (local === saved) void clearDraft(draftKey).catch(storageFailure);
                         else
-                            void keepDraft({
+                            void keepDraft(vault, {
                                 scope,
                                 key: draftKey,
                                 path,
@@ -271,7 +274,7 @@ function Editor({
             awareness.destroy();
             doc.destroy();
         };
-    }, [id, path, status, link, scope, draftKey]);
+    }, [id, path, status, link, scope, vault, draftKey]);
     return (
         <div ref={host} className="min-h-48 flex-1 overflow-hidden bg-background text-foreground" />
     );
@@ -349,6 +352,21 @@ function storageFailure() {
 }
 function Code() {
     const { projectId } = Route.useParams();
+    const [locked, setLocked] = useState(false);
+    const lock = useCallback(() => setLocked(true), []);
+    useEffect(() => watchRecoveryLock(lock), [lock]);
+    if (locked)
+        return (
+            <section className="m-auto space-y-3 text-center">
+                <h2>Code editor locked</h2>
+                <p>Reopen Studio to verify your session before continuing.</p>
+                <Button onClick={() => location.reload()}>Reopen Studio</Button>
+            </section>
+        );
+    return <CodeWorkspace key={projectId} lock={lock} />;
+}
+function CodeWorkspace({ lock }: { lock: () => void }) {
+    const { projectId } = Route.useParams();
     const requestedBranch =
         typeof window !== 'undefined'
             ? new URLSearchParams(window.location.search).get('branch')
@@ -366,22 +384,60 @@ function Code() {
     const [message, setMessage] = useState('');
     const [sync, setSync] = useState<Sync>('Opening');
     const [generation, setGeneration] = useState(0);
-    const [scope, setScope] = useState('');
+    const [vault, setVault] = useState<DraftVault>();
+    const scope = vault?.scope;
+    const [recoveryProblem, setRecoveryProblem] = useState('');
     const [draftKey, setDraftKey] = useState<string>(() => crypto.randomUUID());
     const [copies, setCopies] = useState<StoredDraft[]>([]);
     useEffect(() => markOpen(draftKey), [draftKey]);
     useEffect(() => {
-        if (!scope) return;
-        let active = true;
-        void localCopies(scope)
-            .then((rows) => {
-                if (active) setCopies(rows);
-            })
-            .catch(storageFailure);
+        if (!vault) return;
+        let active = true,
+            loaded = 0,
+            checking = false;
+        const check = async () => {
+            if (checking || !active) return;
+            checking = true;
+            try {
+                await vault.refresh();
+                if (active && vault.available && vault.generation !== loaded) {
+                    const { copies: rows, locked } = await localCopies(vault);
+                    if (active && vault.available) {
+                        loaded = vault.generation;
+                        setCopies(rows);
+                        setRecoveryProblem(
+                            locked
+                                ? 'Some drafts could not be unlocked or upgraded. Older copies may still be unencrypted on this device.'
+                                : ''
+                        );
+                    }
+                }
+            } catch {
+                if (active && !loaded)
+                    setRecoveryProblem(
+                        'Encrypted recovery unavailable. Close older Studio tabs and check your connection. Download unsent edits before leaving.'
+                    );
+            } finally {
+                checking = false;
+            }
+        };
+        void check();
+        const resume = () => {
+            if (!document.hidden) void check();
+        };
+        const timer = setInterval(check, 30000);
+        window.addEventListener('focus', resume);
+        window.addEventListener('online', resume);
+        document.addEventListener('visibilitychange', resume);
         return () => {
             active = false;
+            clearInterval(timer);
+            window.removeEventListener('focus', resume);
+            window.removeEventListener('online', resume);
+            document.removeEventListener('visibilitychange', resume);
+            vault.close();
         };
-    }, [scope]);
+    }, [vault]);
     const [change, setChange] = useState<Change>();
     const resolving = change?.local !== undefined;
 
@@ -413,7 +469,8 @@ function Code() {
     useEffect(() => {
         void workspace<Tree & { scope?: string }>(id, 'tree?recovery=1')
             .then((tree) => {
-                setScope(tree.scope ?? '');
+                if (tree.scope) setVault(new DraftVault(id, tree.scope, lock));
+                else setRecoveryProblem('Local recovery is disabled for this session.');
                 setTree((old) => (old && old.version > tree.version ? old : tree));
                 if (new URLSearchParams(window.location.search).get('git') === '1')
                     setPanel('clone');
@@ -669,7 +726,13 @@ function Code() {
             className="flex h-full min-h-96 min-w-0 flex-col gap-2 text-sm"
         >
             {!panel && error}
-            {!resolving &&
+            {recoveryProblem && (
+                <p role="alert" className="px-3 text-xs">
+                    {recoveryProblem}
+                </p>
+            )}
+            {vault &&
+                !resolving &&
                 copies
                     .filter((row) => row.scope === scope)
                     .map((copy) => (
@@ -694,7 +757,7 @@ function Code() {
                                                 'Wait for pending edits to save before recovering a copy.'
                                             );
                                         const key = crypto.randomUUID();
-                                        await claimCopy(copy, key);
+                                        await claimCopy(vault, copy, key);
                                         if (editing.current) {
                                             setCopies((old) =>
                                                 old.map((c) =>
@@ -731,7 +794,7 @@ function Code() {
                                 disabled={blocked}
                                 onClick={() => {
                                     if (confirm('Delete this unsent copy from this browser?'))
-                                        void claimCopy(copy)
+                                        void claimCopy(vault, copy)
                                             .then(() =>
                                                 setCopies((old) =>
                                                     old.filter((row) => row.key !== copy.key)
@@ -751,8 +814,8 @@ function Code() {
                     change={change}
                     tree={tree}
                     persist={(target, result) => {
-                        if (scope && change.local !== undefined)
-                            void keepDraft({
+                        if (vault && scope && change.local !== undefined)
+                            void keepDraft(vault, {
                                 key: draftKey,
                                 scope,
                                 path: change.path,
@@ -765,7 +828,7 @@ function Code() {
                     dismiss={() => setChange(undefined)}
                     finish={(next, target) => {
                         editing.current = false;
-                        if (scope) void clearDraft(draftKey).catch(storageFailure);
+                        if (scope && vault) void clearDraft(draftKey).catch(storageFailure);
                         open('unavailable' in next && next.unavailable ? '' : target);
                         void load('files' in next ? next : undefined).catch(() => {});
                     }}
@@ -1078,7 +1141,7 @@ function Code() {
                                                     id={id}
                                                     path={path}
                                                     status={updateStatus}
-                                                    scope={scope}
+                                                    vault={vault}
                                                     draftKey={draftKey}
                                                     changed={(incoming) => {
                                                         const {
@@ -1096,7 +1159,7 @@ function Code() {
                                                                     ? ''
                                                                     : incoming.path
                                                             );
-                                                            if (scope)
+                                                            if (scope && vault)
                                                                 void clearDraft(draftKey).catch(
                                                                     storageFailure
                                                                 );

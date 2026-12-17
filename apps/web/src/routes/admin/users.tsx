@@ -30,6 +30,7 @@ import { toast } from 'sonner';
 
 import { useAdminRows } from '~/components/ResourceTable';
 import { hasPermission } from '~/lib/permissions';
+import { lockRecoveryTabs } from '~/lib/recoverySession';
 import {
     $adminImpersonateUser,
     $adminSetUserBanStatus,
@@ -125,6 +126,7 @@ function AdminUsers() {
     const impersonateMutation = useMutation({
         mutationFn: async ({ userId }: { userId: string }) => {
             await $adminImpersonateUser({ data: { userId } });
+            lockRecoveryTabs();
         },
         onSuccess: async () => {
             await queryClient.cancelQueries();

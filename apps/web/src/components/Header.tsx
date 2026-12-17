@@ -27,6 +27,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import { readEnrolledGalleryUrl, useGalleryStore } from '~/lib/galleryStore';
+import { lockRecoveryTabs } from '~/lib/recoverySession';
 import { $adminStopImpersonation } from '~/server/admin.fns';
 
 import { KeyboardToggle } from './KeyboardToggle';
@@ -119,6 +120,7 @@ function HeaderAuthSection() {
         if (isImpersonating) {
             try {
                 await $adminStopImpersonation();
+                lockRecoveryTabs();
                 await queryClient.cancelQueries();
                 queryClient.clear();
                 await router.invalidate();
@@ -137,6 +139,7 @@ function HeaderAuthSection() {
         await authClient.signOut({
             fetchOptions: {
                 onSuccess: async () => {
+                    lockRecoveryTabs();
                     setSignOutDialogOpen(false);
                     await queryClient.cancelQueries();
                     queryClient.clear();
