@@ -276,6 +276,13 @@ if [[ "${1:-}" == --application && -n "${VIZZY_PORT_SERVICE:-}" ]]; then
     ) &
     monitor=$!
 fi
+if [[ "${1:-}" == --balanced && "${VIZZY_TEST_CONCURRENT:-}" == 1 ]]; then
+    # Separate seeded projects for live binding, service failover and Git conflicts.
+    bun run test:e2e --project=chromium --retries=0 --reporter=list --workers=3 \
+        workspace-live.spec.ts workspace-continuous.spec.ts workspace-push.spec.ts | tee "$tmp/concurrent"
+    grep -Eq '[1-9][0-9]* passed' "$tmp/concurrent"
+    if grep -Eq '[1-9][0-9]* skipped' "$tmp/concurrent"; then exit 1; fi
+fi
 for spec in "${specs[@]}"; do
     bun run test:e2e --project=chromium --retries=0 --reporter=list "$spec.spec.ts" | tee "$tmp/report"
     grep -Eq '[1-9][0-9]* passed' "$tmp/report"

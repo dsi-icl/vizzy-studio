@@ -141,6 +141,16 @@ export VIZZY_TEST_MONGO='mongodb://127.0.0.1:29478/?directConnection=true'
 bash tooling/testing/workspace-acceptance.sh --balanced
 ```
 
+To include competing workloads after the gateway rejoins, run the following on the same disposable host. The three browser workers use separate projects. They test a Git push during collaborative editing and account changes, live Code and visual editing, and preview backend replacement during lease loss. The visual collaboration checks then run on the same gateways. A skipped test fails the drill.
+
+```sh
+for round in 1 2 3; do
+    VIZZY_TEST_CONCURRENT=1 bash tooling/testing/workspace-acceptance.sh --balanced || exit 1
+done
+```
+
+Each round creates fresh fixtures. Record preview latency on both clients and check for accumulating processes, stale sessions and failed shutdowns. Repetition here tests recovery across restarts. Use a separate long-running site test for memory growth and connection lifetime.
+
 The worker fixture gives each of two running workers its own TCP path to MongoDB. It interrupts only the current owner's path during a publication, checks the successor and source revision, restores the old worker, rolls back and repeats the cut without a publication. A separate observer checks that state still matches the durable sequence after rejoin. The election fixture uses a different topology and runs separately.
 
 Two HAProxy processes then serve the same pair of production gateways without affinity. Each listener checks /api/ready, alternates HTTP requests, and opens two authenticated editor WebSockets. The test waits until both listeners exclude a draining gateway before termination. One socket per listener should close with 1012 and reconnect through its original URL while its sibling stays open. Both listeners must return to alternation after restart. Four collaboration checks run through those listeners. X-Test-Node identifies the upstream only in the fixture.
