@@ -243,6 +243,13 @@ async function handleRequest(
             return json({ error: 'Publisher access required' }, 403);
         if (branch && !(await repo.head()).version)
             return json({ error: 'Unknown source branch' }, 404);
+        if (path === 'recovery-key' && method === 'POST') {
+            if (!auth.user || auth.device || auth.portal || auth.user.impersonatedBy)
+                throw new WorkspaceError('Draft recovery locked', 403);
+            audit.readOnly = true;
+            const { issueRecovery } = await import('./recovery');
+            return await issueRecovery(request, actor.email, id + (branch ? ':' + branch[1] : ''));
+        }
         if (method === 'POST' && path === 'library-snapshot') {
             const current = await settings(repo);
             const { indexLibrary } = await import('./library');

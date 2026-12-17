@@ -4,10 +4,11 @@ import type { ClientSession } from 'mongodb';
 
 import { type SecretEnvelope, encryptValue, decryptValue } from './configEnvelope';
 import { db } from './index';
+import { deriveRecovery, nextRing } from './recoveryKeys';
 
 type ConfigDoc = {
     key: string;
-    scope?: 'workspace';
+    scope?: 'workspace' | 'recovery';
     projectId?: string;
     value?: unknown;
     encrypted?: boolean;
@@ -20,6 +21,54 @@ type ConfigDoc = {
 function configCollection() {
     // oxlint-disable-next-line repo/no-direct-db-collection -- This is the shared DB package.
     return db.collection<ConfigDoc>('config');
+}
+
+let recoveryIndex: Promise<string> | undefined;
+export async function recoveryKeys(scope: string) {
+    const rows = configCollection();
+    const filter = { scope: 'recovery' as const, key: 'studio.recovery' };
+    recoveryIndex ??= rows
+        .createIndex(
+            { scope: 1, key: 1 },
+            {
+                unique: true,
+                partialFilterExpression: { scope: 'recovery' },
+                name: 'studio_recovery'
+            }
+        )
+        .catch((e) => {
+            recoveryIndex = undefined;
+            throw e;
+        });
+    await recoveryIndex;
+    const secret = env.SERVER_CONFIG_ENCRYPTION_KEY;
+    for (let attempt = 0; attempt < 4; attempt++) {
+        const row = await rows.findOne(filter, { readConcern: { level: 'majority' } });
+        if (row && (!row.encrypted || !row.secret)) throw Error('Invalid recovery configuration');
+        const old = row ? (decryptValue(row.secret!, secret) as ReturnType<typeof nextRing>) : null;
+        if (row && !old) throw Error('Invalid recovery key ring');
+        const ring = nextRing(old, Date.now());
+        if (old === ring) return deriveRecovery(ring, scope);
+        try {
+            const result = await rows.updateOne(
+                { ...filter, version: row?.version ?? 0 },
+                {
+                    $set: {
+                        encrypted: true,
+                        secret: encryptValue(ring, secret),
+                        updatedAt: new Date().toISOString(),
+                        updatedBy: 'studio'
+                    },
+                    $inc: { version: 1 }
+                },
+                { upsert: !row, writeConcern: { w: 'majority' } }
+            );
+            if (result.matchedCount || result.upsertedCount) return deriveRecovery(ring, scope);
+        } catch (e) {
+            if ((e as { code?: number }).code !== 11000) throw e;
+        }
+    }
+    throw Error('Could not initialise recovery');
 }
 
 // Workspace settings share the existing configuration collection but have their
@@ -86,6 +135,7 @@ export async function saveWorkspaceSettings(
 }
 
 export async function getConfigValue<T>(key: string): Promise<T | null> {
+    if (key === 'studio.recovery') throw Error('Reserved config key');
     const configRecord = await configCollection().findOne({ key });
     if (!configRecord) return null;
     if (configRecord.encrypted && configRecord.secret)
@@ -103,6 +153,7 @@ export async function setConfigValue(
     session?: ClientSession
 ): Promise<void> {
     const now = new Date().toISOString();
+    if (input.key === 'studio.recovery') throw Error('Reserved config key');
     const prev = await configCollection().findOne({ key: input.key }, { session });
     const version = (prev?.version ?? 0) + 1;
 
@@ -157,7 +208,7 @@ export async function listConfigEntries(): Promise<
     }>
 > {
     const config = await configCollection()
-        .find({ scope: { $ne: 'workspace' } })
+        .find({ scope: { $nin: ['workspace', 'recovery'] } })
         .sort({ key: 1 })
         .toArray();
     return config.map((configRecord) => ({
