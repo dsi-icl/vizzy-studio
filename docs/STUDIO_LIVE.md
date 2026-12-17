@@ -20,13 +20,21 @@ When a push wins, Studio notifies editors on that source branch through the gate
 | Another editor saved while you were reviewing        | Choose **Review latest**. Check the new shared file and your proposed result before saving again.                 |
 | Git reports that the branch advanced                 | Refresh the branch and check the latest draft and Git history before retrying.                                    |
 
-For a conflict, **Download my edits** first if you need a backup. Unsent text and your proposed result live only in this tab. Closing the comparison keeps them available. Leaving the page or losing the browser tab can lose them. Other collaborators cannot see those edits until you save.
+For a conflict, **Download my edits** first if you need a backup. Studio compares the last synchronised text with the local and shared files. When line edits are independent it proposes a combined result. Check it before saving. This is a text comparison and cannot detect incompatible behaviour in different parts of the program. Overlapping edits or very large differences need manual reconciliation.
 
-Edit **Combined result** to include both changes. **Copy my version into result** replaces the proposed text with your copy. Compare the result against the shared file before saving. **Save shared draft** updates the whole file for everyone and resumes collaboration. A deleted file can be restored at its original path. **Discard my edits** only discards this tab's changes. If the incoming file is too large, download your edits and reconcile locally.
+**Save shared draft** replaces the reviewed file for everyone. **Copy my version into result** replaces the proposed text with your copy. **Discard my edits** only discards this tab's work. A Git rename in the latest push can offer a new path. Check the suggested destination before saving. Git uses a 60% similarity threshold, so substantial rewrites can look like a deletion. You can also restore a deleted file at its original path.
 
-Each save checks the exact branch version shown in the comparison. Only one resolution of a given version can succeed. Even changes in other files may require another review. Normal simultaneous typing on the same Yjs document continues to merge automatically. Git replacements and Studio commits can reset that document's item history, so Studio never blindly replays pending edits onto an incompatible document.
+Studio checks the reviewed file revision. Another file changing usually leaves the comparison valid. Restoring a missing path still checks the whole branch. Only one resolution of a given file revision can succeed. Normal simultaneous typing continues to merge through Yjs.
 
-**History** shows the most recent Git push recorded for this branch. Attribution identifies the Vizzy account that issued the Git credential, which can differ from the commit author. Earlier pushes made before this feature have no recorded account here. Never share a Git credential.
+**History** lists successful Git pushes and reconciliations on this branch, newest first. Choose **Older activity** to page back. Attribution identifies the Vizzy account behind the Git credential, which can differ from the commit author. Recording starts at upgrade. Never share a Git credential.
+
+### Recover unsent edits
+
+Return to Code on the same origin, browser profile, account, project and source branch. Choose **Review local copy** and then **Resolve conflict**. Studio compares the copy with the current file without automatically sharing anything. If two tabs try to recover the same record, only the first can claim it. **Delete copy** permanently removes just that local copy.
+
+Studio attempts to save unsent text and manually edited results in IndexedDB and removes the record after acknowledgement or discard. Copies expire seven days after the last local write and are cleaned up when recovery opens. Browser quotas, private browsing, clearing site data or closing before a write completes can prevent recovery. Impersonated sessions do not load or persist these copies.
+
+These copies are local plaintext. Use separate browser profiles on shared computers. The account check controls what Studio offers to recover, and cannot protect against someone with access to your browser storage. Signing out does not erase unsent work.
 
 ## Preview surfaces
 

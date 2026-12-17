@@ -81,6 +81,19 @@ This small-installation check copies six collections into a randomly named datab
 
 Project v2 reads add `workspaceVersion: 1` and advance to v3. Older records first pass through the existing timestamp and stage migrations. Commit schema remains v3. The presentation DAG and Git refs are separate. A first clone can initialise an empty workspace. Check existing nonempty refs before cloning. Old experimental workspaces may import a recognised `vizzy.json` once into settings, creating a housekeeping commit on a clean head. Inspect dirty drafts, branch settings and schedules separately. Media remain in storage. [Copy local assets and MBTiles](SHARED_STORAGE.md#copy-existing-data) explicitly if changing storage. Do not combine this release with a storage move unless that move has also been rehearsed.
 
+## Browser data during upgrades
+
+Browser migrations run on the client when that browser next opens the affected feature. A server upgrade cannot migrate an offline browser. Ask editors to finish syncing or download pending work, then close old tabs before upgrading. Keep the same public origin and browser profile. Do not clear site data to resolve an upgrade issue.
+
+- Studio recovery uses the `vizzy-code-recovery` IndexedDB database. Schema 1 stores drafts indexed by account and workspace scope. Schema 2 adds the expiry index and derives expiry from each record's original update time. The browser commits schema changes and record upgrades together. An incompatible database leaves recovery unavailable. Close older tabs and reload after installing a compatible build.
+- Vizzy preferences and tab state use `vizzy:browser:` keys and a versioned string envelope. Legacy data is read on first use and copied to version 1. Legacy readers can still read their original keys after rollback. New preference changes do not propagate back to old clients. Deletion removes both copies. Unknown versions are left alone.
+- Wall and controller identities already have a separate version 1 key format. Incompatible or corrupt identities are preserved. Check the client version and enrolment before replacing any identity. The upload client owns its own TUS resume format. Vizzy migrates the device identifier without changing its value.
+- Include `workspaceActivity` in MongoDB backups. Push and reconciliation events share a transaction with the source update. Earlier events are not reconstructed.
+
+After upgrading, check the same device still connects without approval, verify theme and workspace settings and [review unsent drafts](STUDIO_LIVE.md#recover-unsent-edits). Before rollback download unsent edits. Older builds may not understand the newer recovery database. Restore the compatible client to recover remaining copies.
+
+For future schema changes, append a migration in `packages/ui/lib/browser-storage.ts` and update the theme bootstrap reader where applicable. For drafts increment the database version and add an ordered upgrade step in `apps/web/src/lib/localDrafts.ts`. Test both fresh profiles and older records. Never rewrite an unknown future format.
+
 ## Upgrade
 
 1. Record node identities, addresses, routes, active wall/project/commit/slide tuples, published artifacts, Git tips, task sources, queue depth, pending uploads and storage location. Keep the original encryption key, auth and cluster secrets and protected environment files. Verify MongoDB replica-set transactions, stable peer addresses, peer connectivity and consistent storage on all nodes.

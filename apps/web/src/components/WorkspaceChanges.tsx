@@ -2,15 +2,30 @@ import { Button } from '@repo/ui/components/button';
 import { diffLines } from 'diff';
 import { useMemo, useRef, useState } from 'react';
 
+import { mergeDraft } from '~/lib/draftMerge';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 
-type Source = { version: number; commit: string; lastPush?: Tree['lastPush']; resolvedBy?: string };
+type Source = {
+    movedTo?: string;
+    revision?: string;
+    version: number;
+    commit: string;
+    lastPush?: Tree['lastPush'];
+    resolvedBy?: string;
+};
 export type Snapshot = Source &
     (
         | { unavailable?: never; seed: string; update: string; text: string; pristine: boolean }
         | { unavailable: 'deleted' | 'large'; text?: never }
     );
-export type Change = { path: string; before: string; local?: string; incoming: Snapshot };
+export type Change = {
+    recovered?: boolean;
+    result?: string;
+    path: string;
+    before: string;
+    local?: string;
+    incoming: Snapshot;
+};
 
 export function snapshot(id: string, path: string) {
     return workspace<Snapshot>(id, 'files/' + path + '?review=1');
@@ -71,33 +86,59 @@ function attribution(file: Snapshot) {
 export function WorkspaceChanges({
     id,
     change,
-    version,
+    tree,
+    persist,
     finish,
     dismiss
 }: {
     id: string;
     change: Change;
-    version: number;
-    finish: (next: Snapshot | Tree) => void;
+    tree: Tree;
+    persist: (target: string, result?: string) => void;
+    finish: (next: Snapshot | Tree, target: string) => void;
     dismiss: () => void;
 }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const { before, local, path } = change;
     const conflict = local !== undefined;
     const [file, setFile] = useState(change.incoming);
-    const [result, setResult] = useState(file.text ?? '');
+    const [target, setTarget] = useState(path);
+    const [manual, setManual] = useState(change.result);
+    const suggestion = useMemo(
+        () =>
+            local === undefined || file.unavailable
+                ? undefined
+                : mergeDraft(before, local, file.text),
+        [before, local, file]
+    );
+    const result = manual ?? suggestion ?? file.text ?? '';
+    function setResult(value: string) {
+        setManual(value);
+        persist(target, value);
+    }
     const [error, setError] = useState('');
     const [compare, setCompare] = useState(false);
     const [saving, setSaving] = useState(false);
     const [rejected, setRejected] = useState(false);
-    const stale = rejected || version > file.version;
+    const current = tree.files.find((entry) => entry.path === target);
+    const stale =
+        rejected ||
+        (tree.version > file.version &&
+            (!file.revision || file.revision !== (current?.revision ?? current?.hash)));
     const large = file.unavailable === 'large';
     const deleted = file.unavailable === 'deleted';
-    async function review() {
+    async function review(destination = target) {
         setSaving(true);
         try {
-            const next = await snapshot(id, path);
-            if (result === (file.text ?? '')) setResult(next.text ?? '');
+            const next = await snapshot(id, destination);
+            if (destination !== target) {
+                if (!conflict) {
+                    finish(next, destination);
+                    return;
+                }
+                setTarget(destination);
+                persist(destination, manual);
+            }
             setFile(next);
             setRejected(false);
             setError('');
@@ -112,11 +153,13 @@ export function WorkspaceChanges({
         setError('');
         try {
             finish(
-                await workspace<Tree>(id, 'files/' + path, 'PUT', {
+                await workspace<Tree>(id, 'files/' + target, 'PUT', {
                     text: result,
                     version: file.version,
+                    revision: file.revision,
                     resolve: true
-                })
+                }),
+                target
             );
         } catch (e) {
             if ((e as { status?: number }).status === 409) setRejected(true);
@@ -153,6 +196,17 @@ export function WorkspaceChanges({
                 >
                     {conflict ? 'Resolve conflict' : 'View changes'}
                 </Button>
+                {file.movedTo && (
+                    <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={saving}
+                        onClick={() => review(file.movedTo)}
+                    >
+                        {conflict ? 'Review move to ' : 'Open '}
+                        {file.movedTo}
+                    </Button>
+                )}
                 {!conflict && (
                     <Button size="xs" variant="ghost" onClick={dismiss}>
                         Dismiss
@@ -165,7 +219,7 @@ export function WorkspaceChanges({
                 className="fixed inset-0 m-auto max-h-[92dvh] w-[95vw] max-w-6xl space-y-4 overflow-y-auto rounded-xl border bg-background p-5 text-sm text-foreground shadow-xl backdrop:bg-black/40"
             >
                 <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-base font-semibold break-all">{path}</h3>
+                    <h3 className="text-base font-semibold break-all">{target}</h3>
                     <Button variant="outline" size="sm" onClick={() => dialog.current?.close()}>
                         Close
                     </Button>
@@ -175,8 +229,8 @@ export function WorkspaceChanges({
                 </p>
                 {conflict && (
                     <p>
-                        Only this tab holds your unsent edits. Closing this comparison keeps them
-                        here. Saving changes the shared draft for everyone.
+                        {change.recovered ? 'Recovered from this browser. ' : ''}Your edits are
+                        private until you save the shared draft.
                     </p>
                 )}
                 <div className={conflict ? 'grid gap-4 md:grid-cols-2' : ''}>
@@ -197,6 +251,21 @@ export function WorkspaceChanges({
                         />
                     )}
                 </div>
+                {file.movedTo && (
+                    <Button size="sm" disabled={saving} onClick={() => review(file.movedTo)}>
+                        Review renamed file · {file.movedTo}
+                    </Button>
+                )}
+                {conflict &&
+                    !large &&
+                    suggestion !== undefined &&
+                    manual === undefined &&
+                    suggestion !== file.text && (
+                        <p role="note">
+                            Independent edits have been combined. Check the proposed result before
+                            sharing it.
+                        </p>
+                    )}
                 {conflict && !large && (
                     <label className="block font-medium">
                         Combined result
@@ -234,9 +303,9 @@ export function WorkspaceChanges({
                         role="alert"
                         className="flex flex-wrap items-center gap-2 rounded border p-3"
                     >
-                        The branch changed again. Review the latest version before deciding. Your
-                        edits are preserved.
-                        <Button size="sm" disabled={saving} onClick={review}>
+                        The shared version changed again. Review the latest version before deciding.
+                        Your edits are preserved.
+                        <Button size="sm" disabled={saving} onClick={() => review()}>
                             Review latest
                         </Button>
                     </div>
@@ -268,7 +337,7 @@ export function WorkspaceChanges({
                                             'Discard unsent edits in this tab and follow the shared branch?'
                                         )
                                     )
-                                        finish(file);
+                                        finish(file, target);
                                 }}
                             >
                                 Discard my edits

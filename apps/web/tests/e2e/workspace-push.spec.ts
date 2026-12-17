@@ -66,6 +66,58 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         const refs = await (await page.request.get(base + 'branches')).json();
         const branch = refs.find((ref: { name: string }) => ref.name === name).key;
         const url = '/quarry/projects/' + id + '/code?branch=' + branch + '&file=' + file;
+        const branchApi = base + 'branches/' + branch + '/';
+        const { scope } = await (await page.request.get(branchApi + 'tree?recovery=1')).json();
+        expect(scope).toMatch(/^[a-f0-9]{64}$/);
+        await page.goto('/quarry');
+        await page.evaluate(
+            async ({ scope, file }) => {
+                localStorage.setItem('theme', 'dark');
+                await new Promise<void>((resolve, reject) => {
+                    const req = indexedDB.open('vizzy-code-recovery', 1);
+                    req.onupgradeneeded = () => {
+                        const store = req.result.createObjectStore('drafts', { keyPath: 'key' });
+                        store.createIndex('scope', 'scope');
+                        const row = {
+                            v: 1,
+                            scope,
+                            path: file,
+                            before: 'first',
+                            local: 'from legacy',
+                            updated: Date.now()
+                        };
+                        store.add({ ...row, key: 'legacy' });
+                        store.add({ ...row, key: 'other', scope: 'other-account' });
+                        store.add({ ...row, key: 'expired', updated: 1 });
+                    };
+                    req.onerror = () => reject(req.error);
+                    req.onsuccess = () => {
+                        req.result.close();
+                        resolve();
+                    };
+                });
+            },
+            { scope, file }
+        );
+        await page.goto(url);
+        const restore = page.getByRole('button', { name: 'Review local copy' });
+        await expect(restore).toHaveCount(1);
+        expect(await page.evaluate(() => localStorage.getItem('vizzy:browser:theme'))).toBe(
+            'v1:dark'
+        );
+        expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('dark');
+        const other = await page.context().newPage();
+        await other.goto(url);
+        await expect(other.getByRole('button', { name: 'Review local copy' })).toBeEnabled();
+        await restore.click();
+        await other.getByRole('button', { name: 'Review local copy' }).click();
+        await expect(other.getByText(/already in use/).first()).toBeVisible();
+        await other.close();
+        await page.getByRole('button', { name: 'Resolve conflict' }).click();
+        await expect(page.getByLabel('Combined result')).toHaveValue('from legacy');
+        page.once('dialog', (dialog) => dialog.accept());
+        await page.getByRole('button', { name: 'Discard my edits' }).click();
+        await expect(page.locator('.cm-content')).toContainText('first');
         await second.goto(url);
         await expect(second.locator('.cm-content')).toContainText('first');
         await save('second');
@@ -88,7 +140,12 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await git('push', 'origin', name);
         await expect(second.getByText('notes.ts', { exact: true })).toBeVisible();
         expect(await existing.evaluate((node) => node.isConnected)).toBe(true);
-        await git('rm', file);
+        await git('mv', file, 'renamed.ts');
+        await git('commit', '--no-gpg-sign', '-m', 'Move sample');
+        await git('push', 'origin', name);
+        await second.getByRole('button', { name: 'Open renamed.ts' }).click();
+        await expect(second.locator('.cm-content')).toContainText('second');
+        await git('rm', 'renamed.ts');
         await git('commit', '--no-gpg-sign', '-m', 'Remove sample');
         await git('push', 'origin', name);
         await expect(second.getByText(/was deleted.*admin@test.local pushed/)).toBeVisible();
@@ -148,6 +205,18 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         }
         await page.getByLabel('Combined result').fill('third Alice');
         await second.getByLabel('Combined result').fill('third Bob');
+        second.once('dialog', (dialog) => dialog.accept());
+        await second.reload();
+        await second.getByRole('button', { name: 'Review local copy' }).click();
+        await second.getByRole('button', { name: 'Resolve conflict' }).click();
+        await expect(second.getByLabel('Combined result')).toHaveValue('third Bob');
+        // A write to another file must not invalidate the reviewed file.
+        const current = await (await page.request.get(branchApi + 'tree')).json();
+        const otherWrite = await page.request.put(branchApi + 'files/notes.ts', {
+            headers,
+            data: { version: current.version, text: 'other file changed' }
+        });
+        expect(otherWrite.ok()).toBe(true);
         await page.getByRole('button', { name: 'Save shared draft' }).click();
         await expect(page.locator('.cm-content')).toContainText('third Alice');
         const retry = second.getByRole('button', { name: 'Review latest' });
@@ -160,6 +229,14 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await second.getByLabel('Combined result').fill('third Alice Bob');
         await second.getByRole('button', { name: 'Save shared draft' }).click();
         await expect(page.locator('.cm-content')).toContainText('third Alice Bob');
+        await page.getByRole('button', { name: 'History', exact: true }).click();
+        await expect(page.getByText(/editor@test.local resolved edits/)).toBeVisible();
+        const events = await (await page.request.get(branchApi + 'activity')).json();
+        expect(events.slice(0, 2).map((row: { by: string }) => row.by)).toEqual([
+            'editor@test.local',
+            'admin@test.local'
+        ]);
+        expect(events.filter((row: { path?: string }) => !row.path)).toHaveLength(7);
         await save('fourth');
         await expect(git('push', 'origin', name)).rejects.toThrow(/shared draft/);
     } finally {

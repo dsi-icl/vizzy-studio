@@ -19,6 +19,7 @@ import {
     ResizablePanelGroup,
     ResizableHandle
 } from '@repo/ui/components/resizable';
+import { preferences } from '@repo/ui/lib/browser-storage';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, useBlocker } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -31,10 +32,19 @@ import { PreviewRuntime, usePreviewRuntime } from '~/components/PreviewRuntime';
 import { SourceExplorer, NewSource } from '~/components/SourceExplorer';
 import { People, StudioLive, useDraft, useStudioLink } from '~/components/StudioLive';
 import { StudioPreview } from '~/components/StudioPreview';
+import { WorkspaceActivity } from '~/components/WorkspaceActivity';
 import { WorkspaceAssets } from '~/components/WorkspaceAssets';
 import { WorkspaceChanges, snapshot, type Change } from '~/components/WorkspaceChanges';
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
+import {
+    keepDraft,
+    claimCopy,
+    clearDraft,
+    localCopies,
+    markOpen,
+    type StoredDraft
+} from '~/lib/localDrafts';
 import type { Session } from '~/lib/studioLink';
 import type { StudioLink } from '~/lib/studioLink';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
@@ -49,6 +59,8 @@ function Editor({
     id,
     path,
     status,
+    scope,
+    draftKey,
     changed,
     refresh
 }: {
@@ -56,6 +68,8 @@ function Editor({
     path: string;
     link: StudioLink;
     status: (s: Sync) => void;
+    scope: string;
+    draftKey: string;
     changed: (change: Change) => void;
     refresh: (saved?: Tree) => void;
 }) {
@@ -191,6 +205,14 @@ function Editor({
                         if (origin !== remote) {
                             updates.push(update);
                             local++;
+                            if (scope)
+                                void keepDraft({
+                                    scope,
+                                    key: draftKey,
+                                    path,
+                                    before,
+                                    local: text.toString()
+                                }).catch(storageFailure);
                             queue();
                             status('Saving');
                         }
@@ -206,6 +228,17 @@ function Editor({
                     before = submitted;
                     pristine = false;
                     saved = batch;
+                    if (scope) {
+                        if (local === saved) void clearDraft(draftKey).catch(storageFailure);
+                        else
+                            void keepDraft({
+                                scope,
+                                key: draftKey,
+                                path,
+                                before,
+                                local: doc.getText('source').toString()
+                            }).catch(storageFailure);
+                    }
                     version = tree.version;
                     notify.current(tree);
                 }
@@ -238,7 +271,7 @@ function Editor({
             awareness.destroy();
             doc.destroy();
         };
-    }, [id, path, status, link]);
+    }, [id, path, status, link, scope, draftKey]);
     return (
         <div ref={host} className="min-h-48 flex-1 overflow-hidden bg-background text-foreground" />
     );
@@ -295,20 +328,25 @@ function PanelDialog({
 const panelStorage: Pick<Storage, 'getItem' | 'setItem'> = {
     getItem(key) {
         try {
-            return globalThis.localStorage?.getItem(key) ?? null;
+            return preferences.getItem(key) ?? null;
         } catch {
             return null;
         }
     },
     setItem(key, value) {
         try {
-            globalThis.localStorage?.setItem(key, value);
+            preferences.setItem(key, value);
         } catch {
             /* Session-only layout. */
         }
     }
 };
 
+function storageFailure() {
+    toast.warning('Local recovery unavailable. Download unsent edits before leaving.', {
+        id: 'draft-storage'
+    });
+}
 function Code() {
     const { projectId } = Route.useParams();
     const requestedBranch =
@@ -328,6 +366,22 @@ function Code() {
     const [message, setMessage] = useState('');
     const [sync, setSync] = useState<Sync>('Opening');
     const [generation, setGeneration] = useState(0);
+    const [scope, setScope] = useState('');
+    const [draftKey, setDraftKey] = useState<string>(() => crypto.randomUUID());
+    const [copies, setCopies] = useState<StoredDraft[]>([]);
+    useEffect(() => markOpen(draftKey), [draftKey]);
+    useEffect(() => {
+        if (!scope) return;
+        let active = true;
+        void localCopies(scope)
+            .then((rows) => {
+                if (active) setCopies(rows);
+            })
+            .catch(storageFailure);
+        return () => {
+            active = false;
+        };
+    }, [scope]);
     const [change, setChange] = useState<Change>();
     const resolving = change?.local !== undefined;
 
@@ -347,7 +401,8 @@ function Code() {
     const [unsaved, setUnsaved] = useState(false);
     useBlocker({
         shouldBlockFn: () =>
-            unsaved && !window.confirm('Changes have not reached Studio. Leave and discard them?'),
+            unsaved &&
+            !window.confirm('Changes have not reached Studio. Leave without sharing them?'),
         enableBeforeUnload: resolving
     });
 
@@ -356,8 +411,9 @@ function Code() {
         setTree((old) => (!old || old.version <= next.version ? next : old));
     };
     useEffect(() => {
-        void workspace<Tree>(id, 'tree')
+        void workspace<Tree & { scope?: string }>(id, 'tree?recovery=1')
             .then((tree) => {
+                setScope(tree.scope ?? '');
                 setTree((old) => (old && old.version > tree.version ? old : tree));
                 if (new URLSearchParams(window.location.search).get('git') === '1')
                     setPanel('clone');
@@ -467,7 +523,10 @@ function Code() {
         onlySaveAfterUserInteractions: true
     });
     const blocked = busy || (!!path && sync !== 'Saved draft');
+    const editing = useRef(false);
     function open(file: string) {
+        editing.current = false;
+        setDraftKey(crypto.randomUUID());
         setChange(undefined);
         setUnsaved(false);
         setSync('Opening');
@@ -476,6 +535,8 @@ function Code() {
         setArtifact('');
     }
     const updateStatus = useCallback((sync: Sync) => {
+        if (sync === 'Saving') editing.current = true;
+        if (sync === 'Saved draft') editing.current = false;
         setSync(sync);
         if (sync === 'Saving') setUnsaved(true);
         else if (sync === 'Saved draft') setUnsaved(false);
@@ -608,15 +669,104 @@ function Code() {
             className="flex h-full min-h-96 min-w-0 flex-col gap-2 text-sm"
         >
             {!panel && error}
+            {!resolving &&
+                copies
+                    .filter((row) => row.scope === scope)
+                    .map((copy) => (
+                        <div
+                            key={copy.key}
+                            className="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs"
+                        >
+                            <span className="flex-1 break-all">
+                                Unsent copy of <strong>{copy.path}</strong> on this device ·{' '}
+                                {new Date(copy.updated).toLocaleString()}
+                            </span>
+                            <Button
+                                size="xs"
+                                variant="outline"
+                                disabled={blocked}
+                                onClick={() =>
+                                    void action(async () => {
+                                        const target = copy.target ?? copy.path;
+                                        const incoming = await snapshot(id, target);
+                                        if (editing.current)
+                                            throw Error(
+                                                'Wait for pending edits to save before recovering a copy.'
+                                            );
+                                        const key = crypto.randomUUID();
+                                        await claimCopy(copy, key);
+                                        if (editing.current) {
+                                            setCopies((old) =>
+                                                old.map((c) =>
+                                                    c.key === copy.key ? { ...c, key } : c
+                                                )
+                                            );
+                                            throw Error(
+                                                'Wait for pending edits to save before recovering a copy.'
+                                            );
+                                        }
+                                        setPath(target);
+                                        setDraftKey(key);
+                                        setSync('Conflict');
+                                        setUnsaved(true);
+                                        setChange({
+                                            path: target,
+                                            local: copy.local,
+                                            before: copy.before,
+                                            incoming,
+                                            recovered: true,
+                                            result: copy.result
+                                        });
+                                        setCopies((old) =>
+                                            old.filter((row) => row.key !== copy.key)
+                                        );
+                                    })
+                                }
+                            >
+                                Review local copy
+                            </Button>
+                            <Button
+                                size="xs"
+                                variant="ghost"
+                                disabled={blocked}
+                                onClick={() => {
+                                    if (confirm('Delete this unsent copy from this browser?'))
+                                        void claimCopy(copy)
+                                            .then(() =>
+                                                setCopies((old) =>
+                                                    old.filter((row) => row.key !== copy.key)
+                                                )
+                                            )
+                                            .catch(storageFailure);
+                                }}
+                            >
+                                Delete copy
+                            </Button>
+                        </div>
+                    ))}
             {change && (
                 <WorkspaceChanges
                     key={change.path + ':' + change.incoming.version}
                     id={id}
                     change={change}
-                    version={tree.version}
+                    tree={tree}
+                    persist={(target, result) => {
+                        if (scope && change.local !== undefined)
+                            void keepDraft({
+                                key: draftKey,
+                                scope,
+                                path: change.path,
+                                before: change.before,
+                                local: change.local,
+                                target,
+                                result
+                            }).catch(storageFailure);
+                    }}
                     dismiss={() => setChange(undefined)}
-                    finish={(next) => {
-                        open('unavailable' in next && next.unavailable ? '' : change.path);
+                    finish={(next, target) => {
+                        editing.current = false;
+                        if (scope) void clearDraft(draftKey).catch(storageFailure);
+                        open('unavailable' in next && next.unavailable ? '' : target);
                         void load('files' in next ? next : undefined).catch(() => {});
                     }}
                 />
@@ -928,6 +1078,8 @@ function Code() {
                                                     id={id}
                                                     path={path}
                                                     status={updateStatus}
+                                                    scope={scope}
+                                                    draftKey={draftKey}
                                                     changed={(incoming) => {
                                                         const {
                                                             local,
@@ -944,6 +1096,10 @@ function Code() {
                                                                     ? ''
                                                                     : incoming.path
                                                             );
+                                                            if (scope)
+                                                                void clearDraft(draftKey).catch(
+                                                                    storageFailure
+                                                                );
                                                             if (before !== latest.text)
                                                                 setChange(incoming);
                                                         }
@@ -1182,6 +1338,7 @@ function Code() {
                             <p className="break-all">
                                 Recent commits on <strong>{current}</strong>
                             </p>
+                            <WorkspaceActivity id={id} version={tree.version} />
                             {tree.lastPush && (
                                 <p className="break-all">
                                     Last Git push by {tree.lastPush.by} ·{' '}
