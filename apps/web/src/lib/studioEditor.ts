@@ -50,6 +50,10 @@ const look = {
         boxShadow: 'var(--shadow-pop)',
         overflow: 'hidden'
     },
+    // CodeMirror places the menu at the text's edge; the line's leading would leave it over the
+    // active line, so it clears the whole line box instead.
+    '.cm-tooltip.cm-tooltip-autocomplete.cm-tooltip-below': { marginTop: '4px' },
+    '.cm-tooltip.cm-tooltip-autocomplete.cm-tooltip-above': { marginTop: '-4px' },
     '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--mono)', maxHeight: '16em' },
     '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '2px 8px', lineHeight: '1.5' },
     '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': {
