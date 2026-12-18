@@ -38,7 +38,7 @@ import { TipButton } from '@repo/ui/components/tip-button';
 import { TooltipProvider } from '@repo/ui/components/tooltip';
 import { cn } from '@repo/ui/lib/utils';
 import { Link } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
 
@@ -128,131 +128,167 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
 
     const tool = (pressed: boolean) => (pressed ? 'secondary' : 'ghost');
 
+    const tools = useRef<HTMLDivElement>(null);
+    const [more, setMore] = useState({ start: false, end: false });
+    const measure = useCallback(() => {
+        const el = tools.current;
+        if (!el) return;
+        const start = el.scrollLeft > 1;
+        const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+        setMore((old) => (old.start === start && old.end === end ? old : { start, end }));
+    }, []);
+    useEffect(() => {
+        const el = tools.current;
+        if (!el) return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [measure]);
+
     return (
         <TooltipProvider>
             <div
                 role="toolbar"
                 aria-label="Tools"
-                className="flex h-12 min-w-0 shrink-0 [scrollbar-width:thin] items-center gap-1 overflow-x-auto border-b border-line bg-panel px-2"
+                className="flex h-12 min-w-0 shrink-0 items-center border-b border-line bg-panel"
             >
-                <TipButton
-                    size="icon"
-                    tip="Undo · ⌘Z"
-                    aria-label="Undo"
-                    aria-keyshortcuts="Meta+Z"
-                    onClick={() => engine?.transformHistory('undo')}
+                {/* The tools scroll on their own when the pane is narrow, fading at the hidden
+                    edge, so the view toggles beside them never cover a tool. */}
+                <div
+                    ref={tools}
+                    onScroll={measure}
+                    // A mouse wheel scrolls the tools sideways too.
+                    onWheel={(e) => {
+                        if (e.deltaX || !e.deltaY) return;
+                        e.currentTarget.scrollLeft += e.deltaY;
+                    }}
+                    style={{
+                        maskImage:
+                            more.start || more.end
+                                ? `linear-gradient(to right, ${more.start ? 'transparent, black 2rem' : 'black'}, ${more.end ? 'black calc(100% - 2rem), transparent' : 'black'})`
+                                : undefined
+                    }}
+                    className="flex h-full min-w-0 flex-1 scrollbar-none items-center gap-1 overflow-x-auto px-2"
                 >
-                    <ArrowCounterClockwiseIcon />
-                </TipButton>
-                <TipButton
-                    size="icon"
-                    tip="Redo · ⇧⌘Z"
-                    aria-label="Redo"
-                    aria-keyshortcuts="Meta+Shift+Z"
-                    onClick={() => engine?.transformHistory('redo')}
-                >
-                    <ArrowClockwiseIcon />
-                </TipButton>
-                <Divider />
-                <TipButton
-                    size="icon"
-                    variant={tool(!isDrawing && !isErasing)}
-                    aria-pressed={!isDrawing && !isErasing}
-                    tip="Select · V"
-                    aria-label="Select"
-                    aria-keyshortcuts="V"
-                    onClick={() => store().selectTool()}
-                >
-                    <CursorIcon />
-                </TipButton>
-                <TipButton
-                    size="icon"
-                    tip="Text · T"
-                    aria-label="Text"
-                    aria-keyshortcuts="T"
-                    onClick={() => store().addTextLayer()}
-                >
-                    <TextTIcon />
-                </TipButton>
-                <DropdownMenu>
-                    <DropdownMenuTrigger
-                        render={
-                            <TipButton
-                                size="icon"
-                                tip="Shapes · R"
-                                aria-label="Shapes"
-                                className="relative"
-                            />
-                        }
+                    <TipButton
+                        size="icon"
+                        tip="Undo · ⌘Z"
+                        aria-label="Undo"
+                        aria-keyshortcuts="Meta+Z"
+                        onClick={() => engine?.transformHistory('undo')}
                     >
-                        <RectangleIcon />
-                        <CaretDownIcon className="absolute right-0.5 bottom-0.5 size-2.5!" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start">
-                        <DropdownMenuItem onClick={() => store().addShapeLayer('rectangle')}>
-                            <RectangleIcon /> Rectangle
-                            <DropdownMenuShortcut>R</DropdownMenuShortcut>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => store().addShapeLayer('oval')}>
-                            <CircleIcon /> Oval
-                            <DropdownMenuShortcut>O</DropdownMenuShortcut>
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
-                <TipButton
-                    size="icon"
-                    variant={tool(isDrawing)}
-                    aria-pressed={isDrawing}
-                    tip="Draw · P"
-                    aria-label="Draw"
-                    aria-keyshortcuts="P"
-                    onClick={() => store().toggleDrawing()}
-                >
-                    <PencilSimpleIcon />
-                </TipButton>
-                <TipButton
-                    size="icon"
-                    variant={tool(isErasing)}
-                    aria-pressed={isErasing}
-                    tip={canErase ? 'Eraser · E' : 'Eraser · select a drawn line first'}
-                    aria-label="Eraser"
-                    aria-keyshortcuts="E"
-                    disabled={!canErase}
-                    onClick={() => store().setErasing(!isErasing)}
-                >
-                    <EraserIcon />
-                </TipButton>
-                <Divider />
-                <TipButton
-                    size="icon"
-                    tip="Media · M"
-                    aria-label="Media"
-                    aria-keyshortcuts="M"
-                    onClick={openMedia}
-                >
-                    <ImageIcon />
-                </TipButton>
-                <TipButton
-                    size="icon"
-                    tip="Web page · W"
-                    aria-label="Web page"
-                    aria-keyshortcuts="W"
-                    onClick={() => store().addWebLayer()}
-                >
-                    <GlobeSimpleIcon />
-                </TipButton>
-                <TipButton size="icon" tip="Video" aria-label="Video" onClick={onChooseVideo}>
-                    <VideoCameraIcon />
-                </TipButton>
-                {projectId && (
-                    <LiveElementMenu
-                        projectId={projectId}
-                        branch={branch}
-                        canMap={!!user}
-                        onMap={() => store().addMapLayer()}
-                    />
-                )}
-                <div className="sticky right-0 ml-auto flex shrink-0 items-center gap-1 bg-panel pl-2">
+                        <ArrowCounterClockwiseIcon />
+                    </TipButton>
+                    <TipButton
+                        size="icon"
+                        tip="Redo · ⇧⌘Z"
+                        aria-label="Redo"
+                        aria-keyshortcuts="Meta+Shift+Z"
+                        onClick={() => engine?.transformHistory('redo')}
+                    >
+                        <ArrowClockwiseIcon />
+                    </TipButton>
+                    <Divider />
+                    <TipButton
+                        size="icon"
+                        variant={tool(!isDrawing && !isErasing)}
+                        aria-pressed={!isDrawing && !isErasing}
+                        tip="Select · V"
+                        aria-label="Select"
+                        aria-keyshortcuts="V"
+                        onClick={() => store().selectTool()}
+                    >
+                        <CursorIcon />
+                    </TipButton>
+                    <TipButton
+                        size="icon"
+                        tip="Text · T"
+                        aria-label="Text"
+                        aria-keyshortcuts="T"
+                        onClick={() => store().addTextLayer()}
+                    >
+                        <TextTIcon />
+                    </TipButton>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger
+                            render={
+                                <TipButton
+                                    size="icon"
+                                    tip="Shapes · R"
+                                    aria-label="Shapes"
+                                    className="relative"
+                                />
+                            }
+                        >
+                            <RectangleIcon />
+                            <CaretDownIcon className="absolute right-0.5 bottom-0.5 size-2.5!" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start">
+                            <DropdownMenuItem onClick={() => store().addShapeLayer('rectangle')}>
+                                <RectangleIcon /> Rectangle
+                                <DropdownMenuShortcut>R</DropdownMenuShortcut>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => store().addShapeLayer('oval')}>
+                                <CircleIcon /> Oval
+                                <DropdownMenuShortcut>O</DropdownMenuShortcut>
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                    <TipButton
+                        size="icon"
+                        variant={tool(isDrawing)}
+                        aria-pressed={isDrawing}
+                        tip="Draw · P"
+                        aria-label="Draw"
+                        aria-keyshortcuts="P"
+                        onClick={() => store().toggleDrawing()}
+                    >
+                        <PencilSimpleIcon />
+                    </TipButton>
+                    <TipButton
+                        size="icon"
+                        variant={tool(isErasing)}
+                        aria-pressed={isErasing}
+                        tip={canErase ? 'Eraser · E' : 'Eraser · select a drawn line first'}
+                        aria-label="Eraser"
+                        aria-keyshortcuts="E"
+                        disabled={!canErase}
+                        onClick={() => store().setErasing(!isErasing)}
+                    >
+                        <EraserIcon />
+                    </TipButton>
+                    <Divider />
+                    <TipButton
+                        size="icon"
+                        tip="Media · M"
+                        aria-label="Media"
+                        aria-keyshortcuts="M"
+                        onClick={openMedia}
+                    >
+                        <ImageIcon />
+                    </TipButton>
+                    <TipButton
+                        size="icon"
+                        tip="Web page · W"
+                        aria-label="Web page"
+                        aria-keyshortcuts="W"
+                        onClick={() => store().addWebLayer()}
+                    >
+                        <GlobeSimpleIcon />
+                    </TipButton>
+                    <TipButton size="icon" tip="Video" aria-label="Video" onClick={onChooseVideo}>
+                        <VideoCameraIcon />
+                    </TipButton>
+                    {projectId && (
+                        <LiveElementMenu
+                            projectId={projectId}
+                            branch={branch}
+                            canMap={!!user}
+                            onMap={() => store().addMapLayer()}
+                        />
+                    )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1 pr-2 pl-1">
                     <TipButton
                         size="icon"
                         variant={tool(isSnapping)}

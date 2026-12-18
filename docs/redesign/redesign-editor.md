@@ -47,6 +47,13 @@ _Show on wall_ keeps its icon and caret below 1280 px; its name stays for screen
 tooltip, so the Studio bar fits on one line. The editor's _Slides panel_ toggle stays in place when
 it hides the panel (within 0.01 px from the panes' fractional widths).
 
+## Narrow widths (18 Dec 2026)
+
+- Tool row: the tools scroll sideways in their own box (wheel scrolls it too) with a soft fade on
+  the hidden edge; snap, grid, toggles and More stay fixed on the right. At about 1211 px no tool
+  is cut off any more (checked: 434 px of tools in a 368 px box, wheel brings Live into view and
+  the fade moves to the start).
+
 ## Parity rows
 
 | Row       | Outcome  | Notes                                                                                                                                                                                                                                                                     |
