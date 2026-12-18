@@ -9,7 +9,6 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 
 import { EmptyList } from '~/components/library/AdminFeedback';
-import { glyphSize } from '~/components/operations/walls';
 import { useAdminRows } from '~/components/ResourceTable';
 import { NewLoopDialog } from '~/components/signage/NewLoopDialog';
 import { signageSlideshowsQueryOptions } from '~/server/signage.queries';
@@ -75,12 +74,7 @@ function SignageIndex() {
                                         params={{ slideshowId: s.id }}
                                         className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 outline-accent hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2"
                                     >
-                                        <span className="grid w-20 shrink-0 place-items-center">
-                                            <WallGlyph
-                                                wall={s.layout}
-                                                size={glyphSize(s.layout, 80, 28)}
-                                            />
-                                        </span>
+                                        <WallGlyph wall={s.layout} boxed />
                                         <span className="min-w-0 flex-1">
                                             <span className="block truncate font-medium">
                                                 {s.name}

@@ -49,7 +49,6 @@ import {
 import { $timeline } from '~/server/operations.fns';
 import { $editLibrary, $libraryDetail } from '~/server/projectLibrary.fns';
 
-import { glyphSize } from '../operations/walls';
 import { SkeletonRows } from './AdminFeedback';
 import { Collaborators } from './Collaborators';
 import { LabelDot, LabelManager } from './LabelManager';
@@ -625,10 +624,7 @@ export function ProjectDrawer({
                                 <Fact term="Made for">
                                     {layout ? (
                                         <span className="inline-flex items-center gap-2">
-                                            <WallGlyph
-                                                wall={layout}
-                                                size={glyphSize(layout, 64, 20)}
-                                            />
+                                            <WallGlyph wall={layout} boxed />
                                             <span className="font-mono text-ui">
                                                 {layout.columns} × {layout.rows} screens,{' '}
                                                 {layout.screenWidth} × {layout.screenHeight}

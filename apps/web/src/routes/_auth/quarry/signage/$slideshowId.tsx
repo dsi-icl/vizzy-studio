@@ -49,7 +49,6 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
-import { glyphSize } from '~/components/operations/walls';
 import { ReadOnlySlide } from '~/components/ReadOnlySlide';
 import { entrySeconds, formatSeconds, loopStatus } from '~/components/signage/loop';
 import { useFonts } from '~/hooks/useFonts';
@@ -319,7 +318,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
                     </span>
                     <h1 className="min-w-0 truncate font-semibold">{loop.name}</h1>
                     <span className="flex shrink-0 items-center gap-1.5 rounded-ctl border border-line px-1.5 font-mono text-ui text-text-2">
-                        <WallGlyph wall={loop.layout} size={glyphSize(loop.layout, 28, 12)} />
+                        <WallGlyph wall={loop.layout} boxed />
                         {loop.layout.columns} × {loop.layout.rows}
                     </span>
                 </nav>

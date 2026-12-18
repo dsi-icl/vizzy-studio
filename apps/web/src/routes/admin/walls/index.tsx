@@ -16,7 +16,6 @@ import { useAdminState } from '~/components/library/AdminMemory';
 import { useFacilityAttention, type AttentionItem } from '~/components/operations/attention';
 import {
     AddWallDialog,
-    glyphSize,
     WallMenu,
     wallGeometry,
     wallMode,
@@ -249,7 +248,7 @@ function WallRow({ wall }: { wall: Wall }) {
                 className="flex h-20 w-44 items-center justify-center rounded-box bg-panel max-md:hidden"
             >
                 {geometry ? (
-                    <WallGlyph wall={geometry} size={glyphSize(geometry, 152, 64)} />
+                    <WallGlyph wall={geometry} boxed className="h-16 w-38" />
                 ) : (
                     <span className="text-text-2">No layout</span>
                 )}

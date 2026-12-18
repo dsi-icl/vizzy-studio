@@ -21,14 +21,7 @@ import { toast } from 'sonner';
 
 import { KIND_ICON, KIND_NAME, ForgetDevice, deviceState } from '~/components/operations/devices';
 import { EnrolDevicesDialog } from '~/components/operations/EnrolDevices';
-import {
-    WallMenu,
-    glyphSize,
-    shortId,
-    wallGeometry,
-    wallMode,
-    wallName
-} from '~/components/operations/walls';
+import { WallMenu, shortId, wallGeometry, wallMode, wallName } from '~/components/operations/walls';
 import {
     $adminReloadScreens,
     $adminTimingProbe,
@@ -86,9 +79,11 @@ function WallPage() {
                             params={{ wallId: w.wallId }}
                             className="flex h-control shrink-0 items-center gap-2 rounded-ctl px-3 text-text-2 hover:bg-hover hover:text-text aria-[current=page]:bg-press aria-[current=page]:text-text"
                         >
-                            <span className="flex w-12 justify-center">
-                                {g ? <WallGlyph wall={g} size={glyphSize(g, 48, 16)} /> : null}
-                            </span>
+                            {g ? (
+                                <WallGlyph wall={g} boxed />
+                            ) : (
+                                <span className="w-glyph-box-w shrink-0" />
+                            )}
                             {wallName(w)}
                         </Link>
                     );

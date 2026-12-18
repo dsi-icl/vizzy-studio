@@ -511,14 +511,6 @@ export function WallMenu({ wall, open: showOpen = true }: { wall: WallSummary; o
     );
 }
 
-/** A glyph size (screen height in px) that fits the wall in a maxWidth × maxHeight box. */
-export function glyphSize(wall: WallGeometry, maxWidth: number, maxHeight: number) {
-    const byHeight = (maxHeight - (wall.rows - 1)) / wall.rows;
-    const byWidth =
-        ((maxWidth - (wall.columns - 1)) / wall.columns) * (wall.screenHeight / wall.screenWidth);
-    return Math.max(1, Math.min(byHeight, byWidth));
-}
-
 /** A short, distinguishable device id: start and end. */
 export function shortId(id: string) {
     return id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-6)}` : id;

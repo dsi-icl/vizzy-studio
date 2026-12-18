@@ -9,7 +9,6 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 
-import { glyphSize } from '~/components/operations/walls';
 import { loopLength, loopStatus } from '~/components/signage/loop';
 import { NewLoopDialog } from '~/components/signage/NewLoopDialog';
 import { managesAllSignage } from '~/lib/signageAccess';
@@ -42,12 +41,7 @@ function SignageLoops() {
                                     params={{ slideshowId: loop.id }}
                                     className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 outline-accent hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2"
                                 >
-                                    <span className="grid w-20 shrink-0 place-items-center">
-                                        <WallGlyph
-                                            wall={loop.layout}
-                                            size={glyphSize(loop.layout, 80, 28)}
-                                        />
-                                    </span>
+                                    <WallGlyph wall={loop.layout} boxed />
                                     <span className="min-w-0 flex-1">
                                         <span className="block truncate font-medium">
                                             {loop.name}
