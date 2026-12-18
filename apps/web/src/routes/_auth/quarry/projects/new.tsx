@@ -1,5 +1,5 @@
-import { ArrowLeftIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
+import { PageHead } from '@repo/ui/components/page-head';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
@@ -9,11 +9,12 @@ import { $createProject } from '~/server/projects.fns';
 
 export const Route = createFileRoute('/_auth/quarry/projects/new')({
     head: () => ({
-        meta: [{ title: 'New Project · Quarry · Vizzy Studio' }]
+        meta: [{ title: 'New project · Studio · Vizzy Studio' }]
     }),
     component: NewProject
 });
 
+/** S02: a new project. It opens on its overview, where everything else is edited. */
 function NewProject() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
@@ -23,8 +24,8 @@ function NewProject() {
             $createProject({ data }),
         onSuccess: (project) => {
             toast.success('Project created');
-            queryClient.invalidateQueries({ queryKey: ['projects'] });
-            navigate({
+            void queryClient.invalidateQueries({ queryKey: ['projects'] });
+            void navigate({
                 to: '/quarry/projects/$projectId',
                 params: { projectId: project.id }
             });
@@ -33,45 +34,29 @@ function NewProject() {
     });
 
     return (
-        <div className={'flex h-full flex-col overflow-hidden'}>
-            <div className="mx-auto w-full max-w-6xl shrink-0 px-6 pt-4">
-                <div className="mb-6 flex items-center gap-3">
-                    <Button
-                        render={<Link to="/quarry" />}
-                        variant="ghost"
-                        size="icon-sm"
-                        nativeButton={false}
-                        className="w-5 justify-start"
-                    >
-                        <ArrowLeftIcon />
-                    </Button>
-                    <div className="flex-1">
-                        <h2 className="text-xl font-semibold">Create New Project</h2>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            Define project metadata and visibility before publishing.
-                        </p>
-                    </div>
-                    <Button
-                        render={<Link to="/quarry" />}
-                        variant="outline"
-                        size="sm"
-                        nativeButton={false}
-                    >
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-gutter py-10 max-md:px-4 max-md:py-6">
+            <nav aria-label="Breadcrumb" className="text-text-2">
+                <Link to="/quarry" className="hover:text-text">
+                    Projects
+                </Link>
+                <span aria-hidden className="mx-2 text-text-3">
+                    /
+                </span>
+                <span>New project</span>
+            </nav>
+            <PageHead
+                title="New project"
+                description="Name it, say who made it and what it shows. You can change everything later."
+            />
+            <ProjectForm
+                onSubmit={(data) => mutation.mutate(data)}
+                isSubmitting={mutation.isPending}
+                actions={
+                    <Button variant="ghost" nativeButton={false} render={<Link to="/quarry" />}>
                         Cancel
                     </Button>
-                </div>
-            </div>
-
-            <div className="relative mx-auto min-h-0 w-full max-w-6xl flex-1">
-                <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-linear-to-b from-background to-transparent" />
-                <div className="h-full scrollbar-none overflow-y-auto px-6 pt-2 pb-6">
-                    <ProjectForm
-                        onSubmit={(data) => mutation.mutate(data)}
-                        isSubmitting={mutation.isPending}
-                    />
-                </div>
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-linear-to-t from-background to-transparent" />
-            </div>
+                }
+            />
         </div>
     );
 }

@@ -1,11 +1,37 @@
+import { DownloadSimpleIcon, ImageIcon, XIcon } from '@phosphor-icons/react';
+import type { Collaborator, ProjectVisibility, StageLayout } from '@repo/db/schema';
+import { Button } from '@repo/ui/components/button';
 import {
-    ImageIcon,
-    LightningIcon,
-    LightningSlashIcon,
-    PuzzlePieceIcon,
-    TrashIcon
-} from '@phosphor-icons/react';
-import type { Collaborator, ProjectVisibility } from '@repo/db/schema';
+    Dialog,
+    DialogBody,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle
+} from '@repo/ui/components/dialog';
+import { Field, fieldDescription } from '@repo/ui/components/field';
+import { Input } from '@repo/ui/components/input';
+import { SectionHead } from '@repo/ui/components/page-head';
+import { ProjectImage } from '@repo/ui/components/project-image';
+import { RadioGroup, RadioGroupItem } from '@repo/ui/components/radio-group';
+import { Switch } from '@repo/ui/components/switch';
+import { TagInput } from '@repo/ui/components/tag-input';
+import { Textarea } from '@repo/ui/components/textarea';
+import { useForm } from '@tanstack/react-form';
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+
+import { AssetLibrary } from '~/components/AssetLibrary';
+import { AssetPreviewPortal, downloadAsset, isVideoAsset } from '~/components/AssetPreviewOverlay';
+import { WallPresetPicker } from '~/components/WallPresetPicker';
+import { assetPickerFilename } from '~/lib/mediaUtils';
+import { z } from '~/lib/zod';
+import {
+    projectAssetsQueryOptions,
+    projectTagSuggestionsQueryOptions
+} from '~/server/projects.queries';
 
 interface CreateProjectInput {
     name: string;
@@ -19,32 +45,9 @@ interface CreateProjectInput {
     customRenderCompat: boolean;
     customRenderProxy: boolean;
     collaborators: Collaborator[];
+    /** Creation only: the wall format the project starts with. */
+    layout?: StageLayout;
 }
-import { Button } from '@repo/ui/components/button';
-import {
-    Dialog,
-    DialogClose,
-    DialogContent,
-    DialogDescription,
-    DialogTitle
-} from '@repo/ui/components/dialog';
-import { Input } from '@repo/ui/components/input';
-import { Label } from '@repo/ui/components/label';
-import { ProjectImage } from '@repo/ui/components/project-image';
-import { TagInput } from '@repo/ui/components/tag-input';
-import { Textarea } from '@repo/ui/components/textarea';
-import { useForm } from '@tanstack/react-form';
-import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
-
-import { AssetLibrary } from '~/components/AssetLibrary';
-import { AssetPreviewPortal, isVideoAsset } from '~/components/AssetPreviewOverlay';
-import { assetPickerFilename } from '~/lib/mediaUtils';
-import { z } from '~/lib/zod';
-import {
-    projectAssetsQueryOptions,
-    projectTagSuggestionsQueryOptions
-} from '~/server/projects.queries';
 
 interface ProjectFormProps {
     projectId?: string;
@@ -54,6 +57,8 @@ interface ProjectFormProps {
     submitLabel?: string;
     autoSave?: boolean;
     autoSaveDelayMs?: number;
+    /** Extra actions beside the submit button (creation: Cancel). */
+    actions?: ReactNode;
 }
 
 function isValidHttpUrl(value: string): boolean {
@@ -71,6 +76,23 @@ function isOptionalHttpUrl(value: string): boolean {
     return isValidHttpUrl(trimmed);
 }
 
+const httpUrl = z
+    .string()
+    .refine(isOptionalHttpUrl, 'Enter an address starting with http:// or https://.');
+
+function errorOf(errors: ReadonlyArray<unknown>) {
+    const text = errors
+        .map((e) => (e as { message?: string } | undefined)?.message)
+        .filter(Boolean)
+        .join(', ');
+    return text || undefined;
+}
+
+/**
+ * A project's details (S02 creation, S04 overview): name, organisation, description, tags, Gallery
+ * listing, Gallery images and custom addresses. On S04 it saves itself 1.2 s after a change and
+ * says so ("Saving…", "Saved just now"); on S02 the submit button creates the project.
+ */
 export function ProjectForm({
     projectId,
     defaultValues,
@@ -78,7 +100,8 @@ export function ProjectForm({
     isSubmitting,
     submitLabel = 'Create project',
     autoSave = false,
-    autoSaveDelayMs = 1200
+    autoSaveDelayMs = 1200,
+    actions
 }: ProjectFormProps) {
     const [assetPickerOpen, setAssetPickerOpen] = useState(false);
     const [heroSelectionDraft, setHeroSelectionDraft] = useState<string[] | null>(null);
@@ -87,8 +110,9 @@ export function ProjectForm({
         name: string;
         isVideo: boolean;
         blurhash?: string;
-        sizes?: number[];
     } | null>(null);
+    const [savedAt, setSavedAt] = useState<number | null>(null);
+    const wasSubmitting = useRef(false);
     const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastSubmittedSignatureRef = useRef('');
     const { data: tagSuggestions = [] } = useQuery(projectTagSuggestionsQueryOptions());
@@ -97,23 +121,29 @@ export function ProjectForm({
         enabled: Boolean(projectId)
     });
 
+    useEffect(() => {
+        if (wasSubmitting.current && !isSubmitting) setSavedAt(Date.now());
+        wasSubmitting.current = !!isSubmitting;
+    }, [isSubmitting]);
+
     const form = useForm({
         defaultValues: {
             name: '',
             authorOrganisation: '',
             description: '',
-            tags: [],
-            visibility: 'public' as const,
-            heroImages: [],
+            tags: [] as string[],
+            visibility: 'public' as ProjectVisibility,
+            heroImages: [] as string[],
             customControlUrl: '',
             customRenderUrl: '',
             customRenderCompat: false,
             customRenderProxy: false,
-            collaborators: [],
+            collaborators: [] as Collaborator[],
+            layout: null as StageLayout | null,
             ...defaultValues
         },
-        onSubmit: ({ value }) => {
-            onSubmit(value);
+        onSubmit: () => {
+            onSubmit(getPayload());
         }
     });
 
@@ -129,9 +159,10 @@ export function ProjectForm({
             customRenderUrl: form.getFieldValue('customRenderUrl') || undefined,
             customRenderCompat: form.getFieldValue('customRenderCompat'),
             customRenderProxy: form.getFieldValue('customRenderProxy'),
-            collaborators: form.getFieldValue('collaborators')
+            collaborators: form.getFieldValue('collaborators'),
+            ...(projectId ? {} : { layout: form.getFieldValue('layout') ?? undefined })
         }),
-        [form]
+        [form, projectId]
     );
 
     const submitNow = useCallback(() => {
@@ -204,316 +235,204 @@ export function ProjectForm({
         scheduleAutoSave();
     };
 
+    const text = (
+        name: 'name' | 'authorOrganisation' | 'customControlUrl',
+        label: string,
+        opts: {
+            placeholder?: string;
+            help?: string;
+            optional?: boolean;
+            validator: z.ZodType<string, string>;
+        }
+    ) => (
+        <form.Field name={name} validators={{ onChange: opts.validator }}>
+            {(field) => {
+                const error = errorOf(field.state.meta.errors);
+                return (
+                    <Field
+                        id={field.name}
+                        label={label}
+                        optional={opts.optional}
+                        help={opts.help}
+                        error={error}
+                    >
+                        <Input
+                            id={field.name}
+                            value={field.state.value}
+                            aria-invalid={!!error}
+                            aria-describedby={fieldDescription(field.name)}
+                            onBlur={field.handleBlur}
+                            onChange={(e) => {
+                                field.handleChange(e.target.value);
+                                scheduleAutoSave();
+                            }}
+                            placeholder={opts.placeholder}
+                        />
+                    </Field>
+                );
+            }}
+        </form.Field>
+    );
+
     return (
         <form
             onSubmit={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 flushAutoSave();
-                form.handleSubmit();
+                void form.handleSubmit();
             }}
-            className="flex flex-col gap-6"
+            className="flex flex-col gap-10"
         >
-            <div className="grid gap-6 lg:grid-cols-12">
-                <div className="grid gap-4 lg:col-span-8">
-                    <form.Field
-                        name="name"
-                        validators={{
-                            onChange: z.string().min(1, 'Project name is required.')
-                        }}
-                    >
-                        {(field) => (
-                            <div className="grid gap-2">
-                                <Label htmlFor={field.name}>Name / Full Title *</Label>
-                                <Input
-                                    id={field.name}
-                                    value={field.state.value}
-                                    onBlur={field.handleBlur}
-                                    onChange={(e) => {
-                                        field.handleChange(e.target.value);
-                                        scheduleAutoSave();
-                                    }}
-                                    placeholder="My Video Wall Project"
-                                />
-                                {field.state.meta.errors ? (
-                                    <em className="text-xs text-red-500">
-                                        {field.state.meta.errors.map((e) => e?.message).join(', ')}
-                                    </em>
-                                ) : null}
-                            </div>
-                        )}
-                    </form.Field>
-
-                    <form.Field
-                        name="authorOrganisation"
-                        validators={{
-                            onChange: z.string().min(1, 'Author/Organisation is required.')
-                        }}
-                    >
-                        {(field) => (
-                            <div className="grid gap-2">
-                                <Label htmlFor={field.name}>Author / Organisation *</Label>
-                                <Input
-                                    id={field.name}
-                                    value={field.state.value}
-                                    onBlur={field.handleBlur}
-                                    onChange={(e) => {
-                                        field.handleChange(e.target.value);
-                                        scheduleAutoSave();
-                                    }}
-                                    placeholder="Dept. of Physics"
-                                />
-                                {field.state.meta.errors ? (
-                                    <em className="text-xs text-red-500">
-                                        {field.state.meta.errors.map((e) => e?.message).join(', ')}
-                                    </em>
-                                ) : null}
-                            </div>
-                        )}
-                    </form.Field>
-
-                    <form.Field
-                        name="description"
-                        validators={{
-                            onChange: z.string().min(1, 'Description is required.')
-                        }}
-                    >
-                        {(field) => (
-                            <div className="grid gap-2">
-                                <Label htmlFor={field.name}>Description *</Label>
+            <section aria-labelledby="project-details" className="flex flex-col gap-4">
+                <SectionHead
+                    id="project-details"
+                    title="Details"
+                    aside={
+                        autoSave ? (
+                            <output aria-live="polite">
+                                {isSubmitting ? 'Saving…' : savedAt ? 'Saved just now' : ''}
+                            </output>
+                        ) : null
+                    }
+                />
+                <div className="grid gap-4 md:grid-cols-2">
+                    {text('name', 'Name', {
+                        placeholder: 'Ocean heat content, 1955–2025',
+                        validator: z.string().min(1, 'Give the project a name.')
+                    })}
+                    {text('authorOrganisation', 'Organisation', {
+                        placeholder: 'Department of Physics',
+                        validator: z.string().min(1, 'Say who made it.')
+                    })}
+                </div>
+                <form.Field
+                    name="description"
+                    validators={{
+                        onChange: z.string().min(1, 'Describe the project in a sentence or two.')
+                    }}
+                >
+                    {(field) => {
+                        const error = errorOf(field.state.meta.errors);
+                        return (
+                            <Field id={field.name} label="Description" error={error}>
                                 <Textarea
                                     id={field.name}
                                     value={field.state.value}
+                                    aria-invalid={!!error}
+                                    aria-describedby={fieldDescription(field.name)}
                                     onBlur={field.handleBlur}
                                     onChange={(e) => {
                                         field.handleChange(e.target.value);
                                         scheduleAutoSave();
                                     }}
-                                    placeholder="Describe your project..."
+                                    placeholder="What people see, and why it matters"
                                     rows={4}
                                 />
-                                {field.state.meta.errors ? (
-                                    <em className="text-xs text-red-500">
-                                        {field.state.meta.errors.map((e) => e?.message).join(', ')}
-                                    </em>
-                                ) : null}
-                            </div>
-                        )}
-                    </form.Field>
-
-                    <form.Field name="tags">
+                            </Field>
+                        );
+                    }}
+                </form.Field>
+                <form.Field name="tags">
+                    {(field) => (
+                        <Field
+                            id="project-tags"
+                            label="Tags"
+                            optional
+                            help="Enter adds a tag. The Gallery shows the first three on each card."
+                        >
+                            <TagInput
+                                value={field.state.value}
+                                onValueChange={(next) => {
+                                    field.handleChange(next);
+                                    scheduleAutoSave();
+                                }}
+                                placeholder="Type a tag and press Enter"
+                                suggestions={tagSuggestions}
+                            />
+                        </Field>
+                    )}
+                </form.Field>
+                {!projectId && (
+                    <form.Field name="layout">
                         {(field) => (
-                            <div className="grid gap-2">
-                                <Label htmlFor={field.name}>Tags</Label>
-                                <TagInput
+                            <div className="flex flex-col gap-1.5">
+                                <WallPresetPicker
+                                    idPrefix="project-wall"
+                                    label="Wall format"
                                     value={field.state.value}
-                                    onValueChange={(next) => {
-                                        field.handleChange(next);
-                                        scheduleAutoSave();
-                                    }}
-                                    placeholder="Type a tag and press Enter"
-                                    suggestions={tagSuggestions}
+                                    onChange={(layout) => field.handleChange(layout)}
                                 />
+                                <p className="text-text-2">
+                                    The wall the slides are laid out for. Other formats can be added
+                                    later in Settings.
+                                </p>
                             </div>
                         )}
                     </form.Field>
+                )}
+            </section>
 
-                    <form.Field name="visibility">
-                        {(field) => (
-                            <div className="grid gap-2">
-                                <Label htmlFor={field.name}>Visibility</Label>
-                                <select
-                                    id={field.name}
-                                    value={field.state.value}
-                                    onBlur={field.handleBlur}
-                                    onChange={(e) => {
-                                        field.handleChange(
-                                            e.target.value === 'public' ? 'public' : 'private'
-                                        );
-                                        scheduleAutoSave();
-                                    }}
-                                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                                >
-                                    <option value="private">Private</option>
-                                    <option value="public">Public</option>
-                                </select>
-                            </div>
-                        )}
-                    </form.Field>
+            <section aria-labelledby="project-listing" className="flex flex-col gap-3">
+                <SectionHead id="project-listing" title="Gallery listing" />
+                <form.Field name="visibility">
+                    {(field) => (
+                        <RadioGroup
+                            aria-labelledby="project-listing"
+                            value={field.state.value}
+                            onValueChange={(value) => {
+                                field.handleChange(value === 'public' ? 'public' : 'private');
+                                scheduleAutoSave();
+                            }}
+                        >
+                            <label className="flex items-start gap-3">
+                                <RadioGroupItem value="public" className="mt-0.5" />
+                                <span>
+                                    <span className="block font-medium">Listed</span>
+                                    <span className="block text-text-2">
+                                        Anyone can find it in the Gallery once a release is
+                                        published.
+                                    </span>
+                                </span>
+                            </label>
+                            <label className="flex items-start gap-3">
+                                <RadioGroupItem value="private" className="mt-0.5" />
+                                <span>
+                                    <span className="block font-medium">Not listed</span>
+                                    <span className="block text-text-2">
+                                        Only the people on this project can open it.
+                                    </span>
+                                </span>
+                            </label>
+                        </RadioGroup>
+                    )}
+                </form.Field>
+            </section>
 
-                    <form.Field
-                        name="customControlUrl"
-                        validators={{
-                            onChange: z
-                                .string()
-                                .refine(
-                                    isOptionalHttpUrl,
-                                    'Enter a valid URL starting with http:// or https://.'
-                                )
-                        }}
-                    >
-                        {(field) => (
-                            <div className="grid gap-2">
-                                <Label htmlFor={field.name}>Custom Control URL</Label>
-                                <Input
-                                    id={field.name}
-                                    value={field.state.value}
-                                    onBlur={field.handleBlur}
-                                    onChange={(e) => {
-                                        field.handleChange(e.target.value);
-                                        scheduleAutoSave();
-                                    }}
-                                />
-                                {field.state.meta.errors ? (
-                                    <em className="text-xs text-red-500">
-                                        {field.state.meta.errors.map((e) => e?.message).join(', ')}
-                                    </em>
-                                ) : null}
-                            </div>
-                        )}
-                    </form.Field>
-
-                    <form.Field
-                        name="customRenderUrl"
-                        validators={{
-                            onChange: z
-                                .string()
-                                .refine(
-                                    isOptionalHttpUrl,
-                                    'Enter a valid URL starting with http:// or https://.'
-                                )
-                        }}
-                    >
-                        {(field) => {
-                            const hasValidRenderUrl = isValidHttpUrl(field.state.value.trim());
-                            return (
-                                <div className="grid gap-2">
-                                    <Label htmlFor={field.name}>Custom Render URL</Label>
-                                    <div className="flex items-center gap-2">
-                                        <Input
-                                            id={field.name}
-                                            value={field.state.value}
-                                            onBlur={field.handleBlur}
-                                            onChange={(e) => {
-                                                field.handleChange(e.target.value);
-                                                scheduleAutoSave();
-                                            }}
-                                            className="flex-1"
-                                        />
-                                        {hasValidRenderUrl ? (
-                                            <>
-                                                <form.Field name="customRenderProxy">
-                                                    {(proxyField) => (
-                                                        <Button
-                                                            type="button"
-                                                            size="icon-sm"
-                                                            variant={
-                                                                proxyField.state.value
-                                                                    ? 'outline'
-                                                                    : 'ghost'
-                                                            }
-                                                            title={
-                                                                proxyField.state.value
-                                                                    ? 'Disable custom render proxy'
-                                                                    : 'Enable custom render proxy'
-                                                            }
-                                                            onClick={() => {
-                                                                proxyField.handleChange(
-                                                                    !proxyField.state.value
-                                                                );
-                                                                scheduleAutoSave();
-                                                            }}
-                                                        >
-                                                            {proxyField.state.value ? (
-                                                                <LightningIcon />
-                                                            ) : (
-                                                                <LightningSlashIcon />
-                                                            )}
-                                                        </Button>
-                                                    )}
-                                                </form.Field>
-                                                <form.Field name="customRenderCompat">
-                                                    {(compatField) => (
-                                                        <Button
-                                                            type="button"
-                                                            size="icon-sm"
-                                                            variant={
-                                                                compatField.state.value
-                                                                    ? 'outline'
-                                                                    : 'ghost'
-                                                            }
-                                                            title={
-                                                                compatField.state.value
-                                                                    ? 'Disable custom render compatibility mode'
-                                                                    : 'Enable custom render compatibility mode'
-                                                            }
-                                                            onClick={() => {
-                                                                compatField.handleChange(
-                                                                    !compatField.state.value
-                                                                );
-                                                                scheduleAutoSave();
-                                                            }}
-                                                        >
-                                                            <PuzzlePieceIcon
-                                                                weight={
-                                                                    compatField.state.value
-                                                                        ? 'fill'
-                                                                        : 'regular'
-                                                                }
-                                                            />
-                                                        </Button>
-                                                    )}
-                                                </form.Field>
-                                            </>
-                                        ) : null}
-                                    </div>
-                                    {field.state.meta.errors ? (
-                                        <em className="text-xs text-red-500">
-                                            {field.state.meta.errors
-                                                .map((e) => e?.message)
-                                                .join(', ')}
-                                        </em>
-                                    ) : null}
-                                </div>
-                            );
-                        }}
-                    </form.Field>
-                </div>
-
-                <div className="flex flex-col gap-4 lg:col-span-4">
-                    <div className="flex flex-col justify-between gap-4">
-                        <Label>Hero Images</Label>
-                        <div className="flex items-center justify-between gap-4">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setAssetPickerOpen(true)}
-                                disabled={!projectId}
-                            >
-                                <ImageIcon />
-                                Choose from library
-                            </Button>
-                        </div>
-                    </div>
-                    <form.Field name="heroImages">
-                        {(field) =>
-                            field.state.value.length > 0 && (
-                                <div className="mt-3 grid grid-cols-3 gap-2">
-                                    {field.state.value.map((url, i) => (
-                                        <div key={url} className="group relative">
-                                            <ProjectImage
-                                                src={url}
-                                                alt={`Hero ${i + 1}`}
-                                                className="h-24 w-full rounded-lg"
-                                                imgClassName="object-cover"
-                                                onClick={() => {
-                                                    const asset = findAssetByUrl(url);
-                                                    const src = toAssetSrc(asset?.url ?? url);
-
+            <section aria-labelledby="project-images" className="flex flex-col gap-3">
+                <SectionHead
+                    id="project-images"
+                    title="Gallery images"
+                    aside="Shown on the Gallery card, in this order"
+                />
+                <form.Field name="heroImages">
+                    {(field) =>
+                        field.state.value.length > 0 ? (
+                            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                                {field.state.value.map((url, i) => {
+                                    const asset = findAssetByUrl(url);
+                                    const src = toAssetSrc(asset?.url ?? url);
+                                    const name = asset?.name ?? normalizeHero(url);
+                                    return (
+                                        <li key={url} className="reveal-host relative">
+                                            <button
+                                                type="button"
+                                                className="block w-full overflow-hidden rounded-stage focus-visible:outline-2 focus-visible:outline-accent"
+                                                aria-label={`Preview Gallery image ${i + 1}, ${name}`}
+                                                onClick={() =>
                                                     setHeroPreview({
                                                         src,
-                                                        name: asset?.name ?? normalizeHero(url),
+                                                        name,
                                                         isVideo: asset
                                                             ? isVideoAsset({
                                                                   name: asset.name,
@@ -521,34 +440,142 @@ export function ProjectForm({
                                                                       asset.mimeType ?? undefined
                                                               })
                                                             : false,
-                                                        blurhash: asset?.blurhash ?? undefined,
-                                                        sizes: asset?.sizes ?? undefined
-                                                    });
-                                                }}
-                                            />
-                                            <button
-                                                type="button"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    removeImage(i);
-                                                }}
-                                                className="absolute top-1 right-1 rounded-full bg-black/60 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 touch-only:opacity-100 last-touch:opacity-100"
+                                                        blurhash: asset?.blurhash ?? undefined
+                                                    })
+                                                }
                                             >
-                                                <TrashIcon className="size-3" />
+                                                <ProjectImage
+                                                    src={url}
+                                                    alt=""
+                                                    className="aspect-video w-full"
+                                                    imgClassName="object-cover"
+                                                />
                                             </button>
-                                        </div>
-                                    ))}
-                                </div>
-                            )
-                        }
-                    </form.Field>
+                                            <span className="absolute top-1.5 left-1.5 rounded-ctl bg-scrim px-1.5 font-mono text-on-stage">
+                                                {i + 1}
+                                            </span>
+                                            <span className="reveal absolute top-1.5 right-1.5 flex gap-1">
+                                                <Button
+                                                    type="button"
+                                                    variant="secondary"
+                                                    size="icon-sm"
+                                                    aria-label={`Download original of ${name}`}
+                                                    title="Download original"
+                                                    onClick={() => downloadAsset(src, name)}
+                                                >
+                                                    <DownloadSimpleIcon />
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    variant="secondary"
+                                                    size="icon-sm"
+                                                    aria-label={`Remove ${name} from the Gallery images`}
+                                                    title="Remove"
+                                                    onClick={() => removeImage(i)}
+                                                >
+                                                    <XIcon />
+                                                </Button>
+                                            </span>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        ) : (
+                            <p className="text-text-2">
+                                No images yet. The Gallery shows a colour view made from the title.
+                            </p>
+                        )
+                    }
+                </form.Field>
+                <div>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setAssetPickerOpen(true)}
+                        disabled={!projectId}
+                    >
+                        <ImageIcon />
+                        Choose from media
+                    </Button>
                     {!projectId ? (
-                        <p className="mt-3 text-xs text-muted-foreground">
-                            Save the project first to access its asset library.
+                        <p className="mt-2 text-text-2">
+                            Add images after the project is created, from its media.
                         </p>
                     ) : null}
                 </div>
-            </div>
+            </section>
+
+            <section aria-labelledby="project-urls" className="flex flex-col gap-4">
+                <SectionHead id="project-urls" title="Custom addresses" />
+                {text('customControlUrl', 'Custom controller address', {
+                    optional: true,
+                    placeholder: 'https://',
+                    help: 'Opens on phones and the controller instead of the default controller.',
+                    validator: httpUrl
+                })}
+                <form.Field name="customRenderUrl" validators={{ onChange: httpUrl }}>
+                    {(field) => {
+                        const error = errorOf(field.state.meta.errors);
+                        const valid = isValidHttpUrl(field.state.value.trim());
+                        return (
+                            <div className="flex flex-col gap-3">
+                                <Field
+                                    id={field.name}
+                                    label="Custom wall address"
+                                    optional
+                                    help="The wall shows this page instead of slides. The slide editor is then unavailable."
+                                    error={error}
+                                >
+                                    <Input
+                                        id={field.name}
+                                        value={field.state.value}
+                                        placeholder="https://"
+                                        aria-invalid={!!error}
+                                        aria-describedby={fieldDescription(field.name)}
+                                        onBlur={field.handleBlur}
+                                        onChange={(e) => {
+                                            field.handleChange(e.target.value);
+                                            scheduleAutoSave();
+                                        }}
+                                    />
+                                </Field>
+                                {valid ? (
+                                    <div className="flex flex-col gap-2 pl-1">
+                                        <form.Field name="customRenderProxy">
+                                            {(proxy) => (
+                                                <label className="flex items-center gap-3">
+                                                    <Switch
+                                                        checked={proxy.state.value}
+                                                        onCheckedChange={(checked) => {
+                                                            proxy.handleChange(checked);
+                                                            scheduleAutoSave();
+                                                        }}
+                                                    />
+                                                    Load the page through Vizzy (proxy)
+                                                </label>
+                                            )}
+                                        </form.Field>
+                                        <form.Field name="customRenderCompat">
+                                            {(compat) => (
+                                                <label className="flex items-center gap-3">
+                                                    <Switch
+                                                        checked={compat.state.value}
+                                                        onCheckedChange={(checked) => {
+                                                            compat.handleChange(checked);
+                                                            scheduleAutoSave();
+                                                        }}
+                                                    />
+                                                    Compatibility mode for older pages
+                                                </label>
+                                            )}
+                                        </form.Field>
+                                    </div>
+                                ) : null}
+                            </div>
+                        );
+                    }}
+                </form.Field>
+            </section>
 
             <Dialog
                 open={assetPickerOpen}
@@ -558,16 +585,17 @@ export function ProjectForm({
                     else setHeroSelectionDraft(null);
                 }}
             >
-                <DialogContent className="max-w-5xl overflow-hidden p-0">
-                    <div className="border-b border-border px-5 py-4">
-                        <DialogTitle>Select Hero Images</DialogTitle>
-                        <DialogDescription className="mt-1">
-                            Click images to add or remove them from the Hero Images list.
+                <DialogContent size="lg" className="w-250">
+                    <DialogHeader>
+                        <DialogTitle>Choose Gallery images</DialogTitle>
+                    </DialogHeader>
+                    <DialogBody>
+                        <DialogDescription>
+                            Click images to add or remove them. They appear in the order you click
+                            them.
                         </DialogDescription>
-                    </div>
-                    <div className="bg-muted/20 px-5 py-4">
                         {projectId ? (
-                            <div className="h-[68vh] max-h-[68vh] overflow-hidden rounded-2xl border border-border bg-background">
+                            <div className="h-[60vh] overflow-hidden rounded-box border border-line">
                                 <AssetLibrary
                                     projectId={projectId}
                                     mode="picker"
@@ -581,24 +609,27 @@ export function ProjectForm({
                                     }
                                 />
                             </div>
-                        ) : (
-                            <p className="text-sm text-muted-foreground">
-                                Save the project first to access its asset library.
-                            </p>
-                        )}
-                    </div>
-                    <div className="flex justify-end border-t border-border px-5 py-3">
+                        ) : null}
+                    </DialogBody>
+                    <DialogFooter>
                         <DialogClose render={<Button type="button">Done</Button>} />
-                    </div>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
             <AssetPreviewPortal preview={heroPreview} onClose={() => setHeroPreview(null)} />
 
-            <div className="flex justify-start">
-                <Button type="submit" disabled={isSubmitting || !form.state.isValid}>
-                    {isSubmitting ? 'Saving...' : submitLabel}
-                </Button>
-            </div>
+            {!autoSave && (
+                <form.Subscribe selector={(state) => state.isValid}>
+                    {(isValid) => (
+                        <div className="flex flex-wrap items-center gap-3">
+                            <Button type="submit" disabled={isSubmitting || !isValid}>
+                                {isSubmitting ? 'Creating…' : submitLabel}
+                            </Button>
+                            {actions}
+                        </div>
+                    )}
+                </form.Subscribe>
+            )}
         </form>
     );
 }
