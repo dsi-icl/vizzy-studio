@@ -48,7 +48,7 @@ test.describe('@cross-browser public application posture', () => {
         const response = await page.goto('/gallery');
         // Assert server HTML includes the public fixture before client hydration.
         expect(await response!.text()).toContain('Harness Public Project');
-        await expect(page.getByRole('heading', { name: 'Filters' })).toBeVisible();
+        await expect(page.getByRole('complementary', { name: 'Filters' })).toBeVisible();
         await expect(page.getByRole('main')).toBeVisible();
         await expect(
             page.getByText('Harness Public Project', { exact: true }).first()

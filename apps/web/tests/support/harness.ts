@@ -154,6 +154,21 @@ export async function saveVersion(page: Page): Promise<void> {
         .click();
 }
 
+/**
+ * Ends the Gallery presentation. Closing it is not the end any more: *Hold to end* is (decision
+ * 9), and its *End presentation now* alternative ends at once from the keyboard. The standard
+ * controller draws that action in its own side bar inside the presentation's frame.
+ */
+export async function endGalleryPresentation(gallery: Page): Promise<void> {
+    const name = 'End presentation now';
+    const own = gallery.getByRole('button', { name });
+    const end = (await own.count())
+        ? own
+        : gallery.frameLocator('iframe[title^="Controller for "]').getByRole('button', { name });
+    await end.focus();
+    await end.press('Enter');
+}
+
 export async function waitForFonts(page: Page): Promise<void> {
     await page.evaluate(async () => {
         await document.fonts.ready;

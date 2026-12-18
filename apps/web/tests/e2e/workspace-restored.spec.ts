@@ -74,7 +74,7 @@ test('restored installation serves the original release and advances its checkpo
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: 'Harness Workspace Release' })
             .click({ timeout: 12000 });
-        await gallery.getByRole('button', { name: 'Load project' }).click();
+        await gallery.getByRole('button', { name: 'Show on wall' }).click();
         await expect
             .poll(async () =>
                 (

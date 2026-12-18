@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from 'playwright/test';
 
 import {
+    endGalleryPresentation,
     forceRuntimeReconnect,
     installDeviceIdentity,
     readHarnessManifest,
@@ -90,7 +91,7 @@ test('gallery binding converges across the wall and enrolled controller while po
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: 'Harness Public Project' })
             .click();
-        await galleryPage.getByRole('button', { name: 'Load project' }).click();
+        await galleryPage.getByRole('button', { name: 'Show on wall' }).click();
 
         await waitForWallHydrated(wallPage, {
             source: 'gallery',
@@ -127,11 +128,12 @@ test('gallery binding converges across the wall and enrolled controller while po
             foregroundLayerCount: 2
         });
         await expect(wallPage.getByText('Gallery alternate', { exact: true })).toBeVisible();
-        await expect(controllerPage.getByText('Switching slide...')).toBeHidden();
-        await expect(alternateSlide).toHaveClass(/bg-primary\/10/);
+        await expect(controllerPage.getByText('Switching slide…')).toBeHidden();
+        await expect(alternateSlide).toHaveAttribute('aria-current', 'true');
 
-        await expect(nativeController.getByRole('button', { name: 'Alternate' })).toHaveClass(
-            /bg-primary\/10/,
+        await expect(nativeController.getByRole('button', { name: 'Alternate' })).toHaveAttribute(
+            'aria-current',
+            'true',
             { timeout: 20000 }
         );
         await forceRuntimeReconnect(wallPage, '__WALL_ENGINE__');
@@ -140,7 +142,7 @@ test('gallery binding converges across the wall and enrolled controller while po
             foregroundLayerCount: 2
         });
         await forceRuntimeReconnect(controllerPage, '__CONTROLLER_ENGINE__');
-        await expect(alternateSlide).toHaveClass(/bg-primary\/10/, { timeout: 20_000 });
+        await expect(alternateSlide).toHaveAttribute('aria-current', 'true', { timeout: 20_000 });
 
         // Fresh clients must recover the server-authoritative gallery binding;
         // no fixed reconnect delay is part of the gate.
@@ -153,10 +155,10 @@ test('gallery binding converges across the wall and enrolled controller while po
         const recoveredSlide = controllerPage.getByRole('button', { name: 'Alternate' });
         await expect(recoveredSlide).toBeVisible({ timeout: 20_000 });
         await waitForCanvasReady(controllerPage, '.konvajs-content canvas');
-        await expect(recoveredSlide).toHaveClass(/bg-primary\/10/);
+        await expect(recoveredSlide).toHaveAttribute('aria-current', 'true');
 
-        // Closing the user-facing project dialog is the product unbind action.
-        await galleryPage.getByRole('button', { name: 'Close dialog' }).click();
+        // Ending the presentation is the product unbind action.
+        await endGalleryPresentation(galleryPage);
         await expect(controllerPage.getByText('Nothing to control just yet')).toBeVisible({
             timeout: 20_000
         });

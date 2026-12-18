@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { expect, test, type BrowserContext } from 'playwright/test';
 
 import {
+    endGalleryPresentation,
     installDeviceIdentity,
     readHarnessManifest,
     waitForCanvasReady,
@@ -75,7 +76,7 @@ test('controller renders the canonical bound composition @visual', async ({ brow
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: 'Harness Public Project' })
             .click();
-        await galleryPage.getByRole('button', { name: 'Load project' }).click();
+        await galleryPage.getByRole('button', { name: 'Show on wall' }).click();
 
         await waitForWallHydrated(wallPage, { source: 'gallery', foregroundLayerCount: 6 });
         const canonicalSlide = controllerPage.getByRole('button', {
@@ -84,13 +85,13 @@ test('controller renders the canonical bound composition @visual', async ({ brow
         await expect(canonicalSlide).toBeVisible({ timeout: 20_000 });
         await waitForFonts(controllerPage);
         await waitForCanvasReady(controllerPage, '.konvajs-content canvas');
-        await expect(canonicalSlide).toHaveClass(/bg-primary\/10/);
+        await expect(canonicalSlide).toHaveAttribute('aria-current', 'true');
 
         await expect(controllerPage).toHaveScreenshot('controller-display.png', {
             stylePath: screenshotStyle
         });
 
-        await galleryPage.getByRole('button', { name: 'Close dialog' }).click();
+        await endGalleryPresentation(galleryPage);
         await expect(controllerPage.getByText('Nothing to control just yet')).toBeVisible({
             timeout: 20_000
         });

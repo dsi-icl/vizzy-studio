@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Page } from 'playwright/test';
 
 import {
     actorStorageState,
+    endGalleryPresentation,
     installDeviceIdentity,
     readHarnessManifest,
     waitForCanvasReady,
@@ -38,7 +39,7 @@ test('editor takeover approval and last-editor disconnect hand ownership back to
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: 'Harness Public Project' })
             .click();
-        await galleryPage.getByRole('button', { name: 'Load project' }).click();
+        await galleryPage.getByRole('button', { name: 'Show on wall' }).click();
     };
 
     try {
@@ -166,7 +167,7 @@ test('editor takeover approval and last-editor disconnect hand ownership back to
             controllerPage.getByRole('button', { name: 'Rendering baseline' })
         ).toBeVisible({ timeout: 20_000 });
 
-        await galleryPage.getByRole('button', { name: 'Close dialog' }).click();
+        await endGalleryPresentation(galleryPage);
         await waitForWallCleared(wallPage);
     } finally {
         await editorContext?.close();

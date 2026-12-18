@@ -67,7 +67,7 @@ test('controller image zoom transforms the targeted bound image layer', async ({
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: 'Harness Public Project' })
             .click();
-        await galleryPage.getByRole('button', { name: 'Load project' }).click();
+        await galleryPage.getByRole('button', { name: 'Show on wall' }).click();
         await waitForWallHydrated(wallPage, {
             source: 'gallery',
             foregroundLayerCount: 6
