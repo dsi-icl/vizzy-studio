@@ -20,16 +20,15 @@ import { Route as WebNonetRouteImport } from './routes/web-nonet'
 import { Route as WebPlaceholderRouteImport } from './routes/web-placeholder'
 import { Route as GuestBootstrapRouteImport } from './routes/_guest/bootstrap'
 import { Route as GuestLoginRouteImport } from './routes/_guest/login'
-import { Route as AdminIndexRouteImport } from './routes/admin/index'
-import { Route as AdminAssetsRouteImport } from './routes/admin/assets'
-import { Route as AdminAuditsRouteImport } from './routes/admin/audits'
-import { Route as AdminConfigRouteImport } from './routes/admin/config'
+import { Route as AdminAuditRouteImport } from './routes/admin/audit'
+import { Route as AdminCapacityRouteImport } from './routes/admin/capacity'
 import { Route as AdminDevicesRouteImport } from './routes/admin/devices'
+import { Route as AdminMediaRouteImport } from './routes/admin/media'
 import { Route as AdminProcessingRouteImport } from './routes/admin/processing'
 import { Route as AdminProjectsRouteImport } from './routes/admin/projects'
 import { Route as AdminRolesRouteImport } from './routes/admin/roles'
+import { Route as AdminSharedMediaRouteImport } from './routes/admin/shared-media'
 import { Route as AdminSignageRouteRouteImport } from './routes/admin/signage/route'
-import { Route as AdminStatsRouteImport } from './routes/admin/stats'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
 import { Route as ApiProxyRouteImport } from './routes/api/proxy'
 import { Route as ApiReportCspRouteImport } from './routes/api/report-csp'
@@ -49,10 +48,11 @@ import { Route as YjsSplatRouteImport } from './routes/yjs.$'
 import { Route as AuthQuarryIndexRouteImport } from './routes/_auth/quarry/index'
 import { Route as AuthQuarryEditorRouteRouteImport } from './routes/_auth/quarry/editor/route'
 import { Route as AuthQuarryProjectsRouteRouteImport } from './routes/_auth/quarry/projects/route'
+import { Route as AdminSettingsIndexRouteImport } from './routes/admin/settings/index'
+import { Route as AdminSettingsMailRouteImport } from './routes/admin/settings/mail'
 import { Route as AdminSignageIndexRouteImport } from './routes/admin/signage/index'
 import { Route as AdminSignageSlideshowIdRouteImport } from './routes/admin/signage/$slideshowId'
 import { Route as AdminWallsIndexRouteImport } from './routes/admin/walls/index'
-import { Route as AdminWallsWallIdRouteRouteImport } from './routes/admin/walls/$wallId/route'
 import { Route as ApiAssetsUriRouteImport } from './routes/api/assets/$uri'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiImageTilesSplatRouteImport } from './routes/api/image-tiles/$'
@@ -61,8 +61,9 @@ import { Route as ApiWallFontsRouteImport } from './routes/api/wall/fonts'
 import { Route as ApiWallMediaCookieRouteImport } from './routes/api/wall/media-cookie'
 import { Route as AuthQuarryProjectsProjectIdRouteRouteImport } from './routes/_auth/quarry/projects/$projectId/route'
 import { Route as AuthQuarryProjectsNewRouteImport } from './routes/_auth/quarry/projects/new'
+import { Route as AuthQuarrySignageIndexRouteImport } from './routes/_auth/quarry/signage/index'
+import { Route as AuthQuarrySignageSlideshowIdRouteImport } from './routes/_auth/quarry/signage/$slideshowId'
 import { Route as AdminWallsWallIdIndexRouteImport } from './routes/admin/walls/$wallId/index'
-import { Route as AdminWallsWallIdDevicesRouteImport } from './routes/admin/walls/$wallId/devices'
 import { Route as ApiPortalV1BindRouteImport } from './routes/api/portal/v1/bind'
 import { Route as ApiPortalV1RebootRouteImport } from './routes/api/portal/v1/reboot'
 import { Route as ApiPortalV1SlidesRouteImport } from './routes/api/portal/v1/slides'
@@ -137,29 +138,24 @@ const GuestLoginRoute = GuestLoginRouteImport.update({
   path: '/login',
   getParentRoute: () => GuestRouteRoute,
 } as any)
-const AdminIndexRoute = AdminIndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AdminAuditRoute = AdminAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
   getParentRoute: () => AdminRouteRoute,
 } as any)
-const AdminAssetsRoute = AdminAssetsRouteImport.update({
-  id: '/assets',
-  path: '/assets',
-  getParentRoute: () => AdminRouteRoute,
-} as any)
-const AdminAuditsRoute = AdminAuditsRouteImport.update({
-  id: '/audits',
-  path: '/audits',
-  getParentRoute: () => AdminRouteRoute,
-} as any)
-const AdminConfigRoute = AdminConfigRouteImport.update({
-  id: '/config',
-  path: '/config',
+const AdminCapacityRoute = AdminCapacityRouteImport.update({
+  id: '/capacity',
+  path: '/capacity',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminDevicesRoute = AdminDevicesRouteImport.update({
   id: '/devices',
   path: '/devices',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminMediaRoute = AdminMediaRouteImport.update({
+  id: '/media',
+  path: '/media',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminProcessingRoute = AdminProcessingRouteImport.update({
@@ -177,14 +173,14 @@ const AdminRolesRoute = AdminRolesRouteImport.update({
   path: '/roles',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminSharedMediaRoute = AdminSharedMediaRouteImport.update({
+  id: '/shared-media',
+  path: '/shared-media',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminSignageRouteRoute = AdminSignageRouteRouteImport.update({
   id: '/signage',
   path: '/signage',
-  getParentRoute: () => AdminRouteRoute,
-} as any)
-const AdminStatsRoute = AdminStatsRouteImport.update({
-  id: '/stats',
-  path: '/stats',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminUsersRoute = AdminUsersRouteImport.update({
@@ -282,6 +278,16 @@ const AuthQuarryProjectsRouteRoute = AuthQuarryProjectsRouteRouteImport.update({
   path: '/quarry/projects',
   getParentRoute: () => AuthRouteRoute,
 } as any)
+const AdminSettingsIndexRoute = AdminSettingsIndexRouteImport.update({
+  id: '/settings/',
+  path: '/settings/',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminSettingsMailRoute = AdminSettingsMailRouteImport.update({
+  id: '/settings/mail',
+  path: '/settings/mail',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminSignageIndexRoute = AdminSignageIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -295,11 +301,6 @@ const AdminSignageSlideshowIdRoute = AdminSignageSlideshowIdRouteImport.update({
 const AdminWallsIndexRoute = AdminWallsIndexRouteImport.update({
   id: '/walls/',
   path: '/walls/',
-  getParentRoute: () => AdminRouteRoute,
-} as any)
-const AdminWallsWallIdRouteRoute = AdminWallsWallIdRouteRouteImport.update({
-  id: '/walls/$wallId',
-  path: '/walls/$wallId',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const ApiAssetsUriRoute = ApiAssetsUriRouteImport.update({
@@ -343,15 +344,21 @@ const AuthQuarryProjectsNewRoute = AuthQuarryProjectsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => AuthQuarryProjectsRouteRoute,
 } as any)
-const AdminWallsWallIdIndexRoute = AdminWallsWallIdIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => AdminWallsWallIdRouteRoute,
+const AuthQuarrySignageIndexRoute = AuthQuarrySignageIndexRouteImport.update({
+  id: '/quarry/signage/',
+  path: '/quarry/signage/',
+  getParentRoute: () => AuthRouteRoute,
 } as any)
-const AdminWallsWallIdDevicesRoute = AdminWallsWallIdDevicesRouteImport.update({
-  id: '/devices',
-  path: '/devices',
-  getParentRoute: () => AdminWallsWallIdRouteRoute,
+const AuthQuarrySignageSlideshowIdRoute =
+  AuthQuarrySignageSlideshowIdRouteImport.update({
+    id: '/quarry/signage/$slideshowId',
+    path: '/quarry/signage/$slideshowId',
+    getParentRoute: () => AuthRouteRoute,
+  } as any)
+const AdminWallsWallIdIndexRoute = AdminWallsWallIdIndexRouteImport.update({
+  id: '/walls/$wallId/',
+  path: '/walls/$wallId/',
+  getParentRoute: () => AdminRouteRoute,
 } as any)
 const ApiPortalV1BindRoute = ApiPortalV1BindRouteImport.update({
   id: '/api/portal/v1/bind',
@@ -482,14 +489,14 @@ export interface FileRoutesByFullPath {
   '/admin/signage': typeof AdminSignageRouteRouteWithChildren
   '/bootstrap': typeof GuestBootstrapRoute
   '/login': typeof GuestLoginRoute
-  '/admin/assets': typeof AdminAssetsRoute
-  '/admin/audits': typeof AdminAuditsRoute
-  '/admin/config': typeof AdminConfigRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/capacity': typeof AdminCapacityRoute
   '/admin/devices': typeof AdminDevicesRoute
+  '/admin/media': typeof AdminMediaRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/roles': typeof AdminRolesRoute
-  '/admin/stats': typeof AdminStatsRoute
+  '/admin/shared-media': typeof AdminSharedMediaRoute
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
   '/api/report-csp': typeof ApiReportCspRoute
@@ -502,14 +509,13 @@ export interface FileRoutesByFullPath {
   '/playground/noop': typeof PlaygroundNoopRoute
   '/upload/$projectId': typeof UploadProjectIdRoute
   '/yjs/$': typeof YjsSplatRoute
-  '/admin/': typeof AdminIndexRoute
   '/controller/': typeof ControllerIndexRoute
   '/gallery/': typeof GalleryIndexRoute
   '/playground/': typeof PlaygroundIndexRoute
   '/wall/': typeof WallIndexRoute
   '/quarry/editor': typeof AuthQuarryEditorRouteRouteWithChildren
   '/quarry/projects': typeof AuthQuarryProjectsRouteRouteWithChildren
-  '/admin/walls/$wallId': typeof AdminWallsWallIdRouteRouteWithChildren
+  '/admin/settings/mail': typeof AdminSettingsMailRoute
   '/admin/signage/$slideshowId': typeof AdminSignageSlideshowIdRoute
   '/api/assets/$uri': typeof ApiAssetsUriRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -518,14 +524,16 @@ export interface FileRoutesByFullPath {
   '/api/wall/fonts': typeof ApiWallFontsRoute
   '/api/wall/media-cookie': typeof ApiWallMediaCookieRoute
   '/quarry/': typeof AuthQuarryIndexRoute
+  '/admin/settings/': typeof AdminSettingsIndexRoute
   '/admin/signage/': typeof AdminSignageIndexRoute
   '/admin/walls/': typeof AdminWallsIndexRoute
   '/quarry/projects/$projectId': typeof AuthQuarryProjectsProjectIdRouteRouteWithChildren
   '/quarry/projects/new': typeof AuthQuarryProjectsNewRoute
-  '/admin/walls/$wallId/devices': typeof AdminWallsWallIdDevicesRoute
+  '/quarry/signage/$slideshowId': typeof AuthQuarrySignageSlideshowIdRoute
   '/api/portal/v1/bind': typeof ApiPortalV1BindRoute
   '/api/portal/v1/reboot': typeof ApiPortalV1RebootRoute
   '/api/portal/v1/slides': typeof ApiPortalV1SlidesRouteWithChildren
+  '/quarry/signage/': typeof AuthQuarrySignageIndexRoute
   '/admin/walls/$wallId/': typeof AdminWallsWallIdIndexRoute
   '/quarry/editor/$projectId/$slideId': typeof AuthQuarryEditorProjectIdSlideIdRoute
   '/quarry/projects/$projectId/audits': typeof AuthQuarryProjectsProjectIdAuditsRoute
@@ -547,6 +555,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRouteRouteWithChildren
   '/bus': typeof BusRoute
   '/og': typeof OgRoute
   '/web-corsissue': typeof WebCorsissueRoute
@@ -554,14 +563,14 @@ export interface FileRoutesByTo {
   '/web-placeholder': typeof WebPlaceholderRoute
   '/bootstrap': typeof GuestBootstrapRoute
   '/login': typeof GuestLoginRoute
-  '/admin/assets': typeof AdminAssetsRoute
-  '/admin/audits': typeof AdminAuditsRoute
-  '/admin/config': typeof AdminConfigRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/capacity': typeof AdminCapacityRoute
   '/admin/devices': typeof AdminDevicesRoute
+  '/admin/media': typeof AdminMediaRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/roles': typeof AdminRolesRoute
-  '/admin/stats': typeof AdminStatsRoute
+  '/admin/shared-media': typeof AdminSharedMediaRoute
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
   '/api/report-csp': typeof ApiReportCspRoute
@@ -574,13 +583,13 @@ export interface FileRoutesByTo {
   '/playground/noop': typeof PlaygroundNoopRoute
   '/upload/$projectId': typeof UploadProjectIdRoute
   '/yjs/$': typeof YjsSplatRoute
-  '/admin': typeof AdminIndexRoute
   '/controller': typeof ControllerIndexRoute
   '/gallery': typeof GalleryIndexRoute
   '/playground': typeof PlaygroundIndexRoute
   '/wall': typeof WallIndexRoute
   '/quarry/editor': typeof AuthQuarryEditorRouteRouteWithChildren
   '/quarry/projects': typeof AuthQuarryProjectsRouteRouteWithChildren
+  '/admin/settings/mail': typeof AdminSettingsMailRoute
   '/admin/signage/$slideshowId': typeof AdminSignageSlideshowIdRoute
   '/api/assets/$uri': typeof ApiAssetsUriRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -589,13 +598,15 @@ export interface FileRoutesByTo {
   '/api/wall/fonts': typeof ApiWallFontsRoute
   '/api/wall/media-cookie': typeof ApiWallMediaCookieRoute
   '/quarry': typeof AuthQuarryIndexRoute
+  '/admin/settings': typeof AdminSettingsIndexRoute
   '/admin/signage': typeof AdminSignageIndexRoute
   '/admin/walls': typeof AdminWallsIndexRoute
   '/quarry/projects/new': typeof AuthQuarryProjectsNewRoute
-  '/admin/walls/$wallId/devices': typeof AdminWallsWallIdDevicesRoute
+  '/quarry/signage/$slideshowId': typeof AuthQuarrySignageSlideshowIdRoute
   '/api/portal/v1/bind': typeof ApiPortalV1BindRoute
   '/api/portal/v1/reboot': typeof ApiPortalV1RebootRoute
   '/api/portal/v1/slides': typeof ApiPortalV1SlidesRouteWithChildren
+  '/quarry/signage': typeof AuthQuarrySignageIndexRoute
   '/admin/walls/$wallId': typeof AdminWallsWallIdIndexRoute
   '/quarry/editor/$projectId/$slideId': typeof AuthQuarryEditorProjectIdSlideIdRoute
   '/quarry/projects/$projectId/audits': typeof AuthQuarryProjectsProjectIdAuditsRoute
@@ -629,14 +640,14 @@ export interface FileRoutesById {
   '/admin/signage': typeof AdminSignageRouteRouteWithChildren
   '/_guest/bootstrap': typeof GuestBootstrapRoute
   '/_guest/login': typeof GuestLoginRoute
-  '/admin/assets': typeof AdminAssetsRoute
-  '/admin/audits': typeof AdminAuditsRoute
-  '/admin/config': typeof AdminConfigRoute
+  '/admin/audit': typeof AdminAuditRoute
+  '/admin/capacity': typeof AdminCapacityRoute
   '/admin/devices': typeof AdminDevicesRoute
+  '/admin/media': typeof AdminMediaRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/roles': typeof AdminRolesRoute
-  '/admin/stats': typeof AdminStatsRoute
+  '/admin/shared-media': typeof AdminSharedMediaRoute
   '/admin/users': typeof AdminUsersRoute
   '/api/proxy': typeof ApiProxyRoute
   '/api/report-csp': typeof ApiReportCspRoute
@@ -649,14 +660,13 @@ export interface FileRoutesById {
   '/playground/noop': typeof PlaygroundNoopRoute
   '/upload/$projectId': typeof UploadProjectIdRoute
   '/yjs/$': typeof YjsSplatRoute
-  '/admin/': typeof AdminIndexRoute
   '/controller/': typeof ControllerIndexRoute
   '/gallery/': typeof GalleryIndexRoute
   '/playground/': typeof PlaygroundIndexRoute
   '/wall/': typeof WallIndexRoute
   '/_auth/quarry/editor': typeof AuthQuarryEditorRouteRouteWithChildren
   '/_auth/quarry/projects': typeof AuthQuarryProjectsRouteRouteWithChildren
-  '/admin/walls/$wallId': typeof AdminWallsWallIdRouteRouteWithChildren
+  '/admin/settings/mail': typeof AdminSettingsMailRoute
   '/admin/signage/$slideshowId': typeof AdminSignageSlideshowIdRoute
   '/api/assets/$uri': typeof ApiAssetsUriRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -665,14 +675,16 @@ export interface FileRoutesById {
   '/api/wall/fonts': typeof ApiWallFontsRoute
   '/api/wall/media-cookie': typeof ApiWallMediaCookieRoute
   '/_auth/quarry/': typeof AuthQuarryIndexRoute
+  '/admin/settings/': typeof AdminSettingsIndexRoute
   '/admin/signage/': typeof AdminSignageIndexRoute
   '/admin/walls/': typeof AdminWallsIndexRoute
   '/_auth/quarry/projects/$projectId': typeof AuthQuarryProjectsProjectIdRouteRouteWithChildren
   '/_auth/quarry/projects/new': typeof AuthQuarryProjectsNewRoute
-  '/admin/walls/$wallId/devices': typeof AdminWallsWallIdDevicesRoute
+  '/_auth/quarry/signage/$slideshowId': typeof AuthQuarrySignageSlideshowIdRoute
   '/api/portal/v1/bind': typeof ApiPortalV1BindRoute
   '/api/portal/v1/reboot': typeof ApiPortalV1RebootRoute
   '/api/portal/v1/slides': typeof ApiPortalV1SlidesRouteWithChildren
+  '/_auth/quarry/signage/': typeof AuthQuarrySignageIndexRoute
   '/admin/walls/$wallId/': typeof AdminWallsWallIdIndexRoute
   '/_auth/quarry/editor/$projectId/$slideId': typeof AuthQuarryEditorProjectIdSlideIdRoute
   '/_auth/quarry/projects/$projectId/audits': typeof AuthQuarryProjectsProjectIdAuditsRoute
@@ -705,14 +717,14 @@ export interface FileRouteTypes {
     | '/admin/signage'
     | '/bootstrap'
     | '/login'
-    | '/admin/assets'
-    | '/admin/audits'
-    | '/admin/config'
+    | '/admin/audit'
+    | '/admin/capacity'
     | '/admin/devices'
+    | '/admin/media'
     | '/admin/processing'
     | '/admin/projects'
     | '/admin/roles'
-    | '/admin/stats'
+    | '/admin/shared-media'
     | '/admin/users'
     | '/api/proxy'
     | '/api/report-csp'
@@ -725,14 +737,13 @@ export interface FileRouteTypes {
     | '/playground/noop'
     | '/upload/$projectId'
     | '/yjs/$'
-    | '/admin/'
     | '/controller/'
     | '/gallery/'
     | '/playground/'
     | '/wall/'
     | '/quarry/editor'
     | '/quarry/projects'
-    | '/admin/walls/$wallId'
+    | '/admin/settings/mail'
     | '/admin/signage/$slideshowId'
     | '/api/assets/$uri'
     | '/api/auth/$'
@@ -741,14 +752,16 @@ export interface FileRouteTypes {
     | '/api/wall/fonts'
     | '/api/wall/media-cookie'
     | '/quarry/'
+    | '/admin/settings/'
     | '/admin/signage/'
     | '/admin/walls/'
     | '/quarry/projects/$projectId'
     | '/quarry/projects/new'
-    | '/admin/walls/$wallId/devices'
+    | '/quarry/signage/$slideshowId'
     | '/api/portal/v1/bind'
     | '/api/portal/v1/reboot'
     | '/api/portal/v1/slides'
+    | '/quarry/signage/'
     | '/admin/walls/$wallId/'
     | '/quarry/editor/$projectId/$slideId'
     | '/quarry/projects/$projectId/audits'
@@ -770,6 +783,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/admin'
     | '/bus'
     | '/og'
     | '/web-corsissue'
@@ -777,14 +791,14 @@ export interface FileRouteTypes {
     | '/web-placeholder'
     | '/bootstrap'
     | '/login'
-    | '/admin/assets'
-    | '/admin/audits'
-    | '/admin/config'
+    | '/admin/audit'
+    | '/admin/capacity'
     | '/admin/devices'
+    | '/admin/media'
     | '/admin/processing'
     | '/admin/projects'
     | '/admin/roles'
-    | '/admin/stats'
+    | '/admin/shared-media'
     | '/admin/users'
     | '/api/proxy'
     | '/api/report-csp'
@@ -797,13 +811,13 @@ export interface FileRouteTypes {
     | '/playground/noop'
     | '/upload/$projectId'
     | '/yjs/$'
-    | '/admin'
     | '/controller'
     | '/gallery'
     | '/playground'
     | '/wall'
     | '/quarry/editor'
     | '/quarry/projects'
+    | '/admin/settings/mail'
     | '/admin/signage/$slideshowId'
     | '/api/assets/$uri'
     | '/api/auth/$'
@@ -812,13 +826,15 @@ export interface FileRouteTypes {
     | '/api/wall/fonts'
     | '/api/wall/media-cookie'
     | '/quarry'
+    | '/admin/settings'
     | '/admin/signage'
     | '/admin/walls'
     | '/quarry/projects/new'
-    | '/admin/walls/$wallId/devices'
+    | '/quarry/signage/$slideshowId'
     | '/api/portal/v1/bind'
     | '/api/portal/v1/reboot'
     | '/api/portal/v1/slides'
+    | '/quarry/signage'
     | '/admin/walls/$wallId'
     | '/quarry/editor/$projectId/$slideId'
     | '/quarry/projects/$projectId/audits'
@@ -851,14 +867,14 @@ export interface FileRouteTypes {
     | '/admin/signage'
     | '/_guest/bootstrap'
     | '/_guest/login'
-    | '/admin/assets'
-    | '/admin/audits'
-    | '/admin/config'
+    | '/admin/audit'
+    | '/admin/capacity'
     | '/admin/devices'
+    | '/admin/media'
     | '/admin/processing'
     | '/admin/projects'
     | '/admin/roles'
-    | '/admin/stats'
+    | '/admin/shared-media'
     | '/admin/users'
     | '/api/proxy'
     | '/api/report-csp'
@@ -871,14 +887,13 @@ export interface FileRouteTypes {
     | '/playground/noop'
     | '/upload/$projectId'
     | '/yjs/$'
-    | '/admin/'
     | '/controller/'
     | '/gallery/'
     | '/playground/'
     | '/wall/'
     | '/_auth/quarry/editor'
     | '/_auth/quarry/projects'
-    | '/admin/walls/$wallId'
+    | '/admin/settings/mail'
     | '/admin/signage/$slideshowId'
     | '/api/assets/$uri'
     | '/api/auth/$'
@@ -887,14 +902,16 @@ export interface FileRouteTypes {
     | '/api/wall/fonts'
     | '/api/wall/media-cookie'
     | '/_auth/quarry/'
+    | '/admin/settings/'
     | '/admin/signage/'
     | '/admin/walls/'
     | '/_auth/quarry/projects/$projectId'
     | '/_auth/quarry/projects/new'
-    | '/admin/walls/$wallId/devices'
+    | '/_auth/quarry/signage/$slideshowId'
     | '/api/portal/v1/bind'
     | '/api/portal/v1/reboot'
     | '/api/portal/v1/slides'
+    | '/_auth/quarry/signage/'
     | '/admin/walls/$wallId/'
     | '/_auth/quarry/editor/$projectId/$slideId'
     | '/_auth/quarry/projects/$projectId/audits'
@@ -1034,32 +1051,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GuestLoginRouteImport
       parentRoute: typeof GuestRouteRoute
     }
-    '/admin/': {
-      id: '/admin/'
-      path: '/'
-      fullPath: '/admin/'
-      preLoaderRoute: typeof AdminIndexRouteImport
+    '/admin/audit': {
+      id: '/admin/audit'
+      path: '/audit'
+      fullPath: '/admin/audit'
+      preLoaderRoute: typeof AdminAuditRouteImport
       parentRoute: typeof AdminRouteRoute
     }
-    '/admin/assets': {
-      id: '/admin/assets'
-      path: '/assets'
-      fullPath: '/admin/assets'
-      preLoaderRoute: typeof AdminAssetsRouteImport
-      parentRoute: typeof AdminRouteRoute
-    }
-    '/admin/audits': {
-      id: '/admin/audits'
-      path: '/audits'
-      fullPath: '/admin/audits'
-      preLoaderRoute: typeof AdminAuditsRouteImport
-      parentRoute: typeof AdminRouteRoute
-    }
-    '/admin/config': {
-      id: '/admin/config'
-      path: '/config'
-      fullPath: '/admin/config'
-      preLoaderRoute: typeof AdminConfigRouteImport
+    '/admin/capacity': {
+      id: '/admin/capacity'
+      path: '/capacity'
+      fullPath: '/admin/capacity'
+      preLoaderRoute: typeof AdminCapacityRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/devices': {
@@ -1067,6 +1070,13 @@ declare module '@tanstack/react-router' {
       path: '/devices'
       fullPath: '/admin/devices'
       preLoaderRoute: typeof AdminDevicesRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/media': {
+      id: '/admin/media'
+      path: '/media'
+      fullPath: '/admin/media'
+      preLoaderRoute: typeof AdminMediaRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/processing': {
@@ -1090,18 +1100,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRolesRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/shared-media': {
+      id: '/admin/shared-media'
+      path: '/shared-media'
+      fullPath: '/admin/shared-media'
+      preLoaderRoute: typeof AdminSharedMediaRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/signage': {
       id: '/admin/signage'
       path: '/signage'
       fullPath: '/admin/signage'
       preLoaderRoute: typeof AdminSignageRouteRouteImport
-      parentRoute: typeof AdminRouteRoute
-    }
-    '/admin/stats': {
-      id: '/admin/stats'
-      path: '/stats'
-      fullPath: '/admin/stats'
-      preLoaderRoute: typeof AdminStatsRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/users': {
@@ -1237,6 +1247,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthQuarryProjectsRouteRouteImport
       parentRoute: typeof AuthRouteRoute
     }
+    '/admin/settings/': {
+      id: '/admin/settings/'
+      path: '/settings'
+      fullPath: '/admin/settings/'
+      preLoaderRoute: typeof AdminSettingsIndexRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/settings/mail': {
+      id: '/admin/settings/mail'
+      path: '/settings/mail'
+      fullPath: '/admin/settings/mail'
+      preLoaderRoute: typeof AdminSettingsMailRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/signage/': {
       id: '/admin/signage/'
       path: '/'
@@ -1256,13 +1280,6 @@ declare module '@tanstack/react-router' {
       path: '/walls'
       fullPath: '/admin/walls/'
       preLoaderRoute: typeof AdminWallsIndexRouteImport
-      parentRoute: typeof AdminRouteRoute
-    }
-    '/admin/walls/$wallId': {
-      id: '/admin/walls/$wallId'
-      path: '/walls/$wallId'
-      fullPath: '/admin/walls/$wallId'
-      preLoaderRoute: typeof AdminWallsWallIdRouteRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/api/assets/$uri': {
@@ -1321,19 +1338,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthQuarryProjectsNewRouteImport
       parentRoute: typeof AuthQuarryProjectsRouteRoute
     }
+    '/_auth/quarry/signage/': {
+      id: '/_auth/quarry/signage/'
+      path: '/quarry/signage'
+      fullPath: '/quarry/signage/'
+      preLoaderRoute: typeof AuthQuarrySignageIndexRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_auth/quarry/signage/$slideshowId': {
+      id: '/_auth/quarry/signage/$slideshowId'
+      path: '/quarry/signage/$slideshowId'
+      fullPath: '/quarry/signage/$slideshowId'
+      preLoaderRoute: typeof AuthQuarrySignageSlideshowIdRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/admin/walls/$wallId/': {
       id: '/admin/walls/$wallId/'
-      path: '/'
+      path: '/walls/$wallId'
       fullPath: '/admin/walls/$wallId/'
       preLoaderRoute: typeof AdminWallsWallIdIndexRouteImport
-      parentRoute: typeof AdminWallsWallIdRouteRoute
-    }
-    '/admin/walls/$wallId/devices': {
-      id: '/admin/walls/$wallId/devices'
-      path: '/devices'
-      fullPath: '/admin/walls/$wallId/devices'
-      preLoaderRoute: typeof AdminWallsWallIdDevicesRouteImport
-      parentRoute: typeof AdminWallsWallIdRouteRoute
+      parentRoute: typeof AdminRouteRoute
     }
     '/api/portal/v1/bind': {
       id: '/api/portal/v1/bind'
@@ -1552,6 +1576,8 @@ interface AuthRouteRouteChildren {
   AuthQuarryEditorRouteRoute: typeof AuthQuarryEditorRouteRouteWithChildren
   AuthQuarryProjectsRouteRoute: typeof AuthQuarryProjectsRouteRouteWithChildren
   AuthQuarryIndexRoute: typeof AuthQuarryIndexRoute
+  AuthQuarrySignageSlideshowIdRoute: typeof AuthQuarrySignageSlideshowIdRoute
+  AuthQuarrySignageIndexRoute: typeof AuthQuarrySignageIndexRoute
   AuthQuarryViewProjectIdCommitIdRoute: typeof AuthQuarryViewProjectIdCommitIdRoute
 }
 
@@ -1559,6 +1585,8 @@ const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthQuarryEditorRouteRoute: AuthQuarryEditorRouteRouteWithChildren,
   AuthQuarryProjectsRouteRoute: AuthQuarryProjectsRouteRouteWithChildren,
   AuthQuarryIndexRoute: AuthQuarryIndexRoute,
+  AuthQuarrySignageSlideshowIdRoute: AuthQuarrySignageSlideshowIdRoute,
+  AuthQuarrySignageIndexRoute: AuthQuarrySignageIndexRoute,
   AuthQuarryViewProjectIdCommitIdRoute: AuthQuarryViewProjectIdCommitIdRoute,
 }
 
@@ -1593,51 +1621,38 @@ const AdminSignageRouteRouteChildren: AdminSignageRouteRouteChildren = {
 const AdminSignageRouteRouteWithChildren =
   AdminSignageRouteRoute._addFileChildren(AdminSignageRouteRouteChildren)
 
-interface AdminWallsWallIdRouteRouteChildren {
-  AdminWallsWallIdDevicesRoute: typeof AdminWallsWallIdDevicesRoute
-  AdminWallsWallIdIndexRoute: typeof AdminWallsWallIdIndexRoute
-}
-
-const AdminWallsWallIdRouteRouteChildren: AdminWallsWallIdRouteRouteChildren = {
-  AdminWallsWallIdDevicesRoute: AdminWallsWallIdDevicesRoute,
-  AdminWallsWallIdIndexRoute: AdminWallsWallIdIndexRoute,
-}
-
-const AdminWallsWallIdRouteRouteWithChildren =
-  AdminWallsWallIdRouteRoute._addFileChildren(
-    AdminWallsWallIdRouteRouteChildren,
-  )
-
 interface AdminRouteRouteChildren {
   AdminSignageRouteRoute: typeof AdminSignageRouteRouteWithChildren
-  AdminAssetsRoute: typeof AdminAssetsRoute
-  AdminAuditsRoute: typeof AdminAuditsRoute
-  AdminConfigRoute: typeof AdminConfigRoute
+  AdminAuditRoute: typeof AdminAuditRoute
+  AdminCapacityRoute: typeof AdminCapacityRoute
   AdminDevicesRoute: typeof AdminDevicesRoute
+  AdminMediaRoute: typeof AdminMediaRoute
   AdminProcessingRoute: typeof AdminProcessingRoute
   AdminProjectsRoute: typeof AdminProjectsRoute
   AdminRolesRoute: typeof AdminRolesRoute
-  AdminStatsRoute: typeof AdminStatsRoute
+  AdminSharedMediaRoute: typeof AdminSharedMediaRoute
   AdminUsersRoute: typeof AdminUsersRoute
-  AdminIndexRoute: typeof AdminIndexRoute
-  AdminWallsWallIdRouteRoute: typeof AdminWallsWallIdRouteRouteWithChildren
+  AdminSettingsMailRoute: typeof AdminSettingsMailRoute
+  AdminSettingsIndexRoute: typeof AdminSettingsIndexRoute
   AdminWallsIndexRoute: typeof AdminWallsIndexRoute
+  AdminWallsWallIdIndexRoute: typeof AdminWallsWallIdIndexRoute
 }
 
 const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminSignageRouteRoute: AdminSignageRouteRouteWithChildren,
-  AdminAssetsRoute: AdminAssetsRoute,
-  AdminAuditsRoute: AdminAuditsRoute,
-  AdminConfigRoute: AdminConfigRoute,
+  AdminAuditRoute: AdminAuditRoute,
+  AdminCapacityRoute: AdminCapacityRoute,
   AdminDevicesRoute: AdminDevicesRoute,
+  AdminMediaRoute: AdminMediaRoute,
   AdminProcessingRoute: AdminProcessingRoute,
   AdminProjectsRoute: AdminProjectsRoute,
   AdminRolesRoute: AdminRolesRoute,
-  AdminStatsRoute: AdminStatsRoute,
+  AdminSharedMediaRoute: AdminSharedMediaRoute,
   AdminUsersRoute: AdminUsersRoute,
-  AdminIndexRoute: AdminIndexRoute,
-  AdminWallsWallIdRouteRoute: AdminWallsWallIdRouteRouteWithChildren,
+  AdminSettingsMailRoute: AdminSettingsMailRoute,
+  AdminSettingsIndexRoute: AdminSettingsIndexRoute,
   AdminWallsIndexRoute: AdminWallsIndexRoute,
+  AdminWallsWallIdIndexRoute: AdminWallsWallIdIndexRoute,
 }
 
 const AdminRouteRouteWithChildren = AdminRouteRoute._addFileChildren(
