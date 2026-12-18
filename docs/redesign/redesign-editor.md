@@ -54,12 +54,13 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
   is cut off any more (checked: 434 px of tools in a 368 px box, wheel brings Live into view and
   the fade moves to the start).
 
-## Live fixes and decisions 85 to 87 (18 Dec 2026)
+## Live fixes and decisions 85 and 86 (18 Dec 2026)
 
-- Split follows the selection: _Edit source_ (inspector, element settings) and selecting a live
-  element open its file in Split in the same tab; _Write a new element in Split…_ starts a new
-  file in `elements/` through the explorer's new-file form. One request store
-  (`lib/sourceRequest.ts`) drives all three.
+- Split and Source open the right file from every way in: _Edit source_ (inspector, element
+  settings), the name tag, selecting a live element, the mode switch (also ⌘E) and _Write a new
+  element in Split…_ (new file in `elements/`). Each names it in the address (`entry`, `file` or
+  `create`, `lib/sourceRequest.ts`); the open code editor acts on it, on a fresh load or already
+  open, then drops it from the address.
 - The whole-wall strip keeps the wall's shape and its frame matches the visible stage, also while
   scrolling.
 - Maps no longer mount an empty deck.gl overlay, which leaked a WebGL device on every map mount
@@ -73,15 +74,10 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
 - _Replace…_ for images and videos (decision 86, from the product owner, 18 Dec 2026): picks or
   uploads another file of the same kind and keeps box, rotation, opacity, filters, order, name and
   id, in one undo step.
-- Snap grid (decision 87): with _Snap_ on, faint lines show only while dragging or resizing,
-  screen edges slightly stronger; zoomed far out only the screen edges show. The _Slide_ tab sets
-  divisions per screen across and down, stored with the format (stage), whole-pixel divisions
-  only, default 16 × 9 (120 px on 1920 × 1080). Arrow keys with _Snap_ step by the grid per axis.
 - Checked in the built-in browser on "Redesign check tidal ranges" (16 × 4): Split follows
   selection and _Edit source_; strip ratio and frame; group drag and one-step undo; line move and
-  resize; tags near the top edge and their links; _Replace…_ keeps geometry and undo restores;
-  snap grid shown during a drag, gone after, 60 × 120 steps after choosing 32 across. New e2e
-  tests (line move and resize; snap grid while dragging) were not run locally.
+  resize; tags near the top edge and their links; _Replace…_ keeps geometry and undo restores.
+  New e2e tests in `editor-live-fixes.spec.ts` were not run locally.
 
 ## Parity rows
 

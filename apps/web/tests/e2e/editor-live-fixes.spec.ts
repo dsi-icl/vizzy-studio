@@ -2,27 +2,6 @@ import { expect, test, type Page } from 'playwright/test';
 
 import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
 
-const SHAPE_LAYER = {
-    numericId: 2,
-    type: 'shape',
-    shape: 'rectangle',
-    config: {
-        cx: 360,
-        cy: 360,
-        width: 300,
-        height: 220,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        zIndex: 1,
-        visible: true
-    },
-    fill: '#2563eb',
-    strokeColor: '#bfdbfe',
-    strokeDash: [],
-    strokeWidth: 8
-} as const;
-
 test.use({ storageState: actorStorageState('user_editor') });
 
 async function openInteractionEditor(page: Page, search = '') {
