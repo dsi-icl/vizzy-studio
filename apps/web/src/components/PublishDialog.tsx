@@ -204,7 +204,13 @@ export function PublishDialog({
                             }
                             onClick={() => {
                                 if (custom)
-                                    return publish.mutate({ custom: true }, { onSuccess: onClose });
+                                    return publish.mutate(
+                                        {
+                                            custom: true,
+                                            primary: stage.id === project.defaultStageId
+                                        },
+                                        { onSuccess: onClose }
+                                    );
                                 if (!selected) return;
                                 if (selected.pinnedBuild || requiresPrograms(selected.content))
                                     return setReview(selected);
@@ -253,20 +259,21 @@ function usePublish(projectId: string, stageId: string) {
     const mutation = useMutation({
         mutationFn: async (
             input:
-                | { custom: true }
+                | { custom: true; primary: boolean }
                 | { commitId: string; primary: boolean; expected: string | null }
         ) => {
-            if ('custom' in input)
-                return $publishCustomRenderProject({ data: { projectId, stageId } });
+            // A custom-render project is published only when nothing is, so it expects none.
             const lines = await loadPublicationImpact(
                 projectId,
                 stageId,
                 'publish',
-                input.expected,
+                'custom' in input ? null : input.expected,
                 input.primary
             );
             if (lines && !(await new Promise<boolean>((resolve) => setAsk({ lines, resolve }))))
                 throw Object.assign(Error('cancelled'), { cancelled: true });
+            if ('custom' in input)
+                return $publishCustomRenderProject({ data: { projectId, stageId } });
             return $publishCommit({
                 data: {
                     projectId,
