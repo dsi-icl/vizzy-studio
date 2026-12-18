@@ -34,11 +34,9 @@ export const Route = createFileRoute('/_guest')({
 
 function RouteComponent() {
     return (
-        <div className="absolute top-0 left-0 flex min-h-svh min-w-svw flex-col bg-background">
-            <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6 md:p-16">
-                <div className="w-full max-w-sm">
-                    <Outlet />
-                </div>
+        <div className="flex min-h-full flex-col items-center justify-center p-6 md:p-16">
+            <div className="w-full max-w-sm">
+                <Outlet />
             </div>
         </div>
     );
