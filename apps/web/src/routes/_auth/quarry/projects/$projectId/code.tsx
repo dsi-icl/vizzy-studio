@@ -19,11 +19,9 @@ import {
     ResizablePanelGroup,
     ResizableHandle
 } from '@repo/ui/components/resizable';
-import { preferences } from '@repo/ui/lib/browser-storage';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, useBlocker } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useDefaultLayout } from 'react-resizable-panels';
 import { toast } from 'sonner';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -326,25 +324,6 @@ function PanelDialog({
         </dialog>
     );
 }
-// The default storage argument reads localStorage during server rendering.
-// Keep resizing usable when the browser also disallows persistent storage.
-const panelStorage: Pick<Storage, 'getItem' | 'setItem'> = {
-    getItem(key) {
-        try {
-            return preferences.getItem(key) ?? null;
-        } catch {
-            return null;
-        }
-    },
-    setItem(key, value) {
-        try {
-            preferences.setItem(key, value);
-        } catch {
-            /* Session-only layout. */
-        }
-    }
-};
-
 function storageFailure() {
     toast.warning('Local recovery unavailable. Download unsent edits before leaving.', {
         id: 'draft-storage'
@@ -569,16 +548,11 @@ function CodeWorkspace({ lock }: { lock: () => void }) {
     const [session, setSession] = useState<Session>();
     const [auto, setAuto] = useState(true);
     const showPreview = auto && !!preview;
-    const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-        id: 'studio-code',
-        storage: panelStorage,
-        panelIds: [
-            ...(!collapsed ? ['code-explorer'] : []),
-            'code-source',
-            ...(showPreview ? ['code-preview'] : [])
-        ],
-        onlySaveAfterUserInteractions: true
-    });
+    const sourcePanes = [
+        ...(!collapsed ? ['code-explorer'] : []),
+        'code-source',
+        ...(showPreview ? ['code-preview'] : [])
+    ];
     const blocked = busy || (!!path && sync !== 'Saved draft');
     const editing = useRef(false);
     function open(file: string) {
@@ -1000,8 +974,8 @@ function CodeWorkspace({ lock }: { lock: () => void }) {
                         </div>
                         <ResizablePanelGroup
                             orientation="horizontal"
-                            defaultLayout={defaultLayout}
-                            onLayoutChanged={onLayoutChanged}
+                            remember="studio-source"
+                            panelIds={sourcePanes}
                             className="min-h-0 flex-1 max-md:flex-col! max-md:overflow-y-auto! max-md:[&>[data-panel]]:flex-none!"
                         >
                             {!collapsed && (

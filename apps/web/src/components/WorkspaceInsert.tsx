@@ -11,7 +11,7 @@ export function WorkspaceInsert({ project }: { project: string }) {
     return (
         <>
             <a
-                className="inline-flex items-center gap-1 rounded px-2 py-1 text-sm font-medium hover:bg-accent"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 text-sm font-medium hover:bg-hover"
                 href={
                     '/quarry/projects/' +
                     project +

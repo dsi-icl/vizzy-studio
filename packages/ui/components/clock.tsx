@@ -24,11 +24,11 @@ export function Clock() {
     }, []);
 
     return (
-        <div className="flex items-center gap-0.5 font-mono">
+        <div className="flex items-center gap-0.5 font-mono tabular-nums">
             <SlidingNumber value={time.hours} padStart={true} />
-            <span className="text-zinc-500">:</span>
+            <span className="text-text-3">:</span>
             <SlidingNumber value={time.minutes} padStart={true} />
-            <span className="text-zinc-500">:</span>
+            <span className="text-text-3">:</span>
             <SlidingNumber value={time.seconds} padStart={true} />
         </div>
     );

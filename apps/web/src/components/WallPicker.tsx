@@ -75,7 +75,7 @@ function WallList({
                             }
                             onSelect(wall.wallId);
                         }}
-                        className="flex items-center justify-between rounded-md px-2 py-1.5 text-left text-sm transition-colors not-disabled:cursor-pointer not-disabled:hover:bg-accent disabled:opacity-50"
+                        className="flex items-center justify-between rounded-md px-2 py-1.5 text-left text-sm transition-colors not-disabled:cursor-pointer not-disabled:hover:bg-hover disabled:opacity-50"
                     >
                         <div>
                             <div className="font-medium">{wall.name}</div>

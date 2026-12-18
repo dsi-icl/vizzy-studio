@@ -46,9 +46,9 @@ export function SlideItem({
         <div
             className={`group flex items-center rounded-md border px-2 py-1 transition-colors ${
                 isSelected
-                    ? 'border-ring bg-accent text-accent-foreground'
+                    ? 'border-accent bg-accent-bg text-foreground'
                     : isActive
-                      ? 'border-accent bg-accent text-accent-foreground'
+                      ? 'border-line-2 bg-press text-foreground'
                       : 'border-transparent bg-card hover:border-border hover:bg-muted'
             }`}
         >

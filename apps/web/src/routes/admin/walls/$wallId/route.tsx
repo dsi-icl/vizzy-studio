@@ -64,7 +64,7 @@ function WallLayout() {
                     navigate({ to: '/admin/walls/$wallId', params: { wallId } });
                 }}
             >
-                <TabsList variant="line">
+                <TabsList>
                     <TabsTrigger value="info">Info</TabsTrigger>
                     <TabsTrigger value="devices">Assigned Devices</TabsTrigger>
                 </TabsList>

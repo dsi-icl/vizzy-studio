@@ -1,7 +1,7 @@
 import { Popover, PopoverContent, PopoverTrigger } from '@repo/ui/components/popover';
+import { SegmentedControl, SegmentedControlItem } from '@repo/ui/components/segmented-control';
 import { Slider } from '@repo/ui/components/slider';
 import { TipButton } from '@repo/ui/components/tip-button';
-import { ToggleGroup, ToggleGroupItem } from '@repo/ui/components/toggle-group';
 
 import { ColorPicker } from './ColourPicker';
 
@@ -77,7 +77,8 @@ export function StrokeTool({
                                 step={5}
                             />
                         </div>
-                        <ToggleGroup
+                        <SegmentedControl
+                            aria-label="Line style"
                             orientation="vertical"
                             value={[JSON.stringify(strokeDash)]}
                             onValueChange={(value) => {
@@ -87,35 +88,35 @@ export function StrokeTool({
                             }}
                             className="flex-wrap"
                         >
-                            <ToggleGroupItem value="[]">
+                            <SegmentedControlItem value="[]">
                                 {getPolylinePreview({
                                     strokeColor,
                                     strokeWidth,
                                     strokeDash: []
                                 })}
-                            </ToggleGroupItem>
-                            <ToggleGroupItem value="[10,100]">
+                            </SegmentedControlItem>
+                            <SegmentedControlItem value="[10,100]">
                                 {getPolylinePreview({
                                     strokeColor,
                                     strokeWidth,
                                     strokeDash: [10, 100]
                                 })}
-                            </ToggleGroupItem>
-                            <ToggleGroupItem value="[100,100]">
+                            </SegmentedControlItem>
+                            <SegmentedControlItem value="[100,100]">
                                 {getPolylinePreview({
                                     strokeColor,
                                     strokeWidth,
                                     strokeDash: [100, 100]
                                 })}
-                            </ToggleGroupItem>
-                            <ToggleGroupItem value="[100,100,10,100]">
+                            </SegmentedControlItem>
+                            <SegmentedControlItem value="[100,100,10,100]">
                                 {getPolylinePreview({
                                     strokeColor,
                                     strokeWidth,
                                     strokeDash: [100, 100, 10, 100]
                                 })}
-                            </ToggleGroupItem>
-                        </ToggleGroup>
+                            </SegmentedControlItem>
+                        </SegmentedControl>
                     </div>
                 </div>
             </PopoverContent>

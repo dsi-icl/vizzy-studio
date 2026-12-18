@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useLocalStorageToggle } from '../hooks/use-localstorage-toggle';
 
 const KEY_CLASS =
-    'flex h-11 items-center justify-center rounded-lg border text-sm font-medium transition-colors hover:bg-accent active:bg-accent/70 disabled:opacity-50';
+    'flex h-touch items-center justify-center rounded-ctl border border-line-2 bg-field text-body font-medium transition-colors hover:bg-hover active:bg-press disabled:opacity-45';
 
 const ROW_1 = ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'];
 const ROW_2 = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'];

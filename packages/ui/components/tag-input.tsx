@@ -188,8 +188,8 @@ export function TagInput({
                             className={cn(
                                 'block w-full cursor-pointer rounded-lg px-2 py-1.5 text-left text-sm',
                                 index === activeIndex
-                                    ? 'bg-accent text-accent-foreground'
-                                    : 'hover:bg-accent/70'
+                                    ? 'bg-hover text-foreground'
+                                    : 'hover:bg-hover'
                             )}
                             onMouseDown={(e) => {
                                 e.preventDefault();
