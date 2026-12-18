@@ -644,7 +644,10 @@ test('an administrator can re-encode a retained original once without replacing 
         await page.goto('/admin/processing?job=' + job!._id);
         const run = async () => {
             await page.getByRole('button', { name: 'Re-encode copy', exact: true }).click();
-            await page.getByRole('dialog').getByRole('button', { name: 'Re-encode copy' }).click();
+            await page
+                .getByRole('alertdialog')
+                .getByRole('button', { name: 'Re-encode copy' })
+                .click();
         };
         await run();
         await expect(page.getByText(/Queued a separate library copy/)).toBeVisible();

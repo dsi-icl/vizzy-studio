@@ -4,41 +4,48 @@ import { actorStorageState } from '../support/harness';
 
 test.describe('project library pilot', () => {
     test.use({ storageState: actorStorageState('user_admin') });
-    test('opens health, storage, processing and smart collections in the admin shell', async ({
+    test('opens health, storage, processing and smart collections in Operations', async ({
         page
     }) => {
-        await page.goto('/admin');
-        await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
-        await page.getByRole('button', { name: 'storage', exact: true }).click();
+        await page.goto('/admin/media');
+        await expect(page.getByRole('heading', { name: 'Media and storage' })).toBeVisible();
         await page.getByLabel('Group storage by').selectOption('owner');
         await expect(page.getByRole('columnheader', { name: 'Owner', exact: true })).toBeVisible();
-        await page.getByRole('button', { name: 'bulk history', exact: true }).click();
-        await expect(page.getByText(/Latest 100 operations/)).toBeVisible();
-        await page.getByRole('tab', { name: 'Processing' }).click();
+        await page.goto('/admin/projects');
+        await page.getByRole('tab', { name: /Bulk history/ }).click();
+        await expect(page.getByText(/Latest 100 bulk changes/)).toBeVisible();
+        await page.getByRole('tab', { name: /Health/ }).click();
+        await expect(page.getByRole('columnheader', { name: 'Flags' })).toBeVisible();
+        await page.goto('/admin/processing');
         await expect(page.getByRole('heading', { name: 'Search coverage' })).toBeVisible();
         await page.getByLabel('Job type').selectOption('process_image_tiles');
-        await page.getByRole('tab', { name: 'Overview' }).click();
-        await page.getByRole('link', { name: /No owner/ }).click();
-        await page.getByRole('button', { name: 'New collection' }).click();
+        await page.goto('/admin/projects');
+        const views = page.getByRole('navigation', { name: 'Library views' });
+        await views.getByRole('button', { name: /^No owner/ }).click();
+        await views.getByRole('button', { name: 'New collection' }).click();
         const dialog = page.getByRole('dialog');
         const name = 'Smart test ' + Date.now();
         await dialog.getByLabel('Name', { exact: true }).fill(name);
         await dialog.getByRole('checkbox', { name: /Smart collection/ }).check();
         await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-        await page.getByRole('button', { name: 'All active', exact: true }).click();
-        await page.getByRole('button', { name, exact: true }).click();
-        await expect(page.getByRole('button', { name: /No owner/ })).toBeVisible();
+        await views.getByRole('button', { name: 'All projects', exact: true }).click();
+        await views.getByRole('button', { name, exact: true }).click();
+        await expect(page.getByRole('button', { name: 'No owner', exact: true })).toBeVisible();
     });
-    test('keeps the same admin shell when navigating from users to projects', async ({ page }) => {
+    test('keeps the same Operations shell when moving from people to projects', async ({
+        page
+    }) => {
         await page.goto('/admin/users');
-        const email = page.getByPlaceholder('Search users by email');
+        const email = page.getByPlaceholder('Search by name or email');
         await expect(email).toBeVisible({ timeout: 20000 });
         await email.fill('editor@test.local');
         await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 15000 });
         const shell = page.locator('[data-admin-content]');
         const original = await shell.boundingBox();
-        await page.getByRole('tab', { name: 'Projects', exact: true }).click();
-        await expect(page.getByRole('heading', { name: 'Project library' })).toBeVisible({
+        const rail = page.getByRole('navigation', { name: 'Operations' });
+        await rail.getByRole('link', { name: 'Content' }).click();
+        await rail.getByRole('link', { name: 'Projects', exact: true }).click();
+        await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible({
             timeout: 15000
         });
         await expect(page.getByRole('button', { name: 'Manage labels' })).toBeVisible();
@@ -76,7 +83,7 @@ test.describe('project library pilot', () => {
         const search = page.getByLabel('Search projects');
         await expect(search).toBeFocused();
         await search.fill('Visual harness');
-        await page.getByLabel('Search scope').selectOption('published');
+        await page.getByLabel('Search in').selectOption('published');
         const project = button('Harness Public Project');
         await expect(project).toBeEnabled();
         await project.click();
@@ -141,10 +148,10 @@ test.describe('project library pilot', () => {
             const project = b('Harness Public Project');
             await project.dragTo(b(name));
             await expect(dialog.locator('select option:checked')).toHaveText(name);
-            await b('Preview changes').click();
+            await b('Check changes').click();
             await b('Apply to 1 project').click();
             await b('Undo changes').click();
-            await expect(dialog).toContainText('Results · undo');
+            await expect(dialog).toContainText('Done');
             await expect(dialog).toContainText('1 updated');
             await b('Done').click();
             await b(name).click();
@@ -152,8 +159,8 @@ test.describe('project library pilot', () => {
         } finally {
             await page.keyboard.press('Escape');
             await b('Manage ' + name).click();
-            await b('Remove…').click();
-            await b('Confirm removal').click();
+            await b('Remove').click();
+            await b('Remove collection').click();
             await expect(b(name)).toHaveCount(0);
         }
     });
@@ -173,7 +180,7 @@ test.describe('project library pilot', () => {
             await page.getByLabel('Select this page').check();
             await button('Collections').click();
             await dialog.locator('select').selectOption({ label: name });
-            await button('Preview changes').click();
+            await button('Check changes').click();
             await dialog.getByRole('button', { name: /Apply to 1 project/ }).click();
             await expect(dialog).toContainText('1 updated');
             await button('Done').click();
@@ -186,8 +193,8 @@ test.describe('project library pilot', () => {
         } finally {
             await page.keyboard.press('Escape');
             await button('Manage ' + name).click();
-            await button('Remove…').click();
-            await button('Confirm removal').click();
+            await button('Remove').click();
+            await button('Remove collection').click();
             await expect(button(name)).toHaveCount(0);
         }
     });
@@ -199,7 +206,7 @@ test.describe('project library pilot', () => {
         await expect(page.getByLabel('Select this page')).toBeEnabled({ timeout: 20000 });
         await b('Manage labels').click();
         for (const [index, name] of names.entries()) {
-            await dialog.getByLabel('Label name').fill(name);
+            await dialog.getByLabel('Name', { exact: true }).fill(name);
             await dialog.getByRole('radio', { name: index === 0 ? 'blue' : 'green' }).check();
             await b('Create label').click();
             await expect(dialog.getByRole('button', { name })).toBeVisible();
@@ -212,21 +219,21 @@ test.describe('project library pilot', () => {
         await page.getByLabel('Select Harness Public Project', { exact: true }).check();
         await b('Labels').click();
         for (const name of names) await dialog.getByLabel(name).check();
-        await b('Preview changes').click();
+        await b('Check changes').click();
         await b('Apply to 1 project').click();
         await expect(dialog).toContainText('1 updated');
         await b('Done').click();
         for (const name of names)
             await page
-                .getByRole('complementary')
+                .getByRole('navigation', { name: 'Library views' })
                 .getByRole('button', { name, exact: true })
                 .click();
         await expect(page.locator('tbody tr')).toHaveCount(1);
         for (const name of names) await expect(page.locator('tbody tr')).toContainText(name);
         for (const name of names) {
             await b('Manage ' + name).click();
-            await b('Remove…').click();
-            await b('Confirm removal').click();
+            await b('Remove').click();
+            await b('Remove label').click();
             await expect(dialog.getByRole('button', { name })).toHaveCount(0);
             await b('Close labels').click();
         }
@@ -255,7 +262,7 @@ test.describe('operator pilot', () => {
         await page.getByLabel('Select Harness Private Project', { exact: true }).check();
         await page.getByRole('button', { name: 'Archive', exact: true }).click();
         const dialog = page.getByRole('dialog');
-        await dialog.getByRole('button', { name: 'Preview changes' }).click();
+        await dialog.getByRole('button', { name: 'Check changes' }).click();
         await expect(dialog).toContainText('0 eligible · 1 skipped');
         await expect(dialog.getByRole('button', { name: /Apply to/ })).toBeDisabled();
     });
@@ -272,35 +279,30 @@ test.describe('operator pilot', () => {
         await dialog.getByLabel('Name', { exact: true }).fill(name);
         await dialog.getByRole('checkbox', { name: /Smart collection/ }).check();
         await b('Save').click();
-        await b('All active').click();
+        await b('All projects').click();
         await b(name).click();
         await expect(page.locator('tbody tr')).toHaveCount(1);
         await b('Manage ' + name).click();
-        await b('Remove…').click();
-        await b('Confirm removal').click();
+        await b('Remove').click();
+        await b('Remove view').click();
         await expect(b(name)).toHaveCount(0);
-        await page.getByRole('tab', { name: 'Processing' }).click();
+        await page.goto('/admin/processing');
         await expect(page.getByRole('heading', { name: 'Search coverage' })).toBeVisible();
-        await expect(b('Check library')).toHaveCount(0);
-        await expect(b('Retry')).toHaveCount(0);
-        await expect(
-            page.getByRole('tab', { name: /Stats|Config|Audits|Devices|Walls/ })
-        ).toHaveCount(0);
-        for (const section of ['stats', 'config', 'audits', 'walls', 'devices']) {
+        const rail = page.getByRole('navigation', { name: 'Operations' });
+        for (const group of ['People', 'Activity', 'Settings'])
+            await expect(rail.getByRole('link', { name: group })).toHaveCount(0);
+        for (const section of ['users', 'roles', 'audit', 'settings']) {
             await page.goto('/admin/' + section);
-            await expect(page).toHaveURL(/\/admin\/users\/?$/);
+            await expect(page).toHaveURL(/\/admin\/walls\/?$/);
         }
     });
 });
-test.describe('signage manager', () => {
+test.describe('signage grant without a staff role', () => {
     test.use({ storageState: actorStorageState('user_signage') });
-    test('only sees signage even when opening a staff deep link', async ({ page }) => {
-        for (const path of ['/admin/projects', '/admin/processing', '/admin']) {
+    test('does not open Operations (decisions 4 and 33)', async ({ page }) => {
+        for (const path of ['/admin/signage', '/admin/projects', '/admin']) {
             await page.goto(path);
-            await expect(page).toHaveURL(/\/admin\/signage\/?$/);
-            await expect(page.getByRole('tab')).toHaveText(['Signage']);
-            await expect(page.getByRole('button', { name: 'Create slideshow' })).toBeVisible();
-            await expect(page.getByLabel('Search projects')).toHaveCount(0);
+            await expect(page).toHaveURL(/\/quarry\/?$/);
         }
     });
 });
@@ -330,9 +332,10 @@ test.describe('admin navigation', () => {
         const panel = page.locator('[data-admin-content]');
         await panel.evaluate((el) => el.scrollTo(0, 180));
         await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBe(180);
-        await page.getByRole('tab', { name: 'Users', exact: true }).click();
-        await expect(page.getByPlaceholder('Search users by email')).toBeVisible();
-        await page.getByRole('tab', { name: 'Projects', exact: true }).click();
+        const rail = page.getByRole('navigation', { name: 'Operations' });
+        await rail.getByRole('link', { name: 'People' }).click();
+        await expect(page.getByPlaceholder('Search by name or email')).toBeVisible();
+        await rail.getByRole('link', { name: 'Content' }).click();
         await expect(search).toHaveValue('Harness');
         await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBe(180);
         await expect.poll(() => panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
@@ -340,18 +343,19 @@ test.describe('admin navigation', () => {
     test('moves between operational views and retains the job filter', async ({ page }) => {
         await page.goto('/admin/processing');
         await page.getByLabel('Job type').selectOption('process_image_tiles');
-        await page.getByRole('link', { name: /Statistics/ }).click();
-        await page.getByRole('link', { name: /Audit explorer/ }).click();
+        const rail = page.getByRole('navigation', { name: 'Operations' });
+        await rail.getByRole('link', { name: 'Activity' }).click();
         await expect(page.getByRole('button', { name: 'Show filters' })).toBeVisible();
-        await page.getByRole('link', { name: /Processing/ }).click();
+        await rail.getByRole('link', { name: 'Content' }).click();
+        await rail.getByRole('link', { name: 'Processing' }).click();
         await expect(page.getByLabel('Job type')).toHaveValue('process_image_tiles');
     });
     test('confirms a full check and signals an offline browser', async ({ page, context }) => {
         await page.goto('/admin/processing');
         await page.getByRole('button', { name: 'Check library' }).click();
-        await expect(page.getByRole('dialog')).toContainText('Check the library?');
+        await expect(page.getByRole('alertdialog')).toContainText('Check the library?');
         await page.getByRole('button', { name: 'Cancel' }).click();
-        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.getByRole('alertdialog')).toHaveCount(0);
         await context.setOffline(true);
         const notice = page.getByText(/browser is offline/);
         await expect(notice).toBeVisible();

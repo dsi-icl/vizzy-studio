@@ -115,7 +115,7 @@ export function LabelManager({
             }}
         >
             <DialogContent size="lg">
-                <DialogHeader>
+                <DialogHeader closeLabel="Close labels">
                     <DialogTitle>Manage labels</DialogTitle>
                     <DialogDescription className="flex items-center gap-1.5 text-ui">
                         <LockSimpleIcon /> Seen by staff only

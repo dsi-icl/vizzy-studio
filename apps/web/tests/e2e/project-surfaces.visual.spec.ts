@@ -24,8 +24,13 @@ test.describe('Project management', () => {
     test('Administration wall list and filters @visual', async ({ page }) => {
         await page.goto('/admin/walls');
         await expect(async () => {
-            await page.getByPlaceholder('Search walls').fill('Test Wall 1');
-            await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 1000 });
+            await page.getByPlaceholder('Search walls or what they show').fill('Test Wall 1');
+            await expect(page.getByRole('link', { name: 'Test Wall 1', exact: true })).toHaveCount(
+                1,
+                {
+                    timeout: 1000
+                }
+            );
         }).toPass({ timeout: 10000 });
         await expect(page.getByText('Test Wall 1', { exact: true })).toBeVisible();
         await waitForFonts(page);

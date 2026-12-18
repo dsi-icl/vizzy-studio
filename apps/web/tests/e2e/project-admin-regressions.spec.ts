@@ -66,12 +66,13 @@ test.describe('project scoped audits tab access control', () => {
 test.describe('wall administration form', () => {
     test.use({ storageState: actorStorageState('user_admin') });
 
-    test('reacts to trimmed input, creates one wall, and resets', async ({ page }) => {
+    test('reacts to trimmed input, creates one wall and opens it', async ({ page }) => {
         const wallSlug = `harness-created-${Date.now().toString(36)}`;
         await page.goto('/admin/walls');
-
-        const input = page.getByRole('textbox', { name: 'Wall Slug' });
-        const addButton = page.getByRole('button', { name: 'Add Wall' });
+        await page.getByRole('button', { name: 'Add wall' }).first().click();
+        const dialog = page.getByRole('dialog');
+        const input = dialog.getByRole('textbox', { name: 'Address' });
+        const addButton = dialog.getByRole('button', { name: 'Add wall' });
         await expect(addButton).toBeDisabled();
         await input.fill('   ');
         await expect(addButton).toBeDisabled();
@@ -79,11 +80,10 @@ test.describe('wall administration form', () => {
         await expect(addButton).toBeEnabled();
         await addButton.click();
 
-        await expect(page.getByText('Wall created').last()).toBeVisible();
-        const createdWallRow = page.getByRole('row').filter({ hasText: wallSlug });
-        await expect(createdWallRow).toHaveCount(1);
-        await expect(createdWallRow).toBeVisible();
-        await expect(input).toHaveValue('');
-        await expect(addButton).toBeDisabled();
+        await expect(page.getByText(`${wallSlug} added`).last()).toBeVisible();
+        await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
+        await page.goto('/admin/walls');
+        await page.getByPlaceholder('Search walls or what they show').fill(wallSlug);
+        await expect(page.getByRole('listitem').filter({ hasText: wallSlug })).toHaveCount(1);
     });
 });

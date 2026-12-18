@@ -3,7 +3,7 @@ import { expect, test } from 'playwright/test';
 import { actorStorageState, installDeviceIdentity, readHarnessManifest } from '../support/harness';
 
 test.use({ storageState: actorStorageState('user_admin') });
-test('custom grants propagate across gateways while editing and enrolled displays stay connected', async ({
+test('a role change propagates across gateways while editing and enrolled displays stay connected', async ({
     page,
     browser
 }) => {
@@ -13,7 +13,6 @@ test('custom grants propagate across gateways while editing and enrolled display
     );
     test.setTimeout(150000);
     const { fixtures, devices } = readHarnessManifest();
-    const name = 'Cluster operators ' + crypto.randomUUID().slice(0, 8);
     const options = {
         baseURL: process.env.TEST_SECOND_GATEWAY,
         storageState: actorStorageState('user_editor')
@@ -61,7 +60,7 @@ test('custom grants propagate across gateways while editing and enrolled display
                     socket.on('close', () => closed.push(new URL(socket.url()).pathname));
             });
         await Promise.all([
-            page.goto('/admin/roles'),
+            page.goto('/admin/users'),
             projects.goto('/quarry'),
             studio.goto('/quarry/editor/' + id + '/' + commit + '/' + slide),
             code.goto('/quarry/projects/' + id + '/code?file=' + path),
@@ -85,22 +84,22 @@ test('custom grants propagate across gateways while editing and enrolled display
             .getByRole('navigation', { name: 'Product' })
             .getByRole('link', { name: 'Operations', exact: true });
         await expect(admin).toHaveCount(0);
-        const button = (name: string) => page.getByRole('button', { name, exact: true });
-        await button('New role').click();
-        await page.getByLabel('Name', { exact: true }).fill(name);
-        await page.getByLabel('View processing jobs').check();
-        await button('Save role').click();
-        await expect(button('Duplicate grants')).toBeVisible();
-        await button('Assignments').click();
-        await page
-            .getByRole('combobox', { name: 'Account' })
-            .selectOption({ label: 'editor@test.local' });
+        await page.getByRole('searchbox').fill('editor@test.local');
         await projects.bringToFront();
         closed.length = 0;
         for (const grant of [true, false]) {
-            await page.getByLabel(name).setChecked(grant);
-            await button('Save assignments').click();
-            await expect(page.getByText(/(Adding|Removing) ·/)).toHaveCount(0);
+            await page
+                .getByRole('button', { name: /^Actions for / })
+                .first()
+                .click();
+            await page.getByRole('menuitem', { name: 'Change role' }).click();
+            await page
+                .getByRole('menuitemradio', { name: grant ? 'Operator' : 'Editor', exact: true })
+                .click();
+            await page
+                .getByRole('alertdialog')
+                .getByRole('button', { name: 'Change role', exact: true })
+                .click();
             await expect(admin).toHaveCount(grant ? 1 : 0, { timeout: 45000 });
             const check = await author.newPage();
             await check.goto('/admin/processing');
