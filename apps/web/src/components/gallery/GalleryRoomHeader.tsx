@@ -59,7 +59,8 @@ export function GalleryRoomHeader({
 
     return (
         <header className="flex h-bar-room shrink-0 items-center gap-4 px-gutter">
-            <Logo className="h-6" />
+            <Logo className="h-6 max-sm:hidden" />
+            <Logo symbol className="h-6 sm:hidden" />
             <span aria-hidden className="h-5 w-px bg-line-2" />
             <DropdownMenu
                 open={menuOpen}
