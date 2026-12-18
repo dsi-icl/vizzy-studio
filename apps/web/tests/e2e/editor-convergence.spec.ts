@@ -449,7 +449,8 @@ test('one keyboard gesture moves two selected layers and one undo restores both'
                 return [2, 3].map((id) => layers.get(id)!.config.cx);
             });
         const before = await positions();
-        await page.getByRole('button', { name: 'Parameters' }).focus();
+        // Arrow keys move the selection whenever focus is outside a text field.
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         await page.keyboard.press('ArrowRight');
         await expect.poll(positions).toEqual(before.map((n) => n + 10));
         await page.getByRole('button', { name: 'Undo', exact: true }).click();

@@ -1,3 +1,4 @@
+import { transformLinePoints, translateLayer } from './editorLayerMove';
 import type { GSMessage, LayerWithEditorState } from './types';
 
 export type EditorArrowKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
@@ -30,27 +31,38 @@ export function applyKeyboardArrowTransform(
     shiftKey: boolean,
     movementStep: number
 ): LayerWithEditorState {
-    const config = { ...layer.config };
     const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
     const sign = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
 
-    if (shiftKey) {
-        if (horizontal) {
-            const width = Math.max(1, config.width + sign * movementStep);
-            config.cx += (width - config.width) / 2;
-            config.width = width;
-        } else {
-            const height = Math.max(1, config.height + sign * movementStep);
-            config.cy += (height - config.height) / 2;
-            config.height = height;
-        }
-    } else if (horizontal) {
-        config.cx += sign * movementStep;
-    } else {
-        config.cy += sign * movementStep;
-    }
+    if (!shiftKey)
+        return horizontal
+            ? translateLayer(layer, sign * movementStep, 0)
+            : translateLayer(layer, 0, sign * movementStep);
 
-    return { ...layer, config };
+    const { config } = layer;
+    const width = horizontal ? Math.max(1, config.width + sign * movementStep) : config.width;
+    const height = horizontal ? config.height : Math.max(1, config.height + sign * movementStep);
+    if (layer.type === 'line') {
+        // A drawn line is its points: stretch them from the top-left corner of their bounds.
+        const left = config.cx - config.width / 2;
+        const top = config.cy - config.height / 2;
+        const sx = width / config.width;
+        const sy = height / config.height;
+        return transformLinePoints(layer, ({ x, y }) => ({
+            x: left + (x - left) * sx,
+            y: top + (y - top) * sy
+        }));
+    }
+    return {
+        ...layer,
+        config: {
+            ...config,
+            cx: config.cx + (width - config.width) / 2,
+            cy: config.cy + (height - config.height) / 2,
+            width,
+            height
+        }
+    };
 }
 
 export function broadcastKeyboardLayerTransform(

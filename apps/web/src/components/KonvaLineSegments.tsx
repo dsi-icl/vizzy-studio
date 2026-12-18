@@ -11,18 +11,21 @@ type KonvaLineSegmentsProps = Omit<
 > & {
     layer: LineLayer;
     strokeWidth?: number;
+    /** Drag and Transformer handlers: the editor moves and resizes the whole stroke. */
+    group?: Omit<ComponentProps<typeof Group>, 'id' | 'children'>;
 };
 
 export const KonvaLineSegments = memo(function KonvaLineSegments({
     id,
     layer,
     strokeWidth = layer.strokeWidth,
+    group,
     ...lineProps
 }: KonvaLineSegmentsProps) {
     // A layer has one id, even when erasing splits it into several paths.
     // Selecting the group lets outlines cover all of the remaining segments.
     return (
-        <Group id={id}>
+        <Group {...group} id={id}>
             {getLinePaths(layer).map((points, pathIndex) => (
                 <Line
                     {...lineProps}

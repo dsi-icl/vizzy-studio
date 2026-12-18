@@ -43,6 +43,7 @@ import {
     broadcastKeyboardLayerTransform,
     isEditorArrowKey
 } from '~/lib/editorKeyboardMovement';
+import { dragCompanions, transformLinePoints, translateLayer } from '~/lib/editorLayerMove';
 import {
     placeAssetInEditor,
     uploadImageForPlacement,
@@ -1022,6 +1023,7 @@ export function EditorSlate() {
         if (node.isDragging() || isTransformerActive) {
             autoScrollStageDuringDrag(e.evt);
         }
+        if (node.isDragging()) moveDragCompanions(node, layer);
 
         const activeAnchor = trRef.current?.getActiveAnchor() ?? null;
         node.setAttr('lastActiveAnchor', activeAnchor);
@@ -1197,6 +1199,8 @@ export function EditorSlate() {
                 rotation: node.rotation()
             };
         }
+        // A drawn line is its points: walls take it at release, when the points are rewritten.
+        if (layer.type === 'line') return;
         engine?.broadcastBinaryMove(
             numericId,
             Math.round(node.x()),
@@ -1210,6 +1214,130 @@ export function EditorSlate() {
     };
 
     const gesture = useRef<string | undefined>(undefined);
+
+    // Dragging one selected layer carries every other selected, unlocked layer by the same delta,
+    // live, as one gesture (one undo step). Konva moves only the dragged node; the companions'
+    // nodes follow here and are committed with it at release.
+    const groupDrag = useRef<{
+        leader: number;
+        start: { x: number; y: number };
+        origin: LayerWithEditorState;
+        companions: LayerWithEditorState[];
+    } | null>(null);
+    const nodeOf = useCallback(
+        (numericId: number) =>
+            stageInstance.current?.findOne<Konva.Node>('#' + numericId) ?? undefined,
+        []
+    );
+    const moveDragCompanions = (node: Konva.Node, layer: LayerWithEditorState) => {
+        if (groupDrag.current?.leader !== layer.numericId) {
+            const store = useEditorStore.getState();
+            // A line's node sits at the origin; other layers' nodes sit at their centre.
+            groupDrag.current = {
+                leader: layer.numericId,
+                start:
+                    layer.type === 'line'
+                        ? { x: 0, y: 0 }
+                        : { x: layer.config.cx, y: layer.config.cy },
+                // A copy: text and map drags mirror geometry onto the stored layer object.
+                origin: { ...layer, config: { ...layer.config } },
+                companions: dragCompanions(store.selectedLayerIds, store.layers, layer.numericId)
+            };
+        }
+        const { start, companions } = groupDrag.current;
+        if (!companions.length) return;
+        const dx = Math.round(node.x() - start.x);
+        const dy = Math.round(node.y() - start.y);
+        // The selection outlines follow too, from where each layer started.
+        const stage = stageInstance.current;
+        for (const { numericId, config } of [groupDrag.current.origin, ...companions]) {
+            stage
+                ?.findOne<Konva.Node>('#selbox_' + numericId)
+                ?.position({ x: config.cx + dx, y: config.cy + dy });
+        }
+        const maps: LayerWithEditorState[] = [];
+        for (const companion of companions) {
+            const follower = nodeOf(companion.numericId);
+            if (companion.type === 'line') {
+                follower?.position({ x: dx, y: dy });
+                continue;
+            }
+            const moved = translateLayer(companion, dx, dy);
+            follower?.position({ x: moved.config.cx, y: moved.config.cy });
+            if (companion.type === 'map') maps.push(moved);
+            const { config } = moved;
+            engine?.broadcastBinaryMove(
+                companion.numericId,
+                config.cx,
+                config.cy,
+                config.width,
+                config.height,
+                config.scaleX,
+                config.scaleY,
+                config.rotation
+            );
+        }
+        // Maps are drawn in the DOM from the store, so they follow through it.
+        if (maps.length)
+            useEditorStore.setState((s) => {
+                const next = new Map(s.layers);
+                for (const map of maps) next.set(map.numericId, map);
+                return { layers: next };
+            });
+        node.getLayer()?.batchDraw();
+    };
+    /** Commits the companions at the leader's final delta, after its snapping, in its gesture. */
+    const commitDragCompanions = useCallback(
+        (leader: number, dx: number, dy: number) => {
+            const drag = groupDrag.current;
+            groupDrag.current = null;
+            if (!engine || drag?.leader !== leader || !drag.companions.length) return;
+            const store = useEditorStore.getState();
+            const moved: LayerWithEditorState[] = [];
+            for (const companion of drag.companions) {
+                if (companion.type === 'line')
+                    nodeOf(companion.numericId)?.position({ x: 0, y: 0 });
+                const current = store.layers.get(companion.numericId);
+                if (!current || current.config.locked) continue;
+                // From the pre-drag centre: a map companion's store copy followed the drag.
+                const { cx, cy } = companion.config;
+                const origin =
+                    current.type === 'line'
+                        ? current
+                        : { ...current, config: { ...current.config, cx, cy } };
+                moved.push(translateLayer(origin, dx, dy));
+            }
+            if (!moved.length) return;
+            useEditorStore.setState((s) => {
+                const next = new Map(s.layers);
+                for (const layer of moved) next.set(layer.numericId, layer);
+                return { layers: next };
+            });
+            for (const layer of moved) {
+                if (layer.type !== 'line') {
+                    const { config } = layer;
+                    engine.broadcastBinaryMove(
+                        layer.numericId,
+                        config.cx,
+                        config.cy,
+                        config.width,
+                        config.height,
+                        config.scaleX,
+                        config.scaleY,
+                        config.rotation
+                    );
+                }
+                engine.sendJSON({
+                    type: 'upsert_layer',
+                    origin: 'editor:group_drag',
+                    gesture: gesture.current,
+                    layer
+                });
+            }
+            store.markDirty();
+        },
+        [engine, nodeOf]
+    );
     const handleTransformEnd = useCallback(
         (e: Pick<KonvaEventObject<Event>, 'target' | 'type'>, numericId: number) => {
             if (!engine) return;
@@ -1228,12 +1356,37 @@ export function EditorSlate() {
                 return;
             }
             if (layerToUpdate.config.locked) {
+                groupDrag.current = null;
                 endInteraction();
+                return;
+            }
+            if (layerToUpdate.type === 'line') {
+                // Bake the drag or the Transformer's move, scale and rotation into the points.
+                const transform = node.getTransform().copy();
+                const [dx, dy] = [node.x(), node.y()];
+                node.position({ x: 0, y: 0 });
+                node.scale({ x: 1, y: 1 });
+                node.rotation(0);
+                endInteraction();
+                const updated = transformLinePoints(layerToUpdate, (p) => transform.point(p));
+                if (updated === layerToUpdate || updated.config === layerToUpdate.config) {
+                    groupDrag.current = null;
+                    return;
+                }
+                useEditorStore.getState().upsertLayer(updated);
+                engine.sendJSON({
+                    type: 'upsert_layer',
+                    origin: 'editor:handle_transform_end',
+                    gesture: gesture.current,
+                    layer: updated
+                });
+                useEditorStore.getState().markDirty();
+                commitDragCompanions(numericId, dx, dy);
                 return;
             }
             const textMode = node.getAttr('textTransformMode') as 'reflow' | 'corner' | undefined;
 
-            if (isSnapping && layerToUpdate.type !== 'line') {
+            if (isSnapping) {
                 const rotation = normalizeRotationToQuadrant(node.rotation());
 
                 // Drag end: snap a stable visual reference (top-left of AABB) to the grid.
@@ -1340,6 +1493,7 @@ export function EditorSlate() {
                 prevConfig.scaleY !== updatedConfig.scaleY ||
                 prevConfig.rotation !== updatedConfig.rotation;
             if (!configChanged) {
+                groupDrag.current = null;
                 endInteraction();
                 return;
             }
@@ -1373,8 +1527,17 @@ export function EditorSlate() {
                 gesture: gesture.current,
                 layer: updatedLayer ?? { ...layerToUpdate, config: updatedConfig }
             });
+            // The companions take the dragged layer's delta after its snapping.
+            const start = groupDrag.current?.start;
+            if (e.type === 'dragend' && start)
+                commitDragCompanions(
+                    numericId,
+                    updatedConfig.cx - start.x,
+                    updatedConfig.cy - start.y
+                );
+            else groupDrag.current = null;
         },
-        [engine, isSnapping, snapGrid]
+        [engine, isSnapping, snapGrid, commitDragCompanions]
     );
 
     useImagePinch({
@@ -1980,15 +2143,9 @@ export function EditorSlate() {
     useEffect(() => {
         // A Group's child changes do not automatically refresh its Transformer.
         if (selectedLayerIds.length === 1 && trRef.current) {
-            // Unlocked lines are selectable but not transformable. A locked line still
-            // attaches so the Transformer can provide its dashed, handle-free outline.
-            const selectedLayer = useEditorStore
-                .getState()
-                .layers.get(Number.parseInt(selectedLayerIds[0], 10));
-            const node =
-                selectedLayer?.type === 'line' && !selectedLayer.config.locked
-                    ? undefined
-                    : trRef.current.getStage()?.findOne(`#${selectedLayerIds[0]}`);
+            // A drawn line moves and resizes like any layer; locked layers get the dashed,
+            // handle-free outline.
+            const node = trRef.current.getStage()?.findOne(`#${selectedLayerIds[0]}`);
             if (node) {
                 trRef.current.nodes([node]);
                 trRef.current.getLayer()?.batchDraw();
@@ -2389,6 +2546,21 @@ export function EditorSlate() {
                                                 opacity={hiddenOpacity}
                                                 onClick={props.onSelect}
                                                 onTap={props.onSelect}
+                                                // A thin stroke stays easy to pick up and drag.
+                                                hitStrokeWidth={Math.max(
+                                                    layer.strokeWidth,
+                                                    16 / stageScaleFactor
+                                                )}
+                                                group={{
+                                                    draggable:
+                                                        !props.isDrawing &&
+                                                        !props.isPinching &&
+                                                        !props.isLocked,
+                                                    onDragMove: props.onTransform,
+                                                    onDragEnd: props.onTransformEnd,
+                                                    onTransform: props.onTransform,
+                                                    onTransformEnd: props.onTransformEnd
+                                                }}
                                                 shadowForStrokeEnabled={
                                                     selectedLayerIds[0] ===
                                                         layer.numericId.toString() &&
@@ -2453,6 +2625,7 @@ export function EditorSlate() {
                                     ? selectedOutlineLayers.map((layer) => (
                                           <Rect
                                               key={`selbox_${layer.numericId}`}
+                                              id={`selbox_${layer.numericId}`}
                                               x={layer.config.cx}
                                               y={layer.config.cy}
                                               width={layer.config.width}
