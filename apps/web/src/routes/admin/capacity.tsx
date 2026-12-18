@@ -1,25 +1,30 @@
-import { useSuspenseQuery } from '@tanstack/react-query';
-import { Link, createFileRoute } from '@tanstack/react-router';
+import { WarningCircleIcon } from '@phosphor-icons/react';
+import { PageHead, SectionHead } from '@repo/ui/components/page-head';
+import { Status } from '@repo/ui/components/status';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { createFileRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 
 import { Notice } from '~/components/library/AdminFeedback';
+import { programHealthQueryOptions } from '~/components/operations/attention';
+import { Metric } from '~/components/operations/parts';
 import { adminStatsQueryOptions } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/capacity')({
-    loader: ({ context }) => {
-        return context.queryClient.ensureQueryData(adminStatsQueryOptions());
-    },
-    component: AdminStats,
-    head: () => ({
-        meta: [{ title: 'Stats · Admin · Vizzy Studio' }]
-    })
+    loader: ({ context }) => context.queryClient.ensureQueryData(adminStatsQueryOptions()),
+    component: Capacity,
+    head: () => ({ meta: [{ title: 'Capacity · Operations · Vizzy' }] })
 });
 
-function StatCard({ label, value }: { label: string; value: string | number }) {
+function Tiles({ children, columns }: { children: React.ReactNode; columns: string }) {
     return (
-        <div className="rounded-lg border border-border bg-muted/20 p-4">
-            <div className="text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
-            <div className="mt-1 text-sm text-muted-foreground">{label}</div>
+        <div
+            className={
+                'grid grid-cols-2 overflow-hidden rounded-box border border-line sm:divide-x sm:divide-line [&>*]:border-line max-sm:[&>*]:border-b ' +
+                columns
+            }
+        >
+            {children}
         </div>
     );
 }
@@ -27,12 +32,10 @@ function StatCard({ label, value }: { label: string; value: string | number }) {
 function MiniChart({
     title,
     points,
-    color,
     unit = ''
 }: {
     title: string;
     points: number[];
-    color: string;
     unit?: string;
 }) {
     const width = 360;
@@ -46,49 +49,43 @@ function MiniChart({
         })
         .join(' ');
     const latest = points[points.length - 1] ?? 0;
-
     return (
-        <div className="rounded-xl border border-border bg-card p-4">
-            <div className="mb-2 flex items-center justify-between">
-                <div className="text-sm font-medium">{title}</div>
-                <div className="text-xs text-muted-foreground tabular-nums">
+        <figure className="flex flex-col gap-2 rounded-box border border-line p-4">
+            <figcaption className="flex items-center justify-between text-ui">
+                <span className="font-medium">{title}</span>
+                <span className="font-mono text-text-2 tabular-nums">
                     {latest.toFixed(1)}
                     {unit}
-                </div>
-            </div>
-            <svg viewBox={`0 0 ${width} ${height}`} className="h-24 w-full overflow-visible">
+                </span>
+            </figcaption>
+            <svg
+                viewBox={`0 0 ${width} ${height}`}
+                className="h-24 w-full overflow-visible text-text-2"
+                role="img"
+                aria-label={`${title}, last 60 seconds`}
+            >
                 <polyline
                     points={path}
                     fill="none"
-                    stroke={color}
-                    strokeWidth="5"
+                    stroke="currentColor"
+                    strokeWidth="2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    opacity={0.15}
-                />
-                <polyline
-                    points={path}
-                    fill="none"
-                    stroke={color}
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
                 />
             </svg>
-        </div>
+        </figure>
     );
 }
 
-function AdminStats() {
+function Capacity() {
     const {
         data: stats,
         dataUpdatedAt,
         isRefetchError,
         refetch
-    } = useSuspenseQuery({
-        ...adminStatsQueryOptions(),
-        refetchInterval: 2000
-    });
+    } = useSuspenseQuery({ ...adminStatsQueryOptions(), refetchInterval: 2000 });
+    const health = useQuery(programHealthQueryOptions());
     const [history, setHistory] = useState<
         Array<{
             ts: number;
@@ -96,90 +93,116 @@ function AdminStats() {
             rssMb: number;
             incomingPerSec: number;
             outgoingPerSec: number;
-            activeVideos: number;
         }>
     >([]);
-
     if (history.at(-1)?.ts !== dataUpdatedAt) {
-        setHistory((prev) => {
-            const now = dataUpdatedAt;
-            const minuteAgo = now - 60_000;
-            const next = [
-                ...prev.filter((point) => point.ts >= minuteAgo),
-                {
-                    ts: now,
-                    cpuPercent: stats.system.cpuPercent,
-                    rssMb: stats.system.rssMb,
-                    incomingPerSec: stats.bus.incomingPerSec,
-                    outgoingPerSec: stats.bus.outgoingPerSec,
-                    activeVideos: stats.bus.activeVideos
-                }
-            ];
-            return next;
-        });
+        setHistory((prev) => [
+            ...prev.filter((point) => point.ts >= dataUpdatedAt - 60_000),
+            {
+                ts: dataUpdatedAt,
+                cpuPercent: stats.system.cpuPercent,
+                rssMb: stats.system.rssMb,
+                incomingPerSec: stats.bus.incomingPerSec,
+                outgoingPerSec: stats.bus.outgoingPerSec
+            }
+        ]);
     }
-
     const uptimeMins = Math.floor(stats.uptime / 60);
     const uptimeHours = Math.floor(uptimeMins / 60);
-    const uptimeDisplay =
-        uptimeHours > 0 ? `${uptimeHours}h ${uptimeMins % 60}m` : `${uptimeMins}m`;
-
-    const cpuPoints = useMemo(() => history.map((h) => h.cpuPercent), [history]);
-    const ramPoints = useMemo(() => history.map((h) => h.rssMb), [history]);
-    const inPoints = useMemo(() => history.map((h) => h.incomingPerSec), [history]);
-    const outPoints = useMemo(() => history.map((h) => h.outgoingPerSec), [history]);
-
+    const uptime =
+        uptimeHours > 0 ? `${uptimeHours} h ${uptimeMins % 60} min` : `${uptimeMins} min`;
+    const series = useMemo(
+        () => ({
+            cpu: history.map((h) => h.cpuPercent),
+            ram: history.map((h) => h.rssMb),
+            in: history.map((h) => h.incomingPerSec),
+            out: history.map((h) => h.outgoingPerSec)
+        }),
+        [history]
+    );
+    const h = health.data;
     return (
-        <div className="space-y-6 [&>h2]:font-mono [&>h2]:text-xs [&>h2]:tracking-widest">
+        <>
+            <PageHead
+                title="Capacity"
+                description="How busy this server and its gateways are. Updates every 2 seconds."
+            />
             {isRefetchError && (
                 <Notice state="delayed" retry={() => void refetch()}>
-                    Showing the last successful system sample.
+                    Showing the last successful sample.
                 </Notice>
             )}
-            <div className="flex flex-wrap items-center gap-4 text-xs">
-                <span className="mr-auto text-muted-foreground">
-                    Live system metrics · Every 2 seconds
-                </span>
-                <Link className="hover:underline" to="/admin/processing">
-                    Processing ↗
-                </Link>
-                <Link className="hover:underline" to="/admin/audit">
-                    Audit explorer ↗
-                </Link>
-            </div>
-            <h2 className="mb-2 text-sm font-medium tracking-wider text-muted-foreground uppercase">
-                Database
-            </h2>
-            <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <StatCard label="Users" value={stats.db.users} />
-                <StatCard label="Projects" value={stats.db.projects} />
-                <StatCard label="Commits" value={stats.db.commits} />
-                <StatCard label="Assets" value={stats.db.assets} />
-            </div>
-
-            <h2 className="mb-2 text-sm font-medium tracking-wider text-muted-foreground uppercase">
-                Cluster · wall monitoring
-            </h2>
-            {stats.cluster ? (
-                <div className="space-y-3 rounded-lg border bg-card p-4 text-sm">
-                    <p>Gateway readiness · {stats.cluster.readiness}</p>
-                    {stats.cluster.stale && (
-                        <p role="alert">Discovery is delayed. Last known state shown.</p>
-                    )}
-                    {stats.cluster.members.map((member) => (
-                        <div
-                            key={member.boot}
-                            className="flex flex-wrap items-center justify-between gap-2"
-                        >
-                            <span>
-                                {member.node}{' '}
-                                <code className="text-xs text-muted-foreground">
-                                    {member.boot.slice(0, 8)} · {member.build.slice(0, 12)} ·
-                                    protocol {member.protocol}
-                                </code>
-                            </span>
-                            <span>
-                                {!member.compatible
+            <section aria-labelledby="cap-programs">
+                <SectionHead id="cap-programs" title="Programmable services" />
+                {health.isError || h?.state === 'unavailable' ? (
+                    <Status tone="err" icon={WarningCircleIcon}>
+                        {health.isError
+                            ? 'Cannot verify programmable services'
+                            : 'Preview compiler unavailable · ' + h?.mode}
+                    </Status>
+                ) : (
+                    <p className="text-body text-text-2">
+                        {h
+                            ? `${h.mode} · ${h.state} · ${h.free} free ${h.free === 1 ? 'slot' : 'slots'}`
+                            : 'Checking…'}
+                    </p>
+                )}
+            </section>
+            <section aria-labelledby="cap-db" className="flex flex-col gap-2">
+                <SectionHead id="cap-db" title="Stored" />
+                <Tiles columns="sm:grid-cols-4">
+                    <Metric title="People" value={stats.db.users} />
+                    <Metric title="Projects" value={stats.db.projects} />
+                    <Metric title="Versions" value={stats.db.commits} />
+                    <Metric title="Media files" value={stats.db.assets} />
+                </Tiles>
+            </section>
+            <section aria-labelledby="cap-live" className="flex flex-col gap-2">
+                <SectionHead id="cap-live" title="Connected to this gateway" />
+                <Tiles columns="sm:grid-cols-3">
+                    <Metric title="Editors" value={stats.live.editor} />
+                    <Metric title="Wall screens" value={stats.live.wall} />
+                    <Metric title="Controllers" value={stats.live.controller} />
+                </Tiles>
+            </section>
+            <section aria-labelledby="cap-system" className="flex flex-col gap-2">
+                <SectionHead id="cap-system" title="This server" />
+                <Tiles columns="sm:grid-cols-5">
+                    <Metric title="Up for" value={uptime} />
+                    <Metric title="Processor" value={`${stats.system.cpuPercent.toFixed(1)}%`} />
+                    <Metric title="Memory" value={`${stats.system.rssMb.toFixed(0)} MB`} />
+                    <Metric title="Heap" value={`${stats.system.heapUsedMb.toFixed(0)} MB`} />
+                    <Metric title="Videos playing" value={stats.bus.activeVideos} />
+                </Tiles>
+                <Tiles columns="sm:grid-cols-4">
+                    <Metric title="Messages in / s" value={stats.bus.incomingPerSec.toFixed(1)} />
+                    <Metric title="Messages out / s" value={stats.bus.outgoingPerSec.toFixed(1)} />
+                    <Metric title="Changes waiting" value={stats.bus.dirtyScopes} />
+                    <Metric title="Sync frames" value={stats.bus.videoSyncFrames} />
+                </Tiles>
+                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                    <MiniChart title="Processor" points={series.cpu} unit="%" />
+                    <MiniChart title="Memory" points={series.ram} unit=" MB" />
+                    <MiniChart title="Messages in" points={series.in} unit="/s" />
+                    <MiniChart title="Messages out" points={series.out} unit="/s" />
+                </div>
+            </section>
+            <section aria-labelledby="cap-cluster" className="flex flex-col gap-3">
+                <SectionHead id="cap-cluster" title="Gateways and tile delivery" />
+                {stats.cluster ? (
+                    <>
+                        <p className="text-body">
+                            Readiness:{' '}
+                            <span className="font-medium">{stats.cluster.readiness}</span>
+                        </p>
+                        {stats.cluster.stale && (
+                            <Status tone="warn" icon={WarningCircleIcon} role="alert">
+                                Discovery is delayed. Showing the last known state.
+                            </Status>
+                        )}
+                        <ul className="flex flex-col divide-y divide-line rounded-box border border-line">
+                            {stats.cluster.members.map((member) => {
+                                const state = !member.compatible
                                     ? 'Incompatible'
                                     : member.draining
                                       ? 'Draining'
@@ -189,148 +212,162 @@ function AdminStats() {
                                           ? 'Disconnected'
                                           : member.rtt === null
                                             ? 'Connecting'
-                                            : `Connected · ${member.rtt} ms`}
-                            </span>
-                        </div>
-                    ))}
-                    <div className="overflow-x-auto border-t pt-3">
-                        <table className="w-full text-right text-xs whitespace-nowrap tabular-nums">
-                            <caption className="pb-2 text-left font-medium">
-                                Tile delivery · totals since each gateway started
-                            </caption>
-                            <thead>
-                                <tr>
-                                    {[
-                                        'Gateway',
-                                        'Screens',
-                                        'Reads',
-                                        'Local hits',
-                                        'Joined',
-                                        'Peer hits / attempts',
-                                        'Peer MiB in / out',
-                                        'Origin reads',
-                                        'Origin MiB',
-                                        'Avg origin ms',
-                                        'Active / queued',
-                                        'Peak queue',
-                                        'Rejected',
-                                        'Origin errors',
-                                        'Cache MiB',
-                                        'RSS MiB'
-                                    ].map((label) => (
-                                        <th
-                                            className="px-2 py-1 first:text-left"
-                                            scope="col"
-                                            key={label}
+                                            : `Connected · ${member.rtt} ms`;
+                                const bad =
+                                    !member.compatible ||
+                                    (!member.connected && member.boot !== stats.cluster?.boot);
+                                return (
+                                    <li
+                                        key={member.boot}
+                                        className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+                                    >
+                                        <span className="min-w-0">
+                                            <span className="font-medium">{member.node}</span>{' '}
+                                            <code className="font-mono text-ui text-text-2">
+                                                {member.boot.slice(0, 8)} ·{' '}
+                                                {member.build.slice(0, 12)} · protocol{' '}
+                                                {member.protocol}
+                                            </code>
+                                        </span>
+                                        <Status
+                                            tone={
+                                                bad
+                                                    ? member.compatible
+                                                        ? 'warn'
+                                                        : 'err'
+                                                    : 'neutral'
+                                            }
+                                            icon={bad ? WarningCircleIcon : undefined}
                                         >
-                                            {label}
-                                        </th>
-                                    ))}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {stats.cluster.members.map((member) => {
-                                    const m = member.metrics;
-                                    const mib = (n: number) => (n / 1048576).toFixed(1);
-                                    return (
-                                        <tr className="border-t" key={member.boot}>
-                                            <th className="px-2 py-2 text-left" scope="row">
-                                                {member.node} · {member.boot.slice(0, 8)}
+                                            {state}
+                                        </Status>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                        <div className="overflow-x-auto rounded-box border border-line">
+                            <table className="w-full text-right text-ui whitespace-nowrap tabular-nums">
+                                <caption className="px-4 pt-3 pb-2 text-left text-text-2">
+                                    Totals since each gateway started
+                                </caption>
+                                <thead className="text-text-2">
+                                    <tr>
+                                        {[
+                                            'Gateway',
+                                            'Screens',
+                                            'Reads',
+                                            'Local hits',
+                                            'Joined',
+                                            'Peer hits / attempts',
+                                            'Peer MiB in / out',
+                                            'Origin reads',
+                                            'Origin MiB',
+                                            'Avg origin ms',
+                                            'Active / queued',
+                                            'Peak queue',
+                                            'Rejected',
+                                            'Origin errors',
+                                            'Cache MiB',
+                                            'RSS MiB'
+                                        ].map((label) => (
+                                            <th
+                                                className="px-3 py-2 font-medium first:text-left"
+                                                scope="col"
+                                                key={label}
+                                            >
+                                                {label}
                                             </th>
-                                            {m ? (
-                                                [
-                                                    m.screens,
-                                                    m.reads,
-                                                    m.reads
-                                                        ? ((m.hits * 100) / m.reads).toFixed(1) +
-                                                          '%'
-                                                        : '—',
-                                                    m.joined,
-                                                    m.peerHits + ' / ' + m.peerAttempts,
-                                                    mib(m.peerBytes) + ' / ' + mib(m.servedBytes),
-                                                    m.originReads,
-                                                    mib(m.originBytes),
-                                                    m.originReads
-                                                        ? (m.originMs / m.originReads).toFixed(1)
-                                                        : '—',
-                                                    m.active + ' / ' + m.queued,
-                                                    m.peakQueue,
-                                                    m.rejected,
-                                                    m.originErrors,
-                                                    mib(m.used),
-                                                    mib(m.rssBytes)
-                                                ].map((value, i) => (
-                                                    <td className="px-2" key={i}>
-                                                        {value}
+                                        ))}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {stats.cluster.members.map((member) => {
+                                        const m = member.metrics;
+                                        const mib = (n: number) => (n / 1048576).toFixed(1);
+                                        return (
+                                            <tr className="border-t border-line" key={member.boot}>
+                                                <th
+                                                    className="px-3 py-2 text-left font-medium"
+                                                    scope="row"
+                                                >
+                                                    {member.node} · {member.boot.slice(0, 8)}
+                                                </th>
+                                                {m ? (
+                                                    [
+                                                        m.screens,
+                                                        m.reads,
+                                                        m.reads
+                                                            ? ((m.hits * 100) / m.reads).toFixed(
+                                                                  1
+                                                              ) + '%'
+                                                            : '—',
+                                                        m.joined,
+                                                        m.peerHits + ' / ' + m.peerAttempts,
+                                                        mib(m.peerBytes) +
+                                                            ' / ' +
+                                                            mib(m.servedBytes),
+                                                        m.originReads,
+                                                        mib(m.originBytes),
+                                                        m.originReads
+                                                            ? (m.originMs / m.originReads).toFixed(
+                                                                  1
+                                                              )
+                                                            : '—',
+                                                        m.active + ' / ' + m.queued,
+                                                        m.peakQueue,
+                                                        m.rejected,
+                                                        m.originErrors,
+                                                        mib(m.used),
+                                                        mib(m.rssBytes)
+                                                    ].map((value, i) => (
+                                                        <td className="px-3 py-2 font-mono" key={i}>
+                                                            {value}
+                                                        </td>
+                                                    ))
+                                                ) : (
+                                                    <td
+                                                        colSpan={15}
+                                                        className="px-3 py-2 text-left text-text-2"
+                                                    >
+                                                        Waiting for a sample
                                                     </td>
-                                                ))
-                                            ) : (
-                                                <td colSpan={15}>Waiting for sample</td>
-                                            )}
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                    {stats.cluster.monitors.map((monitor) => (
-                        <div
-                            key={monitor.wall}
-                            className="flex flex-wrap justify-between gap-2 border-t pt-2"
-                        >
-                            <span>
-                                {monitor.wall} · {monitor.screens} screens
-                            </span>
-                            <span>
-                                Monitor <code>{monitor.owner.slice(0, 8)}</code> · epoch{' '}
-                                {monitor.epoch}
-                            </span>
+                                                )}
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
                         </div>
-                    ))}
-                    <p className="text-xs text-muted-foreground">
-                        Counts are sampled across connected gateways. Monitor ownership does not
-                        control playback.
-                    </p>
-                </div>
-            ) : (
-                <p className="text-sm text-muted-foreground">Waiting for cluster discovery…</p>
-            )}
-            <h2 className="mb-2 text-sm font-medium tracking-wider text-muted-foreground uppercase">
-                Live Connections · this gateway
-            </h2>
-            <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <StatCard label="Editors" value={stats.live.editor} />
-                <StatCard label="Wall Nodes" value={stats.live.wall} />
-                <StatCard label="Controllers" value={stats.live.controller} />
-            </div>
-
-            <h2 className="mb-2 text-sm font-medium tracking-wider text-muted-foreground uppercase">
-                System
-            </h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                <StatCard label="Server Uptime" value={uptimeDisplay} />
-                <StatCard label="CPU Usage" value={`${stats.system.cpuPercent.toFixed(1)}%`} />
-                <StatCard label="RAM RSS" value={`${stats.system.rssMb.toFixed(0)} MB`} />
-                <StatCard label="Heap Used" value={`${stats.system.heapUsedMb.toFixed(0)} MB`} />
-                <StatCard label="Active Videos" value={stats.bus.activeVideos} />
-            </div>
-
-            <h2 className="mb-2 text-sm font-medium tracking-wider text-muted-foreground uppercase">
-                Bus Pressure
-            </h2>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <StatCard label="Incoming / s" value={stats.bus.incomingPerSec.toFixed(1)} />
-                <StatCard label="Outgoing / s" value={stats.bus.outgoingPerSec.toFixed(1)} />
-                <StatCard label="Dirty Scopes" value={stats.bus.dirtyScopes} />
-                <StatCard label="Video Sync Frames" value={stats.bus.videoSyncFrames} />
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                <MiniChart title="CPU (%)" points={cpuPoints} color="#22c55e" unit="%" />
-                <MiniChart title="RAM RSS (MB)" points={ramPoints} color="#3b82f6" unit="MB" />
-                <MiniChart title="Bus Incoming Rate" points={inPoints} color="#f59e0b" unit="/s" />
-                <MiniChart title="Bus Outgoing Rate" points={outPoints} color="#ef4444" unit="/s" />
-            </div>
-        </div>
+                        {stats.cluster.monitors.length > 0 && (
+                            <ul className="flex flex-col gap-1 text-ui text-text-2">
+                                {stats.cluster.monitors.map((monitor) => (
+                                    <li
+                                        key={monitor.wall}
+                                        className="flex flex-wrap justify-between gap-2"
+                                    >
+                                        <span>
+                                            {monitor.wall} · {monitor.screens} screens
+                                        </span>
+                                        <span>
+                                            Monitored by{' '}
+                                            <code className="font-mono">
+                                                {monitor.owner.slice(0, 8)}
+                                            </code>{' '}
+                                            · epoch {monitor.epoch}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                        <p className="text-ui text-text-3">
+                            Counts are sampled across connected gateways. Which gateway monitors a
+                            wall does not affect playback.
+                        </p>
+                    </>
+                ) : (
+                    <p className="text-body text-text-2">Waiting for gateway discovery…</p>
+                )}
+            </section>
+        </>
     );
 }

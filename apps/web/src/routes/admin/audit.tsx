@@ -1,16 +1,11 @@
-import { ClockIcon, FunnelIcon } from '@phosphor-icons/react';
+import { ArrowClockwiseIcon, ProhibitIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
 import { DateDisplay } from '@repo/ui/components/date-display';
+import { Field } from '@repo/ui/components/field';
 import { Input } from '@repo/ui/components/input';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue
-} from '@repo/ui/components/select';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@repo/ui/components/tooltip';
+import { PageHead } from '@repo/ui/components/page-head';
+import { Status } from '@repo/ui/components/status';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 import { useQueryClient, useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
@@ -19,14 +14,20 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { EmptyList, Notice } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
-import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
+import { FilterSelect } from '~/components/ResourceTable';
 import {
     adminAuditsInfiniteQueryOptions,
     adminProjectsQueryOptions,
     type AdminAuditFilters
 } from '~/server/admin.queries';
 
+type Resource = Exclude<(typeof RESOURCE_FILTERS)[number]['value'], 'all'>;
 export const Route = createFileRoute('/admin/audit')({
+    validateSearch: (q: Record<string, unknown>): { resource?: Resource } => ({
+        resource: RESOURCE_FILTERS.some((r) => r.value !== 'all' && r.value === q.resource)
+            ? (q.resource as Resource)
+            : undefined
+    }),
     loader: async ({ context: { queryClient } }) => {
         await Promise.all([
             queryClient.ensureQueryData(adminProjectsQueryOptions()),
@@ -37,12 +38,12 @@ export const Route = createFileRoute('/admin/audit')({
     },
     component: AdminAudits,
     head: () => ({
-        meta: [{ title: 'Audits · Admin · Vizzy Studio' }]
+        meta: [{ title: 'Audit · Operations · Vizzy' }]
     })
 });
 
 const OUTCOME_FILTERS = [
-    { value: 'non_success', label: 'Non-success (issues)' },
+    { value: 'non_success', label: 'Problems only' },
     { value: 'all', label: 'All outcomes' },
     { value: 'success', label: 'Success' },
     { value: 'denied', label: 'Denied' },
@@ -70,24 +71,26 @@ const RESOURCE_FILTERS = [
     { value: 'user', label: 'User' },
     { value: 'device', label: 'Device' },
     { value: 'wall', label: 'Wall' },
-    { value: 'signage_slideshow', label: 'Signage slideshow' },
+    { value: 'signage_slideshow', label: 'Signage loop' },
     { value: 'bootstrap', label: 'Bootstrap' },
-    { value: 'config', label: 'Config' },
-    { value: 'smtp', label: 'SMTP' }
+    { value: 'config', label: 'Settings' },
+    { value: 'smtp', label: 'Mail' }
 ] as const;
 
-function outcomeBadgeClass(outcome: string | null | undefined): string {
-    if (outcome === 'success')
-        return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300';
+function Outcome({ outcome }: { outcome: string | null | undefined }) {
     if (outcome === 'denied')
-        return 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300';
+        return (
+            <Status tone="warn" icon={ProhibitIcon}>
+                Denied
+            </Status>
+        );
     if (outcome === 'failure' || outcome === 'error')
-        return 'border-destructive/50 bg-destructive/10 text-destructive dark:bg-destructive/20';
-    return '';
-}
-
-function collapseCountBadgeClass(): string {
-    return 'border-sky-500/50 bg-sky-500/10 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300';
+        return (
+            <Status tone="err" icon={WarningCircleIcon}>
+                {outcome === 'error' ? 'Error' : 'Failure'}
+            </Status>
+        );
+    return <Status>{labelize(outcome)}</Status>;
 }
 
 function labelize(raw: string | null | undefined): string {
@@ -149,13 +152,14 @@ function eventCollapseSignature(event: {
 
 function AdminAudits() {
     const queryClient = useQueryClient();
+    const { resource } = Route.useSearch();
     const [filtersOpen, setFiltersOpen] = useAdminState('audit:filters', false);
     const [outcomeFilter, setOutcomeFilter] = useAdminState<
         (typeof OUTCOME_FILTERS)[number]['value']
     >('audit:OUTCOME_FILTERS', 'non_success');
     const [resourceFilter, setResourceFilter] = useAdminState<
         (typeof RESOURCE_FILTERS)[number]['value']
-    >('audit:RESOURCE_FILTERS', 'all');
+    >('audit:RESOURCE_FILTERS:' + (resource ?? ''), resource ?? 'all');
     const [projectIdInput, setProjectIdInput] = useAdminState('audit:projectIdInput', '');
     const [actorIdInput, setActorIdInput] = useAdminState('audit:actorIdInput', '');
     const [operationInput, setOperationInput] = useAdminState('audit:operationInput', '');
@@ -247,173 +251,105 @@ function AdminAudits() {
         return () => observer.disconnect();
     }, [fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError]);
 
-    useSubHeaderSlot(
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-            <Link to="/admin/processing" className="hover:underline">
-                Processing ↗
-            </Link>
-            <Link to="/admin/capacity" className="hover:underline">
-                Statistics ↗
-            </Link>
-            <output className="text-muted-foreground">
-                Loaded {items.length} event{items.length === 1 ? '' : 's'}
-            </output>
-        </div>
+    const field = (id: string, label: string, value: string, set: (v: string) => void) => (
+        <Field id={'audit-' + id} label={label}>
+            <Input
+                id={'audit-' + id}
+                value={value}
+                onChange={(e) => set(e.currentTarget.value)}
+                autoComplete="off"
+                spellCheck={false}
+            />
+        </Field>
     );
+    const narrowed =
+        outcomeFilter !== 'non_success' ||
+        resourceFilter !== 'all' ||
+        !!(projectIdInput || actorIdInput || operationInput || reasonCodeInput);
 
     return (
-        <div className="space-y-4">
-            <div className="sticky top-0 z-10 rounded-lg border bg-background p-3">
-                <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-                        <FunnelIcon size={14} />
-                        Audit filters{' '}
-                        {filters !== deferred && (
-                            <span className="text-muted-foreground">Updating…</span>
-                        )}
-                    </div>
+        <>
+            <PageHead
+                title="Audit"
+                description="Every recorded action, newest first. Repeated successes are grouped."
+                actions={
                     <Button
                         variant="outline"
-                        size="sm"
+                        onClick={() =>
+                            void queryClient.resetQueries({ queryKey: queryOptions.queryKey })
+                        }
+                    >
+                        <ArrowClockwiseIcon /> Refresh
+                    </Button>
+                }
+            />
+            <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                    <FilterSelect
+                        label="Outcome"
+                        all="Problems only"
+                        value={outcomeFilter === 'non_success' ? '' : outcomeFilter}
+                        options={OUTCOME_FILTERS.filter((o) => o.value !== 'non_success').map(
+                            (o) => [o.value, o.label] as const
+                        )}
+                        onChange={(v) =>
+                            setOutcomeFilter(
+                                (v || 'non_success') as (typeof OUTCOME_FILTERS)[number]['value']
+                            )
+                        }
+                    />
+                    <FilterSelect
+                        label="Resource"
+                        all="All resources"
+                        value={resourceFilter === 'all' ? '' : resourceFilter}
+                        options={RESOURCE_FILTERS.filter((o) => o.value !== 'all').map(
+                            (o) => [o.value, o.label] as const
+                        )}
+                        onChange={(v) =>
+                            setResourceFilter(
+                                (v || 'all') as (typeof RESOURCE_FILTERS)[number]['value']
+                            )
+                        }
+                    />
+                    <Button
+                        variant="outline"
                         aria-expanded={filtersOpen}
                         onClick={() => setFiltersOpen((prev) => !prev)}
                     >
                         {filtersOpen ? 'Hide filters' : 'Show filters'}
                     </Button>
+                    {narrowed && (
+                        <Button
+                            variant="ghost"
+                            onClick={() => {
+                                setOutcomeFilter('non_success');
+                                setResourceFilter('all');
+                                setProjectIdInput('');
+                                setActorIdInput('');
+                                setOperationInput('');
+                                setReasonCodeInput('');
+                            }}
+                        >
+                            Reset
+                        </Button>
+                    )}
+                    <span className="grow" />
+                    <output className="text-ui text-text-2" aria-live="polite">
+                        {filters !== deferred
+                            ? 'Updating…'
+                            : items.length +
+                              (items.length === 1 ? ' event' : ' events') +
+                              ' loaded'}
+                    </output>
                 </div>
-                {filtersOpen ? (
-                    <>
-                        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                            <div className="space-y-1">
-                                <span className="text-xs text-muted-foreground">Outcome</span>
-                                <Select
-                                    items={OUTCOME_FILTERS.map((opt) => ({
-                                        label: opt.label,
-                                        value: opt.value
-                                    }))}
-                                    value={outcomeFilter}
-                                    onValueChange={(value) =>
-                                        setOutcomeFilter(
-                                            value as (typeof OUTCOME_FILTERS)[number]['value']
-                                        )
-                                    }
-                                >
-                                    <SelectTrigger
-                                        size="sm"
-                                        className="w-full justify-start bg-background"
-                                    >
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {OUTCOME_FILTERS.map((opt) => (
-                                            <SelectItem key={opt.value} value={opt.value}>
-                                                {opt.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            <div className="space-y-1">
-                                <span className="text-xs text-muted-foreground">Resource</span>
-                                <Select
-                                    items={RESOURCE_FILTERS.map((opt) => ({
-                                        label: opt.label,
-                                        value: opt.value
-                                    }))}
-                                    value={resourceFilter}
-                                    onValueChange={(value) =>
-                                        setResourceFilter(
-                                            value as (typeof RESOURCE_FILTERS)[number]['value']
-                                        )
-                                    }
-                                >
-                                    <SelectTrigger
-                                        size="sm"
-                                        className="w-full justify-start bg-background"
-                                    >
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {RESOURCE_FILTERS.map((opt) => (
-                                            <SelectItem key={opt.value} value={opt.value}>
-                                                {opt.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            <div className="space-y-1">
-                                <span className="text-xs text-muted-foreground">Project ID</span>
-                                <Input
-                                    value={projectIdInput}
-                                    onChange={(e) => setProjectIdInput(e.currentTarget.value)}
-                                    placeholder="Project ID"
-                                    className="h-8 bg-background"
-                                />
-                            </div>
-
-                            <div className="space-y-1">
-                                <span className="text-xs text-muted-foreground">Actor ID</span>
-                                <Input
-                                    value={actorIdInput}
-                                    onChange={(e) => setActorIdInput(e.currentTarget.value)}
-                                    placeholder="Actor ID"
-                                    className="h-8 bg-background"
-                                />
-                            </div>
-
-                            <div className="space-y-1">
-                                <span className="text-xs text-muted-foreground">Operation</span>
-                                <Input
-                                    value={operationInput}
-                                    onChange={(e) => setOperationInput(e.currentTarget.value)}
-                                    placeholder="Operation"
-                                    className="h-8 bg-background"
-                                />
-                            </div>
-
-                            <div className="space-y-1">
-                                <span className="text-xs text-muted-foreground">Reason Code</span>
-                                <Input
-                                    value={reasonCodeInput}
-                                    onChange={(e) => setReasonCodeInput(e.currentTarget.value)}
-                                    placeholder="Reason Code"
-                                    className="h-8 bg-background"
-                                />
-                            </div>
-                        </div>
-
-                        <div className="mt-3 flex flex-wrap items-center gap-2">
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                    void queryClient.resetQueries({
-                                        queryKey: queryOptions.queryKey
-                                    });
-                                }}
-                            >
-                                Refresh
-                            </Button>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                    setOutcomeFilter('non_success');
-                                    setResourceFilter('all');
-                                    setProjectIdInput('');
-                                    setActorIdInput('');
-                                    setOperationInput('');
-                                    setReasonCodeInput('');
-                                }}
-                            >
-                                Reset
-                            </Button>
-                        </div>
-                    </>
-                ) : null}
+                {filtersOpen && (
+                    <div className="grid grid-cols-1 gap-4 rounded-box border border-line p-4 md:grid-cols-2 xl:grid-cols-4">
+                        {field('project', 'Project ID', projectIdInput, setProjectIdInput)}
+                        {field('actor', 'Person (email or ID)', actorIdInput, setActorIdInput)}
+                        {field('operation', 'Operation', operationInput, setOperationInput)}
+                        {field('reason', 'Reason code', reasonCodeInput, setReasonCodeInput)}
+                    </div>
+                )}
             </div>
 
             {isRefetchError && (
@@ -423,13 +359,16 @@ function AdminAudits() {
             )}
             {!items.length && !isRefetchError && (
                 <EmptyList title="No matching events">
-                    {filtersOpen
-                        ? 'Try a different outcome or clear the filters.'
-                        : 'Open the filters to review other outcomes.'}
+                    {outcomeFilter === 'non_success'
+                        ? 'No problems recorded. Choose All outcomes to see everything.'
+                        : 'Try a different outcome or reset the filters.'}
                 </EmptyList>
             )}
 
-            <div className="space-y-3">
+            <ol
+                hidden={!groupedItems.length}
+                className="flex flex-col divide-y divide-line rounded-box border border-line"
+            >
                 {groupedItems.map((group) => {
                     const event = group.events[0];
                     const deviceKind =
@@ -438,107 +377,78 @@ function AdminAudits() {
                             : null;
                     const isCollapsedGroup = event.outcome === 'success' && group.events.length > 1;
                     const isExpanded = expandedGroupIds.has(group.id);
+                    const project = event.projectId
+                        ? projectNamesById.get(event.projectId)
+                        : undefined;
                     return (
-                        <div
-                            key={group.id}
-                            className="overflow-hidden rounded-xl border bg-card p-4 select-text"
-                        >
-                            <div className="flex items-start justify-between gap-3">
-                                <div className="flex min-w-0 items-center gap-2">
-                                    <ClockIcon className="size-4 shrink-0 text-muted-foreground" />
-                                    <span className="truncate text-sm font-medium">
-                                        {labelize(event.action)}
-                                    </span>
-                                    <Badge
-                                        variant={
-                                            event.outcome === 'failure' || event.outcome === 'error'
-                                                ? 'destructive'
-                                                : 'outline'
-                                        }
-                                        className={`text-[11px] ${outcomeBadgeClass(event.outcome)}`}
-                                    >
-                                        {labelize(event.outcome)}
-                                    </Badge>
-                                    {event.resourceType && (
-                                        <Badge variant="outline" className="text-[11px]">
-                                            {labelize(event.resourceType)}
-                                        </Badge>
-                                    )}
-                                    {deviceKind && (
-                                        <Badge variant="outline" className="text-[11px]">
-                                            {labelize(deviceKind)}
-                                        </Badge>
-                                    )}
-                                    {isCollapsedGroup && (
-                                        <Badge
-                                            variant="outline"
-                                            className={`text-[11px] ${collapseCountBadgeClass()}`}
-                                        >
-                                            x{group.events.length}
-                                        </Badge>
-                                    )}
-                                </div>
+                        <li key={group.id} className="flex flex-col gap-2 px-4 py-3 select-text">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <span className="font-medium">{labelize(event.action)}</span>
+                                <Outcome outcome={event.outcome} />
+                                {event.resourceType && (
+                                    <Badge variant="outline">{labelize(event.resourceType)}</Badge>
+                                )}
+                                {deviceKind && (
+                                    <Badge variant="outline">{labelize(deviceKind)}</Badge>
+                                )}
+                                {isCollapsedGroup && (
+                                    <Badge variant="mono">×{group.events.length}</Badge>
+                                )}
                                 <DateDisplay
                                     value={event.createdAt}
-                                    className="text-xs text-muted-foreground"
+                                    className="ml-auto text-ui text-text-2"
                                 />
                             </div>
 
-                            <div className="mt-2 grid grid-cols-1 gap-1 text-xs text-muted-foreground md:grid-cols-2">
-                                {event.actorId && <span>Actor: {event.actorId}</span>}
+                            <dl className="grid grid-cols-1 gap-x-6 gap-y-0.5 text-ui text-text-2 md:grid-cols-2 [&_dd]:min-w-0 [&_dd]:wrap-anywhere [&_dd]:text-text [&>div]:flex [&>div]:gap-1.5">
+                                {event.actorId && (
+                                    <div>
+                                        <dt>Person</dt>
+                                        <dd>{event.actorId}</dd>
+                                    </div>
+                                )}
                                 {event.projectId && (
-                                    <Tooltip>
-                                        <TooltipTrigger
-                                            render={<span className="min-w-0 truncate" />}
-                                        >
-                                            Project:{' '}
-                                            {projectNamesById.get(event.projectId)
-                                                ? `${projectNamesById.get(event.projectId)} (${event.projectId})`
-                                                : event.projectId}
-                                        </TooltipTrigger>
-                                        <TooltipContent side="top" align="start">
-                                            <div className="max-w-[28rem] space-y-1">
-                                                <div className="font-medium">
-                                                    {projectNamesById.get(event.projectId) ??
-                                                        'Unknown project'}
-                                                </div>
-                                                <div className="text-xs text-muted-foreground">
-                                                    {event.projectId}
-                                                </div>
+                                    <div>
+                                        <dt>Project</dt>
+                                        <dd>
+                                            {project ?? 'Unknown project'}{' '}
+                                            <span className="font-mono text-text-3">
+                                                {event.projectId}
+                                            </span>
+                                        </dd>
+                                    </div>
+                                )}
+                                {(
+                                    [
+                                        ['Operation', event.executionContext?.operation],
+                                        ['Method', event.executionContext?.method],
+                                        ['Path', event.executionContext?.path],
+                                        ['Request', event.executionContext?.requestId],
+                                        ['Peer', event.executionContext?.peerId],
+                                        [
+                                            'Reason',
+                                            event.reasonCode ? labelize(event.reasonCode) : null
+                                        ],
+                                        ['Surface', event.executionContext?.surface],
+                                        ['Build', event.buildCommitSha]
+                                    ] as const
+                                ).map(
+                                    ([term, value]) =>
+                                        value && (
+                                            <div key={term}>
+                                                <dt>{term}</dt>
+                                                <dd className="font-mono">{value}</dd>
                                             </div>
-                                        </TooltipContent>
-                                    </Tooltip>
+                                        )
                                 )}
-                                {event.executionContext?.operation && (
-                                    <span>Operation: {event.executionContext.operation}</span>
-                                )}
-                                {event.executionContext?.method && (
-                                    <span>Method: {event.executionContext.method}</span>
-                                )}
-                                {event.executionContext?.path && (
-                                    <span>Path: {event.executionContext.path}</span>
-                                )}
-                                {event.executionContext?.requestId && (
-                                    <span>Request ID: {event.executionContext.requestId}</span>
-                                )}
-                                {event.executionContext?.peerId && (
-                                    <span>Peer ID: {event.executionContext.peerId}</span>
-                                )}
-                                {event.reasonCode && (
-                                    <span>Reason: {labelize(event.reasonCode)}</span>
-                                )}
-                                {event.executionContext?.surface && (
-                                    <span>Surface: {event.executionContext.surface}</span>
-                                )}
-                                {event.buildCommitSha && <span>Build: {event.buildCommitSha}</span>}
-                            </div>
+                            </dl>
 
                             {hasPayload(event) && (
-                                <details className="mt-2">
-                                    <summary className="cursor-pointer text-xs text-muted-foreground">
+                                <details>
+                                    <summary className="cursor-pointer text-ui text-text-2 hover:text-text">
                                         View payload
                                     </summary>
-                                    <pre className="mt-2 max-h-44 max-w-full overflow-auto rounded-lg bg-muted/50 p-2 text-xs break-words whitespace-pre-wrap select-text">
+                                    <pre className="mt-2 max-h-56 max-w-full overflow-auto rounded-ctl bg-hover p-3 font-mono text-xs break-words whitespace-pre-wrap select-text">
                                         {JSON.stringify(
                                             {
                                                 changes: event.changes ?? null,
@@ -554,12 +464,9 @@ function AdminAudits() {
                                 </details>
                             )}
                             {isCollapsedGroup && (
-                                <div className="mt-3 border-t pt-2 text-xs text-muted-foreground">
+                                <div className="border-t border-line pt-2 text-ui text-text-2">
                                     <div className="flex items-center justify-between gap-2">
-                                        <span>
-                                            Collapsed {group.events.length - 1} repeated success
-                                            events
-                                        </span>
+                                        <span>{group.events.length - 1} more of the same</span>
                                         <Button
                                             variant="ghost"
                                             size="sm"
@@ -575,28 +482,29 @@ function AdminAudits() {
                                                 })
                                             }
                                         >
-                                            {isExpanded ? 'Hide' : 'Show'}
+                                            {isExpanded ? 'Hide repeats' : 'Show repeats'}
                                         </Button>
                                     </div>
                                     {isExpanded && (
-                                        <div className="mt-2 space-y-1">
+                                        <div className="mt-2 flex flex-col gap-1">
                                             {group.events.slice(1).map((repeatEvent) => (
                                                 <div
                                                     key={repeatEvent.id}
-                                                    className="rounded-md border bg-muted/30 px-2 py-2"
+                                                    className="rounded-ctl border border-line px-3 py-2"
                                                 >
                                                     <div className="flex items-center justify-between gap-2">
                                                         <span className="truncate">
-                                                            {repeatEvent.actorId ?? 'Unknown actor'}
+                                                            {repeatEvent.actorId ??
+                                                                'Unknown person'}
                                                         </span>
                                                         <DateDisplay
                                                             value={repeatEvent.createdAt}
-                                                            className="text-[11px] text-muted-foreground"
+                                                            className="text-xs text-text-2"
                                                         />
                                                     </div>
                                                     {(repeatEvent.executionContext?.operation ||
                                                         repeatEvent.reasonCode) && (
-                                                        <p className="mt-1 text-[11px] text-muted-foreground">
+                                                        <p className="mt-1 text-xs text-text-2">
                                                             {repeatEvent.executionContext?.operation
                                                                 ? `Operation: ${repeatEvent.executionContext.operation}`
                                                                 : ''}
@@ -607,10 +515,10 @@ function AdminAudits() {
                                                     )}
                                                     {(repeatEvent.changes || repeatEvent.error) && (
                                                         <details className="mt-1">
-                                                            <summary className="cursor-pointer text-[11px] text-muted-foreground">
+                                                            <summary className="cursor-pointer text-xs text-text-2">
                                                                 View payload
                                                             </summary>
-                                                            <pre className="mt-1 max-h-32 max-w-full overflow-auto rounded bg-muted/50 p-2 text-[11px] break-words whitespace-pre-wrap select-text">
+                                                            <pre className="mt-1 max-h-32 max-w-full overflow-auto rounded-ctl bg-hover p-2 font-mono text-xs break-words whitespace-pre-wrap select-text">
                                                                 {JSON.stringify(
                                                                     {
                                                                         changes:
@@ -632,27 +540,27 @@ function AdminAudits() {
                                     )}
                                 </div>
                             )}
-                        </div>
+                        </li>
                     );
                 })}
-            </div>
+            </ol>
 
-            <div ref={sentinelRef} className="h-10" />
+            <div ref={sentinelRef} className="h-4" />
             {isFetchNextPageError ? (
                 <Notice state="error" retry={() => void fetchNextPage()}>
                     Could not load older events.
                 </Notice>
             ) : (
                 items.length > 0 && (
-                    <div className="pb-6 text-center text-xs text-muted-foreground">
+                    <div className="pb-6 text-center text-ui text-text-2">
                         {isFetchingNextPage
-                            ? 'Loading more events...'
+                            ? 'Loading more events…'
                             : hasNextPage
                               ? 'Scroll for more'
                               : 'End of audit stream'}
                     </div>
                 )
             )}
-        </div>
+        </>
     );
 }

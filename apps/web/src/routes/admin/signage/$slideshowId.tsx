@@ -1,30 +1,28 @@
 import {
-    ArrowsClockwiseIcon,
     ArrowLeftIcon,
-    CheckCircleIcon,
+    PlayIcon,
     PlusIcon,
     TrashIcon,
-    UserPlusIcon
+    UserPlusIcon,
+    WarningCircleIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import type { SignageSlideEntry } from '@repo/db/documents';
 import { stageLayoutsEqual } from '@repo/db/schema';
 import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
-import {
-    Dialog,
-    DialogClose,
-    DialogContent,
-    DialogDescription,
-    DialogTitle
-} from '@repo/ui/components/dialog';
+import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { Input } from '@repo/ui/components/input';
 import { Label } from '@repo/ui/components/label';
+import { PageHead } from '@repo/ui/components/page-head';
+import { Status } from '@repo/ui/components/status';
+import { Switch } from '@repo/ui/components/switch';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { field } from '~/components/library/ProjectLibrary';
 import { SignageEntryList } from '~/components/SignageEntryList';
 import { WallPresetPicker } from '~/components/WallPresetPicker';
 import { canEditSlideshow, canManageSlideshow, isGlobalManager } from '~/lib/signageAccess';
@@ -47,7 +45,7 @@ export const Route = createFileRoute('/admin/signage/$slideshowId')({
             context.queryClient.ensureQueryData(wallLayoutTemplatesQueryOptions())
         ]),
     component: SignageDetail,
-    head: () => ({ meta: [{ title: 'Configure Signage · Vizzy Studio' }] })
+    head: () => ({ meta: [{ title: 'Signage loop · Operations · Vizzy' }] })
 });
 
 function SignageDetail() {
@@ -107,7 +105,7 @@ function SignageEditor({
                     queryKey: ['signage', 'slideshows', initial.id]
                 })
             ]);
-            toast.success('Slideshow saved');
+            toast.success('Loop saved');
         },
         onError: (error: Error) => toast.error(error.message)
     });
@@ -137,32 +135,6 @@ function SignageEditor({
         }));
     };
 
-    const refreshProjectSlides = (projectId: string, slides: Array<{ id: string }>) => {
-        setDraft((current) => ({
-            ...current,
-            entries: (() => {
-                const existing = current.entries.filter((entry) => entry.projectId === projectId);
-                const insertAt = current.entries.findIndex(
-                    (entry) => entry.projectId === projectId
-                );
-                const retained = current.entries.filter((entry) => entry.projectId !== projectId);
-                const refreshed = slides.map(({ id }): SignageSlideEntry => {
-                    const previous = existing.find((entry) => entry.slideId === id);
-                    return (
-                        previous ?? {
-                            id: crypto.randomUUID(),
-                            projectId,
-                            slideId: id
-                        }
-                    );
-                });
-                const target = insertAt < 0 ? retained.length : insertAt;
-                return [...retained.slice(0, target), ...refreshed, ...retained.slice(target)];
-            })()
-        }));
-        toast.success('Project entries refreshed from the latest published stage');
-    };
-
     const updateDefaultSeconds = (
         key: 'defaultDisplayDurationMs' | 'defaultGapDurationMs',
         value: string,
@@ -184,23 +156,48 @@ function SignageEditor({
         : null;
 
     return (
-        <div className="space-y-6 pb-10">
-            <div className="flex items-center gap-3">
-                <Button variant="ghost" render={<Link to="/admin/signage" />} nativeButton={false}>
-                    <ArrowLeftIcon /> Slideshows
-                </Button>
-            </div>
+        <>
+            <Button
+                variant="ghost"
+                className="self-start"
+                render={<Link to="/admin/signage" />}
+                nativeButton={false}
+            >
+                <ArrowLeftIcon /> Signage
+            </Button>
+            <PageHead
+                title={draft.name || 'Untitled loop'}
+                description={
+                    canEdit
+                        ? 'Changes apply when you save.'
+                        : 'You can see this loop but not change it.'
+                }
+                actions={
+                    <>
+                        <Button
+                            variant="destructive"
+                            disabled={!canDelete || deleteMutation.isPending}
+                            title={
+                                canManage && initial.enabled ? 'Disable the loop first' : undefined
+                            }
+                            onClick={() => setDeleteConfirmOpen(true)}
+                        >
+                            <TrashIcon /> Delete
+                        </Button>
+                        <Button
+                            disabled={!canEdit || saveMutation.isPending || !draft.name.trim()}
+                            onClick={() => saveMutation.mutate()}
+                        >
+                            {saveMutation.isPending ? 'Saving…' : 'Save'}
+                        </Button>
+                    </>
+                }
+            />
 
-            {!canEdit && (
-                <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
-                    You have read-only access to this slideshow.
-                </p>
-            )}
-
-            <section className="space-y-4 rounded-lg border p-4">
-                <h3 className="font-medium">Configuration</h3>
+            <section className="flex flex-col gap-4 rounded-box border border-line p-5">
+                <h2 className="text-body font-semibold">Settings</h2>
                 <div className="grid gap-3 md:grid-cols-2">
-                    <div className="space-y-1">
+                    <div className="flex flex-col gap-1.5">
                         <Label htmlFor="slideshow-name">Name</Label>
                         <Input
                             id="slideshow-name"
@@ -225,7 +222,7 @@ function SignageEditor({
                     />
                 </div>
                 <div className="grid gap-3 md:grid-cols-3">
-                    <div className="space-y-1">
+                    <div className="flex flex-col gap-1.5">
                         <Label htmlFor="display-duration">Default display (seconds)</Label>
                         <Input
                             id="display-duration"
@@ -243,7 +240,7 @@ function SignageEditor({
                             }
                         />
                     </div>
-                    <div className="space-y-1">
+                    <div className="flex flex-col gap-1.5">
                         <Label htmlFor="gap-duration">Default gap (seconds)</Label>
                         <Input
                             id="gap-duration"
@@ -257,11 +254,11 @@ function SignageEditor({
                             }
                         />
                     </div>
-                    <div className="space-y-1">
+                    <div className="flex flex-col gap-1.5">
                         <Label htmlFor="gap-mode">Gap mode</Label>
                         <select
                             id="gap-mode"
-                            className="h-8 w-full border border-input bg-input/30 px-2.5 text-sm disabled:opacity-50"
+                            className={field + ' w-full disabled:opacity-45'}
                             value={draft.gapMode}
                             disabled={!canEdit}
                             onChange={(event) =>
@@ -278,21 +275,22 @@ function SignageEditor({
                 </div>
             </section>
 
-            <section className="space-y-3 rounded-lg border p-4">
+            <section className="flex flex-col gap-3 rounded-box border border-line p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        <h3 className="font-medium">Playback status</h3>
-                        <p className="text-xs text-muted-foreground">
-                            Live status from the server-authoritative slideshow runner.
+                        <h2 className="text-body font-semibold">Playback status</h2>
+                        <p className="text-ui text-text-2">
+                            Live from the server that runs the loop.
                         </p>
                     </div>
-                    <Badge
-                        variant={
-                            runtime?.state === 'running'
-                                ? 'default'
-                                : runtime?.state === 'waiting'
-                                  ? 'destructive'
-                                  : 'outline'
+                    <Status
+                        tone={runtime?.state === 'waiting' ? 'warn' : 'neutral'}
+                        icon={
+                            runtime?.state === 'waiting'
+                                ? WarningCircleIcon
+                                : runtime?.state === 'running'
+                                  ? PlayIcon
+                                  : undefined
                         }
                     >
                         {runtimeQuery.isLoading
@@ -306,16 +304,15 @@ function SignageEditor({
                                 : runtime?.state === 'starting'
                                   ? 'Starting'
                                   : 'Disabled'}
-                    </Badge>
+                    </Status>
                 </div>
 
                 {runtime?.state === 'running' && (
-                    <div className="rounded-lg bg-muted/40 p-3 text-sm">
-                        <div className="flex items-center gap-2 font-medium">
-                            <CheckCircleIcon className="text-green-600" />
+                    <div className="rounded-ctl bg-hover p-3">
+                        <div className="font-medium">
                             {runtimeEntry?.slideName ?? runtime.currentEntryId}
                         </div>
-                        <div className="mt-1 text-xs text-muted-foreground">
+                        <div className="mt-1 text-ui text-text-2">
                             {runtimeEntry?.projectName}
                             {runtimeEntry?.stageName ? ` · ${runtimeEntry.stageName}` : ''}
                             {secondsToTransition !== null
@@ -326,63 +323,53 @@ function SignageEditor({
                 )}
 
                 {runtimeQuery.isLoading ? (
-                    <p className="text-sm text-muted-foreground">Loading walls…</p>
+                    <p className="text-ui text-text-2">Loading walls…</p>
                 ) : runtime?.walls.length ? (
                     <div className="grid gap-2 md:grid-cols-2">
                         {runtime.walls.map((wall) => (
                             <div
                                 key={wall.wallId}
-                                className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm"
+                                className="flex items-center justify-between gap-3 rounded-ctl border border-line px-3 py-2"
                             >
-                                <span className="font-mono text-xs">{wall.wallId}</span>
-                                <span
-                                    className={
-                                        wall.lastBindError
-                                            ? 'text-xs text-destructive'
-                                            : wall.suppressed
-                                              ? 'text-xs text-amber-600'
-                                              : 'text-xs text-muted-foreground'
-                                    }
+                                <span className="font-mono text-ui">{wall.wallId}</span>
+                                <Status
+                                    tone={wall.lastBindError ? 'err' : 'neutral'}
+                                    icon={wall.lastBindError ? WarningCircleIcon : undefined}
                                 >
                                     {wall.lastBindError
-                                        ? `Bind failed: ${wall.lastBindError}`
+                                        ? `Could not show the loop: ${wall.lastBindError}`
                                         : wall.suppressed
-                                          ? 'Editor presenting'
-                                          : 'Server controlled'}
-                                </span>
+                                          ? 'Someone is presenting'
+                                          : 'Playing the loop'}
+                                </Status>
                             </div>
                         ))}
                     </div>
                 ) : (
-                    <p className="text-sm text-muted-foreground">No target walls assigned.</p>
+                    <p className="text-ui text-text-2">No target walls assigned.</p>
                 )}
             </section>
 
-            <section className="space-y-3 rounded-lg border p-4">
+            <section className="flex flex-col gap-3 rounded-box border border-line p-5">
                 <div>
-                    <h3 className="font-medium">Slide Content</h3>
-                    <p className="text-xs text-muted-foreground">
-                        Add full projects or individual slides from this section to the Slideshow
-                        Playlist.
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                        Note: Only shows published slides from a stage with the same dimensions as
-                        this slideshow (columns, rows, width, height). Publish a commit to make its
-                        slides available here.
+                    <h2 className="text-body font-semibold">Add slides</h2>
+                    <p className="text-ui text-text-2">
+                        Published slides made for this layout. Add a whole project or single slides.
                     </p>
                 </div>
                 {sourcesQuery.isLoading ? (
-                    <p className="text-sm text-muted-foreground">Loading sources…</p>
+                    <p className="text-ui text-text-2">Loading sources…</p>
                 ) : sourcesQuery.data?.length ? (
                     <div className="space-y-3">
                         {sourcesQuery.data.map((source) => (
-                            <div key={source.projectId} className="rounded border p-3">
+                            <div
+                                key={source.projectId}
+                                className="rounded-ctl border border-line p-3"
+                            >
                                 <div className="flex items-center justify-between gap-3">
                                     <div>
-                                        <div className="text-sm font-medium">
-                                            {source.projectName}
-                                        </div>
-                                        <div className="text-xs text-muted-foreground">
+                                        <div className="font-medium">{source.projectName}</div>
+                                        <div className="text-ui text-text-2">
                                             {source.stageName}
                                         </div>
                                     </div>
@@ -396,19 +383,6 @@ function SignageEditor({
                                             }
                                         >
                                             <PlusIcon /> Add all
-                                        </Button>
-                                        <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            disabled={!canEdit}
-                                            onClick={() =>
-                                                refreshProjectSlides(
-                                                    source.projectId,
-                                                    source.slides
-                                                )
-                                            }
-                                        >
-                                            <ArrowsClockwiseIcon /> Import latest autosaved version
                                         </Button>
                                     </div>
                                 </div>
@@ -439,23 +413,21 @@ function SignageEditor({
                         ))}
                     </div>
                 ) : (
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-ui text-text-2">
                         No accessible published stage matches this layout.
                     </p>
                 )}
             </section>
 
-            <section className="space-y-3 rounded-lg border p-4">
+            <section className="flex flex-col gap-3 rounded-box border border-line p-5">
                 <div>
-                    <h3 className="font-medium">Slideshow playlist</h3>
-                    <p className="text-xs text-muted-foreground">Shows live content on display.</p>
-                    <p className="text-xs text-muted-foreground">
-                        Note: Users can re-order, delete &amp; add slides. Timing overrides are in
-                        seconds.
+                    <h2 className="text-body font-semibold">Playlist</h2>
+                    <p className="text-ui text-text-2">
+                        Drag to reorder. Times are in seconds and override the defaults.
                     </p>
                 </div>
                 {draft.entries.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-ui text-text-2">
                         Import a project or add individual published slides.
                     </p>
                 ) : (
@@ -470,13 +442,13 @@ function SignageEditor({
                 )}
             </section>
 
-            <section className="space-y-3 rounded-lg border p-4">
+            <section className="flex flex-col gap-3 rounded-box border border-line p-5">
                 <div className="flex items-center justify-between gap-3">
                     <div>
-                        <h3 className="font-medium">Sharing</h3>
-                        <p className="text-xs text-muted-foreground">
+                        <h2 className="text-body font-semibold">Sharing</h2>
+                        <p className="text-ui text-text-2">
                             {!canManage &&
-                                'Only the slideshow creator, admins and operators can change who has access.'}
+                                'Only the loop’s creator and staff change who has access.'}
                         </p>
                     </div>
                     <Button
@@ -497,15 +469,13 @@ function SignageEditor({
                     </Button>
                 </div>
                 {draft.collaborators.length === 0 ? (
-                    <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                        This slideshow has no collaborators.
-                    </p>
+                    <p className="text-ui text-text-2">No collaborators yet.</p>
                 ) : (
-                    <div className="space-y-2">
+                    <div className="flex flex-col gap-2">
                         {draft.collaborators.map((collaborator, index) => (
                             <div
                                 key={`collaborator-${index}`}
-                                className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_140px_auto]"
+                                className="grid gap-2 sm:grid-cols-[1fr_140px_auto]"
                             >
                                 <Input
                                     type="email"
@@ -530,7 +500,7 @@ function SignageEditor({
                                 />
                                 <select
                                     aria-label={`Collaborator ${index + 1} role`}
-                                    className="h-8 rounded-md border border-input bg-transparent px-2.5 text-sm disabled:opacity-50 dark:bg-input/30"
+                                    className={field + ' disabled:opacity-45'}
                                     value={collaborator.role}
                                     disabled={!canManage}
                                     onChange={(event) =>
@@ -577,11 +547,11 @@ function SignageEditor({
             </section>
 
             {globalManager && (
-                <section className="space-y-3 rounded-lg border p-4">
+                <section className="flex flex-col gap-3 rounded-box border border-line p-5">
                     <div>
-                        <h3 className="font-medium">Wall targets</h3>
-                        <p className="text-xs text-muted-foreground">
-                            A wall can only be targeted by one enabled slideshow at a time.
+                        <h2 className="text-body font-semibold">Walls</h2>
+                        <p className="text-ui text-text-2">
+                            A wall plays one enabled loop at a time.
                         </p>
                     </div>
                     {wallsQuery.data?.map((wall) => {
@@ -590,10 +560,11 @@ function SignageEditor({
                         return (
                             <label
                                 key={wall.wallId}
-                                className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+                                className="flex min-h-10 flex-wrap items-center gap-3 rounded-ctl border border-line px-3 py-2"
                             >
                                 <input
                                     type="checkbox"
+                                    className="accent-accent"
                                     checked={draft.targetWallIds.includes(wall.wallId)}
                                     onChange={(event) =>
                                         setDraft((current) => ({
@@ -607,9 +578,7 @@ function SignageEditor({
                                     }
                                 />
                                 <span>{wall.name || wall.wallId}</span>
-                                <span className="font-mono text-xs text-muted-foreground">
-                                    {wall.wallId}
-                                </span>
+                                <span className="font-mono text-ui text-text-2">{wall.wallId}</span>
                                 <Badge
                                     variant={
                                         !template
@@ -628,66 +597,29 @@ function SignageEditor({
                             </label>
                         );
                     })}
-                    <label className="flex items-center gap-2 text-sm font-medium">
-                        <input
-                            type="checkbox"
+                    <label className="flex items-center gap-3 font-medium">
+                        <Switch
                             checked={draft.enabled}
-                            onChange={(event) =>
-                                setDraft((current) => ({
-                                    ...current,
-                                    enabled: event.target.checked
-                                }))
+                            onCheckedChange={(enabled) =>
+                                setDraft((current) => ({ ...current, enabled }))
                             }
                         />
-                        Enable server-driven loop
+                        Play this loop on its walls
                     </label>
                 </section>
             )}
 
-            <div className="flex justify-end gap-2 border-t pt-4">
-                <Button
-                    variant="destructive"
-                    disabled={!canDelete || deleteMutation.isPending}
-                    onClick={() => setDeleteConfirmOpen(true)}
-                >
-                    <TrashIcon /> Delete
-                </Button>
-                <Button
-                    disabled={!canEdit || saveMutation.isPending || !draft.name.trim()}
-                    onClick={() => saveMutation.mutate()}
-                >
-                    {saveMutation.isPending ? 'Saving...' : 'Save'}
-                </Button>
-            </div>
-
-            <Dialog
+            <ConfirmDialog
                 open={deleteConfirmOpen}
-                onOpenChange={(open) => {
-                    if (!open) setDeleteConfirmOpen(false);
-                }}
-            >
-                <DialogContent className="w-80 p-5">
-                    <DialogTitle>Delete slideshow</DialogTitle>
-                    <DialogDescription className="mt-1">
-                        {`Delete "${initial.name}" and all of its slides permanently? This cannot be undone.`}
-                    </DialogDescription>
-                    <div className="mt-4 flex justify-end gap-2">
-                        <DialogClose>
-                            <Button variant="outline" size="sm">
-                                Cancel
-                            </Button>
-                        </DialogClose>
-                        <Button
-                            variant="destructive"
-                            size="sm"
-                            disabled={deleteMutation.isPending}
-                            onClick={() => deleteMutation.mutate()}
-                        >
-                            {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-                        </Button>
-                    </div>
-                </DialogContent>
-            </Dialog>
-        </div>
+                onOpenChange={setDeleteConfirmOpen}
+                danger
+                title={`Delete “${initial.name}”?`}
+                description="The loop and its playlist are deleted. This cannot be undone."
+                confirmLabel="Delete loop"
+                pendingLabel="Deleting…"
+                pending={deleteMutation.isPending}
+                onConfirm={() => deleteMutation.mutate()}
+            />
+        </>
     );
 }
