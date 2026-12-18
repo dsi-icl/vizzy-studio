@@ -277,7 +277,8 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                 timeout: 15000
             })
             .toContain('London tally');
-        const stages = '/quarry/projects/' + project + '/versions';
+        // Versions on the paired branch: Publish… offers that branch's latest edits too.
+        const stages = '/quarry/projects/' + project + '/versions?branch=' + key;
         // Lose the first acknowledgements after Mongo has committed. Retry the actual browser requests.
         const replayed = new Set<string>();
         await page.route(/\/workspace\/branches\/[^/]+\/(freeze|releases)$/, async (route) => {
@@ -611,24 +612,35 @@ test('custom renderer reviews the default stage before publishing and withdrawin
     );
     const id = readHarnessManifest().fixtures.customRenderProjectId;
     await page.goto('/quarry/projects/' + id);
-    for (const action of ['publish', 'unpublish']) {
-        const impact = page.waitForResponse((r) =>
+    // Publish… in the Studio bar reviews the release's impact before publishing and before
+    // unpublishing.
+    const bar = page.getByRole('region', { name: 'Presentation' });
+    const chooser = page.getByRole('dialog', { name: /^Publish / });
+    const impact = (action: string) =>
+        page.waitForResponse((r) =>
             r.url().includes('/workspace/impact?stage=main&action=' + action)
         );
-        await page
-            .getByRole('button', {
-                name: action === 'publish' ? 'Publish' : 'Unpublish',
-                exact: true
-            })
-            .click();
-        expect((await impact).ok()).toBe(true);
-        await expect(
-            page.getByRole('button', {
-                name: action === 'publish' ? 'Unpublish' : 'Publish',
-                exact: true
-            })
-        ).toBeVisible();
-    }
+
+    const published = impact('publish');
+    await bar.getByRole('button', { name: 'Publish…' }).click();
+    await expect(chooser).toContainText('Not in the Gallery yet');
+    await chooser.getByRole('button', { name: 'Publish', exact: true }).click();
+    expect((await published).ok()).toBe(true);
+    await expect(chooser).toBeHidden();
+
+    const unpublished = impact('unpublish');
+    await bar.getByRole('button', { name: 'Publish…' }).click();
+    await expect(chooser).toContainText('In the Gallery: published');
+    await chooser.getByRole('button', { name: 'Unpublish…' }).click();
+    expect((await unpublished).ok()).toBe(true);
+    await page
+        .getByRole('alertdialog', { name: /^Unpublish / })
+        .getByRole('button', { name: 'Unpublish', exact: true })
+        .click();
+    await expect(chooser).toBeHidden();
+
+    await bar.getByRole('button', { name: 'Publish…' }).click();
+    await expect(chooser).toContainText('Not in the Gallery yet');
 });
 
 test('an administrator can re-encode a retained original once without replacing the existing MP4', async ({
