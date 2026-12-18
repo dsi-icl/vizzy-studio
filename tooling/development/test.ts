@@ -53,7 +53,6 @@ try {
     assert(published);
     const types = new Set<string>();
     const expected: Record<Layer['type'], boolean> = {
-        background: true,
         web: true,
         video: true,
         image: true,

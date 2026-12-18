@@ -1,9 +1,9 @@
-import type { GSMessage, SlideProgram } from './types';
+import { screenProgramOf, type GSMessage, type ScreenProgram, type SlideProgram } from './types';
 export type Navigation = NonNullable<Extract<GSMessage, { type: 'hydrate' }>['navigation']>;
 export type SlideView = {
     id: string;
     cue?: string;
-    parameters: NonNullable<SlideProgram['parameters']>;
+    parameters: NonNullable<ScreenProgram['parameters']>;
 };
 export type SlideEvent = Navigation & {
     current: SlideView;
@@ -15,7 +15,9 @@ export function navigateSlide(
     last: Placement | undefined,
     next: { slideId?: string; commitId?: string; program?: SlideProgram; navigation?: Navigation }
 ): Placement | undefined {
-    const { slideId, commitId, program, navigation } = next;
+    const { slideId, commitId, navigation } = next;
+    // A built-in background runs in the wall itself; only screen programs are placed.
+    const program = screenProgramOf(next.program);
     if (!slideId || !commitId || !navigation) return undefined;
     const same = last && last.commit === commitId && last.event.launchId === navigation.launchId;
     if (same && last.event.sequence >= navigation.sequence) return last;
@@ -47,9 +49,10 @@ export function navigateEditorSlide(
     last: Placement | undefined,
     commitId: string,
     slideId: string,
-    program?: SlideProgram,
+    background?: SlideProgram,
     effectiveAt?: number
 ) {
+    const program = screenProgramOf(background);
     const sameCommit = last?.commit === commitId;
     if (
         sameCommit &&

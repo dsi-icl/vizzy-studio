@@ -18,7 +18,9 @@ import {
     createMainStage,
     createRenderingLayers,
     createMultiWallLayers,
-    layerConfig
+    layerConfig,
+    multiWallBackground,
+    renderingBackground
 } from '../fixtures.mjs';
 import { examples, emails, walls, ports, uri } from './catalog';
 import { seamMedia, type Sample } from './seamMedia';
@@ -52,16 +54,15 @@ function slides(key: string) {
             '</strong></p>',
         textRevision: 1
     });
-    const slide = (name: string, layers: unknown[], order = 0) => ({
+    // Each slide's one background (decision 88), never a layer.
+    const slide = (name: string, layers: unknown[], order = 0, program?: unknown) => ({
         id: 'dev-' + key + '-' + order,
         order,
         name,
+        ...(program ? { program } : {}),
         layers
     });
-    const background = {
-        ...createRenderingLayers()[0],
-        config: layerConfig(960, 540, 1920, 1080, 0)
-    };
+    const background = renderingBackground;
     const grid = walls.find((w) => w.wallId === 'dev-' + key)?.layoutTemplate;
     if (grid) {
         const { columns, rows, screenWidth: w, screenHeight: h } = grid;
@@ -95,21 +96,12 @@ function slides(key: string) {
                 'Across the wall',
                 [
                     {
-                        ...background,
-                        config: layerConfig(
-                            (w * columns) / 2,
-                            (h * rows) / 2,
-                            w * columns,
-                            h * rows,
-                            0
-                        )
-                    },
-                    {
                         ...title('Vizzy'),
                         config: layerConfig((w * columns) / 2, (h * rows) / 2, w - 80, 160, 1)
                     }
                 ],
-                1
+                1,
+                background
             )
         ];
     }
@@ -119,7 +111,9 @@ function slides(key: string) {
         return [
             slide(
                 'Seam alignment',
-                createMultiWallLayers().filter((l) => !['web', 'image'].includes(l.type))
+                createMultiWallLayers().filter((l) => !['web', 'image'].includes(l.type)),
+                0,
+                multiWallBackground
             )
         ];
     if (key === 'atlas')
@@ -150,7 +144,6 @@ function slides(key: string) {
             slide(
                 i ? 'Motion' : 'Still',
                 [
-                    background,
                     title(i ? 'Wave • video' : 'Wave • image'),
                     {
                         numericId: 2,
@@ -172,28 +165,39 @@ function slides(key: string) {
                             : {})
                     }
                 ],
-                i
+                i,
+                background
             )
         );
     if (key === 'welcome')
         return [
-            slide('Welcome', [
-                background,
-                title('Welcome to Vizzy'),
-                ...createRenderingLayers()
-                    .slice(1, 4)
-                    .map((l) => ({
-                        ...l,
-                        config: { ...l.config, cx: l.config.cx * 1.5, cy: l.config.cy + 310 }
-                    }))
-            ]),
-            slide('Next steps', [background, title('Open Studio to edit this slide')], 1)
+            slide(
+                'Welcome',
+                [
+                    title('Welcome to Vizzy'),
+                    ...createRenderingLayers()
+                        .slice(0, 3)
+                        .map((l) => ({
+                            ...l,
+                            config: { ...l.config, cx: l.config.cx * 1.5, cy: l.config.cy + 310 }
+                        }))
+                ],
+                0,
+                background
+            ),
+            slide('Next steps', [title('Open Studio to edit this slide')], 1, background)
         ];
     return [
-        slide('Source example', [
-            background,
-            title(key === 'tasks' ? 'Background tasks • open Code' : 'Audience pulse • open Code')
-        ])
+        slide(
+            'Source example',
+            [
+                title(
+                    key === 'tasks' ? 'Background tasks • open Code' : 'Audience pulse • open Code'
+                )
+            ],
+            0,
+            background
+        )
     ];
 }
 async function firstRun(db: Db, secret: string, session: ClientSession) {
@@ -410,7 +414,7 @@ export async function seed(
                     },
                     isAutoSave: false,
                     createdAt: now,
-                    _version: 3,
+                    _version: 4,
                     ...marker
                 };
                 if (published)

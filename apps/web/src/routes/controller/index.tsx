@@ -13,8 +13,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Stage, Layer as KonvaLayer, Rect, Ellipse, Line, Circle } from 'react-konva';
 import { useShallow } from 'zustand/react/shallow';
 
+import { BuiltInStill } from '~/components/BuiltInStill';
 import { ControllerToolbar } from '~/components/ControllerToolbar';
-import { KonvaBackgroundLayer } from '~/components/KonvaBackgroundLayer';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
 import { ReadOnlyMediaLayer, ReadOnlyTextLayer } from '~/components/ReadOnlyLayers';
 import { ViewerSlatePreview } from '~/components/ViewerSlatePreview';
@@ -28,7 +28,12 @@ import { eraseLinePaths } from '~/lib/lineEraser';
 import { isTouchEvent } from '~/lib/pointerEvents';
 import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import { getLineBounds } from '~/lib/stageGeometry';
-import { getLinePaths, migrateLegacyLayers, type LayerWithEditorState } from '~/lib/types';
+import {
+    getLinePaths,
+    migrateLegacyLayers,
+    type LayerWithEditorState,
+    type SlideProgram
+} from '~/lib/types';
 
 const DEFAULT_STAGE_SCALE_FACTOR = 0.15;
 const BINDING_SIGNAL_TIMEOUT_MS = 1500;
@@ -57,6 +62,7 @@ interface SlideEntry {
     order: number;
     layers: LayerWithEditorState[];
     layerCount: number;
+    program?: SlideProgram;
 }
 
 interface RenderState {
@@ -569,18 +575,8 @@ function Controller() {
         () => [...activeLayers].sort((a, b) => a.config.zIndex - b.config.zIndex),
         [activeLayers]
     );
-    const backgroundLayer = useMemo(
-        () =>
-            sortedLayers.find(
-                (layer): layer is Extract<LayerWithEditorState, { type: 'background' }> =>
-                    layer.type === 'background' && layer.config.visible
-            ) ?? null,
-        [sortedLayers]
-    );
-    const foregroundLayers = useMemo(
-        () => sortedLayers.filter((layer) => layer.type !== 'background'),
-        [sortedLayers]
-    );
+    const activeBackground = slides.find((s) => s.id === activeSlideId)?.program;
+    const builtIn = activeBackground?.kind === 'builtin' ? activeBackground : undefined;
     const sortedSlides = useMemo(() => [...slides].sort((a, b) => a.order - b.order), [slides]);
     const videoLayers = useMemo(
         () => activeLayers.filter((l) => l.type === 'video'),
@@ -1130,7 +1126,7 @@ function Controller() {
                             sequence: placement?.event.sequence ?? 0,
                             images:
                                 activeSlideId === binding.slideId
-                                    ? foregroundLayers
+                                    ? sortedLayers
                                           .filter((l) => l.type === 'image' && l.config.visible)
                                           .map((l) => ({
                                               id: l.numericId,
@@ -1187,6 +1183,7 @@ function Controller() {
                                 <ViewerSlatePreview
                                     stageSlot={stageSlot}
                                     stageScaleFactor={stageScaleFactor}
+                                    background={builtIn}
                                     layers={sortedLayers}
                                     layout={stageLayout}
                                 />
@@ -1209,15 +1206,14 @@ function Controller() {
                                         scaleY={stageScaleFactor}
                                     >
                                         <KonvaLayer>
-                                            {backgroundLayer ? (
-                                                <KonvaBackgroundLayer
-                                                    key={`bg_${backgroundLayer.numericId}`}
-                                                    layer={backgroundLayer}
+                                            {builtIn ? (
+                                                <BuiltInStill
+                                                    background={builtIn}
                                                     previewScale={1}
                                                     layout={stageLayout}
                                                 />
                                             ) : null}
-                                            {foregroundLayers
+                                            {sortedLayers
                                                 .filter((layer) => layer.config.visible)
                                                 .map((layer) => {
                                                     if (layer.type === 'image') {

@@ -163,23 +163,21 @@ function ComposedPreview({
                             />
                         </div>
                     )}
+                    {slide?.program?.kind === 'builtin' && (
+                        <WallBackgroundCanvas
+                            background={slide.program}
+                            col={col}
+                            row={row}
+                            layout={context.layout}
+                            getNow={Date.now}
+                        />
+                    )}
                     {slide?.layers.map((raw) => {
                         const parsed = LayerSchema.safeParse(raw);
                         if (!parsed.success) return null;
                         const layer = parsed.data,
                             c = layer.config;
                         if (!c.visible) return null;
-                        if (layer.type === 'background')
-                            return !placement?.name ? (
-                                <WallBackgroundCanvas
-                                    key={layer.numericId}
-                                    layer={layer}
-                                    col={col}
-                                    row={row}
-                                    layout={context.layout}
-                                    getNow={Date.now}
-                                />
-                            ) : null;
                         const key = slide.id + '-' + layer.numericId;
                         return (
                             <div

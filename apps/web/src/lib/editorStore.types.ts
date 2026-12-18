@@ -1,7 +1,7 @@
 import type { SnapGrid, StageLayout } from '@repo/db/schema';
 
 import type { ConnectionStatus } from './reconnectingWs';
-import type { Layer, LayerWithEditorState, Slide } from './types';
+import type { Layer, LayerWithEditorState, ScreenProgram, Slide } from './types';
 
 export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
@@ -101,7 +101,6 @@ export interface EditorState {
     addMapLayer: () => void;
     addShapeLayer: (shape: 'rectangle' | 'oval') => void;
     addWebLayer: (entry?: string) => void;
-    addBackgroundLayer: () => void;
     addLineLayer: (line: Array<number>) => void;
     commitLineErase: (numericId: number, linePaths: number[][]) => void;
     clearStage: () => void;
@@ -121,7 +120,7 @@ export interface EditorState {
     saveProject: (message: string) => void;
     allocateId: () => number;
     allocateZIndex: () => number;
-    addSlide: (program?: Slide['program']) => void;
+    addSlide: (program?: ScreenProgram) => void;
     setBackground: (id: string, program?: Slide['program']) => void;
     copySlide: (slide: Slide) => Promise<void>;
     deleteSlide: (slideId: string) => Promise<void>;

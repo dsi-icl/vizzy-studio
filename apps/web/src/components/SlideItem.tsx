@@ -126,7 +126,7 @@ export function SlideItem({
                     <span className={cn('block truncate', isActive && 'font-semibold')}>
                         {slide.name}
                     </span>
-                    {slide.program && (
+                    {slide.program?.kind === 'slide' && (
                         <span className="flex min-w-0 items-center gap-1 text-text-2">
                             <CodeIcon aria-hidden className="size-3.5 shrink-0" />
                             <span className="truncate font-mono">

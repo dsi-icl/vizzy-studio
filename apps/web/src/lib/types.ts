@@ -236,20 +236,6 @@ const LayerVariantSchema = z.discriminatedUnion('type', [
             strokeWidth: z.number(),
             cornerRadius: z.number().nonnegative().default(0)
         })
-        .extend(LayerBaseSchema.shape),
-    z
-        .object({
-            type: z.literal('background'),
-            backgroundType: z
-                .enum(['solid', 'i-pattern', 'waves', 'particle'])
-                .default('i-pattern'),
-            backgroundColor: z.string().default('#0a0a14'),
-            atmosphereColor: z.string().default('#1a1a3a'),
-            motifColor1: z.string().default('#2a1a4a'),
-            motifColor2: z.string().default('#0a2a3a'),
-            noiseSeed: z.number().default(0),
-            speedFactor: z.number().default(1)
-        })
         .extend(LayerBaseSchema.shape)
 ]);
 
@@ -292,7 +278,8 @@ export const HelloSchema = z.discriminatedUnion('specimen', [
 
 // ── Full message schema (kept for diagnostics fallback & client-side use) ────
 
-export const SlideProgramSchema = z
+/** A screen program from the project's code (`slides/Name/screen.tsx`). */
+export const ScreenProgramSchema = z
     .object({
         kind: z.literal('slide'),
         name: z
@@ -304,7 +291,40 @@ export const SlideProgramSchema = z
         parameters: ProgramValuesSchema
     })
     .strict();
+export type ScreenProgram = z.infer<typeof ScreenProgramSchema>;
+
+/** Backgrounds that ship with Vizzy (decision 88). They are never files in a project. */
+export const BUILT_IN_BACKGROUNDS = ['solid', 'waves', 'particle', 'i-pattern'] as const;
+export type BuiltInStyle = (typeof BUILT_IN_BACKGROUNDS)[number];
+const colour = z.string().min(1).max(64);
+export const BuiltInBackgroundSchema = z
+    .object({
+        kind: z.literal('builtin'),
+        style: z.enum(BUILT_IN_BACKGROUNDS),
+        backgroundColor: colour,
+        atmosphereColor: colour,
+        motifColor1: colour,
+        motifColor2: colour,
+        noiseSeed: z.int().min(0).max(9999),
+        speedFactor: z.number().min(0).max(20)
+    })
+    .strict();
+export type BuiltInBackground = z.infer<typeof BuiltInBackgroundSchema>;
+
+/**
+ * A slide's one background (decision 88): a built-in style or a screen program. The wall runs
+ * either live; the editor shows a still. Stored as the slide's `program`.
+ */
+export const SlideProgramSchema = z.discriminatedUnion('kind', [
+    ScreenProgramSchema,
+    BuiltInBackgroundSchema
+]);
 export type SlideProgram = z.infer<typeof SlideProgramSchema>;
+
+/** The screen program a slide runs from the project's code, if its background is one. */
+export function screenProgramOf(program: SlideProgram | undefined): ScreenProgram | undefined {
+    return program?.kind === 'slide' ? program : undefined;
+}
 const slideMeta = z.object({
     id: z.string(),
     order: z.number(),

@@ -25,10 +25,10 @@ import {
 import { toast } from 'sonner';
 
 import { getAssetDragMimeType, type AssetLibraryAsset } from '~/components/AssetLibrary';
+import { BuiltInStill } from '~/components/BuiltInStill';
 import { EditorToolOptions } from '~/components/editor/EditorToolOptions';
 import { EditorToolRow } from '~/components/editor/EditorToolRow';
 import { EditorMapOverlay } from '~/components/EditorMapOverlay';
-import { KonvaBackgroundLayer } from '~/components/KonvaBackgroundLayer';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
 import { KonvaMapLayer } from '~/components/KonvaMapLayer';
 import { KonvaStaticImage } from '~/components/KonvaStaticImage';
@@ -87,7 +87,7 @@ import {
     touchToStagePoint
 } from '~/lib/stageGeometry';
 import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
-import { getLinePaths, type Layer, type LayerWithEditorState } from '~/lib/types';
+import { getLinePaths, screenProgramOf, type Layer, type LayerWithEditorState } from '~/lib/types';
 import { $createUploadToken } from '~/server/projects.fns';
 
 import { DraftStills, type Capture } from './DraftStills';
@@ -192,14 +192,6 @@ export function EditorSlate() {
     const sortedLayers = useMemo(
         () => Array.from(layers.values()).sort((a, b) => a.config.zIndex - b.config.zIndex),
         [layers]
-    );
-    const backgroundLayer = useMemo(
-        () => sortedLayers.find((layer) => layer.type === 'background') ?? null,
-        [sortedLayers]
-    );
-    const foregroundLayers = useMemo(
-        () => sortedLayers.filter((layer) => layer.type !== 'background'),
-        [sortedLayers]
     );
     const selectedLayerIdSet = useMemo(() => new Set(selectedLayerIds), [selectedLayerIds]);
     const singleSelectedLayer =
@@ -2194,9 +2186,12 @@ export function EditorSlate() {
         transformer.getLayer()?.batchDraw();
     }, [hoverHintLayerId, layers]);
 
-    const program = useEditorStore(
+    // The slide's one background (decision 88): a built-in still or a screen program's still.
+    const background = useEditorStore(
         (s) => s.slides.find((slide) => slide.id === s.activeSlideId)?.program
     );
+    const program = screenProgramOf(background);
+    const builtIn = background?.kind === 'builtin' ? background : undefined;
     const branch = useEditorStore((s) => s.workspaceBranch);
     const slideId = useEditorStore((s) => s.activeSlideId);
     const stillKey = JSON.stringify([
@@ -2212,7 +2207,7 @@ export function EditorSlate() {
     const sourceId = projectId && branch ? projectId + ':' + branch : projectId;
     const captures: Capture[] = [];
     const images = new Map<number, string>();
-    for (const l of foregroundLayers) {
+    for (const l of sortedLayers) {
         if (l.type !== 'web' || !l.url.startsWith('vizzy:element/')) continue;
         const key = JSON.stringify([slideScopeKey, l.numericId, l.url, l.programValues]);
         images.set(l.numericId, key);
@@ -2260,7 +2255,7 @@ export function EditorSlate() {
     const backgroundImage = drafts.get(stillKey);
     const stagePixelWidth = columns * screenWidth * stageScaleFactor;
     const stagePixelHeight = rows * screenHeight * stageScaleFactor;
-    const visibleMapLayers = foregroundLayers
+    const visibleMapLayers = sortedLayers
         .filter(
             (layer): layer is EditorMapLayer =>
                 layer.type === 'map' &&
@@ -2322,7 +2317,7 @@ export function EditorSlate() {
                             height: stagePixelHeight
                         }}
                     >
-                        {backgroundLayer && !backgroundImage && (
+                        {builtIn && (
                             <Stage
                                 width={stagePixelWidth}
                                 height={stagePixelHeight}
@@ -2332,10 +2327,9 @@ export function EditorSlate() {
                                 style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
                             >
                                 <FastLayer listening={false}>
-                                    <KonvaBackgroundLayer
+                                    <BuiltInStill
                                         clock={engine}
-                                        key={`bg_${backgroundLayer.numericId}`}
-                                        layer={backgroundLayer}
+                                        background={builtIn}
                                         previewScale={stageScaleFactor}
                                         layout={stageLayout}
                                     />
@@ -2399,7 +2393,7 @@ export function EditorSlate() {
                             </FastLayer>
                             <KonvaLayer>
                                 {/* oxlint-disable-next-line react-hooks-js/refs */}
-                                {foregroundLayers.map((layer) => {
+                                {sortedLayers.map((layer) => {
                                     const isHidden = !layer.config.visible;
                                     const isSelected = selectedLayerIdSet.has(
                                         layer.numericId.toString()

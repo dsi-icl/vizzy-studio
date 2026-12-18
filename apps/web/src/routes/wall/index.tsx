@@ -23,7 +23,11 @@ import { signedFetch } from '~/lib/signedFetch';
 import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import { getCullingPadding, getLineBounds } from '~/lib/stageGeometry';
 import { TEXT_BASE_STYLE } from '~/lib/textRenderConfig';
-import { getLinePaths, type LayerWithWallComponentState } from '~/lib/types';
+import {
+    getLinePaths,
+    type BuiltInBackground,
+    type LayerWithWallComponentState
+} from '~/lib/types';
 import { WallEngine, type Viewport } from '~/lib/wallEngine';
 
 const HYDRATE_FADE_MS = 1000;
@@ -56,6 +60,7 @@ export const Route = createFileRoute('/wall/')({
 function WallApp() {
     const [layers, setLayers] = useState<LayerWithWallComponentState[]>([]);
     const [placement, setPlacement] = useState<Placement>();
+    const [background, setBackground] = useState<BuiltInBackground>();
     const [previewing, setPreviewing] = useState(false);
     const [workspaceCommit, setWorkspaceCommit] = useState<string>();
     const [projectId, setProjectId] = useState<string>();
@@ -200,6 +205,7 @@ function WallApp() {
         setLayers(next.layers);
         setProjectId(next.projectId);
         setPlacement((last) => navigateSlide(last, next));
+        setBackground(next.program?.kind === 'builtin' ? next.program : undefined);
         setPreviewing(!!next.programPreview);
         setWorkspaceCommit(next.commitId);
         setBoundProjectId(next.projectId ?? null);
@@ -1001,10 +1007,6 @@ function WallApp() {
         );
     })();
 
-    const backgroundLayer = layers.find(
-        (l): l is Extract<LayerWithWallComponentState, { type: 'background' }> =>
-            l.type === 'background' && l.config.visible
-    );
     const physicalLeft = (physicalViewport.width - screenWidth * physicalScale) / 2;
     const physicalTop = (physicalViewport.height - screenHeight * physicalScale) / 2;
 
@@ -1024,9 +1026,9 @@ function WallApp() {
                 {engine && (
                     <TimingOverlay previewing={previewing} engine={engine} col={col} row={row} />
                 )}
-                {backgroundLayer && (
+                {background && (
                     <WallBackgroundCanvas
-                        layer={backgroundLayer}
+                        background={background}
                         col={col}
                         row={row}
                         layout={stageLayout}

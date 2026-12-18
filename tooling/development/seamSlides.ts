@@ -1,4 +1,5 @@
 import { createImageDeepZoomLayerDescriptor } from '../../apps/web/src/lib/mediaUtils';
+import type { SlideProgram } from '../../apps/web/src/lib/types';
 import { layerConfig } from '../fixtures.mjs';
 import type { Sample } from './seamMedia';
 
@@ -27,7 +28,7 @@ export function seamSlides(samples: Sample[], assetId: (name: string) => string,
     const slides: {
         name: string;
         layers: unknown[];
-        program?: { kind: 'slide'; name: string; cue: string };
+        program?: SlideProgram;
     }[] = [];
     for (const sample of samples) {
         const { name, url, mimeType } = sample;
@@ -86,12 +87,10 @@ export function seamSlides(samples: Sample[], assetId: (name: string) => string,
             program: { kind: 'slide', name: 'Bands', cue },
             layers: [text]
         });
-    for (const backgroundType of ['solid', 'waves', 'particle', 'i-pattern']) {
+    for (const backgroundType of ['solid', 'waves', 'particle', 'i-pattern'] as const) {
         const background = {
-            type: 'background',
-            numericId: 1,
-            config: { ...full, zIndex: 0 },
-            backgroundType,
+            kind: 'builtin' as const,
+            style: backgroundType,
             backgroundColor: '#081426',
             atmosphereColor: '#183956',
             motifColor1: '#10968c',
@@ -109,7 +108,11 @@ export function seamSlides(samples: Sample[], assetId: (name: string) => string,
             strokeDash: [],
             strokeWidth: 20
         };
-        slides.push({ name: 'Motion · ' + backgroundType, layers: [background, shape, text] });
+        slides.push({
+            name: 'Motion · ' + backgroundType,
+            program: background,
+            layers: [shape, text]
+        });
     }
     slides.push({
         name: 'Diagonal alignment',

@@ -6,7 +6,7 @@ export function snapshotCopyableLayers(
     layers: Iterable<LayerWithEditorState>
 ): LayerWithEditorState[] {
     return Array.from(layers)
-        .filter((layer) => layer.type !== 'background' && !layer.isUploading)
+        .filter((layer) => !layer.isUploading)
         .sort((a, b) => a.config.zIndex - b.config.zIndex)
         .map((layer) => structuredClone(layer));
 }

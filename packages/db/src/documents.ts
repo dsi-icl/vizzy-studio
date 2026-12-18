@@ -91,13 +91,25 @@ export interface CommitDocument {
     message: string;
     content: {
         slides: Array<{
-            program?: {
-                kind: 'slide';
-                name: string;
-                cue?: string;
-                restart?: boolean;
-                parameters?: Record<string, string | boolean | number>;
-            };
+            /** The slide's one background (decision 88): a screen program or a built-in style. */
+            program?:
+                | {
+                      kind: 'slide';
+                      name: string;
+                      cue?: string;
+                      restart?: boolean;
+                      parameters?: Record<string, string | boolean | number>;
+                  }
+                | {
+                      kind: 'builtin';
+                      style: 'solid' | 'waves' | 'particle' | 'i-pattern';
+                      backgroundColor: string;
+                      atmosphereColor: string;
+                      motifColor1: string;
+                      motifColor2: string;
+                      noiseSeed: number;
+                      speedFactor: number;
+                  };
             id: string;
             order: number;
             name: string;

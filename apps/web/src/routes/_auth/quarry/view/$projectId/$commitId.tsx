@@ -228,6 +228,7 @@ function CommitViewer() {
                                 <ViewerSlatePreview
                                     stageSlot={stageSlot}
                                     stageScaleFactor={stageScaleFactor}
+                                    background={slides.find((s) => s.id === activeSlideId)?.program}
                                     layers={sortedLayers}
                                     layout={stageLayout}
                                 />
@@ -244,6 +245,9 @@ function CommitViewer() {
                                     >
                                         <ReadOnlySlideLayer
                                             layers={activeLayers}
+                                            background={
+                                                slides.find((s) => s.id === activeSlideId)?.program
+                                            }
                                             layout={stageLayout}
                                         />
                                     </Stage>

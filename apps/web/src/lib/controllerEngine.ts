@@ -4,7 +4,7 @@ import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
 
 import { BusClient } from './busClient';
 import { PlaybackClock } from './playbackTiming';
-import { GSMessageSchema, type GSMessage } from './types';
+import { GSMessageSchema, type GSMessage, type SlideProgram } from './types';
 
 type BindingStatus = {
     bound: boolean;
@@ -35,6 +35,8 @@ export interface ControllerSnapshotSlide {
     order: number;
     layers: HydrateLayer[];
     layerCount: number;
+    /** The slide's one background (decision 88). */
+    program?: SlideProgram;
 }
 
 export interface ControllerSnapshot {
@@ -65,7 +67,10 @@ export class ControllerEngine {
     private hydratedSlideId: string | null = null;
     private hasHydration = false;
     private layersBySlideId = new Map<string, HydrateLayer[]>();
-    private slideMetaById = new Map<string, { id: string; order: number; name: string }>();
+    private slideMetaById = new Map<
+        string,
+        { id: string; order: number; name: string; program?: SlideProgram }
+    >();
     private orderedSlideIds: string[] = [];
     private latestCommitId: string | null = null;
     private latestLayout: StageLayout = { ...DEFAULT_STAGE_LAYOUT };
@@ -293,11 +298,14 @@ export class ControllerEngine {
             this.hydratedSlideId = targetSlideId;
             this.hasHydration = true;
             this.layersBySlideId.set(targetSlideId, data.layers);
+            const hydratedMeta = this.slideMetaById.get(targetSlideId);
+            if (hydratedMeta) hydratedMeta.program = data.program;
             if (!this.slideMetaById.has(targetSlideId)) {
                 this.slideMetaById.set(targetSlideId, {
                     id: targetSlideId,
                     order: this.orderedSlideIds.length,
-                    name: 'Bound slide'
+                    name: 'Bound slide',
+                    program: data.program
                 });
                 this.orderedSlideIds.push(targetSlideId);
             }
@@ -316,7 +324,8 @@ export class ControllerEngine {
                 this.slideMetaById.set(slide.id, {
                     id: slide.id,
                     order: slide.order,
-                    name: slide.name
+                    name: slide.name,
+                    program: slide.program
                 });
                 this.orderedSlideIds.push(slide.id);
             }
@@ -385,7 +394,8 @@ export class ControllerEngine {
                     slide.id,
                     slide.order,
                     slide.name,
-                    slide.layerCount
+                    slide.layerCount,
+                    slide.program
                 ])
             });
             if (signature === this.lastSnapshotSignature) return;
@@ -409,7 +419,8 @@ export class ControllerEngine {
                     name: meta?.name ?? '<Unknown>',
                     order: meta?.order ?? index,
                     layers,
-                    layerCount: layers.length
+                    layerCount: layers.length,
+                    program: meta?.program
                 };
             })
             .sort((a, b) => a.order - b.order);

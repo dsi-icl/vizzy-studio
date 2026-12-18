@@ -1,4 +1,4 @@
-import type { SlideProgram } from './types';
+import type { ScreenProgram } from './types';
 import { z } from './zod';
 export const definitions = z
     .record(
@@ -17,7 +17,7 @@ export const definitions = z
     )
     .refine((v) => Object.keys(v).length <= 64);
 export type Definitions = z.infer<typeof definitions>;
-export type Values = NonNullable<SlideProgram['parameters']>;
+export type Values = NonNullable<ScreenProgram['parameters']>;
 export function valuesFor(schema: Definitions, input: Values = {}): Values {
     for (const key of Object.keys(input))
         if (!Object.hasOwn(schema, key)) throw Error('Unknown parameter ' + key);

@@ -2,7 +2,7 @@ import type { KonvaEventObject } from 'konva/lib/Node';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Ellipse, KonvaNodeEvents, Layer, Rect, Stage } from 'react-konva';
 
-import { KonvaBackgroundLayer } from '~/components/KonvaBackgroundLayer';
+import { BuiltInStill } from '~/components/BuiltInStill';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
 import { PreviewMapLayer, PreviewMediaLayer, PreviewTextLayer } from '~/components/PreviewLayers';
 import { getStageGridLines, getStageLogicalSize } from '~/lib/editorHelpers';
@@ -27,6 +27,10 @@ export function SlatePreview({
     const layers = useEditorStore((s) => s.layers);
     const showGrid = useEditorStore((s) => s.showGrid);
     const stageLayout = useEditorStore((s) => s.stageLayout);
+    const background = useEditorStore(
+        (s) => s.slides.find((slide) => slide.id === s.activeSlideId)?.program
+    );
+    const builtIn = background?.kind === 'builtin' ? background : undefined;
     const strip = useRef<HTMLDivElement>(null);
     const [room, setRoom] = useState({ width: 0, height: 0 });
     const [view, setView] = useState({ scrollLeft: 0, clientWidth: 0 });
@@ -102,6 +106,9 @@ export function SlatePreview({
                 className="block cursor-pointer bg-stage"
             >
                 <Layer>
+                    {builtIn && (
+                        <BuiltInStill background={builtIn} previewScale={1} layout={stageLayout} />
+                    )}
                     {Array.from(layers.values())
                         .sort((a, b) => a.config.zIndex - b.config.zIndex)
                         .filter((shape) => shape.config.visible)
@@ -155,16 +162,6 @@ export function SlatePreview({
                                             listening={false}
                                         />
                                     );
-                            }
-                            if (shape.type === 'background') {
-                                return (
-                                    <KonvaBackgroundLayer
-                                        key={`bg_${shape.numericId}`}
-                                        layer={shape}
-                                        previewScale={1}
-                                        layout={stageLayout}
-                                    />
-                                );
                             }
                             if (
                                 shape.type === 'image' ||

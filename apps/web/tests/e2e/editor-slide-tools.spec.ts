@@ -134,3 +134,55 @@ test('the snap grid shows only while dragging with Snap on (decision 87)', async
     // The default grid is 16 across a 1920 px screen: 120 px steps.
     await expect.poll(async () => (await left()) % 120).toBe(0);
 });
+
+type Background = { kind: string; style?: string; name?: string; noiseSeed?: number };
+
+/** The active slide's one background, and the types of its layers. */
+function readBackground(page: Page) {
+    return page.evaluate(() => {
+        const state = (
+            window as unknown as {
+                __EDITOR_STORE__: {
+                    getState: () => {
+                        activeSlideId: string;
+                        slides: Array<{ id: string; program?: Background }>;
+                        layers: Map<number, { type: string }>;
+                    };
+                };
+            }
+        ).__EDITOR_STORE__.getState();
+        return {
+            background: state.slides.find((s) => s.id === state.activeSlideId)?.program ?? null,
+            layerTypes: [...state.layers.values()].map((layer) => layer.type)
+        };
+    });
+}
+
+test('a slide has one background, built-in or from the project (decision 88)', async ({ page }) => {
+    await openInteractionEditor(page);
+    await page.getByRole('tab', { name: 'Slide', exact: true }).click();
+    const field = page.getByRole('combobox', { name: 'Slide background' });
+    const settings = page.getByRole('group', { name: 'Background settings' });
+
+    await field.click();
+    await page.getByRole('option', { name: 'Waves', exact: true }).click();
+    await expect(field).toHaveText('Waves');
+    const seed = settings.getByRole('textbox', { name: 'Seed' });
+    await seed.fill('77');
+    await seed.press('Tab');
+    await expect
+        .poll(async () => (await readBackground(page)).background)
+        .toMatchObject({ kind: 'builtin', style: 'waves', noiseSeed: 77 });
+
+    const name = 'Tides' + Date.now();
+    await field.click();
+    await page.getByRole('option', { name: 'Create a new screen file…' }).click();
+    await page.getByRole('textbox', { name: 'New screen name' }).fill(name);
+    await page.getByRole('button', { name: 'Create file' }).click();
+    await expect(field).toHaveText(name, { timeout: 15_000 });
+    await expect(settings.getByRole('textbox', { name: 'Slide cue' })).toBeVisible();
+
+    const { background, layerTypes } = await readBackground(page);
+    expect(background).toEqual({ kind: 'slide', name });
+    expect(layerTypes).not.toContain('background');
+});

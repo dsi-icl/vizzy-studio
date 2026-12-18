@@ -503,7 +503,7 @@ async function handleRequest(
                             const head = await dbCol.commits.findById(stage.headCommitId!);
                             return head?.projectId === id
                                 ? head.content.slides.flatMap((slide) =>
-                                      slide.program
+                                      slide.program?.kind === 'slide'
                                           ? [
                                                 {
                                                     entry: slide.program.name,

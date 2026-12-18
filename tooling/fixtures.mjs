@@ -59,6 +59,32 @@ export function createMainStage(
     };
 }
 
+/**
+ * A slide's built-in background (decision 88). Fixture slides carry it as their one background,
+ * never as a layer.
+ */
+export function solidBackground(backgroundColor, noiseSeed, colours = {}) {
+    return {
+        kind: 'builtin',
+        style: 'solid',
+        backgroundColor,
+        atmosphereColor: colours.atmosphere ?? backgroundColor,
+        motifColor1: colours.motif1 ?? backgroundColor,
+        motifColor2: colours.motif2 ?? backgroundColor,
+        noiseSeed,
+        speedFactor: 0
+    };
+}
+
+export const renderingBackground = solidBackground('#081426', 42, {
+    atmosphere: '#16213e',
+    motif1: '#0ea5e9',
+    motif2: '#7c3aed'
+});
+export const editorWorkflowBackground = solidBackground('#111827', 7);
+export const galleryAlternateBackground = solidBackground('#172554', 11);
+export const multiWallBackground = solidBackground('#020617', 23);
+
 export function createToolbarTextLayers() {
     return [
         {
@@ -72,18 +98,6 @@ export function createToolbarTextLayers() {
 
 export function createRenderingLayers() {
     return [
-        {
-            numericId: 1,
-            type: 'background',
-            config: layerConfig(640, 360, 1280, 720, 0),
-            backgroundType: 'solid',
-            backgroundColor: '#081426',
-            atmosphereColor: '#16213e',
-            motifColor1: '#0ea5e9',
-            motifColor2: '#7c3aed',
-            noiseSeed: 42,
-            speedFactor: 0
-        },
         {
             numericId: 2,
             type: 'shape',
@@ -153,18 +167,6 @@ export function createRenderingLayers() {
 export function createEditorWorkflowLayers() {
     return [
         {
-            numericId: 1,
-            type: 'background',
-            config: layerConfig(640, 360, 1280, 720, 0),
-            backgroundType: 'solid',
-            backgroundColor: '#111827',
-            atmosphereColor: '#111827',
-            motifColor1: '#111827',
-            motifColor2: '#111827',
-            noiseSeed: 7,
-            speedFactor: 0
-        },
-        {
             numericId: 2,
             type: 'shape',
             shape: 'rectangle',
@@ -188,18 +190,6 @@ export function createEditorWorkflowLayers() {
 export function createGalleryAlternateLayers() {
     return [
         {
-            numericId: 1,
-            type: 'background',
-            config: layerConfig(640, 360, 1280, 720, 0),
-            backgroundType: 'solid',
-            backgroundColor: '#172554',
-            atmosphereColor: '#172554',
-            motifColor1: '#172554',
-            motifColor2: '#172554',
-            noiseSeed: 11,
-            speedFactor: 0
-        },
-        {
             numericId: 2,
             type: 'shape',
             shape: 'rectangle',
@@ -222,18 +212,6 @@ export function createGalleryAlternateLayers() {
 
 export function createMultiWallLayers() {
     return [
-        {
-            numericId: 1,
-            type: 'background',
-            config: layerConfig(1920, 1080, 3840, 2160, 0),
-            backgroundType: 'solid',
-            backgroundColor: '#020617',
-            atmosphereColor: '#020617',
-            motifColor1: '#020617',
-            motifColor2: '#020617',
-            noiseSeed: 23,
-            speedFactor: 0
-        },
         {
             numericId: 2,
             type: 'shape',

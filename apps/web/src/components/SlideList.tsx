@@ -8,7 +8,7 @@ import { useEffect } from 'react';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 
-import { BackgroundPicker } from './BackgroundPicker';
+import { AddFromCode } from './AddFromCode';
 import { DraggableList } from './DraggableList';
 import { SlideItem } from './SlideItem';
 
@@ -119,12 +119,7 @@ export function SlideList() {
                         <ArrowClockwiseIcon />
                     </TipButton>
                     {projectId && activeSlideId && (
-                        <BackgroundPicker
-                            key={activeSlideId}
-                            project={projectId}
-                            id={activeSlideId}
-                            action="add"
-                        />
+                        <AddFromCode key={activeSlideId} project={projectId} id={activeSlideId} />
                     )}
                 </div>
                 <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">

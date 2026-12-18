@@ -105,6 +105,28 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
   release; the dropped layer lands on 120 px steps; the Slide tab shows 16 × 9. The e2e test is in
   `editor-slide-tools.spec.ts` (not run locally).
 
+## One background per slide (decision 88, 18 Dec 2026)
+
+- A slide has one Background, chosen from a single field in the Slide tab. The picker has three
+  groups: Plain (None, Solid colour), Built-in (Waves, Particles, I pattern) and From this project
+  (the project's screen programs, plus _Create a new screen file…_). Picking another replaces it.
+- The settings of whichever is chosen sit below the field: colours (background, atmosphere, motif
+  1 and 2), seed and speed for a built-in; cue, restart on entry, parameters, reset and _Open
+  source_ for a screen program. Continuous changes reach the slide every 250 ms.
+- Built-ins ship with Vizzy. They are never files in the project or in Source, and never live
+  elements. The editor shows a still of either kind (13a); the wall runs it.
+- _Background style_ is no longer a layer kind: gone from the layers list and the inspector, and
+  send to back no longer stops above it. The slide's `program` field now holds either a screen
+  program (`kind: 'slide'`) or a built-in (`kind: 'builtin'`).
+- Stored commits move to version 4 when read: a visible background-style layer becomes the slide's
+  built-in background, hidden ones are dropped, and a slide that already ran a screen program keeps
+  it. Rewritten slides drop their canvas checkpoint, so their layer undo history starts again.
+  Harness and development fixtures are regenerated with slide backgrounds.
+- _Add from Code_ shares the screen program fields with the Slide tab.
+- Checked in the built-in browser: picking Waves shows its still, a seed change persists after
+  reload, and a slide that had an old style layer came back with an I pattern background. Unit
+  tests cover the conversion; the e2e test is in `editor-slide-tools.spec.ts` (not run locally).
+
 ## Parity rows
 
 | Row       | Outcome  | Notes                                                                                                                                                                                                                                                                     |
@@ -134,8 +156,8 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
 | STU-P-62  | Met      | _Settings…_ and _Edit source_.                                                                                                                                                                                                                                            |
 | STU-P-63  | Removed  | Programs no longer run on the canvas (13a).                                                                                                                                                                                                                               |
 | STU-P-64  | Question | The three buttons are removed. The automatic in-browser draft still stays as the only still source while server stills (13b) are open; without it a program background would show nothing.                                                                                |
-| STU-P-65  | Met      | Slide tab _Live background_ (_Choose…_ / _Change…_ opens the program dialog); _Add from Code_ in the Slides header.                                                                                                                                                       |
-| STU-P-66  | Met      | Slide tab _Background style_.                                                                                                                                                                                                                                             |
+| STU-P-65  | Met      | Slide tab _Background_ lists the project's screen programs with their settings (decision 88); _Add from Code_ in the Slides header.                                                                                                                                       |
+| STU-P-66  | Met      | Built-in backgrounds are choices of the one Slide tab _Background_, not a layer (decision 88).                                                                                                                                                                            |
 | STU-P-67  | Met      | Unchanged.                                                                                                                                                                                                                                                                |
 | STU-P-68  | Met      | _Synchronise_ switch.                                                                                                                                                                                                                                                     |
 | STU-P-69  | Met      | Playback controls and scrubber in the Element tab.                                                                                                                                                                                                                        |
@@ -204,6 +226,8 @@ when a version is saved, not when an edit is undone.
 - `components/DraggableList.tsx`: mouse and touch sensors (slides and layers lists).
 - `components/UploadDialog.tsx`: restyled (also used by Media and the admin assets page).
 - `StrokeTool` and `EraserTool` props are unchanged.
+- `lib/types.ts` slide `program`, `packages/db` commits (version 4) and the wall, controller,
+  release review, signage and viewer previews: the slide background union (decision 88).
 
 ## How checked
 

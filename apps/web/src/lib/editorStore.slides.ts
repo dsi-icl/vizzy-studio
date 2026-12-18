@@ -1,7 +1,7 @@
 import { $copySlideInCommit, $deleteSlideFromCommit } from '../server/projects.fns';
 import { editorHistoryId } from './editorHistory';
 import type { EditorState, SliceHelpers } from './editorStore.types';
-import type { Slide } from './types';
+import type { ScreenProgram, Slide } from './types';
 
 type SliceSet = (
     partial: Partial<EditorState> | ((s: EditorState) => Partial<EditorState>)
@@ -30,7 +30,7 @@ export function createSlideSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             });
             get().markDirty();
         },
-        addSlide: (program?: Slide['program']) => {
+        addSlide: (program?: ScreenProgram) => {
             const id = generateSlideId(),
                 slides = [...get().slides];
             const active = slides.findIndex((s) => s.id === get().activeSlideId);

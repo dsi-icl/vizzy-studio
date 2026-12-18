@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 
 import { objectStore } from '~/lib/assetStorage';
+import { screenProgramOf } from '~/lib/types';
 
 import { dbCol, collections } from '../collections';
 import { buildRevision } from './build';
@@ -179,6 +180,7 @@ export async function sessions(repo: Repository) {
         const stage = project?.stages.find((s) => s.id === head.stageId && !s.archivedAt);
         if (!stage || head.workspaceBranch !== repo.branch) continue;
         for (const slide of head.content.slides) {
+            const program = screenProgramOf(slide.program);
             result.push({
                 commit: head.id,
                 stage:
@@ -186,9 +188,9 @@ export async function sessions(repo: Repository) {
                 layout: stage.layout,
                 slide: slide.id,
                 name: slide.name,
-                program: slide.program,
+                program,
                 entries: [
-                    ...(slide.program ? ['slide/' + slide.program.name] : []),
+                    ...(program ? ['slide/' + program.name] : []),
                     ...slide.layers.flatMap((layer) =>
                         layer.type === 'web' &&
                         typeof layer.url === 'string' &&

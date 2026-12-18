@@ -2,19 +2,24 @@ import type { StageLayout } from '@repo/db/schema';
 import { useMemo } from 'react';
 import { Ellipse, Layer, Rect, Stage } from 'react-konva';
 
-import { KonvaBackgroundLayer } from '~/components/KonvaBackgroundLayer';
+import { BuiltInStill } from '~/components/BuiltInStill';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
 import { ReadOnlyMediaLayer, ReadOnlyTextLayer } from '~/components/ReadOnlyLayers';
 import { getStageGridLines } from '~/lib/editorHelpers';
-import { migrateLegacyLayers, type LayerWithEditorState } from '~/lib/types';
+import { migrateLegacyLayers, type LayerWithEditorState, type SlideProgram } from '~/lib/types';
 
-/** A slide's layers drawn read-only on a Konva layer, in logical stage pixels. */
+/**
+ * A slide's layers drawn read-only on a Konva layer, in logical stage pixels, over a still of its
+ * built-in background.
+ */
 export function ReadOnlySlideLayer({
     layers,
+    background,
     layout,
     grid = true
 }: {
     layers: readonly unknown[];
+    background?: SlideProgram;
     layout: StageLayout;
     grid?: boolean;
 }) {
@@ -25,23 +30,12 @@ export function ReadOnlySlideLayer({
             ),
         [layers]
     );
-    const backgroundLayer =
-        sortedLayers.find(
-            (layer): layer is Extract<LayerWithEditorState, { type: 'background' }> =>
-                layer.type === 'background' && layer.config.visible
-        ) ?? null;
-    const foregroundLayers = sortedLayers.filter((layer) => layer.type !== 'background');
     return (
         <Layer listening={false}>
-            {backgroundLayer ? (
-                <KonvaBackgroundLayer
-                    key={`bg_${backgroundLayer.numericId}`}
-                    layer={backgroundLayer}
-                    previewScale={1}
-                    layout={layout}
-                />
-            ) : null}
-            {foregroundLayers
+            {background?.kind === 'builtin' && (
+                <BuiltInStill background={background} previewScale={1} layout={layout} />
+            )}
+            {sortedLayers
                 .filter((layer) => layer.config.visible)
                 .map((layer) => {
                     if (layer.type === 'image') {
@@ -147,11 +141,13 @@ export function ReadOnlySlideLayer({
 /** A whole slide scaled to a width, for previews and thumbnails. */
 export function ReadOnlySlide({
     layers,
+    background,
     layout,
     width,
     grid = false
 }: {
     layers: readonly unknown[];
+    background?: SlideProgram;
     layout: StageLayout;
     width: number;
     grid?: boolean;
@@ -166,7 +162,12 @@ export function ReadOnlySlide({
             scaleY={scale}
             listening={false}
         >
-            <ReadOnlySlideLayer layers={layers} layout={layout} grid={grid} />
+            <ReadOnlySlideLayer
+                layers={layers}
+                background={background}
+                layout={layout}
+                grid={grid}
+            />
         </Stage>
     );
 }

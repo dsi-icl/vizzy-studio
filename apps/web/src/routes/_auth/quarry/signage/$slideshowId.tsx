@@ -91,9 +91,9 @@ function SignageAuthoring() {
 }
 
 /** The slide a loop entry or a library tile points at, drawn from its project's current release. */
-function useSlideLayers(commitId: string | undefined, slideId: string) {
+function useReleasedSlide(commitId: string | undefined, slideId: string) {
     const commit = useQuery({ ...commitQueryOptions(commitId ?? ''), enabled: !!commitId });
-    return commit.data?.content?.slides.find((s) => s.id === slideId)?.layers ?? null;
+    return commit.data?.content?.slides.find((s) => s.id === slideId) ?? null;
 }
 
 function useWidth<T extends HTMLElement>() {
@@ -124,7 +124,7 @@ function Poster({
     children?: ReactNode;
 }) {
     const [ref, width] = useWidth<HTMLDivElement>();
-    const layers = useSlideLayers(slide.commitId, slide.slideId);
+    const released = useReleasedSlide(slide.commitId, slide.slideId);
     return (
         <div
             ref={ref}
@@ -133,8 +133,13 @@ function Poster({
                 aspectRatio: `${layout.columns * layout.screenWidth} / ${layout.rows * layout.screenHeight}`
             }}
         >
-            {layers && width ? (
-                <ReadOnlySlide layers={layers} layout={layout} width={width} />
+            {released && width ? (
+                <ReadOnlySlide
+                    layers={released.layers}
+                    background={released.program}
+                    layout={layout}
+                    width={width}
+                />
             ) : (
                 <span className="absolute inset-0 grid place-items-center p-2 text-center text-ui text-on-stage-2">
                     {slide.title}

@@ -1,10 +1,6 @@
 import { createPastedLayers, snapshotCopyableLayers } from './editorClipboard';
 import { EditorEngine } from './editorEngine';
-import {
-    computeBackgroundFloorUpdates,
-    computeBringToFrontUpdates,
-    computeSendToBackUpdates
-} from './editorLayerOrder';
+import { computeBringToFrontUpdates, computeSendToBackUpdates } from './editorLayerOrder';
 import { resolveSelectedLayers } from './editorSelection';
 import type { EditorState, SliceHelpers } from './editorStore.types';
 import { fitSizeToViewport, MIN_LAYER_DIMENSION } from './fitSizeToViewport';
@@ -54,10 +50,6 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
         const engine = EditorEngine.getInstance();
         const gesture = crypto.randomUUID();
         for (const layer of updatedLayers) {
-            if (origin === 'editor:add_background_layer' && layer.type === 'background') {
-                engine.createLayer(origin, layer, gesture);
-                continue;
-            }
             engine.sendJSON({
                 type: 'upsert_layer',
                 origin,
@@ -703,48 +695,6 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             const engine = EditorEngine.getInstance();
             engine.createLayer('editor:add_shape_layer', newLayer);
             get().markDirty();
-        },
-
-        addBackgroundLayer: () => {
-            const { layers, stageLayout } = get();
-            // Singleton: if one already exists, do nothing (settings accessible via toolbar popover)
-            const existing = Array.from(layers.values()).find((l) => l.type === 'background');
-            if (existing) return;
-
-            const numericId = helpers.allocateId();
-            const wallW = stageLayout.columns * stageLayout.screenWidth;
-            const wallH = stageLayout.rows * stageLayout.screenHeight;
-
-            const newLayer: LayerWithEditorState = {
-                numericId,
-                type: 'background',
-                config: {
-                    cx: wallW / 2,
-                    cy: wallH / 2,
-                    width: wallW,
-                    height: wallH,
-                    rotation: 0,
-                    scaleX: 1,
-                    scaleY: 1,
-                    zIndex: 0,
-                    visible: true
-                },
-                backgroundType: 'i-pattern',
-                backgroundColor: '#0a0a14',
-                atmosphereColor: '#1a1a3a',
-                motifColor1: '#2a1a4a',
-                motifColor2: '#0a2a3a',
-                noiseSeed: 0,
-                speedFactor: 1
-            };
-
-            // Nothing may share or sit below the new floor — a deck reordered while
-            // it had no background leaves its bottom layer at zIndex 0.
-            const liftedLayers = computeBackgroundFloorUpdates(
-                layers.values(),
-                newLayer.config.zIndex
-            );
-            applyLayerUpdates([...liftedLayers, newLayer], 'editor:add_background_layer');
         },
 
         addLineLayer: (line: Array<number>) => {

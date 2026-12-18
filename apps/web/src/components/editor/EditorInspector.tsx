@@ -7,9 +7,7 @@ import {
     AlignTopSimpleIcon,
     ArrowLineDownIcon,
     ArrowLineUpIcon,
-    CodeIcon,
     PencilSimpleIcon,
-    PlusIcon,
     TrashIcon,
     XIcon
 } from '@phosphor-icons/react';
@@ -29,8 +27,6 @@ import { layerKind, layerName } from '~/lib/layerNames';
 import type { LayerWithEditorState } from '~/lib/types';
 
 import { AssetLibraryPanel } from '../AssetLibraryPanel';
-import { BackgroundLayerPanel } from '../BackgroundLayerPanel';
-import { BackgroundPicker } from '../BackgroundPicker';
 import { FilterPanel } from '../FilterPanel';
 import { LayerIcon } from '../LayerItem';
 import { LayerList } from '../LayerList';
@@ -41,6 +37,7 @@ import { WebLayerPanel } from '../WebLayerPanel';
 import { AppearanceFields, Row } from './AppearanceFields';
 import { ReplaceMedia } from './ReplaceMedia';
 import { SelectionTagButton, useSelectionTag } from './SelectionTag';
+import { SlideBackground } from './SlideBackground';
 import { SnapGridFields } from './SnapGridFields';
 
 const TABS: [InspectorTab, string][] = [
@@ -52,7 +49,7 @@ const TABS: [InspectorTab, string][] = [
 
 /**
  * The inspector beside the canvas (prototype `VK.inspector`): Element (what is selected), Slide
- * (title, background style, live background), Layers and Media. Selecting something opens
+ * (title, its one background, snap grid), Layers and Media. Selecting something opens
  * Element; clearing the selection goes back to Slide.
  */
 export function EditorInspector({
@@ -241,7 +238,7 @@ function ElementPane({ projectId }: { projectId: string }) {
                     <VideoScrubber key={`vs_${layer.numericId}`} layer={layer} engine={engine} />
                 </div>
             )}
-            {user?.role === 'admin' && layer.type !== 'background' && (
+            {user?.role === 'admin' && (
                 <Row label="Filters">
                     <FilterPanel activeLayer={layer} />
                 </Row>
@@ -280,14 +277,11 @@ function DeleteButton({ label }: { label: string }) {
 }
 
 function SlidePane({ projectId }: { projectId: string }) {
-    const { slide, n, of, background } = useEditorStore(
+    const { slide, n, of } = useEditorStore(
         useShallow((s) => {
             const sorted = [...s.slides].sort((a, b) => a.order - b.order);
             const i = sorted.findIndex((x) => x.id === s.activeSlideId);
-            let background: Extract<LayerWithEditorState, { type: 'background' }> | null = null;
-            for (const layer of s.layers.values())
-                if (layer.type === 'background') background = layer;
-            return { slide: sorted[i], n: i + 1, of: sorted.length, background };
+            return { slide: sorted[i], n: i + 1, of: sorted.length };
         })
     );
     const [title, setTitle] = useState(slide?.name ?? '');
@@ -324,61 +318,7 @@ function SlidePane({ projectId }: { projectId: string }) {
                     }}
                 />
             </Row>
-            <section
-                aria-labelledby="slide-bg"
-                className="flex flex-col gap-2 border-t border-line pt-4"
-            >
-                <h3 id="slide-bg" className="font-semibold">
-                    Background style
-                </h3>
-                {background ? (
-                    <>
-                        <BackgroundLayerPanel activeLayer={background} />
-                        <Button
-                            variant="ghost"
-                            className="self-start text-err hover:text-err"
-                            onClick={() => s().removeLayer(background.numericId)}
-                        >
-                            <TrashIcon /> Remove background style
-                        </Button>
-                    </>
-                ) : (
-                    <>
-                        <p className="text-text-2">A plain or moving pattern behind everything.</p>
-                        <Button
-                            variant="outline"
-                            className="self-start"
-                            onClick={() => s().addBackgroundLayer()}
-                        >
-                            <PlusIcon /> Add background style
-                        </Button>
-                    </>
-                )}
-            </section>
-            <section
-                aria-labelledby="slide-live"
-                className="flex flex-col gap-2 border-t border-line pt-4"
-            >
-                <h3 id="slide-live" className="font-semibold">
-                    Live background
-                </h3>
-                <p className="flex min-w-0 items-center gap-2 text-text-2">
-                    {slide.program ? (
-                        <>
-                            <CodeIcon className="size-4 shrink-0" />
-                            <span className="truncate font-mono text-text">
-                                {slide.program.name}
-                                {slide.program.cue ? ' · ' + slide.program.cue : ''}
-                            </span>
-                        </>
-                    ) : (
-                        'A screen program can run behind the slide. Shown here as a still.'
-                    )}
-                </p>
-                <div>
-                    <BackgroundPicker project={projectId} id={slide.id} action="edit" />
-                </div>
-            </section>
+            <SlideBackground key={slide.id} projectId={projectId} slide={slide} />
             <SnapGridFields projectId={projectId} />
         </div>
     );

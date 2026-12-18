@@ -202,12 +202,13 @@ test('author a background, review a Linux build and publish a frozen stage', asy
     await page.goto('/quarry/editor/' + project + '/' + commit + '/' + fixtures.convergenceSlideId);
     await expect(await layerRow(page, 'Editable harness layer')).toBeVisible();
     await page.getByRole('tab', { name: 'Slide', exact: true }).click();
-    await page.getByRole('button', { name: 'Choose…', exact: true }).click();
+    // The slide's one background, from this project (decision 88).
+    await page.getByRole('combobox', { name: 'Slide background' }).click();
+    await page.getByRole('option', { name, exact: true }).click();
+    const settings = page.getByRole('group', { name: 'Background settings' });
+    await settings.getByLabel('Slide cue').fill('London');
+    await settings.getByLabel('Destination').fill('Visit');
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Screen program').selectOption(name);
-    await dialog.getByLabel('Slide cue').fill('London');
-    await dialog.getByLabel('Destination').fill('Visit');
-    await dialog.getByRole('button', { name: 'Apply background' }).click();
     const client = await MongoClient.connect(uri.href);
     const db = client.db();
     try {

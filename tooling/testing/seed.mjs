@@ -12,7 +12,12 @@ import {
     createRenderingLayers,
     createEditorWorkflowLayers,
     createGalleryAlternateLayers,
-    createMultiWallLayers
+    createMultiWallLayers,
+    editorWorkflowBackground,
+    galleryAlternateBackground,
+    multiWallBackground,
+    renderingBackground,
+    solidBackground
 } from '../fixtures.mjs';
 
 const DEFAULT_WEB_PORT = process.env.WEB_HOST_PORT ?? '3870';
@@ -144,18 +149,6 @@ async function loginCookies(testHelpers, userId) {
 
 function createWebCaptureLayers() {
     return [
-        {
-            numericId: 1,
-            type: 'background',
-            config: layerConfig(640, 360, 1280, 720, 0),
-            backgroundType: 'solid',
-            backgroundColor: '#111827',
-            atmosphereColor: '#111827',
-            motifColor1: '#111827',
-            motifColor2: '#111827',
-            noiseSeed: 31,
-            speedFactor: 0
-        },
         {
             numericId: 2,
             type: 'web',
@@ -532,7 +525,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: publicCommitId,
@@ -547,12 +540,14 @@ async function seed() {
                         id: 'slide-public-1',
                         order: 0,
                         name: 'Rendering baseline',
+                        program: renderingBackground,
                         layers: createRenderingLayers()
                     },
                     {
                         id: 'slide-public-2',
                         order: 1,
                         name: 'Alternate',
+                        program: galleryAlternateBackground,
                         layers: createGalleryAlternateLayers()
                     }
                 ]
@@ -560,7 +555,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: renderingCommitId,
@@ -575,6 +570,7 @@ async function seed() {
                         id: 'slide-rendering-1',
                         order: 0,
                         name: 'Canonical rendering scene',
+                        program: renderingBackground,
                         layers: createRenderingLayers()
                     }
                 ]
@@ -582,7 +578,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: editorCommitId,
@@ -597,6 +593,7 @@ async function seed() {
                         id: 'slide-editor-1',
                         order: 0,
                         name: 'Editor workflow',
+                        program: editorWorkflowBackground,
                         layers: createEditorWorkflowLayers()
                     }
                 ]
@@ -604,7 +601,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: multiWallCommitId,
@@ -619,6 +616,7 @@ async function seed() {
                         id: 'slide-multi-wall-1',
                         order: 0,
                         name: 'Multi-wall calibration',
+                        program: multiWallBackground,
                         layers: createMultiWallLayers()
                     }
                 ]
@@ -626,7 +624,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: convergenceCommitId,
@@ -641,6 +639,7 @@ async function seed() {
                         id: 'slide-convergence-1',
                         order: 0,
                         name: 'Convergence workflow',
+                        program: editorWorkflowBackground,
                         layers: createEditorWorkflowLayers()
                     }
                 ]
@@ -648,7 +647,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: webCaptureCommitId,
@@ -663,6 +662,7 @@ async function seed() {
                         id: 'slide-web-capture-1',
                         order: 0,
                         name: 'External capture workflow',
+                        program: solidBackground('#111827', 31),
                         layers: createWebCaptureLayers()
                     }
                 ]
@@ -670,7 +670,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: mediaCommitId,
@@ -692,7 +692,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: interactionCommitId,
@@ -707,19 +707,8 @@ async function seed() {
                         id: 'slide-interaction-1',
                         order: 0,
                         name: 'Interaction workflow',
+                        program: solidBackground('#111827', 17),
                         layers: [
-                            {
-                                numericId: 1,
-                                type: 'background',
-                                config: layerConfig(640, 360, 1280, 720, 0),
-                                backgroundType: 'solid',
-                                backgroundColor: '#111827',
-                                atmosphereColor: '#111827',
-                                motifColor1: '#111827',
-                                motifColor2: '#111827',
-                                noiseSeed: 17,
-                                speedFactor: 0
-                            },
                             {
                                 numericId: 2,
                                 type: 'shape',
@@ -745,7 +734,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: customRenderCommitId,
@@ -762,7 +751,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: galleryAlpha2CommitId,
@@ -777,7 +766,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: galleryAlpha10CommitId,
@@ -792,7 +781,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         },
         {
             _id: privatePublishedCommitId,
@@ -809,7 +798,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 3
+            _version: 4
         }
     ]);
 

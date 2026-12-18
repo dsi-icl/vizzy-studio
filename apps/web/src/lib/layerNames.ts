@@ -41,8 +41,6 @@ export function layerName(layer: LayerWithEditorState): string {
                   : 'Shape';
         case 'line':
             return 'Drawn line';
-        case 'background':
-            return 'Background style';
         default:
             return 'Element';
     }

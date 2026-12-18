@@ -17,8 +17,7 @@ import {
     ScribbleIcon,
     ShapesIcon,
     TextTIcon,
-    TrashIcon,
-    WaveSineIcon
+    TrashIcon
 } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import {
@@ -64,8 +63,6 @@ export function LayerIcon({ layer }: { layer: LayerWithEditorState }) {
             );
         case 'line':
             return <ScribbleIcon {...props} />;
-        case 'background':
-            return <WaveSineIcon {...props} />;
         default:
             return <BugBeetleIcon {...props} />;
     }

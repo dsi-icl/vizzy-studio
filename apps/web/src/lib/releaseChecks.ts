@@ -1,5 +1,5 @@
 import { valuesFor, type Definitions } from './programParameters';
-import type { SlideProgram } from './types';
+import { screenProgramOf, type ScreenProgram, type SlideProgram } from './types';
 export type StageContent = {
     slides: Array<{
         id: string;
@@ -12,7 +12,7 @@ export type ProgramInfo = { kind: string; name: string; parameters?: Definitions
 export function requiresPrograms(content: StageContent) {
     return content.slides.some(
         (s) =>
-            s.program ||
+            screenProgramOf(s.program) ||
             s.layers.some(
                 (l) => l.type === 'web' && typeof l.url === 'string' && l.url.startsWith('vizzy:')
             )
@@ -22,7 +22,7 @@ export function checkPrograms(content: StageContent, entries: ProgramInfo[]) {
     const available = new Map(entries.map((e) => [e.kind + '/' + e.name, e]));
     const errors: string[] = [];
     for (const slide of content.slides) {
-        const program = slide.program;
+        const program = screenProgramOf(slide.program);
         if (program) {
             const entry = available.get('slide/' + program.name);
             if (!entry) errors.push(slide.name + ' needs slide/' + program.name);
@@ -48,7 +48,7 @@ export function checkPrograms(content: StageContent, entries: ProgramInfo[]) {
                 try {
                     valuesFor(
                         entry.parameters ?? {},
-                        layer.programValues as SlideProgram['parameters']
+                        layer.programValues as ScreenProgram['parameters']
                     );
                 } catch (error) {
                     errors.push(slide.name + ' · ' + target + ' — ' + (error as Error).message);

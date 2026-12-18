@@ -1,4 +1,5 @@
 import type { StageContent } from '~/lib/releaseChecks';
+import { screenProgramOf } from '~/lib/types';
 
 import type { Bundle } from './build';
 import { digest } from './store';
@@ -61,7 +62,7 @@ export function describePrograms({ bundle, content }: Snapshot) {
     return (bundle?.programs ?? []).map(({ kind, name, path, parameters, dependencies }) => {
         const uses: string[] = [];
         for (const slide of content.slides) {
-            if (kind === 'slide' && slide.program?.name === name)
+            if (kind === 'slide' && screenProgramOf(slide.program)?.name === name)
                 uses.push(slide.name + ' · background');
             for (const layer of slide.layers)
                 if (layer.type === 'web' && layer.url === 'vizzy:' + kind + '/' + name)

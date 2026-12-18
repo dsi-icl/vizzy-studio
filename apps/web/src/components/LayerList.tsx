@@ -15,9 +15,6 @@ export function LayerList() {
     const sortedLayers = Array.from(layers.values()).sort(
         (a, b) => b.config.zIndex - a.config.zIndex
     );
-    // Background layer is managed via the toolbar popover — filter it from the list
-    const displayLayers = sortedLayers.filter((l) => l.type !== 'background');
-    const bgLayers = sortedLayers.filter((l) => l.type === 'background');
 
     const goToLayer = (layerId: string) => {
         const numericId = Number.parseInt(layerId, 10);
@@ -44,7 +41,7 @@ export function LayerList() {
         });
     };
 
-    if (!displayLayers.length)
+    if (!sortedLayers.length)
         return (
             <p className="px-1 py-2 text-text-2">
                 Nothing on this slide yet. Add text, a shape or media from the tool row.
@@ -54,7 +51,7 @@ export function LayerList() {
     return (
         <div className="flex flex-col gap-0.5" aria-label="Layers, front first">
             <DraggableList
-                items={displayLayers.map((layer) => ({
+                items={sortedLayers.map((layer) => ({
                     ...layer,
                     id: layer.numericId.toString()
                 }))}
@@ -67,8 +64,7 @@ export function LayerList() {
                         }
                         return existingLayer;
                     });
-                    // Preserve background layers at z-index 0 (prepend to z-ordered array)
-                    reorderLayers([...bgLayers, ...newLayers.reverse()]);
+                    reorderLayers(newLayers.reverse());
                 }}
                 onSelect={toggleLayerSelection}
                 onItemDoubleClick={(item) => goToLayer(item.id)}

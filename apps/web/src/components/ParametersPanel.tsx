@@ -45,10 +45,7 @@ export function ParametersPanel() {
     const selectedLayer =
         selectedLayerIds.length === 1 ? (layers.get(parseInt(selectedLayerIds[0])) ?? null) : null;
     const isSelectedLayerLocked = Boolean(selectedLayer?.config.locked);
-    const canFitToCanvasWidth =
-        selectedLayer !== null &&
-        selectedLayer.type !== 'line' &&
-        selectedLayer.type !== 'background';
+    const canFitToCanvasWidth = selectedLayer !== null && selectedLayer.type !== 'line';
 
     const [pixels, setPixels] = useState(
         () => typeof window !== 'undefined' && preferences.getItem(PIXELS_KEY) === '1'
