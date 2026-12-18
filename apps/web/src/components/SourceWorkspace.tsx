@@ -205,11 +205,7 @@ function Editor({
                             tools.extensions,
                             basicSetup,
                             javascript({ typescript: true, jsx: true }),
-                            yCollab(text, awareness),
-                            EditorView.theme({
-                                '&': { height: '100%', fontSize: '14px' },
-                                '.cm-scroller': { overflow: 'auto' }
-                            })
+                            yCollab(text, awareness)
                         ]
                     });
                     tools.attach(view);
