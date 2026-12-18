@@ -1,6 +1,13 @@
 import { ScanIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
-import { Dialog, DialogContent, DialogTitle } from '@repo/ui/components/dialog';
+import {
+    Dialog,
+    DialogBody,
+    DialogContent,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle
+} from '@repo/ui/components/dialog';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
@@ -120,29 +127,40 @@ export function ImageScan({
                     if (!running) setOpen(value);
                 }}
             >
-                <DialogContent className="w-[min(94vw,450px)] space-y-4 p-6 text-sm">
-                    <DialogTitle>Scan existing images</DialogTitle>
-                    <p>
-                        {all
-                            ? 'Scan all matching projects.'
-                            : selected.size
-                              ? 'Scan ' + selected.size + ' selected projects.'
-                              : 'Scan projects in the current filters, ignoring the search text and scope.'}{' '}
-                        Only accessible slides in current drafts and published versions are
-                        included.
-                    </p>
-                    <p className="text-muted-foreground">
-                        New images are scanned automatically. Use this for earlier uploads or missed
-                        scans. Large and tiled images are skipped. Images without clear text are
-                        fine.
-                    </p>
-                    {progress && (
-                        <output className="block rounded-lg border bg-muted/40 p-3">
-                            {progress}
-                        </output>
-                    )}
-                    {error && <div role="alert">{error}</div>}
-                    <div className="flex flex-wrap justify-end gap-2">
+                <DialogContent size="sm">
+                    <DialogHeader closeLabel={running ? null : 'Close'}>
+                        <DialogTitle>Scan existing images</DialogTitle>
+                    </DialogHeader>
+                    <DialogBody className="flex flex-col gap-4">
+                        <p>
+                            {all
+                                ? 'Scan all matching projects.'
+                                : selected.size
+                                  ? 'Scan ' + selected.size + ' selected projects.'
+                                  : 'Scan projects in the current filters, ignoring the search text and scope.'}{' '}
+                            Only accessible slides in current drafts and published versions are
+                            included.
+                        </p>
+                        <p className="text-text-2">
+                            New images are scanned automatically. Use this for earlier uploads or
+                            missed scans. Large and tiled images are skipped. Images without clear
+                            text are fine.
+                        </p>
+                        {progress && (
+                            <output
+                                aria-live="polite"
+                                className="block rounded-box border border-line bg-hover p-3"
+                            >
+                                {progress}
+                            </output>
+                        )}
+                        {error && (
+                            <div role="alert" className="text-err">
+                                {error}
+                            </div>
+                        )}
+                    </DialogBody>
+                    <DialogFooter>
                         {running ? (
                             <Button
                                 variant="outline"
@@ -155,7 +173,7 @@ export function ImageScan({
                             </Button>
                         ) : (
                             <>
-                                <Button variant="ghost" onClick={() => setOpen(false)}>
+                                <Button variant="outline" onClick={() => setOpen(false)}>
                                     Close
                                 </Button>
                                 {(!progress || error) && (
@@ -175,7 +193,7 @@ export function ImageScan({
                                 )}
                             </>
                         )}
-                    </div>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
         </>

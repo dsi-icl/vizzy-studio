@@ -1,6 +1,15 @@
-import { CheckIcon, LockSimpleIcon, PlusIcon, XIcon } from '@phosphor-icons/react';
+import { CheckIcon, LockSimpleIcon, PlusIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
-import { Dialog, DialogClose, DialogContent, DialogTitle } from '@repo/ui/components/dialog';
+import {
+    Dialog,
+    DialogBody,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle
+} from '@repo/ui/components/dialog';
+import { Field } from '@repo/ui/components/field';
+import { Input } from '@repo/ui/components/input';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -9,17 +18,17 @@ import { labelColours, type Definition } from '~/lib/projectLibrary';
 import { $editLibrary } from '~/server/projectLibrary.fns';
 
 import { ResourceTable } from '../ResourceTable';
-import { field } from './ProjectLibrary';
 
 type Label = Extract<Definition, { kind: 'label' }>;
 type Colour = Label['colour'];
+// Label hues come from the theme's six token colours, so they follow light and dark.
 const colours: Record<Colour, string> = {
-    green: 'bg-emerald-500',
-    blue: 'bg-sky-500',
-    amber: 'bg-amber-500',
-    purple: 'bg-purple-500',
-    red: 'bg-rose-500',
-    grey: 'bg-zinc-400'
+    green: 'bg-tk-s',
+    blue: 'bg-tk-f',
+    amber: 'bg-tk-n',
+    purple: 'bg-tk-k',
+    red: 'bg-tk-tag',
+    grey: 'bg-text-3'
 };
 export function LabelDot({ colour }: { colour: Colour }) {
     return (
@@ -38,13 +47,13 @@ export function LabelPicker({ items }: { items: Definition[] }) {
                     item.kind === 'label' && (
                         <label
                             key={item.id}
-                            className="flex items-center gap-2 rounded-md p-2 hover:bg-muted has-checked:bg-muted"
+                            className="flex min-h-10 items-center gap-2 rounded-ctl px-2 hover:bg-hover has-checked:bg-press"
                         >
                             <input
                                 name="labels"
                                 type="checkbox"
                                 value={item.id}
-                                className="accent-foreground"
+                                className="accent-accent"
                             />
                             <LabelDot colour={item.colour} />
                             {item.name}
@@ -105,161 +114,159 @@ export function LabelManager({
                 if (!v) close();
             }}
         >
-            <DialogContent className="max-h-[90dvh] w-[min(94vw,760px)] space-y-5 overflow-auto p-6 text-sm">
-                <div className="flex items-start justify-between">
-                    <div>
-                        <DialogTitle className="text-xl">Manage labels</DialogTitle>
-                        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                            <LockSimpleIcon /> Visible only to admins and operators
-                        </p>
-                    </div>
-                    <DialogClose aria-label="Close labels">
-                        <XIcon size={18} />
-                    </DialogClose>
-                </div>
-                <div className="grid gap-6 border-t border-dashed pt-5 md:grid-cols-2">
-                    <div className="min-w-0 space-y-3">
-                        <div className="flex items-center justify-between">
-                            <span className="font-mono text-xs tracking-widest text-muted-foreground uppercase">
-                                Labels · {labels.length}
-                            </span>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => choose()}
-                                disabled={save.isPending}
-                            >
-                                <PlusIcon />
-                                New label
-                            </Button>
-                        </div>
-                        <div className="max-h-72 overflow-y-auto">
-                            <ResourceTable
-                                data={labels}
-                                getId={(l) => l.id}
-                                selected={(l) => l.id === active?.id}
-                                columns={[
-                                    {
-                                        id: 'label',
-                                        header: 'Name',
-                                        cell: ({ row: { original: l } }) => (
-                                            <button
-                                                className="flex w-full items-center gap-2 text-left wrap-anywhere"
-                                                onClick={() => choose(l)}
-                                                disabled={save.isPending}
-                                            >
-                                                <LabelDot colour={l.colour} />
-                                                {l.name}
-                                            </button>
-                                        )
-                                    },
-                                    {
-                                        id: 'colour',
-                                        header: 'Colour',
-                                        cell: ({ row }) => (
-                                            <span className="text-muted-foreground capitalize">
-                                                {row.original.colour}
-                                            </span>
-                                        )
-                                    }
-                                ]}
-                                empty="Create your first label"
-                            />
-                        </div>
-                    </div>
-                    <form
-                        className="space-y-4"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            if (!save.isPending) save.mutate();
-                        }}
-                    >
-                        <h3 className="font-semibold">
-                            {confirm ? 'Remove label' : active ? 'Edit label' : 'Create label'}
-                        </h3>
-                        {confirm ? (
-                            <p>
-                                Remove “{active?.name}” from all projects? Other labels will stay in
-                                place.
-                            </p>
-                        ) : (
-                            <>
-                                <label className="grid gap-1.5">
-                                    Label name
-                                    <input
-                                        className={field}
-                                        value={name}
-                                        onChange={(e) => setName(e.target.value)}
-                                        placeholder="For example, Needs review"
-                                        required
-                                        maxLength={80}
-                                    />
-                                </label>
-                                {duplicate && (
-                                    <p role="alert">This label name is already in use.</p>
-                                )}
-                                <fieldset>
-                                    <legend className="mb-2">Colour</legend>
-                                    <div className="flex flex-wrap gap-2">
-                                        {labelColours.map((c) => (
-                                            <label
-                                                key={c}
-                                                title={c}
-                                                className={
-                                                    'relative grid size-8 cursor-pointer place-items-center rounded-full has-checked:ring-2 has-checked:ring-foreground has-checked:ring-offset-2 has-focus-visible:outline-2 ' +
-                                                    colours[c]
-                                                }
-                                            >
-                                                <input
-                                                    aria-label={c}
-                                                    className="absolute inset-0 cursor-pointer opacity-0"
-                                                    type="radio"
-                                                    name="colour"
-                                                    checked={colour === c}
-                                                    onChange={() => pick(c)}
-                                                />
-                                                {colour === c && (
-                                                    <CheckIcon
-                                                        weight="bold"
-                                                        className="text-white"
-                                                    />
-                                                )}
-                                            </label>
-                                        ))}
-                                    </div>
-                                </fieldset>
-                                <div className="inline-flex max-w-full items-center gap-2 rounded-md border px-2 py-1 text-xs wrap-anywhere">
-                                    <LabelDot colour={colour} />
-                                    {name.trim() || 'Preview'}
-                                </div>
-                            </>
-                        )}
-                        <div className="flex flex-wrap justify-end gap-2">
-                            {active && (
+            <DialogContent size="lg">
+                <DialogHeader>
+                    <DialogTitle>Manage labels</DialogTitle>
+                    <DialogDescription className="flex items-center gap-1.5 text-ui">
+                        <LockSimpleIcon /> Seen by staff only
+                    </DialogDescription>
+                </DialogHeader>
+                <DialogBody>
+                    <div className="grid gap-6 md:grid-cols-2">
+                        <div className="min-w-0 space-y-3">
+                            <div className="flex items-center justify-between">
+                                <span className="text-ui text-text-2">
+                                    {labels.length} {labels.length === 1 ? 'label' : 'labels'}
+                                </span>
                                 <Button
-                                    type="button"
-                                    variant={confirm ? 'outline' : 'destructive'}
+                                    variant="outline"
+                                    onClick={() => choose()}
                                     disabled={save.isPending}
-                                    onClick={() => ask(!confirm)}
                                 >
-                                    {confirm ? 'Cancel' : 'Remove…'}
+                                    <PlusIcon />
+                                    New label
                                 </Button>
-                            )}
-                            <Button
-                                type="submit"
-                                disabled={
-                                    save.isPending || (!confirm && (!name.trim() || duplicate))
-                                }
-                            >
-                                {confirm
-                                    ? 'Confirm removal'
-                                    : active
-                                      ? 'Save changes'
-                                      : 'Create label'}
-                            </Button>
+                            </div>
+                            <div className="max-h-72 overflow-y-auto">
+                                <ResourceTable
+                                    data={labels}
+                                    getId={(l) => l.id}
+                                    selected={(l) => l.id === active?.id}
+                                    columns={[
+                                        {
+                                            id: 'label',
+                                            header: 'Name',
+                                            cell: ({ row: { original: l } }) => (
+                                                <button
+                                                    className="flex w-full items-center gap-2 text-left wrap-anywhere"
+                                                    onClick={() => choose(l)}
+                                                    disabled={save.isPending}
+                                                >
+                                                    <LabelDot colour={l.colour} />
+                                                    {l.name}
+                                                </button>
+                                            )
+                                        },
+                                        {
+                                            id: 'colour',
+                                            header: 'Colour',
+                                            cell: ({ row }) => (
+                                                <span className="text-text-2 capitalize">
+                                                    {row.original.colour}
+                                                </span>
+                                            )
+                                        }
+                                    ]}
+                                    empty="Create your first label"
+                                />
+                            </div>
                         </div>
-                    </form>
-                </div>
+                        <form
+                            className="space-y-4"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                if (!save.isPending) save.mutate();
+                            }}
+                        >
+                            <h3 className="text-body font-semibold">
+                                {confirm ? 'Remove label' : active ? 'Edit label' : 'Create label'}
+                            </h3>
+                            {confirm ? (
+                                <p>
+                                    Remove “{active?.name}” from every project? Other labels stay.
+                                </p>
+                            ) : (
+                                <>
+                                    <Field
+                                        id="label-name"
+                                        label="Name"
+                                        error={
+                                            duplicate ? 'Another label has this name.' : undefined
+                                        }
+                                    >
+                                        <Input
+                                            id="label-name"
+                                            value={name}
+                                            onChange={(e) => setName(e.target.value)}
+                                            placeholder="For example, Needs review"
+                                            aria-invalid={duplicate || undefined}
+                                            required
+                                            maxLength={80}
+                                        />
+                                    </Field>
+                                    <fieldset>
+                                        <legend className="mb-2 text-ui font-medium">Colour</legend>
+                                        <div className="flex flex-wrap gap-2">
+                                            {labelColours.map((c) => (
+                                                <label
+                                                    key={c}
+                                                    title={c}
+                                                    className={
+                                                        'relative grid size-8 cursor-pointer place-items-center rounded-full outline-accent has-checked:ring-2 has-checked:ring-text has-checked:ring-offset-2 has-checked:ring-offset-raised has-focus-visible:outline-2 has-focus-visible:outline-offset-4 ' +
+                                                        colours[c]
+                                                    }
+                                                >
+                                                    <input
+                                                        aria-label={c}
+                                                        className="absolute inset-0 cursor-pointer opacity-0"
+                                                        type="radio"
+                                                        name="colour"
+                                                        checked={colour === c}
+                                                        onChange={() => pick(c)}
+                                                    />
+                                                    {colour === c && (
+                                                        <CheckIcon
+                                                            weight="bold"
+                                                            className="text-raised"
+                                                        />
+                                                    )}
+                                                </label>
+                                            ))}
+                                        </div>
+                                    </fieldset>
+                                    <div className="inline-flex max-w-full items-center gap-2 rounded-ctl border border-line-2 px-2 py-1 text-ui wrap-anywhere">
+                                        <LabelDot colour={colour} />
+                                        {name.trim() || 'Preview'}
+                                    </div>
+                                </>
+                            )}
+                            <div className="flex flex-wrap justify-end gap-2">
+                                {active && (
+                                    <Button
+                                        type="button"
+                                        variant={confirm ? 'outline' : 'destructive'}
+                                        disabled={save.isPending}
+                                        onClick={() => ask(!confirm)}
+                                    >
+                                        {confirm ? 'Cancel' : 'Remove'}
+                                    </Button>
+                                )}
+                                <Button
+                                    type="submit"
+                                    disabled={
+                                        save.isPending || (!confirm && (!name.trim() || duplicate))
+                                    }
+                                >
+                                    {confirm
+                                        ? 'Remove label'
+                                        : active
+                                          ? 'Save changes'
+                                          : 'Create label'}
+                                </Button>
+                            </div>
+                        </form>
+                    </div>
+                </DialogBody>
             </DialogContent>
         </Dialog>
     );

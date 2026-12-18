@@ -1,23 +1,17 @@
-import { ArrowClockwiseIcon, CpuIcon } from '@phosphor-icons/react';
+import { ArrowClockwiseIcon, CpuIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { hasPermission } from '@repo/db/permissions';
 import { Button } from '@repo/ui/components/button';
+import { PageHead } from '@repo/ui/components/page-head';
+import { Status } from '@repo/ui/components/status';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 
 import { Notice, EmptyList, ConfirmTask } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
-import {
-    Metric,
-    Pages,
-    RequestStatus,
-    dateTime,
-    pill,
-    subtitle
-} from '~/components/library/Operations';
-import { ResourceTable } from '~/components/ResourceTable';
+import { Metric, Pages, RequestStatus, dateTime } from '~/components/operations/parts';
+import { FilterSelect, ResourceTable } from '~/components/ResourceTable';
 import { libraryId } from '~/lib/projectLibrary';
-import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
 import { $reencodeVideo, $processing, $retryJob, $refreshIndex } from '~/server/operations.fns';
 
 export const Route = createFileRoute('/admin/processing')({
@@ -25,7 +19,7 @@ export const Route = createFileRoute('/admin/processing')({
         job: libraryId.safeParse(q.job).data
     }),
     component: Processing,
-    head: () => ({ meta: [{ title: 'Processing · Admin · Vizzy Studio' }] })
+    head: () => ({ meta: [{ title: 'Processing · Operations · Vizzy' }] })
 });
 const names = {
     process_image_asset: 'Images',
@@ -33,6 +27,7 @@ const names = {
     process_image_tiles: 'Deep Zoom',
     recognize_image_text: 'Image text'
 };
+const subtitle = 'text-ui text-text-2';
 type Job = Awaited<ReturnType<typeof $processing>>['jobs'][number];
 function Processing() {
     const { job } = Route.useSearch();
@@ -68,41 +63,44 @@ function JobList() {
             void report.refetch();
         }
     });
-    useSubHeaderSlot(
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-            <Link className="hover:underline" to="/admin">
-                Overview ↗
-            </Link>
-            {hasPermission(user, 'cluster.view') && (
-                <Link className="hover:underline" to="/admin/capacity">
-                    Statistics ↗
-                </Link>
-            )}
-            <span className={subtitle}>Updates every 5s</span>
-            {admin && (
-                <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={action.isPending || c?.requested}
-                    onClick={() => setConfirm('refresh')}
-                >
-                    <ArrowClockwiseIcon />
-                    {c?.requested ? 'Check queued' : 'Check library'}
-                </Button>
-            )}
-        </div>
+    const head = (
+        <PageHead
+            title="Processing"
+            description={
+                <>
+                    Media jobs, workers and what the library search covers.{' '}
+                    <span className="text-text-3">Updates every 5s.</span>
+                </>
+            }
+            actions={
+                admin && (
+                    <Button
+                        variant="outline"
+                        disabled={action.isPending || c?.requested}
+                        onClick={() => setConfirm('refresh')}
+                    >
+                        <ArrowClockwiseIcon />
+                        {c?.requested ? 'Check queued' : 'Check library'}
+                    </Button>
+                )
+            }
+        />
     );
     if (!data || !c)
         return (
-            <RequestStatus
-                loading={report.isPending}
-                error={report.error}
-                retry={() => void report.refetch()}
-            />
+            <>
+                {head}
+                <RequestStatus
+                    loading={report.isPending}
+                    error={report.error}
+                    retry={() => void report.refetch()}
+                />
+            </>
         );
     const waiting = data.jobs.some((j) => j.status === 'queued' && !j.available);
     return (
-        <div className="space-y-5">
+        <>
+            {head}
             {confirm && (
                 <ConfirmTask
                     job={confirm}
@@ -158,7 +156,11 @@ function JobList() {
                         : 'Job returned to the queue.'}
                 </output>
             )}
-            <div className="grid grid-cols-2 divide-x overflow-hidden rounded-xl border sm:grid-cols-5">
+            <div
+                role="group"
+                aria-label="Jobs by status"
+                className="grid grid-cols-2 overflow-hidden rounded-box border border-line sm:grid-cols-5 sm:divide-x sm:divide-line"
+            >
                 {data.counts.map(({ status, count }) => (
                     <button
                         key={status}
@@ -167,16 +169,24 @@ function JobList() {
                             setState(state === status ? undefined : status);
                         }}
                         aria-pressed={state === status}
-                        className="capitalize transition hover:bg-muted/40 aria-pressed:bg-muted"
+                        className="text-left capitalize outline-accent hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 aria-pressed:bg-press"
                     >
-                        <Metric title={status} value={count} />
+                        <Metric
+                            title={status}
+                            value={count}
+                            className={
+                                (status === 'failed' || status === 'stalled') && count
+                                    ? '[&_strong]:text-err'
+                                    : undefined
+                            }
+                        />
                     </button>
                 ))}
             </div>
             <div className="grid gap-4 md:grid-cols-2">
-                <section className="space-y-3 rounded-xl border p-4">
+                <section className="flex flex-col gap-3 rounded-box border border-line p-4">
                     <div className="flex items-center justify-between">
-                        <h2 className="text-sm font-semibold">Search coverage</h2>
+                        <h2 className="text-body font-semibold">Search coverage</h2>
                         <span className={subtitle}>
                             {c.error
                                 ? 'Check interrupted · retrying'
@@ -191,16 +201,16 @@ function JobList() {
                             ['Images scanned', c.read, c.eligible]
                         ] as const
                     ).map(([title, n, max]) => (
-                        <div className="space-y-1.5" key={title}>
-                            <div className="flex justify-between text-xs">
+                        <div className="flex flex-col gap-1.5" key={title}>
+                            <div className="flex justify-between text-ui">
                                 <span>{title}</span>
                                 <span className="font-mono">
                                     {n.toLocaleString()} / {max.toLocaleString()}
                                 </span>
                             </div>
-                            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                            <div className="h-1.5 overflow-hidden rounded-full bg-line">
                                 <div
-                                    className="h-full rounded-full bg-foreground"
+                                    className="h-full rounded-full bg-text-2"
                                     style={{
                                         width: (max ? Math.min((n / max) * 100, 100) : 0) + '%'
                                     }}
@@ -213,79 +223,74 @@ function JobList() {
                         {c.skipped} skipped after inspection
                     </p>
                 </section>
-                <section className="space-y-3 rounded-xl border p-4">
+                <section className="flex flex-col gap-3 rounded-box border border-line p-4">
                     <div className="flex items-center justify-between">
-                        <h2 className="text-sm font-semibold">Workers</h2>
+                        <h2 className="text-body font-semibold">Workers</h2>
                         <span className={subtitle}>
                             {data.workers.filter((w) => w.live).length} online · Last 24 hours
                         </span>
                     </div>
-                    <div className="max-h-32 space-y-3 overflow-auto">
+                    <div className="flex max-h-40 flex-col gap-3 overflow-auto">
                         {data.workers.length === 0 && (
                             <p className={subtitle}>No workers have checked in yet.</p>
                         )}
                         {data.workers.map((w) => (
-                            <div className="flex items-center gap-2 text-xs" key={w.id}>
+                            <div className="flex items-center gap-2 text-ui" key={w.id}>
                                 <CpuIcon size={17} />
                                 <span className="font-medium">
                                     {w.kind === 'tiles' ? 'Deep Zoom' : 'Media & OCR'}
                                 </span>
-                                <span className="min-w-0 truncate font-mono text-muted-foreground">
+                                <span className="min-w-0 truncate font-mono text-text-2">
                                     {w.name}
                                     {admin ? ' · ' + w.id.slice(0, 6) : ''}
                                 </span>
-                                <span
-                                    className="ml-auto flex shrink-0 items-center gap-1.5"
-                                    title={dateTime(w.seen)}
+                                <Status
+                                    className="ml-auto shrink-0"
+                                    tone={w.live ? 'neutral' : 'warn'}
+                                    icon={w.live ? undefined : WarningCircleIcon}
+                                    title={'Last seen ' + dateTime(w.seen)}
                                 >
-                                    <span
-                                        className={
-                                            'size-2 rounded-full ' +
-                                            (w.live ? 'bg-emerald-500' : 'bg-amber-500')
-                                        }
-                                    />
                                     {w.live ? 'Online' : 'Offline'}
-                                </span>
+                                </Status>
                             </div>
                         ))}
                     </div>
                 </section>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-                <h2 className="mr-auto text-sm font-semibold">Job history</h2>
+            <div className="flex flex-wrap items-center gap-3">
+                <h2 className="mr-auto text-body font-semibold">
+                    {job ? 'One job' : 'Job history'}
+                </h2>
                 {job && (
-                    <Link className="text-xs underline" to="/admin/processing" search={{}}>
+                    <Button
+                        variant="outline"
+                        nativeButton={false}
+                        render={<Link to="/admin/processing" search={{}} />}
+                    >
                         Show all jobs
-                    </Link>
+                    </Button>
                 )}
                 {state && (
                     <Button
-                        size="xs"
                         variant="secondary"
                         onClick={() => {
                             change(0);
                             setState(undefined);
                         }}
                     >
-                        Clear {state} filter ×
+                        Clear “{state}”
                     </Button>
                 )}
-                <select
-                    aria-label="Job type"
-                    className="rounded-md border bg-background p-2 text-xs"
+                <FilterSelect
+                    label="Job type"
+                    all="All job types"
                     value={type ?? ''}
-                    onChange={(e) => {
+                    options={Object.entries(names) as [string, string][]}
+                    onChange={(v) => {
                         change(0);
-                        setType((e.target.value as Job['type']) || undefined);
+                        setType((v as Job['type']) || undefined);
                     }}
-                >
-                    <option value="">All job types</option>
-                    {Object.entries(names).map(([key, label]) => (
-                        <option value={key} key={key}>
-                            {label}
-                        </option>
-                    ))}
-                </select>
+                />
             </div>
             <ResourceTable<Job>
                 data={data.jobs}
@@ -317,32 +322,32 @@ function JobList() {
                             <div>
                                 <div className="font-medium">{names[j.type]}</div>
                                 {j.videoName && (
-                                    <div className="max-w-56 truncate text-xs" title={j.videoName}>
+                                    <div className="max-w-56 truncate text-ui" title={j.videoName}>
                                         {j.videoName}
                                     </div>
                                 )}
-                                <div className="font-mono text-[11px] text-muted-foreground">
-                                    {j.id}
-                                </div>
+                                <div className="font-mono text-xs text-text-3">{j.id}</div>
                             </div>
                         )
                     },
                     {
                         header: 'Status',
                         cell: ({ row: { original: j } }) => (
-                            <span
-                                className={
-                                    pill +
-                                    ' capitalize ' +
-                                    (j.status === 'failed' || j.status === 'stalled'
-                                        ? 'text-destructive'
-                                        : j.status === 'running'
-                                          ? 'text-blue-700 dark:text-blue-300'
-                                          : '')
+                            <Status
+                                className="capitalize"
+                                tone={
+                                    j.status === 'failed' || j.status === 'stalled'
+                                        ? 'err'
+                                        : 'neutral'
+                                }
+                                icon={
+                                    j.status === 'failed' || j.status === 'stalled'
+                                        ? WarningCircleIcon
+                                        : undefined
                                 }
                             >
                                 {j.status}
-                            </span>
+                            </Status>
                         )
                     },
                     { header: 'Submitted', cell: ({ row }) => dateTime(row.original.created) },
@@ -352,7 +357,7 @@ function JobList() {
                             j.duration == null ? '—' : (j.duration / 1000).toFixed(1) + ' s'
                     },
                     {
-                        header: 'Attempts',
+                        header: 'Tries',
                         cell: ({ row: { original: j } }) => j.attempts + ' / ' + j.max
                     },
                     {
@@ -369,7 +374,6 @@ function JobList() {
                             admin && j.reencode ? (
                                 <Button
                                     variant="outline"
-                                    size="xs"
                                     disabled={encode.isPending}
                                     onClick={() => setConfirm('encode:' + j.id)}
                                 >
@@ -380,7 +384,6 @@ function JobList() {
                                 ['stalled', 'failed'].includes(j.status) && (
                                     <Button
                                         variant="outline"
-                                        size="xs"
                                         disabled={action.isPending}
                                         onClick={() => setConfirm(j.id)}
                                     >
@@ -392,6 +395,6 @@ function JobList() {
                 ]}
             />
             <Pages page={page} more={data.more} change={change} />
-        </div>
+        </>
     );
 }

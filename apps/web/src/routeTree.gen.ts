@@ -23,6 +23,7 @@ import { Route as GuestLoginRouteImport } from './routes/_guest/login'
 import { Route as AdminAuditRouteImport } from './routes/admin/audit'
 import { Route as AdminCapacityRouteImport } from './routes/admin/capacity'
 import { Route as AdminDevicesRouteImport } from './routes/admin/devices'
+import { Route as AdminMediaRouteImport } from './routes/admin/media'
 import { Route as AdminProcessingRouteImport } from './routes/admin/processing'
 import { Route as AdminProjectsRouteImport } from './routes/admin/projects'
 import { Route as AdminRolesRouteImport } from './routes/admin/roles'
@@ -148,6 +149,11 @@ const AdminCapacityRoute = AdminCapacityRouteImport.update({
 const AdminDevicesRoute = AdminDevicesRouteImport.update({
   id: '/devices',
   path: '/devices',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminMediaRoute = AdminMediaRouteImport.update({
+  id: '/media',
+  path: '/media',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminProcessingRoute = AdminProcessingRouteImport.update({
@@ -473,6 +479,7 @@ export interface FileRoutesByFullPath {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/capacity': typeof AdminCapacityRoute
   '/admin/devices': typeof AdminDevicesRoute
+  '/admin/media': typeof AdminMediaRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/roles': typeof AdminRolesRoute
@@ -544,6 +551,7 @@ export interface FileRoutesByTo {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/capacity': typeof AdminCapacityRoute
   '/admin/devices': typeof AdminDevicesRoute
+  '/admin/media': typeof AdminMediaRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/roles': typeof AdminRolesRoute
@@ -618,6 +626,7 @@ export interface FileRoutesById {
   '/admin/audit': typeof AdminAuditRoute
   '/admin/capacity': typeof AdminCapacityRoute
   '/admin/devices': typeof AdminDevicesRoute
+  '/admin/media': typeof AdminMediaRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
   '/admin/roles': typeof AdminRolesRoute
@@ -692,6 +701,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/capacity'
     | '/admin/devices'
+    | '/admin/media'
     | '/admin/processing'
     | '/admin/projects'
     | '/admin/roles'
@@ -763,6 +773,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/capacity'
     | '/admin/devices'
+    | '/admin/media'
     | '/admin/processing'
     | '/admin/projects'
     | '/admin/roles'
@@ -836,6 +847,7 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/capacity'
     | '/admin/devices'
+    | '/admin/media'
     | '/admin/processing'
     | '/admin/projects'
     | '/admin/roles'
@@ -1033,6 +1045,13 @@ declare module '@tanstack/react-router' {
       path: '/devices'
       fullPath: '/admin/devices'
       preLoaderRoute: typeof AdminDevicesRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/media': {
+      id: '/admin/media'
+      path: '/media'
+      fullPath: '/admin/media'
+      preLoaderRoute: typeof AdminMediaRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/processing': {
@@ -1564,6 +1583,7 @@ interface AdminRouteRouteChildren {
   AdminAuditRoute: typeof AdminAuditRoute
   AdminCapacityRoute: typeof AdminCapacityRoute
   AdminDevicesRoute: typeof AdminDevicesRoute
+  AdminMediaRoute: typeof AdminMediaRoute
   AdminProcessingRoute: typeof AdminProcessingRoute
   AdminProjectsRoute: typeof AdminProjectsRoute
   AdminRolesRoute: typeof AdminRolesRoute
@@ -1580,6 +1600,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminAuditRoute: AdminAuditRoute,
   AdminCapacityRoute: AdminCapacityRoute,
   AdminDevicesRoute: AdminDevicesRoute,
+  AdminMediaRoute: AdminMediaRoute,
   AdminProcessingRoute: AdminProcessingRoute,
   AdminProjectsRoute: AdminProjectsRoute,
   AdminRolesRoute: AdminRolesRoute,

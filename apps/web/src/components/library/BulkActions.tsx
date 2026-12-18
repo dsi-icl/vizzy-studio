@@ -1,5 +1,14 @@
 import { Button } from '@repo/ui/components/button';
-import { Dialog, DialogContent, DialogTitle } from '@repo/ui/components/dialog';
+import { Checkbox } from '@repo/ui/components/checkbox';
+import {
+    Sheet,
+    SheetBody,
+    SheetContent,
+    SheetDescription,
+    SheetFooter,
+    SheetHeader,
+    SheetTitle
+} from '@repo/ui/components/sheet';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -14,9 +23,16 @@ import { $libraryBatch, $libraryMatchingIds } from '~/server/projectLibrary.fns'
 
 import { LabelPicker } from './LabelManager';
 import { field } from './ProjectLibrary';
-import { popup } from './StaffTools';
 
 type Mode = Exclude<BulkAction['type'], 'undo'>;
+const titles: Record<Mode, string> = {
+    collection: 'Collections',
+    label: 'Labels',
+    metadata: 'Metadata',
+    access: 'Add access',
+    archive: 'Archive',
+    restore: 'Restore'
+};
 export function BulkActions({
     initialCollection,
     ids,
@@ -118,10 +134,19 @@ export function BulkActions({
         setAction(undefined);
     }
     return (
-        <div className="sticky top-3 z-20 flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2 text-xs shadow-sm">
-            <strong className="px-1 font-mono">{count} selected</strong>
+        <div
+            role="region"
+            aria-label="Selection"
+            className="sticky top-3 z-20 flex flex-wrap items-center gap-3 rounded-box border border-line-2 bg-raised px-3 py-2 text-ui shadow-pop"
+        >
+            <strong className="font-medium">
+                {all ? 'All ' + count + ' matching' : count + ' selected'}
+            </strong>
             {(all || total > ids.size) && (
-                <button className="underline" onClick={() => setAll(!all)}>
+                <button
+                    className="text-accent-text underline-offset-3 hover:underline"
+                    onClick={() => setAll(!all)}
+                >
                     {all ? 'Use manual selection' : 'Select all ' + total + ' matching'}
                 </button>
             )}
@@ -135,7 +160,7 @@ export function BulkActions({
                     filters.archived ? 'restore' : 'archive'
                 ] as const
             ).map((m, j) => (
-                <Button variant="outline" size="sm" key={m} onClick={() => setMode(m)}>
+                <Button variant="outline" key={m} onClick={() => setMode(m)}>
                     {
                         [
                             'Collections',
@@ -147,35 +172,44 @@ export function BulkActions({
                     }
                 </Button>
             ))}
-            <Button variant="ghost" size="sm" onClick={() => change(new Set())}>
+            <Button variant="ghost" onClick={() => change(new Set())}>
                 Clear
             </Button>
             {mode && (
-                <Dialog
+                <Sheet
                     open
                     onOpenChange={(open) => {
                         if (!open) close();
                     }}
                 >
-                    <DialogContent className={popup}>
-                        <DialogTitle>
-                            {complete ? 'Results' : action ? 'Review changes' : 'Bulk action'} ·{' '}
-                            {action?.type ?? mode}
-                        </DialogTitle>
+                    <SheetContent size="md">
+                        <SheetHeader closeLabel={progress ? null : 'Close'}>
+                            <SheetTitle>
+                                {complete ? 'Done' : action ? 'Check, then apply' : titles[mode]}
+                            </SheetTitle>
+                            <SheetDescription className="text-ui">
+                                {all ? 'All ' + count + ' matching projects' : count + ' selected'}
+                            </SheetDescription>
+                        </SheetHeader>
                         {progress ? (
                             <>
-                                <output>{progress}</output>
-                                <Button
-                                    onClick={() => {
-                                        stop.current = true;
-                                    }}
-                                >
-                                    Stop after this batch
-                                </Button>
+                                <SheetBody>
+                                    <output aria-live="polite">{progress}</output>
+                                </SheetBody>
+                                <SheetFooter>
+                                    <Button
+                                        variant="outline"
+                                        onClick={() => {
+                                            stop.current = true;
+                                        }}
+                                    >
+                                        Stop after this batch
+                                    </Button>
+                                </SheetFooter>
                             </>
                         ) : !action ? (
                             <form
-                                className="grid gap-4"
+                                className="contents"
                                 onSubmit={(e) => {
                                     e.preventDefault();
                                     const data = new FormData(e.currentTarget);
@@ -222,133 +256,139 @@ export function BulkActions({
                                     );
                                 }}
                             >
-                                <p>{count} selected projects</p>
-                                {(mode === 'label' || mode === 'collection') && (
-                                    <>
-                                        {mode === 'label' ? (
-                                            <LabelPicker items={items} />
-                                        ) : (
-                                            <label className="grid gap-1">
-                                                Choose {mode}
-                                                <select
-                                                    required
-                                                    className={field}
-                                                    defaultValue={initialCollection}
-                                                    name="id"
-                                                >
-                                                    <option value="">Select…</option>
-                                                    {items
-                                                        .filter((i) => i.kind === mode)
-                                                        .map((i) => (
-                                                            <option value={i.id} key={i.id}>
-                                                                {i.name}
-                                                            </option>
-                                                        ))}
+                                <SheetBody className="gap-5">
+                                    {(mode === 'label' || mode === 'collection') && (
+                                        <>
+                                            {mode === 'label' ? (
+                                                <LabelPicker items={items} />
+                                            ) : (
+                                                <label className="grid gap-1.5 text-ui font-medium">
+                                                    Collection
+                                                    <select
+                                                        required
+                                                        className={field}
+                                                        defaultValue={initialCollection}
+                                                        name="id"
+                                                    >
+                                                        <option value="">Select…</option>
+                                                        {items
+                                                            .filter((i) => i.kind === mode)
+                                                            .map((i) => (
+                                                                <option value={i.id} key={i.id}>
+                                                                    {i.name}
+                                                                </option>
+                                                            ))}
+                                                    </select>
+                                                </label>
+                                            )}
+                                            {!items.some((i) => i.kind === mode) && (
+                                                <p className="text-text-2">
+                                                    Create a {mode} from the side panel first.
+                                                </p>
+                                            )}
+                                            <label className="flex items-center gap-3">
+                                                <Checkbox name="remove" /> Remove instead of adding
+                                            </label>
+                                        </>
+                                    )}
+                                    {mode === 'metadata' && (
+                                        <>
+                                            <label className="grid gap-1.5 text-ui font-medium">
+                                                Replace
+                                                <select className={field} name="field">
+                                                    <option value="description">Description</option>
+                                                    <option value="authorOrganisation">
+                                                        Organisation
+                                                    </option>
+                                                    <option value="tags">Public tags</option>
                                                 </select>
                                             </label>
-                                        )}
-                                        {!items.some((i) => i.kind === mode) && (
-                                            <p>Create a {mode} from the sidebar first.</p>
-                                        )}
-                                        <label>
-                                            <input type="checkbox" name="remove" /> Remove instead
-                                            of adding
-                                        </label>
-                                    </>
-                                )}
-                                {mode === 'metadata' && (
-                                    <>
-                                        <label className="grid gap-1">
-                                            Replace field
-                                            <select className={field} name="field">
-                                                <option value="description">Description</option>
-                                                <option value="authorOrganisation">
-                                                    Organisation
-                                                </option>
-                                                <option value="tags">Public tags</option>
-                                            </select>
-                                        </label>
-                                        <label className="grid gap-1">
-                                            New value
-                                            <textarea
+                                            <label className="grid gap-1.5 text-ui font-medium">
+                                                New value
+                                                <textarea
+                                                    className={field}
+                                                    name="value"
+                                                    maxLength={3000}
+                                                />
+                                            </label>
+                                            <p className="text-text-2">
+                                                This replaces the field for every eligible project.
+                                                Separate tags with commas. A blank value clears the
+                                                description or tags. Organisation is required.
+                                            </p>
+                                        </>
+                                    )}
+                                    {mode === 'access' && (
+                                        <>
+                                            <input
                                                 className={field}
-                                                name="value"
-                                                maxLength={3000}
+                                                required
+                                                type="email"
+                                                name="email"
+                                                placeholder="Collaborator email"
+                                                aria-label="Collaborator email"
                                             />
-                                        </label>
+                                            <select className={field} name="role" aria-label="Role">
+                                                <option value="viewer">Viewer</option>
+                                                <option value="editor">Editor</option>
+                                            </select>
+                                            <p className="text-text-2">
+                                                Existing collaborators keep their current role.
+                                            </p>
+                                        </>
+                                    )}
+                                    {mode === 'archive' && (
                                         <p>
-                                            This replaces the field for every eligible project.
-                                            Separate tags with commas. A blank value clears the
-                                            description or tags. Organisation is required.
+                                            Archived projects leave the Gallery. Projects used in
+                                            signage are skipped.
                                         </p>
-                                    </>
-                                )}
-                                {mode === 'access' && (
-                                    <>
-                                        <input
-                                            className={field}
-                                            required
-                                            type="email"
-                                            name="email"
-                                            placeholder="Collaborator email"
-                                            aria-label="Collaborator email"
-                                        />
-                                        <select className={field} name="role" aria-label="Role">
-                                            <option value="viewer">Viewer</option>
-                                            <option value="editor">Editor</option>
-                                        </select>
-                                        <p>Existing collaborators keep their current role.</p>
-                                    </>
-                                )}
-                                {mode === 'archive' && (
-                                    <p>
-                                        Archived projects leave the gallery. Projects referenced in
-                                        signage will be skipped.
-                                    </p>
-                                )}
-                                <div className="flex justify-end gap-2">
-                                    <Button variant="ghost" type="button" onClick={close}>
+                                    )}
+                                </SheetBody>
+                                <SheetFooter>
+                                    <Button variant="outline" type="button" onClick={close}>
                                         Cancel
                                     </Button>
-                                    <Button type="submit">Preview changes</Button>
-                                </div>
+                                    <Button type="submit">Check changes</Button>
+                                </SheetFooter>
                             </form>
                         ) : (
                             <>
-                                <p>
-                                    {action.type === 'metadata'
-                                        ? 'Replace ' +
-                                          action.field +
-                                          ' with ' +
-                                          (action.value || 'a blank value')
-                                        : action.type === 'access'
-                                          ? 'Add ' + action.email + ' as ' + action.role
-                                          : action.type === 'label'
-                                            ? (action.remove ? 'Remove ' : 'Add ') +
-                                              items
-                                                  .filter((i) => action.ids.includes(i.id))
-                                                  .map((i) => i.name)
-                                                  .join(', ')
-                                            : 'id' in action
-                                              ? (action.remove ? 'Remove ' : 'Add ') +
-                                                items.find((i) => i.id === action.id)?.name
-                                              : action.type}{' '}
-                                    · {eligible.length} {complete ? 'updated' : 'eligible'} ·{' '}
-                                    {results.length - eligible.length} skipped
-                                </p>
-                                <ul className="max-h-72 divide-y overflow-auto">
-                                    {results.map((r) => (
-                                        <li key={r.id} className="py-2 wrap-anywhere">
-                                            {r.name}{' '}
-                                            {r.reason && (
-                                                <span className="text-muted-foreground">
-                                                    · {r.reason}
-                                                </span>
-                                            )}
-                                        </li>
-                                    ))}
-                                </ul>
-                                <div className="flex justify-end gap-2">
+                                <SheetBody className="gap-4">
+                                    <p>
+                                        {action.type === 'metadata'
+                                            ? 'Replace ' +
+                                              action.field +
+                                              ' with ' +
+                                              (action.value || 'a blank value')
+                                            : action.type === 'access'
+                                              ? 'Add ' + action.email + ' as ' + action.role
+                                              : action.type === 'label'
+                                                ? (action.remove ? 'Remove ' : 'Add ') +
+                                                  items
+                                                      .filter((i) => action.ids.includes(i.id))
+                                                      .map((i) => i.name)
+                                                      .join(', ')
+                                                : 'id' in action
+                                                  ? (action.remove ? 'Remove ' : 'Add ') +
+                                                    items.find((i) => i.id === action.id)?.name
+                                                  : action.type}{' '}
+                                        · {eligible.length} {complete ? 'updated' : 'eligible'} ·{' '}
+                                        {results.length - eligible.length} skipped
+                                    </p>
+                                    <ul className="divide-y divide-line">
+                                        {results.map((r) => (
+                                            <li key={r.id} className="py-2 wrap-anywhere">
+                                                {r.name}{' '}
+                                                {r.reason && (
+                                                    <span className="text-text-2">
+                                                        · {r.reason}
+                                                    </span>
+                                                )}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </SheetBody>
+                                <SheetFooter>
                                     <Button variant="outline" onClick={close}>
                                         {complete ? 'Done' : 'Cancel'}
                                     </Button>
@@ -373,11 +413,11 @@ export function BulkActions({
                                             {eligible.length === 1 ? 'project' : 'projects'}
                                         </Button>
                                     )}
-                                </div>
+                                </SheetFooter>
                             </>
                         )}
-                    </DialogContent>
-                </Dialog>
+                    </SheetContent>
+                </Sheet>
             )}
         </div>
     );

@@ -55,7 +55,11 @@ export function DisplayControls({
     }
     return (
         <div className="flex items-center gap-1">
-            <div className="inline-flex rounded-lg border p-0.5">
+            <div
+                role="group"
+                aria-label="Layout"
+                className="inline-flex rounded-ctl border border-line-2 p-0.5"
+            >
                 {(['table', 'compact', 'grid'] as const).map((layout, i) => {
                     const Icon = [RowsIcon, ListIcon, SquaresFourIcon][i]!;
                     return (
@@ -75,11 +79,11 @@ export function DisplayControls({
             </div>
             {state.layout !== 'grid' && (
                 <details className="relative">
-                    <summary className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-2 text-xs hover:bg-muted">
+                    <summary className="flex h-control cursor-pointer items-center gap-1.5 rounded-ctl border border-line-2 px-3 text-ui hover:bg-hover">
                         <ColumnsIcon size={16} />
                         Columns
                     </summary>
-                    <div className="absolute right-0 z-30 mt-1 w-60 space-y-2 rounded-lg border bg-background p-3 text-xs shadow-lg">
+                    <div className="absolute right-0 z-30 mt-1 flex w-64 flex-col gap-2 rounded-box border border-line-2 bg-raised p-3 text-ui shadow-pop">
                         {order.map((key, i) => (
                             <div key={key} className="flex items-center gap-2">
                                 <label className="flex grow items-center gap-2">

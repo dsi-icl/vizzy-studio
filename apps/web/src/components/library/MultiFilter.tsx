@@ -38,7 +38,7 @@ export function MultiFilter({
             >
                 {label}
                 {selection.length > 0 && (
-                    <span className="rounded bg-background px-1.5 font-mono text-xs">
+                    <span className="rounded-[4px] bg-press px-1.5 font-mono text-xs">
                         {selection.length}
                     </span>
                 )}
@@ -46,9 +46,12 @@ export function MultiFilter({
             </PopoverTrigger>
             <PopoverContent align="start" className="max-w-[92vw] gap-2 rounded-xl p-3">
                 <div className="flex items-center justify-between">
-                    <PopoverTitle className="text-sm">{label}</PopoverTitle>
+                    <PopoverTitle className="text-body">{label}</PopoverTitle>
                     {selection.length > 0 && (
-                        <button className="text-xs underline" onClick={() => onChange([])}>
+                        <button
+                            className="text-ui text-text-2 underline hover:text-text"
+                            onClick={() => onChange([])}
+                        >
                             Clear selection
                         </button>
                     )}
@@ -66,7 +69,7 @@ export function MultiFilter({
                         return (
                             <label
                                 key={item}
-                                className="flex cursor-pointer items-center gap-2 rounded-md p-2 text-[13px] wrap-anywhere hover:bg-muted"
+                                className="flex min-h-9 cursor-pointer items-center gap-2 rounded-ctl px-2 text-ui wrap-anywhere hover:bg-hover"
                             >
                                 <input
                                     type="checkbox"
@@ -85,11 +88,9 @@ export function MultiFilter({
                             </label>
                         );
                     })}
-                    {!options.length && (
-                        <p className="p-2 text-xs text-muted-foreground">No matches</p>
-                    )}
+                    {!options.length && <p className="p-2 text-ui text-text-2">No matches</p>}
                     {options.length > 100 && (
-                        <div className="p-2 text-xs text-muted-foreground">
+                        <div className="p-2 text-ui text-text-2">
                             Showing 100 of {options.length}. Type to narrow the list.
                         </div>
                     )}

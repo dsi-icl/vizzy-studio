@@ -1,21 +1,45 @@
 import {
     ArchiveIcon,
     BookmarkIcon,
+    DotsThreeIcon,
     FolderIcon,
+    FunnelIcon,
     LockSimpleIcon,
     PlusIcon,
-    XIcon,
-    DotsThreeIcon
+    SquaresFourIcon
 } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
+import { Checkbox } from '@repo/ui/components/checkbox';
 import { DateDisplay } from '@repo/ui/components/date-display';
-import { Dialog, DialogContent, DialogTitle, DialogClose } from '@repo/ui/components/dialog';
+import {
+    Dialog,
+    DialogBody,
+    DialogClose,
+    DialogContent,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle
+} from '@repo/ui/components/dialog';
+import { ErrorNotice } from '@repo/ui/components/feedback';
+import { Field } from '@repo/ui/components/field';
+import { Input } from '@repo/ui/components/input';
+import {
+    Sheet,
+    SheetBody,
+    SheetContent,
+    SheetDescription,
+    SheetHeader,
+    SheetTitle
+} from '@repo/ui/components/sheet';
+import { Textarea } from '@repo/ui/components/textarea';
+import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
 import {
+    reviewLabels,
     selectedLabels,
     toggleLabel,
     type Definition,
@@ -25,13 +49,13 @@ import {
 import { $timeline } from '~/server/operations.fns';
 import { $editLibrary, $libraryDetail } from '~/server/projectLibrary.fns';
 
+import { glyphSize } from '../operations/walls';
 import { SkeletonRows } from './AdminFeedback';
 import { Collaborators } from './Collaborators';
 import { LabelDot, LabelManager } from './LabelManager';
-import { field, Publication } from './ProjectLibrary';
+import { Publication } from './ProjectLibrary';
 
-export const caption = 'font-mono text-[11px] uppercase tracking-widest text-muted-foreground';
-export const popup = 'w-[min(94vw,440px)] max-h-[90vh] overflow-auto p-6 space-y-4 text-sm';
+const caption = 'text-ui font-semibold text-text-2';
 export function Labels({ items, row }: { items: Definition[]; row: StaffRow }) {
     return (
         <div className="flex flex-wrap gap-1">
@@ -41,7 +65,7 @@ export function Labels({ items, row }: { items: Definition[]; row: StaffRow }) {
                     row.labels.includes(l.id) && (
                         <span
                             key={l.id}
-                            className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs wrap-anywhere"
+                            className="inline-flex items-center gap-1.5 rounded-ctl border border-line-2 px-2 py-0.5 text-ui wrap-anywhere"
                         >
                             <LabelDot colour={l.colour} />
                             {l.name}
@@ -77,10 +101,15 @@ export function Sidebar({
     set,
     email,
     drop,
-    edit
-}: Common & { drop: (id: string, collection: string) => void; edit: (e: Editor) => void }) {
+    edit,
+    counts
+}: Common & {
+    drop: (id: string, collection: string) => void;
+    edit: (e: Editor) => void;
+    counts?: Record<keyof typeof reviewLabels, number>;
+}) {
     const row =
-        'flex w-full gap-2 items-center rounded-md px-2 py-2 text-left text-[13px] hover:bg-muted aria-pressed:bg-muted aria-pressed:font-semibold';
+        'flex min-h-9 w-full items-center gap-2 rounded-ctl px-2 text-left text-ui text-text-2 outline-accent hover:bg-hover hover:text-text focus-visible:outline-2 aria-pressed:bg-press aria-pressed:font-medium aria-pressed:text-text';
     function group(
         kind: Definition['kind'],
         parent?: string,
@@ -110,7 +139,7 @@ export function Sidebar({
                             <button
                                 className={
                                     row +
-                                    ' min-w-0 data-[over=true]:bg-muted data-[over=true]:ring-1'
+                                    ' min-w-0 data-[over=true]:bg-accent-bg data-[over=true]:ring-1 data-[over=true]:ring-accent'
                                 }
                                 onDragOver={(e) => {
                                     if (
@@ -145,6 +174,8 @@ export function Sidebar({
                             >
                                 {d.kind === 'collection' ? (
                                     <FolderIcon className="shrink-0" size={16} />
+                                ) : d.kind === 'view' && d.smart ? (
+                                    <FunnelIcon className="shrink-0" size={16} />
                                 ) : d.kind === 'view' ? (
                                     <BookmarkIcon className="shrink-0" size={16} />
                                 ) : (
@@ -154,12 +185,15 @@ export function Sidebar({
                                     {d.name}
                                 </span>
                                 {d.kind === 'view' && !d.shared && (
-                                    <LockSimpleIcon className="shrink-0" />
+                                    <LockSimpleIcon
+                                        className="ml-auto shrink-0"
+                                        aria-label="Only you"
+                                    />
                                 )}
                             </button>
                             {(d.kind !== 'view' || d.creator === email) && (
                                 <button
-                                    className="rounded p-1 hover:bg-muted"
+                                    className="grid size-8 shrink-0 place-items-center rounded-ctl text-text-2 outline-accent hover:bg-hover hover:text-text focus-visible:outline-2"
                                     aria-label={'Manage ' + d.name}
                                     onClick={() => edit(d)}
                                 >
@@ -173,7 +207,10 @@ export function Sidebar({
             });
     }
     return (
-        <aside className="space-y-1 border-b pb-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-16rem)] lg:w-52 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:pr-4">
+        <nav
+            aria-label="Library views"
+            className="flex flex-col gap-0.5 border-b border-line pb-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-8rem)] lg:w-56 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:pr-4"
+        >
             <button
                 className={row}
                 aria-pressed={
@@ -185,8 +222,8 @@ export function Sidebar({
                 }
                 onClick={() => set({})}
             >
-                <FolderIcon size={16} />
-                All active
+                <SquaresFourIcon size={16} />
+                All projects
             </button>
             <button
                 className={row}
@@ -196,20 +233,34 @@ export function Sidebar({
                 <ArchiveIcon size={16} />
                 Archived
             </button>
+            <p className={caption + ' mt-4 px-2 pb-1'}>Review</p>
+            {(Object.keys(reviewLabels) as (keyof typeof reviewLabels)[]).map((key) => (
+                <button
+                    key={key}
+                    className={row}
+                    aria-pressed={f.review === key}
+                    onClick={() => set(f.review === key ? {} : { review: key })}
+                >
+                    <span className="min-w-0 flex-1 truncate">{reviewLabels[key]}</span>
+                    <span className="font-mono text-text-3 tabular-nums">
+                        {counts ? counts[key] : ''}
+                    </span>
+                </button>
+            ))}
             {items.some((d) => d.kind === 'view' && d.smart) && (
-                <div className="mt-4 border-t border-dashed pt-3">
-                    <p className={caption + ' pl-2'}>Smart collections</p>
+                <div className="mt-4 flex flex-col gap-0.5">
+                    <p className={caption + ' px-2 pb-1'}>Smart collections</p>
                     {group('view', undefined, 0, true)}
                 </div>
             )}
             {(['collection', 'view', 'label'] as const).map((k, j) => (
-                <div key={k} className="mt-4 border-t border-dashed pt-3">
+                <div key={k} className="mt-4 flex flex-col gap-0.5">
                     <div className={caption + ' flex items-center justify-between pl-2'}>
                         {['Collections', 'Saved views', 'Labels'][j]}
                         <Button
-                            size="icon-xs"
+                            size="icon-sm"
                             variant="ghost"
-                            aria-label={'Add ' + k}
+                            aria-label={['New collection', 'Save view', 'New label'][j]}
                             onClick={() => edit(k)}
                         >
                             <PlusIcon />
@@ -218,7 +269,7 @@ export function Sidebar({
                     {group(k)}
                     {k === 'collection' && (
                         <button
-                            className={row + ' text-muted-foreground'}
+                            className={row}
                             aria-pressed={f.collection === 'none'}
                             onClick={() =>
                                 set({
@@ -233,7 +284,7 @@ export function Sidebar({
                     )}
                     {!items.some((i) => i.kind === k) && k !== 'collection' && (
                         <button
-                            className="p-2 text-xs text-muted-foreground hover:underline"
+                            className="px-2 py-1 text-left text-ui text-text-3 hover:text-text hover:underline"
                             onClick={() => edit(k)}
                         >
                             {k === 'view' ? 'Save current filters' : 'Create a label'}
@@ -241,10 +292,10 @@ export function Sidebar({
                     )}
                 </div>
             ))}
-            <p className="flex items-center gap-2 px-2 pt-6 text-xs text-muted-foreground">
-                <LockSimpleIcon /> Admins & operators
+            <p className="flex items-center gap-2 px-2 pt-6 text-ui text-text-3">
+                <LockSimpleIcon /> Seen by staff only
             </p>
-        </aside>
+        </nav>
     );
 }
 export function DefinitionDialog({
@@ -274,6 +325,13 @@ export function DefinitionDialog({
                 }}
             />
         );
+    const title = remove
+        ? 'Remove ' + kind
+        : existing
+          ? 'Manage ' + kind
+          : kind === 'view'
+            ? 'Save view'
+            : 'New collection';
     return (
         <Dialog
             open
@@ -281,40 +339,13 @@ export function DefinitionDialog({
                 if (!v) close();
             }}
         >
-            <DialogContent className={popup}>
-                <DialogTitle>
-                    {remove ? 'Remove' : existing ? 'Manage' : kind === 'view' ? 'Save' : 'New'}{' '}
-                    {kind}
-                </DialogTitle>
-                {kind === 'collection' && !remove && (
-                    <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border p-2">
-                        <button
-                            className="block w-full rounded-md p-2 text-left hover:bg-muted aria-pressed:bg-muted"
-                            aria-pressed={!existing}
-                            onClick={() => choose(undefined)}
-                        >
-                            + Create collection
-                        </button>
-                        {items
-                            .filter((i) => i.kind === 'collection')
-                            .map((i) => (
-                                <button
-                                    key={i.id}
-                                    className="block w-full truncate rounded-md p-2 text-left hover:bg-muted aria-pressed:bg-muted"
-                                    aria-pressed={existing?.id === i.id}
-                                    onClick={() => choose(i)}
-                                >
-                                    {i.kind === 'collection' && i.parent
-                                        ? items.find((p) => p.id === i.parent)?.name + ' / '
-                                        : ''}
-                                    {i.name}
-                                </button>
-                            ))}
-                    </div>
-                )}
+            <DialogContent size="sm">
+                <DialogHeader>
+                    <DialogTitle>{title}</DialogTitle>
+                </DialogHeader>
                 <form
                     key={existing?.id ?? 'new'}
-                    className="grid gap-4"
+                    className="contents"
                     onSubmit={(e) => {
                         e.preventDefault();
                         const data = new FormData(e.currentTarget);
@@ -329,7 +360,7 @@ export function DefinitionDialog({
                             edit.mutate({
                                 action: 'create',
                                 item:
-                                    kind === 'collection' && data.has('smart')
+                                    kind === 'collection' && smart
                                         ? { kind: 'view', name, filters, shared: true, smart: true }
                                         : kind === 'view'
                                           ? { kind, name, filters, shared: data.has('shared') }
@@ -341,83 +372,144 @@ export function DefinitionDialog({
                             });
                     }}
                 >
-                    {remove ? (
-                        <p>
-                            Remove “{existing?.name}” from the library? Projects will be kept. Child
-                            collections move to the top level.
-                        </p>
-                    ) : (
-                        <>
-                            <label className="grid gap-1">
-                                Name
-                                <input
-                                    required
-                                    maxLength={80}
-                                    name="name"
-                                    className={field}
-                                    defaultValue={existing?.name}
-                                />
-                            </label>
-                            {!existing && kind === 'view' && (
-                                <label>
-                                    <input type="checkbox" name="shared" /> Share these filters with
-                                    admins and operators
-                                </label>
-                            )}
-
-                            {!existing && kind === 'collection' && (
-                                <label className="flex items-start gap-2">
-                                    <input
-                                        className="mt-1"
-                                        name="smart"
-                                        type="checkbox"
-                                        checked={smart}
-                                        onChange={(e) => toggleSmart(e.target.checked)}
+                    <DialogBody className="flex flex-col gap-5">
+                        {kind === 'collection' && !remove && (
+                            <div
+                                role="group"
+                                aria-label="Collection"
+                                className="flex max-h-44 flex-col gap-0.5 overflow-y-auto rounded-ctl border border-line-2 p-1"
+                            >
+                                <button
+                                    type="button"
+                                    className={pick}
+                                    aria-pressed={!existing}
+                                    onClick={() => choose(undefined)}
+                                >
+                                    <PlusIcon /> New collection
+                                </button>
+                                {items
+                                    .filter((i) => i.kind === 'collection')
+                                    .map((i) => (
+                                        <button
+                                            type="button"
+                                            key={i.id}
+                                            className={pick}
+                                            aria-pressed={existing?.id === i.id}
+                                            onClick={() => choose(i)}
+                                        >
+                                            <span className="truncate">
+                                                {i.kind === 'collection' && i.parent
+                                                    ? items.find((p) => p.id === i.parent)?.name +
+                                                      ' / '
+                                                    : ''}
+                                                {i.name}
+                                            </span>
+                                        </button>
+                                    ))}
+                            </div>
+                        )}
+                        {remove ? (
+                            <p>
+                                Remove “{existing?.name}” from the library? Its projects stay.
+                                {kind === 'collection' &&
+                                    ' Collections inside it move to the top level.'}
+                            </p>
+                        ) : (
+                            <>
+                                <Field id="definition-name" label="Name">
+                                    <Input
+                                        id="definition-name"
+                                        required
+                                        maxLength={80}
+                                        name="name"
+                                        defaultValue={existing?.name}
                                     />
-                                    <span>
-                                        Smart collection
-                                        <span className="block text-xs text-muted-foreground">
-                                            Use the current filters. Matches update automatically
-                                            for admins and operators, within their access.
+                                </Field>
+                                {!existing && kind === 'view' && (
+                                    <label className="flex items-start gap-3">
+                                        <Checkbox name="shared" className="mt-0.5" />
+                                        <span>
+                                            Share with staff
+                                            <span className="block text-ui text-text-2">
+                                                Otherwise only you see this view.
+                                            </span>
                                         </span>
-                                    </span>
-                                </label>
-                            )}
-                            {!existing && !smart && kind === 'collection' && (
-                                <label className="grid gap-1">
-                                    Parent collection
-                                    <select className={field} name="parent">
-                                        <option value="">Top level</option>
-                                        {items
-                                            .filter((i) => i.kind === 'collection')
-                                            .map((c) => (
-                                                <option key={c.id} value={c.id}>
-                                                    {c.name}
-                                                </option>
-                                            ))}
-                                    </select>
-                                </label>
-                            )}
-                        </>
-                    )}
-                    <div className="flex justify-end gap-2">
+                                    </label>
+                                )}
+                                {!existing && kind === 'collection' && (
+                                    <label className="flex items-start gap-3">
+                                        <Checkbox
+                                            className="mt-0.5"
+                                            checked={smart}
+                                            onCheckedChange={(v) => toggleSmart(v)}
+                                        />
+                                        <span>
+                                            Smart collection
+                                            <span className="block text-ui text-text-2">
+                                                Keeps the current filters. Its projects update by
+                                                themselves, within each person’s access.
+                                            </span>
+                                        </span>
+                                    </label>
+                                )}
+                                {!existing && !smart && kind === 'collection' && (
+                                    <Field id="definition-parent" label="Inside">
+                                        <select
+                                            id="definition-parent"
+                                            className="h-control rounded-ctl border border-line-2 bg-field px-2.5 text-ui text-text outline-accent focus-visible:outline-2"
+                                            name="parent"
+                                        >
+                                            <option value="">Top level</option>
+                                            {items
+                                                .filter((i) => i.kind === 'collection')
+                                                .map((c) => (
+                                                    <option key={c.id} value={c.id}>
+                                                        {c.name}
+                                                    </option>
+                                                ))}
+                                        </select>
+                                    </Field>
+                                )}
+                            </>
+                        )}
+                    </DialogBody>
+                    <DialogFooter>
                         {existing && !remove && (
                             <Button
                                 type="button"
                                 variant="destructive"
+                                className="mr-auto"
                                 onClick={() => confirm(true)}
                             >
-                                Remove…
+                                Remove
                             </Button>
                         )}
-                        <DialogClose className="px-2">Cancel</DialogClose>
-                        <Button type="submit" disabled={edit.isPending}>
-                            {remove ? 'Confirm removal' : 'Save'}
+                        <DialogClose render={<Button variant="outline" type="button" />}>
+                            Cancel
+                        </DialogClose>
+                        <Button
+                            type="submit"
+                            variant={remove ? 'destructive' : 'default'}
+                            disabled={edit.isPending}
+                        >
+                            {remove ? 'Remove ' + kind : existing ? 'Rename' : 'Save'}
                         </Button>
-                    </div>
+                    </DialogFooter>
                 </form>
             </DialogContent>
         </Dialog>
+    );
+}
+
+const pick =
+    'flex min-h-9 w-full items-center gap-2 rounded-ctl px-2 text-left text-ui hover:bg-hover aria-pressed:bg-press aria-pressed:font-medium';
+
+function Fact({ term, children }: { term: string; children: React.ReactNode }) {
+    return (
+        <>
+            <dt className="text-text-2">{term}</dt>
+            <dd className="min-w-0 text-right wrap-anywhere">{children}</dd>
+        </>
     );
 }
 
@@ -434,7 +526,7 @@ export function ProjectDrawer({
     email: string;
     admin: boolean;
 }) {
-    const { data, error } = useQuery({
+    const { data, error, refetch } = useQuery({
         queryKey: ['staffLibrary', email, 'detail', row.id],
         queryFn: () => $libraryDetail({ data: row.id })
     });
@@ -445,181 +537,221 @@ export function ProjectDrawer({
     const [editing, setEditing] = useState(false);
     const edit = useEdit();
     const [note, setNote] = useState<string>();
+    const layout = data?.madeFor;
     return (
-        <Dialog
+        <Sheet
             open
             onOpenChange={(v) => {
                 if (!v) close();
             }}
         >
-            <DialogContent className="top-0 right-0 left-auto h-dvh w-[min(100vw,450px)] translate-x-0 translate-y-0 space-y-5 overflow-y-auto rounded-none p-7 text-sm wrap-anywhere">
-                <div className="flex items-center justify-between border-b pb-4">
-                    <span className={caption}>Project details</span>
-                    <DialogClose aria-label="Close project">
-                        <XIcon size={18} />
-                    </DialogClose>
-                </div>
-                <div>
-                    <DialogTitle className="text-xl">{row.name}</DialogTitle>
-                    {row.authorOrganisation}
-                </div>
-                {error ? (
-                    <p role="alert">{error.message}</p>
-                ) : !data ? (
-                    <SkeletonRows rows={3} />
-                ) : (
-                    <>
-                        {activity.data?.length ? (
-                            <details className="rounded-lg border p-3">
-                                <summary className="cursor-pointer font-medium">
-                                    Recent activity
-                                </summary>
-                                {activity.data.map((event) => (
-                                    <div className="mt-3 border-l pl-3 text-xs" key={event.id}>
-                                        <div className="capitalize">
-                                            {event.action} {event.field} · {event.outcome}
-                                        </div>
-                                        <div className="text-muted-foreground">
-                                            {event.who} · {new Date(event.when).toLocaleString()}
-                                        </div>
+            <SheetContent size="md">
+                <SheetHeader closeLabel="Close project">
+                    <SheetTitle>{row.name}</SheetTitle>
+                    <SheetDescription className="truncate text-ui">
+                        {row.authorOrganisation}
+                    </SheetDescription>
+                </SheetHeader>
+                <SheetBody className="gap-6 text-body">
+                    {error ? (
+                        <ErrorNotice
+                            title="Could not load this project"
+                            body={error.message}
+                            onRetry={() => void refetch()}
+                        />
+                    ) : !data ? (
+                        <SkeletonRows rows={3} />
+                    ) : (
+                        <>
+                            {row.hits?.map((hit) => (
+                                <div
+                                    key={hit.commitId + hit.slideId}
+                                    className="flex flex-col gap-1 rounded-box border border-line p-3"
+                                >
+                                    <div className="text-ui text-text-2">
+                                        {hit.imageText ? 'Image text · ' : ''}
+                                        {hit.stage} · {hit.version}
                                     </div>
-                                ))}
-                            </details>
-                        ) : null}
-                        {row.hits?.map((hit) => (
-                            <div
-                                key={hit.commitId + hit.slideId}
-                                className="space-y-1 rounded-lg border p-3"
-                            >
-                                <div className={caption}>
-                                    {hit.imageText ? 'Image text · ' : ''}
-                                    {hit.stage} · {hit.version}
-                                </div>
-                                <strong>{hit.title}</strong>
-                                <p>{hit.snippet}</p>
-                                {!row.archived && (
-                                    <Link
-                                        className="mr-3 text-xs underline"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        to="/quarry/view/$projectId/$commitId"
-                                        params={{ projectId: row.id, commitId: hit.commitId }}
-                                        hash={'slide=' + encodeURIComponent(hit.slideId)}
-                                    >
-                                        Preview slide ↗
-                                    </Link>
-                                )}
-                                {hit.editable && (
-                                    <Link
-                                        className="text-xs underline"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        to="/quarry/editor/$projectId/$commitId/$slideId"
-                                        params={{
-                                            projectId: row.id,
-                                            commitId: hit.commitId,
-                                            slideId: hit.slideId
-                                        }}
-                                    >
-                                        Open slide ↗
-                                    </Link>
-                                )}
-                            </div>
-                        ))}
-                        <p className="text-muted-foreground">{data.description}</p>
-                        <div className="flex flex-wrap gap-2">
-                            {data.tags.map((t) => (
-                                <span className="rounded bg-muted px-2 py-1 text-xs" key={t}>
-                                    {t}
-                                </span>
-                            ))}
-                        </div>
-                        <dl className="grid grid-cols-[auto_1fr] gap-3 border-y py-5 [&_dd]:text-right [&_dt]:text-muted-foreground">
-                            <dt>Default stage</dt>
-                            <dd>
-                                {data.stage} · <Publication row={row} />
-                            </dd>
-                            <dt>Visibility</dt>
-                            <dd>{row.visibility}</dd>
-                            <dt>Owners</dt>
-                            <dd>{row.owners.join(', ') || 'Unassigned'}</dd>
-                            <dt>Created by</dt>
-                            <dd>{data.createdBy}</dd>
-                            <dt>Created</dt>
-                            <dd>
-                                <DateDisplay value={row.createdAt} />
-                            </dd>
-                            <dt>Updated</dt>
-                            <dd>
-                                <DateDisplay value={row.updatedAt} />
-                            </dd>
-                            <dt>Signage slideshows</dt>
-                            <dd>{data.signage}</dd>
-                        </dl>
-                        <div className="flex flex-wrap gap-2">
-                            <Button variant="outline" onClick={() => setEditing(true)}>
-                                Edit collaborators
-                            </Button>
-                            {!row.archived &&
-                                (admin ||
-                                    data.createdBy === email ||
-                                    data.collaborators.some((c) => c.email === email)) && (
-                                    <Button
-                                        nativeButton={false}
-                                        render={
+                                    <strong className="font-medium">{hit.title}</strong>
+                                    <p className="text-text-2">{hit.snippet}</p>
+                                    <div className="flex gap-4 text-ui">
+                                        {!row.archived && (
                                             <Link
-                                                to="/quarry/projects/$projectId"
-                                                params={{ projectId: row.id }}
+                                                className="underline"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                to="/quarry/view/$projectId/$commitId"
+                                                params={{
+                                                    projectId: row.id,
+                                                    commitId: hit.commitId
+                                                }}
+                                                hash={'slide=' + encodeURIComponent(hit.slideId)}
+                                            >
+                                                Preview slide ↗
+                                            </Link>
+                                        )}
+                                        {hit.editable && (
+                                            <Link
+                                                className="underline"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                to="/quarry/editor/$projectId/$commitId/$slideId"
+                                                params={{
+                                                    projectId: row.id,
+                                                    commitId: hit.commitId,
+                                                    slideId: hit.slideId
+                                                }}
+                                            >
+                                                Open slide ↗
+                                            </Link>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                            {data.description && <p className="text-text-2">{data.description}</p>}
+                            {data.tags.length > 0 && (
+                                <div className="flex flex-wrap gap-2">
+                                    {data.tags.map((t) => (
+                                        <span
+                                            className="rounded-ctl bg-hover px-2 py-0.5 text-ui"
+                                            key={t}
+                                        >
+                                            {t}
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 border-y border-line py-5">
+                                <Fact term="Made for">
+                                    {layout ? (
+                                        <span className="inline-flex items-center gap-2">
+                                            <WallGlyph
+                                                wall={layout}
+                                                size={glyphSize(layout, 64, 20)}
                                             />
-                                        }
-                                    >
-                                        Open project ↗
-                                    </Button>
-                                )}
-                        </div>
-                        <div className="space-y-3 border-t border-dashed pt-5">
-                            <div className={caption + ' flex items-center gap-2'}>
-                                <LockSimpleIcon /> Admins & operators only
+                                            <span className="font-mono text-ui">
+                                                {layout.columns} × {layout.rows} screens,{' '}
+                                                {layout.screenWidth} × {layout.screenHeight}
+                                            </span>
+                                        </span>
+                                    ) : (
+                                        'Not set'
+                                    )}
+                                </Fact>
+                                <Fact term="Publication">
+                                    <Publication row={row} />
+                                </Fact>
+                                <Fact term="Visibility">
+                                    <span className="capitalize">{row.visibility}</span>
+                                </Fact>
+                                <Fact term="Owners">{row.owners.join(', ') || 'Unassigned'}</Fact>
+                                <Fact term="Created by">{data.createdBy}</Fact>
+                                <Fact term="Created">
+                                    <DateDisplay value={row.createdAt} />
+                                </Fact>
+                                <Fact term="Updated">
+                                    <DateDisplay value={row.updatedAt} />
+                                </Fact>
+                                <Fact term="In signage">
+                                    {data.signage
+                                        ? data.signage + (data.signage === 1 ? ' loop' : ' loops')
+                                        : 'None'}
+                                </Fact>
+                            </dl>
+                            <div className="flex flex-wrap gap-3">
+                                <Button variant="outline" onClick={() => setEditing(true)}>
+                                    Edit collaborators
+                                </Button>
+                                {!row.archived &&
+                                    (admin ||
+                                        data.createdBy === email ||
+                                        data.collaborators.some((c) => c.email === email)) && (
+                                        <Button
+                                            nativeButton={false}
+                                            render={
+                                                <Link
+                                                    to="/quarry/projects/$projectId"
+                                                    params={{ projectId: row.id }}
+                                                />
+                                            }
+                                        >
+                                            Open project ↗
+                                        </Button>
+                                    )}
                             </div>
-                            <p>
-                                Collections ·{' '}
-                                {items
-                                    .filter((c) => row.collections.includes(c.id))
-                                    .map((c) => c.name)
-                                    .join(', ') || 'Uncategorised'}
-                            </p>
-                            <Labels items={items} row={row} />
-                            <label className="grid gap-2">
-                                Internal note
-                                <textarea
-                                    className={field}
-                                    rows={4}
-                                    maxLength={3000}
-                                    value={note ?? data.note}
-                                    onChange={(e) => setNote(e.target.value)}
+                            <section className="flex flex-col gap-3 rounded-box border border-line p-4">
+                                <h3 className={caption + ' flex items-center gap-2'}>
+                                    <LockSimpleIcon /> Seen by staff only
+                                </h3>
+                                <p>
+                                    <span className="text-text-2">Collections: </span>
+                                    {items
+                                        .filter((c) => row.collections.includes(c.id))
+                                        .map((c) => c.name)
+                                        .join(', ') || 'Uncategorised'}
+                                </p>
+                                <Labels items={items} row={row} />
+                                <Field
+                                    id="project-note"
+                                    label="Internal note"
+                                    help={(note ?? data.note).length + ' of 3,000 characters'}
+                                >
+                                    <Textarea
+                                        id="project-note"
+                                        rows={4}
+                                        maxLength={3000}
+                                        value={note ?? data.note}
+                                        onChange={(e) => setNote(e.target.value)}
+                                    />
+                                </Field>
+                                <Button
+                                    className="self-start"
+                                    variant="outline"
+                                    disabled={
+                                        note === undefined || note === data.note || edit.isPending
+                                    }
+                                    onClick={() =>
+                                        edit.mutate({
+                                            action: 'note',
+                                            id: row.id,
+                                            note: note ?? ''
+                                        })
+                                    }
+                                >
+                                    Save note
+                                </Button>
+                            </section>
+                            {activity.data?.length ? (
+                                <section className="flex flex-col gap-3">
+                                    <h3 className="text-body font-semibold">Recent activity</h3>
+                                    <ol className="flex flex-col gap-3">
+                                        {activity.data.map((event) => (
+                                            <li
+                                                className="border-l-2 border-line-2 pl-3 text-ui"
+                                                key={event.id}
+                                            >
+                                                <div className="first-letter:uppercase">
+                                                    {event.action} {event.field} · {event.outcome}
+                                                </div>
+                                                <div className="text-text-2">
+                                                    {event.who} ·{' '}
+                                                    {new Date(event.when).toLocaleString()}
+                                                </div>
+                                            </li>
+                                        ))}
+                                    </ol>
+                                </section>
+                            ) : null}
+                            {editing && (
+                                <Collaborators
+                                    project={{ ...row, ...data }}
+                                    closeEditor={() => setEditing(false)}
                                 />
-                            </label>
-                            <Button
-                                size="sm"
-                                disabled={
-                                    note === undefined || note === data.note || edit.isPending
-                                }
-                                onClick={() =>
-                                    edit.mutate({ action: 'note', id: row.id, note: note ?? '' })
-                                }
-                            >
-                                Save note
-                            </Button>
-                        </div>
-                        {editing && (
-                            <Collaborators
-                                project={{ ...row, ...data }}
-                                closeEditor={() => setEditing(false)}
-                            />
-                        )}
-                    </>
-                )}
-            </DialogContent>
-        </Dialog>
+                            )}
+                        </>
+                    )}
+                </SheetBody>
+            </SheetContent>
+        </Sheet>
     );
 }

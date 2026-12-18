@@ -13,7 +13,8 @@ import type { ResourceColumn } from '~/lib/tableFeatures';
 import { EmptyList } from './AdminFeedback';
 import { MultiFilter } from './MultiFilter';
 
-export const field = 'rounded-lg border bg-background px-2 py-2 text-sm min-w-0 max-w-full';
+export const field =
+    'min-h-control min-w-0 max-w-full rounded-ctl border border-line-2 bg-field px-2.5 py-1.5 text-ui text-text outline-accent focus-visible:outline-2';
 type Props<T extends ProjectRow> = {
     filters: ProjectFilters;
     onFilter: (patch: ProjectFilters) => void;
@@ -43,15 +44,8 @@ export function Publication({ row }: { row: ProjectRow }) {
                     ? 'The draft and published version have different revision IDs. Their content may be identical.'
                     : undefined
             }
-            className={
-                row.publication === 'draft'
-                    ? 'text-muted-foreground'
-                    : row.publication === 'changes'
-                      ? 'text-amber-700 dark:text-amber-300'
-                      : 'text-green-700 dark:text-green-300'
-            }
+            className={row.publication === 'draft' ? 'text-text-2' : 'text-text'}
         >
-            ●{' '}
             {row.publication === 'draft'
                 ? 'Draft'
                 : row.publication === 'changes'
@@ -220,7 +214,7 @@ export function ProjectLibrary<T extends ProjectRow>({
                     >
                         {r.name}
                     </button>
-                    <span className="text-xs text-muted-foreground">{r.authorOrganisation}</span>
+                    <span className="text-ui text-text-2">{r.authorOrganisation}</span>
                     {detail?.(r)}
                 </div>
             )
@@ -279,7 +273,10 @@ export function ProjectLibrary<T extends ProjectRow>({
     }
     const chips = (['visibility', 'since', 'until'] as const).filter((k) => f[k]);
     return (
-        <div ref={root} className="space-y-3 text-sm [&_input[type=checkbox]]:accent-foreground">
+        <div
+            ref={root}
+            className="flex flex-col gap-3 text-body [&_input[type=checkbox]]:accent-accent"
+        >
             {display && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">{controls}</div>
@@ -298,9 +295,9 @@ export function ProjectLibrary<T extends ProjectRow>({
             )}
             <div className="flex flex-wrap items-center gap-2">
                 <div className="relative min-w-52 flex-1">
-                    <MagnifyingGlassIcon className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
+                    <MagnifyingGlassIcon className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-text-3" />
                     <Input
-                        className="h-9 rounded-lg pl-9"
+                        className="pl-9"
                         ref={search}
                         aria-label="Search projects"
                         aria-keyshortcuts="Control+k Meta+k /"
@@ -324,7 +321,7 @@ export function ProjectLibrary<T extends ProjectRow>({
                         onChange={(values) => change(group, values)}
                     >
                         {group.key === 'tags' && selected.tags.length > 1 && (
-                            <label className="flex items-center gap-2 border-t pt-2 text-xs">
+                            <label className="flex items-center gap-2 border-t border-line pt-2 text-ui">
                                 <input
                                     type="checkbox"
                                     className="accent-foreground"
@@ -361,9 +358,9 @@ export function ProjectLibrary<T extends ProjectRow>({
                 </Button>
             </div>
             {advanced && (
-                <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="grid gap-3 rounded-box border border-line p-3 sm:grid-cols-2 xl:grid-cols-3">
                     {(['since', 'until'] as const).map((k, j) => (
-                        <label key={k} className="grid gap-1 text-xs">
+                        <label key={k} className="grid gap-1.5 text-ui">
                             {['Updated from (UTC)', 'Updated through (UTC)'][j]}
                             <input
                                 className={field}
@@ -374,7 +371,7 @@ export function ProjectLibrary<T extends ProjectRow>({
                             />
                         </label>
                     ))}
-                    <label className="grid gap-1 text-xs">
+                    <label className="grid gap-1.5 text-ui">
                         Visibility
                         <select
                             className={field}
@@ -391,7 +388,7 @@ export function ProjectLibrary<T extends ProjectRow>({
                             <option value="public">Public</option>
                         </select>
                     </label>
-                    <label className="grid gap-1 text-xs">
+                    <label className="grid gap-1.5 text-ui">
                         Sort by
                         <select
                             className={field}
@@ -496,7 +493,7 @@ export function ProjectLibrary<T extends ProjectRow>({
             />
             <div className="flex items-center justify-end gap-3">
                 {display && (
-                    <span className="mr-auto hidden text-xs text-muted-foreground xl:block">
+                    <span className="mr-auto hidden text-ui text-text-3 xl:block">
                         / Search · ↑ ↓ Projects · Enter Open · Ctrl/⌘ A Select page · ← → Pages ·
                         Esc Clear
                     </span>

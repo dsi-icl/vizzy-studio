@@ -1,5 +1,5 @@
 import { projectLibraryCollections } from '@repo/db/project-library';
-import type { Collaborator } from '@repo/db/schema';
+import { StageLayout, type Collaborator } from '@repo/db/schema';
 import { ObjectId, type Db, type Document } from 'mongodb';
 
 import type {
@@ -281,6 +281,14 @@ export async function staffOptions(db: Db, email: string) {
     };
 }
 
+// The format a project is made for: its default stage's wall layout.
+function defaultStageLayout(project: Document) {
+    const stages = Array.isArray(project.stages) ? project.stages : [];
+    const stage = stages.find((s: { id?: unknown }) => s?.id === project.defaultStageId);
+    const layout = StageLayout.safeParse(stage?.layout);
+    return layout.success ? layout.data : null;
+}
+
 export async function staffDetail(db: Db, id: string) {
     const _id = new ObjectId(id);
     const [project, meta, signage] = await Promise.all([
@@ -292,7 +300,8 @@ export async function staffDetail(db: Db, id: string) {
                     description: 1,
                     tags: 1,
                     collaborators: 1,
-                    defaultStageId: 1
+                    defaultStageId: 1,
+                    stages: 1
                 }
             }
         ),
@@ -308,7 +317,7 @@ export async function staffDetail(db: Db, id: string) {
         description: String(project.description ?? ''),
         tags: (project.tags ?? []) as string[],
         collaborators: (project.collaborators ?? []) as Collaborator[],
-        stage: String(project.defaultStageId ?? 'main'),
+        madeFor: defaultStageLayout(project),
         note: meta?.note ?? '',
         signage
     };
