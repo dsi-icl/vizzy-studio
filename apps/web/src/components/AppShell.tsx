@@ -6,6 +6,7 @@ import { useLocation } from '@tanstack/react-router';
 import { ActingBanner } from './ActingBanner';
 import { Footer } from './Footer';
 import { GlobalBar } from './GlobalBar';
+import { ScreenVeil } from './ScreenVeil';
 
 /**
  * The application frame: the acting banner (every screen but the wall, decision 46), the global
@@ -13,7 +14,9 @@ import { GlobalBar } from './GlobalBar';
  * it with `h-full` and scrolls inside itself, or grows and lets the frame scroll.
  *
  * The desk Gallery and the landing get the clear bar (no fill or border, decision 80). The landing
- * draws its lit room under the bar too, so the page slides up beneath it. The wall (`/wall`) has no
+ * draws its dark room under the bar too, so the page slides up beneath it, and the bar takes the
+ * dark tokens there in both themes so it stays legible over the room. The screen veil sits above
+ * everything and survives route changes, for the landing's fade to black into the Gallery. The wall (`/wall`) has no
  * chrome; `?l=gallery` and `?l=wall` mount the Gallery device and the wall view, which keep only
  * the acting banner.
  */
@@ -32,7 +35,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <PaneOwnerProvider owner={user?.id}>
             <div className="flex h-full min-h-0 flex-col">
                 {wall ? null : <ActingBanner />}
-                {desk ? <GlobalBar variant={gallery || landing ? 'clear' : 'solid'} /> : null}
+                {desk ? (
+                    <div className={cn('contents', landing && 'dark text-text')}>
+                        <GlobalBar variant={gallery || landing ? 'clear' : 'solid'} />
+                    </div>
+                ) : null}
                 <div
                     data-slot="app-content"
                     className={cn(
@@ -44,6 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
                 {desk ? <Footer /> : null}
             </div>
+            <ScreenVeil />
         </PaneOwnerProvider>
     );
 }

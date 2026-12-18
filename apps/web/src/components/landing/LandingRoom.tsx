@@ -1,24 +1,16 @@
-import {
-    HandTapIcon,
-    MoonIcon,
-    PauseIcon,
-    PlayIcon,
-    SunIcon,
-    WaveSineIcon
-} from '@phosphor-icons/react';
-import { Button } from '@repo/ui/components/button';
-import { useTheme } from '@repo/ui/lib/theme-provider';
+import { HandTapIcon } from '@phosphor-icons/react';
 import { cn } from '@repo/ui/lib/utils';
 import { motion } from 'motion/react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-import { Room, type RoomCover } from './room';
+import { passThroughBlack, screenVeil } from '../ScreenVeil';
+import { LEAVE, LIGHT, Room, type RoomCover } from './room';
 
 export type { RoomCover };
 
 const REDUCED = '(prefers-reduced-motion: reduce)';
 
-/** True when the room should start still: reduced motion, or the `#still` address. */
+/** True when the room should be still: reduced motion, or the `#still` address. */
 function subscribeStill(onChange: () => void) {
     const media = window.matchMedia(REDUCED);
     media.addEventListener('change', onChange);
@@ -30,56 +22,77 @@ function subscribeStill(onChange: () => void) {
 }
 const readStill = () => window.matchMedia(REDUCED).matches || window.location.hash === '#still';
 
-function subscribeDark(onChange: () => void) {
-    const observer = new MutationObserver(onChange);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    return () => observer.disconnect();
-}
-const readDark = () => document.documentElement.classList.contains('dark');
-
 /**
- * The landing (D00, decision 80): the lit room with the Observatory on its floor, showing release
- * covers and their titles. Drag to orbit and tilt, pinch or wheel to zoom, arrow keys, plus, minus
- * and Home; a tap (or *Touch to open projects*) flies into the room and opens the Gallery.
- * Reduced motion, or `#still`, starts paused on the first cover.
+ * The landing (D00, decision 80): the Observatory as a model in a dark room, its wall assembling
+ * release covers with their titles beneath. Drag to orbit and tilt, pinch or wheel to zoom, arrow
+ * keys, plus, minus and Home; a tap (or *Touch to open projects*) moves towards the entrance as the
+ * screen fades to black, and the Gallery fades in. Reduced motion, or `#still`, holds the assembled
+ * cover and opens the Gallery with the fade alone. The room is dark in both themes, so its caption
+ * and button take the dark tokens.
  */
-export function LandingRoom({ covers, onOpen }: { covers: RoomCover[]; onOpen: () => void }) {
+export function LandingRoom({
+    covers,
+    onOpen,
+    onPrepare
+}: {
+    covers: RoomCover[];
+    /** Navigates to the Gallery; called once the screen is black. */
+    onOpen: () => Promise<unknown>;
+    /** Starts loading the Gallery: called when a tap begins, or on hover. */
+    onPrepare: () => void;
+}) {
+    const rootRef = useRef<HTMLDivElement>(null);
+    const barRef = useRef<HTMLDivElement>(null);
     const stageRef = useRef<HTMLCanvasElement>(null);
     const modelRef = useRef<HTMLButtonElement>(null);
     const enterRef = useRef<HTMLButtonElement>(null);
+    const footRef = useRef<HTMLDivElement>(null);
     const captionRef = useRef<HTMLParagraphElement>(null);
     const roomRef = useRef<Room | null>(null);
     const onOpenRef = useRef(onOpen);
+    const onPrepareRef = useRef(onPrepare);
     const openRef = useRef(false);
-    const { setTheme } = useTheme();
-    const dark = useSyncExternalStore(subscribeDark, readDark, () => true);
     const still = useSyncExternalStore(subscribeStill, readStill, () => false);
-    // Pause and resume are the person's choice; until they choose, motion follows `still`.
-    const [paused, setPaused] = useState<boolean | null>(null);
-    const play = paused === null ? !still : !paused;
-    const [waves, setWaves] = useState(true);
     const [open, setOpen] = useState(false);
-    const [wash, setWash] = useState('228,138,88');
+    const [wash, setWash] = useState(LIGHT.ambientTint);
 
     useEffect(() => {
         const stage = stageRef.current;
-        if (!stage) return;
-        const room = new Room(
-            stage,
-            { dark: true, play: false, waves: true },
-            (title, opacity) => {
+        const root = rootRef.current;
+        const bar = barRef.current;
+        const foot = footRef.current;
+        if (!stage || !root || !bar || !foot) return;
+        const room = new Room(stage, readStill(), {
+            caption: (title, opacity) => {
                 const caption = captionRef.current;
                 if (!caption) return;
                 if (caption.textContent !== title) caption.textContent = title;
                 caption.style.opacity = opacity.toFixed(3);
             },
-            setWash
-        );
+            wash: setWash,
+            frame: (box) => {
+                const model = modelRef.current;
+                if (!model) return;
+                const s = model.style;
+                const px = (v: number) => `${Math.round(v)}px`;
+                if (s.left !== px(box.x)) s.left = px(box.x);
+                if (s.top !== px(box.y)) s.top = px(box.y);
+                if (s.width !== px(box.w)) s.width = px(box.w);
+                if (s.height !== px(box.h)) s.height = px(box.h);
+            }
+        });
         roomRef.current = room;
-        const resize = new ResizeObserver(() => room.invalidate());
-        resize.observe(stage);
+        // The model centres between the bar and the caption.
+        const measure = () => {
+            room.setBounds(bar.offsetHeight, foot.offsetTop);
+            room.invalidate();
+        };
+        const resize = new ResizeObserver(measure);
+        for (const node of [root, bar, foot]) resize.observe(node);
+        measure();
         return () => {
             resize.disconnect();
+            room.cancelLeave();
             room.destroy();
             roomRef.current = null;
         };
@@ -87,7 +100,8 @@ export function LandingRoom({ covers, onOpen }: { covers: RoomCover[]; onOpen: (
 
     useEffect(() => {
         onOpenRef.current = onOpen;
-    }, [onOpen]);
+        onPrepareRef.current = onPrepare;
+    }, [onOpen, onPrepare]);
 
     useEffect(() => {
         openRef.current = open;
@@ -98,16 +112,16 @@ export function LandingRoom({ covers, onOpen }: { covers: RoomCover[]; onOpen: (
     }, [covers]);
 
     useEffect(() => {
-        roomRef.current?.set({ dark, play, waves });
-    }, [dark, play, waves]);
+        roomRef.current?.setStill(still);
+    }, [still]);
 
-    // Escape during the flight stays in the room.
+    // Escape during the move stays in the room.
     useEffect(() => {
         if (!open) return;
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== 'Escape') return;
             event.preventDefault();
-            roomRef.current?.cancelFlight();
+            roomRef.current?.cancelLeave();
             openRef.current = false;
             setOpen(false);
             enterRef.current?.focus({ preventScroll: true });
@@ -116,12 +130,17 @@ export function LandingRoom({ covers, onOpen }: { covers: RoomCover[]; onOpen: (
         return () => window.removeEventListener('keydown', onKey);
     }, [open]);
 
+    const prepare = () => onPrepareRef.current();
+
     const visit = () => {
         if (openRef.current) return;
         openRef.current = true;
         setOpen(true);
+        prepare();
         const room = roomRef.current;
-        if (!room?.fly(() => onOpenRef.current())) onOpenRef.current();
+        const go = () => void passThroughBlack(() => onOpenRef.current(), LEAVE.revealMs);
+        if (room) room.leave((opacity) => screenVeil.cover(opacity), go);
+        else go();
     };
 
     // Camera gestures on the model: drag to orbit and tilt, pinch to zoom, a tap opens.
@@ -147,6 +166,7 @@ export function LandingRoom({ covers, onOpen }: { covers: RoomCover[]; onOpen: (
             if (e.button !== 0 || touches.size > 1) return;
             const r = room();
             if (!r) return;
+            onPrepareRef.current();
             model.setPointerCapture(e.pointerId);
             touches.set(e.pointerId, point(e));
             r.hold();
@@ -251,64 +271,37 @@ export function LandingRoom({ covers, onOpen }: { covers: RoomCover[]; onOpen: (
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const pulsing = play && !open;
+    const pulsing = !still && !open;
     const ring = `color-mix(in srgb, var(--color-text) 45%, rgb(${wash}))`;
+    // Hover warms the Gallery up where there is a mouse.
+    const hover = (e: React.PointerEvent) => {
+        if (e.pointerType === 'mouse') prepare();
+    };
 
     return (
-        <div className="relative h-full min-h-[480px] w-full overflow-hidden bg-background select-none">
+        <div
+            ref={rootRef}
+            className="dark relative h-full min-h-[320px] w-full overflow-hidden text-text select-none"
+            style={{ background: LIGHT.room }}
+        >
             <canvas
                 ref={stageRef}
                 className="absolute inset-0 block size-full"
                 // The model button over it describes the room; the caption names the cover.
                 aria-hidden
             />
+            {/* The global bar's height, measured: the model centres below it. */}
+            <div ref={barRef} aria-hidden className="pointer-events-none absolute top-0 h-bar" />
             <button
                 ref={modelRef}
                 type="button"
                 inert={open}
-                className="absolute inset-[8%_9%_30%] cursor-grab touch-none rounded-[38%] active:cursor-grabbing max-sm:inset-[12%_2%_34%]"
+                onPointerEnter={hover}
+                className="absolute cursor-grab touch-none rounded-[30%] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:cursor-grabbing"
                 aria-label="Open projects. Drag to orbit and tilt, pinch to zoom, or use arrow keys, plus, minus and Home."
             />
-            <div className="absolute top-[calc(var(--spacing-bar)+--spacing(3))] right-3 flex items-center gap-px sm:top-[calc(var(--spacing-bar)+--spacing(4))] sm:right-5">
-                <Button
-                    variant="ghost"
-                    size="icon-touch"
-                    // On is the resting state; off dims the waves icon and strikes it through.
-                    className="rounded-full aria-pressed:bg-transparent aria-pressed:hover:bg-hover"
-                    aria-label="Animated background"
-                    aria-pressed={waves}
-                    onClick={() => setWaves(!waves)}
-                >
-                    <WaveSineIcon className={cn('size-5', !waves && 'opacity-55')} />
-                    {waves ? null : (
-                        <span className="absolute h-6 w-px rotate-45 bg-current" aria-hidden />
-                    )}
-                </Button>
-                <Button
-                    variant="ghost"
-                    size="icon-touch"
-                    className="rounded-full"
-                    aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-                    onClick={() => setTheme(dark ? 'light' : 'dark')}
-                >
-                    <SunIcon className="hidden size-5 dark:block" />
-                    <MoonIcon className="size-5 dark:hidden" />
-                </Button>
-                <Button
-                    variant="ghost"
-                    size="icon-touch"
-                    className="rounded-full"
-                    aria-label={play ? 'Pause motion' : 'Resume motion'}
-                    onClick={() => setPaused(play)}
-                >
-                    {play ? (
-                        <PauseIcon weight="fill" className="size-5" />
-                    ) : (
-                        <PlayIcon weight="fill" className="size-5" />
-                    )}
-                </Button>
-            </div>
             <div
+                ref={footRef}
                 className={cn(
                     'pointer-events-none absolute inset-x-0 bottom-[clamp(16px,6dvh,56px)] flex flex-col items-center gap-4 transition-opacity duration-200',
                     open && 'opacity-0'
@@ -346,6 +339,9 @@ export function LandingRoom({ covers, onOpen }: { covers: RoomCover[]; onOpen: (
                         ref={enterRef}
                         type="button"
                         onClick={visit}
+                        onPointerDown={prepare}
+                        onPointerEnter={hover}
+                        onFocus={prepare}
                         className="pointer-events-auto relative inline-flex h-touch-primary items-center gap-3 rounded-full border border-text-3 px-6 text-body font-medium whitespace-nowrap text-text transition-[transform,border-color] duration-200 hover:-translate-y-0.5 hover:border-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:scale-97"
                     >
                         <HandTapIcon className="size-5" />

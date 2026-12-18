@@ -1,44 +1,181 @@
 /**
- * The landing room (decision 80): the design kit's warm lit room, drawn on one 2D canvas. The
- * Observatory wall stands on its floor with reflected light and a brushed-metal shell, background
- * waves drift behind it, the camera orbits by drag, pinch, wheel and keys and drifts back after a
- * few seconds, and the wall cross-fades between published release covers.
+ * The landing room (decision 80, revised): the Observatory as a model in a dark room, drawn on one
+ * 2D canvas. The wall is the room's main light: its 64 screens flicker with fragments of published
+ * work, which assemble across the whole wall into a release cover from the back of the room
+ * outwards, hold while the title passes beneath, then scatter again. Each screen's light pools
+ * softly on a matte floor below it and spills dimly out of the entrance; a faint warm glow fills
+ * the room. The wall stands on its floor in a matte dark shell, with no sheen. The camera orbits by
+ * drag, pinch, wheel and keys and drifts back after a few seconds. Leaving moves the camera briefly
+ * towards the entrance while the screen fades to black (`ScreenVeil`).
  *
  * Covers are assembled from each published project's hero images, laid across the whole wall
- * (GAL-71 until full-wall stills exist); the kit's panoramas stand in, under the project's title,
- * where a project has none, and alone when nothing is published.
- * The colours here are the room's artwork, as supplied by the kit; the page itself follows the
- * theme tokens (the floor takes the theme's background).
+ * (GAL-71 until full-wall stills exist); the kit's panoramas stand in where a project has none, and
+ * alone when nothing is published. The room is dark in both themes: it is artwork, not page chrome.
  */
 
 import lunarOrbit from './art/lunar-orbit.jpg';
 import oceanCurrents from './art/ocean-currents.jpg';
 import solarTerrain from './art/solar-terrain.jpg';
 
+// ---------- Tuning (adjust here) ----------
+
+/** Where the model sits: centred between the bar and the caption, scaled to fit. */
+export const COMPOSITION = {
+    /** Largest share of the stage width the model (with its shell) may take. */
+    fitWidth: 0.9,
+    /** Largest share of the height between the bar and the caption it may take. */
+    fitHeight: 0.8,
+    /** Clear space kept below the bar and above the caption, in CSS pixels. */
+    margin: 12,
+    /** Distance of the camera from the room's centre, in ring radii (perspective strength). */
+    distance: 5.75
+};
+
+/** The room's light. Opacities are 0–1. */
+export const LIGHT = {
+    /** The room and its floor: near black, matte. */
+    room: '#060607',
+    floor: '#0b0b0d',
+    /** The faint warm ambient glow around the model. */
+    ambient: 0.07,
+    ambientTint: '228,138,88',
+    /** Each screen's pool of light on the floor beneath it. */
+    pool: 0.6,
+    /** How far in from the wall a pool's centre lies (share of the radius), and its size. */
+    poolReach: 0.8,
+    poolSize: 0.42,
+    /** Light spilling out of the entrance towards the viewer. */
+    spill: 0.2,
+    /** Share of the wall's colour taken off, so it reads as a lit room, not a neon sign. */
+    desaturate: 0.3,
+    /** Share of the floor light's colour kept (the rest goes grey). */
+    floorColour: 0.6,
+    /** Darkening of the wall towards its ends. */
+    vignette: 0.55,
+    /** The matte shell outside the screens, its top rim and its ends. */
+    shell: '#141417',
+    rim: '#26262b',
+    endFace: '#1b1b1f'
+};
+
+/** The assemble/scatter cycle, in milliseconds (as the dark model). */
+export const CYCLE = {
+    /** One cover's whole cycle: fragments, assemble, hold, scatter. */
+    period: 16000,
+    /** Fragments only, before the cover starts to assemble. */
+    fragments: 7000,
+    /** From the start of the assembly to the start of the scatter. */
+    hold: 5200,
+    /** Spread of the assembly from the back of the room to the entrance, and per row. */
+    sweep: 1400,
+    rowDelay: 90,
+    /** One screen's own fade into the cover, and out of it, and the scatter's spread. */
+    cellIn: 700,
+    cellOut: 600,
+    scatterSpread: 1500,
+    /** When the title shows, from the start of the assembly, and its fade. */
+    titleIn: 1800,
+    titleOut: 5000,
+    titleFade: 400,
+    /** Reduced motion and `#still`: the moment held, from the start of the assembly. */
+    still: 2600,
+    /** A fragment stays on for `on` to `on + onSpread`, then off for `off` to `off + offSpread`. */
+    on: 3500,
+    onSpread: 3500,
+    off: 2500,
+    offSpread: 4000,
+    /** Repaint interval while idle (about 30 frames a second). */
+    frame: 32
+};
+
+/** The orbit: the slow sway at rest, and the drift back after a drag. */
+export const ORBIT = {
+    /** Resting yaw, elevation (radians) and zoom. */
+    origin: [0, 0.338, 1] as [number, number, number],
+    sway: 0.106,
+    bob: 0.012,
+    /** Seconds per sway. */
+    period: 26,
+    /** Seconds a drag is held before drifting back, and the drift's time constant. */
+    hold: 6,
+    drift: 1.6
+};
+
+/** Leaving for the Gallery: a short move towards the entrance under a fade to black. */
+export const LEAVE = {
+    /** Move and fade together. */
+    moveMs: 650,
+    /** Share of the move after which the fade starts. */
+    fadeFrom: 0.45,
+    /** How far the camera moves in, in ring radii, and the elevation it ends at. */
+    approach: 1.5,
+    elevation: 0.24,
+    /** The Gallery fading in from black. */
+    revealMs: 250,
+    /** Reduced motion and `#still`: the fade alone. */
+    stillFadeMs: 300
+};
+
+/** Canvas resolution cap. */
+const DPR_CAP = 2;
+
+// ---------- The model ----------
+
 export interface RoomCover {
     title: string;
-    /** Image URLs laid side by side across the wall; empty for a panorama under the title. */
+    /** Image URLs laid side by side across the wall; empty for a panorama. */
     images: string[];
 }
 
 interface Item {
     title: string;
     tex: HTMLCanvasElement | null;
-    reflection: HTMLCanvasElement | null;
-    tone: number[];
+}
+
+interface Blob {
+    ox: number;
+    oy: number;
+    shift: number;
+    speed: number;
+    phase: number;
+    outer: number;
+    k: number;
+}
+
+interface Cell {
+    c: number;
+    r: number;
+    /** Fragment opacity, its target and the time to the next change (ms). */
+    a: number;
+    target: number;
+    next: number;
+    /** Share of the cover shown on this screen. */
+    mix: number;
+    scatter: number;
+    blob: Blob[] | null;
+    hue: number;
+    /** A fragment: a screen-sized piece of a cover. */
+    source: { item: number; c: number; r: number } | null;
 }
 
 type Pose = [number, number, number];
+type Point = [number, number, number];
 
 // The Data Observatory: 16 × 4 screens of 1920 × 1080 on a 313° ring.
 const WALL = { cols: 16, rows: 4, w: 1920, h: 1080, arc: 313 };
 
-const { sin, cos, pow, abs, acos, max, min, round, PI: pi } = Math;
+const { sin, cos, abs, acos, max, min, round, PI: pi } = Math;
 const tau = pi * 2;
 const clip = (x: number, a = 0, b = 1) => max(a, min(b, x));
+const smooth = (x: number) => x * x * (3 - 2 * x);
+const easeInOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 const ratio = (WALL.cols * WALL.w) / (WALL.rows * WALL.h);
 const A = (WALL.arc * pi) / 180;
 const H = A / ratio / 2;
+/** The shell's radius, just outside the screens. */
+const R1 = 1.012;
+/** The entrance, which stays put on screen while the camera moves towards it. */
+const DOOR: Point = [0, -H * 0.4, -0.92];
 const ringAt = (t: number, yaw: number, r: number): [number, number] => [
     r * sin((t * A) / 2 + yaw),
     r * cos((t * A) / 2 + yaw)
@@ -46,20 +183,10 @@ const ringAt = (t: number, yaw: number, r: number): [number, number] => [
 
 const TW = 3072;
 const TH = round(TW / ratio);
-const WARM = [228, 138, 88];
-// Tones are the kit's lamp weighting, measured once from each panorama.
-const PANORAMAS = [
-    { src: solarTerrain, tone: [255, 160, 114] },
-    { src: oceanCurrents, tone: [72, 233, 255] },
-    { src: lunarOrbit, tone: [166, 121, 255] }
-];
-// Timings in seconds; strength and bounce are percentages (the kit's defaults).
-const OPTION = { hold: 3, seconds: 3, period: 24, bounce: 108, strength: 85, sweep: 22 };
-const ORIGIN: Pose = [0, 0.338, 1];
-const FALLOFF = Array.from(
-    { length: 33 },
-    (_, i) => 0.29 * Math.exp((-i * i) / 32) + 0.71 * Math.exp((-i * i) / 232)
-);
+const CW = TW / WALL.cols;
+const CH = TH / WALL.rows;
+const WARM = '228,138,88';
+const PANORAMAS = [solarTerrain, oceanCurrents, lunarOrbit];
 
 function canvas(w: number, h: number) {
     const img = document.createElement('canvas');
@@ -76,6 +203,7 @@ function grad(g: CanvasGradient, ...cs: string[]) {
     cs.forEach((v, i) => g.addColorStop(i / (cs.length - 1), v));
     return g;
 }
+/** A soft elliptical pool of light. */
 function glow(
     c: CanvasRenderingContext2D,
     x: number,
@@ -85,32 +213,17 @@ function glow(
     rgb: string,
     opacity: number
 ) {
+    if (opacity <= 0 || w <= 0 || h <= 0) return;
     c.save();
     c.translate(x, y);
     c.scale(w, h);
     const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
     g.addColorStop(0, `rgba(${rgb},${opacity})`);
-    g.addColorStop(0.55, `rgba(${rgb},${opacity * 0.38})`);
+    g.addColorStop(0.5, `rgba(${rgb},${opacity * 0.4})`);
     g.addColorStop(1, `rgba(${rgb},0)`);
     c.fillStyle = g;
     c.fillRect(-1, -1, 2, 2);
     c.restore();
-}
-function toneOf(small: HTMLCanvasElement) {
-    try {
-        const px = context(small).getImageData(0, 0, small.width, small.height).data;
-        const out = [0, 0, 0];
-        for (let i = 0; i < px.length; i += 4) {
-            const a = max(px[i], px[i + 1], px[i + 2]);
-            const wgt = pow(a * (a - min(px[i], px[i + 1], px[i + 2])), 2);
-            for (let k = 0; k < 3; k++) out[k] += wgt * px[i + k];
-        }
-        const top = max(...out);
-        return top ? out.map((x) => round((x * 255) / top)) : WARM;
-    } catch {
-        // A cross-origin image without CORS cannot be read; the lamp stays warm.
-        return WARM;
-    }
 }
 function load(src: string) {
     return new Promise<HTMLImageElement | null>((resolve) => {
@@ -137,53 +250,90 @@ function drawCover(
     c.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, w, h);
 }
 
-export interface RoomState {
-    dark: boolean;
-    play: boolean;
-    waves: boolean;
+/** A point at rest (orbit origin, unit focal length, centred on 0, 0). */
+function unitAtRest(x: number, y: number, z: number): [number, number] {
+    const el = ORBIT.origin[1];
+    const s = 1 / (COMPOSITION.distance + z * cos(el) - y * sin(el));
+    return [x * s, (-y * cos(el) - z * sin(el)) * s];
+}
+/** The model's box at rest: the ring with its shell, standing on the floor. */
+const REST_BOX = (() => {
+    const box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
+    const add = ([x, y]: [number, number]) => {
+        box.left = min(box.left, x);
+        box.right = max(box.right, x);
+        box.top = min(box.top, y);
+        box.bottom = max(box.bottom, y);
+    };
+    for (let i = 0; i <= 64; i++) {
+        const [x, z] = ringAt(-1 + i / 32, 0, R1);
+        add(unitAtRest(x, H, z));
+        add(unitAtRest(x, -H, z));
+    }
+    return box;
+})();
+
+export interface RoomCallbacks {
+    /** The cover's title and how visible it is. */
+    caption: (title: string, opacity: number) => void;
+    /** The wall's average colour, as `r,g,b`. */
+    wash: (rgb: string) => void;
+    /** The model's box on the stage at rest, in CSS pixels. */
+    frame: (box: { x: number; y: number; w: number; h: number }) => void;
 }
 
 export class Room {
     private readonly stage: HTMLCanvasElement;
-    private readonly onCaption: (title: string, opacity: number) => void;
-    private readonly onWash: (rgb: string) => void;
+    private readonly on: RoomCallbacks;
     private items: Item[] = [];
-    private state: RoomState;
+    private still: boolean;
     private dirty = true;
-    private seconds = 0;
-    private elapsed = 0;
-    private phase = 0;
-    private delay = 0;
+    private clock = 0;
     private last = 0;
+    private probedAt = -1e9;
     private raf = 0;
-    private flight = 0;
-    private flightStart = 0;
-    private onArrive: (() => void) | null = null;
-    private pose: Pose = [...ORIGIN];
-    private base: Pose = [...ORIGIN];
-    private from = 0;
-    private to = 0;
-    private blend = 0;
-    private lamp = '';
-    private shown = -1;
-    private buffer: HTMLCanvasElement | null = null;
-    private readonly haze = canvas(240, 144);
-    private readonly hazePen = context(this.haze);
-    private readonly hazePixels = this.hazePen.createImageData(240, 144);
+    private seed = 20261217;
+    private readonly cells: Cell[];
+    private readonly mosaic = canvas(TW, TH);
+    private readonly pen = context(this.mosaic);
+    private readonly probe = canvas(WALL.cols, WALL.rows);
+    private readonly probePen = context(this.probe, { willReadFrequently: true });
+    private pools: string[] = Array.from({ length: WALL.cols }, () => WARM);
+    private lamp = WARM;
+    private pose: Pose = [...ORBIT.origin];
+    private base: Pose = [...ORBIT.origin];
+    private sway = 0;
+    private delay = 0;
+    private bounds = { top: 0, bottom: 0 };
+    private leaving: {
+        start: number;
+        from: Pose;
+        veil: (opacity: number) => void;
+        black: () => void;
+    } | null = null;
+    private move = 0;
+    private gone = false;
     private generation = 0;
     gesturing = false;
 
-    constructor(
-        stage: HTMLCanvasElement,
-        state: RoomState,
-        onCaption: (title: string, opacity: number) => void,
-        onWash: (rgb: string) => void
-    ) {
+    constructor(stage: HTMLCanvasElement, still: boolean, on: RoomCallbacks) {
         this.stage = stage;
-        this.state = state;
-        this.onCaption = onCaption;
-        this.onWash = onWash;
-        this.raf = requestAnimationFrame(this.frame);
+        this.on = on;
+        this.still = still;
+        this.cells = Array.from({ length: WALL.cols * WALL.rows }, (_, i) => ({
+            c: i % WALL.cols,
+            r: Math.floor(i / WALL.cols),
+            a: 0,
+            target: 0,
+            next: this.rnd() < 0.7 ? this.rnd() * 300 : 2500 + this.rnd() * 5000,
+            mix: 0,
+            scatter: this.rnd(),
+            blob: null,
+            hue: 0,
+            source: null
+        }));
+        this.setStill(still);
+        this.raf = requestAnimationFrame(this.tick);
     }
 
     destroy() {
@@ -191,9 +341,31 @@ export class Room {
         this.generation++;
     }
 
-    set(state: Partial<RoomState>) {
-        if (state.play !== undefined && state.play !== this.state.play) this.hold(0);
-        this.state = { ...this.state, ...state };
+    /** Seeded, so captures are repeatable. */
+    private rnd() {
+        this.seed = (this.seed * 1664525 + 1013904223) >>> 0;
+        return this.seed / 4294967296;
+    }
+
+    /** Reduced motion and `#still`: the assembled cover, held. */
+    setStill(still: boolean) {
+        this.still = still;
+        if (still) {
+            this.clock = CYCLE.fragments + CYCLE.still;
+            for (const k of this.cells) {
+                k.a = 1;
+                k.target = 1;
+                this.content(k);
+            }
+            this.base = [...ORBIT.origin];
+            this.pose = [...ORBIT.origin];
+        }
+        this.dirty = true;
+    }
+
+    /** The space the model is centred in: below the bar, above the caption (CSS pixels). */
+    setBounds(top: number, bottom: number) {
+        this.bounds = { top, bottom };
         this.dirty = true;
     }
 
@@ -207,35 +379,26 @@ export class Room {
         const list: RoomCover[] = covers.length
             ? covers
             : PANORAMAS.map(() => ({ title: '', images: [] }));
-        this.items = list.map((cover) => ({
-            title: cover.title,
-            tex: null,
-            reflection: null,
-            tone: WARM
-        }));
-        this.from = 0;
-        this.to = 1 % this.items.length;
-        this.blend = 0;
-        this.elapsed = 0;
-        this.shown = -1;
+        this.items = list.map((cover) => ({ title: cover.title, tex: null }));
         let spare = 0;
         list.forEach((cover, index) => {
             const pano = cover.images.length ? null : PANORAMAS[spare++ % PANORAMAS.length];
-            const sources = pano ? [pano.src] : cover.images;
+            const sources = pano ? [pano] : cover.images;
             void Promise.all(sources.map(load)).then((images) => {
                 if (generation !== this.generation) return;
                 const loaded = images.filter((img): img is HTMLImageElement => img !== null);
                 if (!loaded.length) return;
-                this.ready(this.items[index], loaded, pano?.tone);
+                this.items[index].tex = this.texture(loaded, pano !== null);
+                this.dirty = true;
             });
         });
         this.dirty = true;
     }
 
-    private ready(item: Item, images: HTMLImageElement[], panoTone?: number[]) {
+    private texture(images: HTMLImageElement[], panorama: boolean) {
         const tex = canvas(TW, TH);
         const c = context(tex);
-        if (panoTone) {
+        if (panorama) {
             // The panorama fills the wall's height at the back of the room and mirrors outwards
             // to both ends, as in the kit.
             const img = images[0];
@@ -255,23 +418,38 @@ export class Room {
             const pw = TW / n;
             for (let i = 0; i < n; i++) drawCover(c, images[i % images.length], i * pw, 0, pw, TH);
         }
-        const blur = canvas(20, 6);
-        const b = context(blur, { willReadFrequently: true });
-        b.imageSmoothingQuality = 'high';
-        b.drawImage(tex, 0, 0, 20, 6);
-        const reflection = canvas(160, 64);
-        const rc = context(reflection);
-        rc.drawImage(blur, 0, 0, 160, 64);
-        rc.globalCompositeOperation = 'destination-in';
-        glow(rc, 80, 32, 80, 32, '255,255,255', 1);
-        Object.assign(item, { tex, reflection, tone: panoTone ?? toneOf(blur) });
-        this.dirty = true;
+        return tex;
     }
 
-    /** Holds the camera where it is for a few seconds before it drifts back and sweeps again. */
-    hold(time = 6) {
+    /** Gives a screen new content: a piece of a cover, or a soft drifting colour. */
+    private content(k: Cell) {
+        const ready = this.items.flatMap((it, i) => (it.tex ? [i] : []));
+        const blob = !ready.length || this.rnd() < 0.45;
+        k.hue = 170 + this.rnd() * 200;
+        k.blob = blob
+            ? Array.from({ length: 3 }, () => ({
+                  ox: 0.15 + this.rnd() * 0.7,
+                  oy: 0.2 + this.rnd() * 0.6,
+                  shift: -90 + this.rnd() * 240,
+                  speed: 0.0004 + this.rnd() * 0.0005,
+                  phase: this.rnd() * 6.3,
+                  outer: 0.5 + this.rnd() * 0.25,
+                  k: 0.6 + this.rnd() * 0.35
+              }))
+            : null;
+        k.source = blob
+            ? null
+            : {
+                  item: ready[Math.floor(this.rnd() * ready.length)],
+                  c: Math.floor(this.rnd() * WALL.cols),
+                  r: Math.floor(this.rnd() * WALL.rows)
+              };
+    }
+
+    /** Holds the camera where it is for a few seconds before it drifts back and sways again. */
+    hold(time = ORBIT.hold) {
         this.base = [...this.pose];
-        this.phase = 0;
+        this.sway = 0;
         this.delay = time;
         this.dirty = true;
     }
@@ -286,204 +464,187 @@ export class Room {
     }
 
     resetCamera() {
-        this.setCamera(...ORIGIN);
+        this.setCamera(...ORBIT.origin);
     }
 
-    /** Flies into the room, then calls back. Returns false when motion is off (go at once). */
-    fly(onArrive: () => void) {
-        if (!this.state.play) return false;
-        this.onArrive = onArrive;
-        this.flightStart = performance.now();
-        return true;
+    /**
+     * Leaves the room: freezes the cycle, moves towards the entrance (not when still) and fades
+     * the screen to black through `veil`, then calls `black` once a fully black frame is shown.
+     */
+    leave(veil: (opacity: number) => void, black: () => void) {
+        if (this.leaving || this.gone) return;
+        this.leaving = { start: performance.now(), from: [...this.pose], veil, black };
     }
 
-    cancelFlight() {
-        this.onArrive = null;
-        this.flight = 0;
+    cancelLeave() {
+        if (!this.leaving) return;
+        this.leaving.veil(0);
+        this.leaving = null;
+        this.move = 0;
         this.hold(0);
     }
 
-    private readonly frame = (now: number) => {
-        this.raf = requestAnimationFrame(this.frame);
-        if (document.hidden) {
+    private readonly tick = (now: number) => {
+        this.raf = requestAnimationFrame(this.tick);
+        if (document.hidden || this.gone) {
             this.last = now;
             return;
         }
-        if (now - this.last < (this.gesturing || this.onArrive ? 15 : 32) && !this.dirty) return;
-        const dt = min(0.2, (now - this.last) / 1000);
-        this.last = now;
-        if (this.onArrive) {
-            const k = clip((now - this.flightStart) / 900);
-            this.flight = k * k * (3 - 2 * k);
-            this.paint();
-            if (k >= 1) {
-                const arrive = this.onArrive;
-                this.onArrive = null;
-                arrive();
+        const leaving = this.leaving;
+        if (leaving) {
+            // Elapsed time over a fixed duration; the cycle and the wall's mosaic stay frozen.
+            const k = clip((now - leaving.start) / (this.still ? LEAVE.stillFadeMs : LEAVE.moveMs));
+            if (!this.still) {
+                this.move = easeInOut(k);
+                this.paint();
             }
+            const fade = this.still ? k : clip((k - LEAVE.fadeFrom) / (1 - LEAVE.fadeFrom));
+            leaving.veil(k >= 1 ? 1 : smooth(fade));
+            if (k >= 1) {
+                // Let the fully black frame reach the screen before the route changes.
+                this.leaving = null;
+                this.gone = true;
+                requestAnimationFrame(() => requestAnimationFrame(leaving.black));
+            }
+            this.last = now;
             return;
         }
-        if (this.state.play && !this.gesturing) {
-            this.elapsed += dt;
-            if (this.state.waves) {
-                this.seconds += dt;
-                this.dirty = true;
-            }
-            if (this.elapsed >= OPTION.hold + OPTION.seconds) {
-                this.elapsed = 0;
-                this.from = this.to;
-                this.to = (this.to + 1) % this.items.length;
-            }
-            const f = clip((this.elapsed - OPTION.hold) / OPTION.seconds);
-            this.blend = f * f * (3 - 2 * f);
-            if (this.delay > 0) this.delay -= dt;
+        const animate = !this.still || this.gesturing;
+        const due = now - this.last >= (this.gesturing ? 15 : CYCLE.frame);
+        if (!this.dirty && !(animate && due)) return;
+        const dt = min(200, now - this.last);
+        this.last = now;
+        if (!this.still && !this.gesturing) {
+            this.clock += dt;
+            if (this.delay > 0) this.delay -= dt / 1000;
             else {
                 // After the hold, the camera drifts back towards the front of the room.
-                const ease = 1 - Math.exp(-dt / 1.6);
-                this.base = this.base.map((v, i) => v + (ORIGIN[i] - v) * ease) as Pose;
-                this.phase += (dt * tau) / OPTION.period;
+                const ease = 1 - Math.exp(-dt / 1000 / ORBIT.drift);
+                this.base = this.base.map((v, i) => v + (ORBIT.origin[i] - v) * ease) as Pose;
+                this.sway += (dt / 1000 / ORBIT.period) * tau;
                 this.pose = [
-                    this.base[0] + 0.106 * sin(this.phase),
-                    this.base[1] + 0.012 * sin(this.phase * 2),
+                    this.base[0] + ORBIT.sway * sin(this.sway),
+                    this.base[1] + ORBIT.bob * sin(this.sway * 2),
                     this.base[2]
                 ];
             }
-            if (this.delay <= 0 || this.blend > 0 || this.elapsed === 0) this.dirty = true;
         }
-        if (this.dirty) {
-            this.paint();
-            this.dirty = false;
-        }
+        this.cycle(this.still ? 0 : dt, now);
+        this.paint();
+        this.dirty = false;
     };
 
-    private atmosphere(c: CanvasRenderingContext2D, w: number, h: number, hue: string) {
-        if (!this.state.waves) return;
-        const dark = this.state.dark;
-        const a = (this.seconds * tau) / OPTION.sweep;
-        const level = OPTION.strength * 0.01 * (1 - this.flight);
-        const sx = w <= 560 ? 0.68 : 1;
-        const sy = w <= 560 ? 0.79 : 1;
-        c.save();
-        c.globalAlpha = level;
-        const t1 = 0.16 + 0.28 * sin(a);
-        const t2 = 0.86 + 0.18 * cos(a * 1.3);
-        glow(
-            c,
-            w * t1,
-            h * (0.31 + 0.15 * sin(a + 0.2)),
-            w * 0.61,
-            h * 0.52,
-            hue,
-            dark ? 0.15 : 0.21
+    /** Advances the fragments and the cover, and redraws the wall's mosaic. */
+    private cycle(dt: number, now: number) {
+        if (!this.items.length) return;
+        const phase = this.clock % CYCLE.period;
+        const show = this.items[Math.floor(this.clock / CYCLE.period) % this.items.length];
+        const half = (WALL.cols - 1) / 2;
+        const into = phase - CYCLE.fragments;
+        for (const k of this.cells) {
+            if (dt) {
+                k.next -= dt;
+                if (k.next <= 0) {
+                    const on = k.target < 0.5 && this.rnd() < 0.85;
+                    if (on) this.content(k);
+                    k.target = on ? 1 : 0;
+                    k.next = on
+                        ? CYCLE.on + this.rnd() * CYCLE.onSpread
+                        : CYCLE.off + this.rnd() * CYCLE.offSpread;
+                }
+                k.a += (k.target - k.a) * min(1, dt / 700);
+            }
+            // The assembly runs from the back of the room out to the entrance; the scatter is
+            // random.
+            const fromBack = abs(k.c - half) / half;
+            k.mix =
+                into < 0
+                    ? 0
+                    : into < CYCLE.hold
+                      ? clip((into - fromBack * CYCLE.sweep - k.r * CYCLE.rowDelay) / CYCLE.cellIn)
+                      : 1 -
+                        clip((into - CYCLE.hold - k.scatter * CYCLE.scatterSpread) / CYCLE.cellOut);
+        }
+        const title = clip(
+            min(into - CYCLE.titleIn, CYCLE.titleOut - into) / CYCLE.titleFade + 0.5
         );
-        glow(
-            c,
-            w * t2,
-            h * (0.48 + 0.18 * cos(a - 0.2)),
-            w * 0.54,
-            h * 0.53,
-            hue,
-            dark ? 0.23 : 0.29
-        );
-        glow(
-            c,
-            w * (0.55 + 0.49 * sin(a + 0.86)),
-            h * (0.2 + 0.09 * sin(a * 2)),
-            w * 0.36,
-            h * 0.4,
-            dark ? '106,144,226' : '151,181,246',
-            dark ? 0.16 : 0.22
-        );
-        glow(
-            c,
-            w * (0.54 - 0.46 * sin(a + 0.2)),
-            h * (0.79 + 0.06 * cos(a)),
-            w * 0.56,
-            h * 0.25,
-            hue,
-            dark ? 0.095 : 0.14
-        );
-        const colour = dark
-            ? hue
-            : hue
-                  .split(',')
-                  .map((v) => round(+v * 0.74))
-                  .join(',');
-        const cool = dark ? '155,193,255' : '88,124,184';
-        const band = (x: number, f: number, i: number) => {
-            const k = x * tau * sx;
-            const n = i ? 0.8 : 1;
-            const line = i
-                ? 0.456 + 0.121 * cos(k * 0.88 + a * 1.23) + 0.052 * sin(2.04 * k - a)
-                : 0.406 +
-                  0.13 * sin(k * 0.94 - a * 0.86 - 0.53) +
-                  0.085 * sin(k * 1.75 + a * 0.83 + 0.7);
-            const width = 0.066 + 0.044 * cos(k * 1.59 + a * n) + 0.03 * sin(k * 2.5 - a * 1.5);
-            return (
-                h *
-                (0.416 +
-                    sy *
-                        (line -
-                            0.416 +
-                            f * width +
-                            0.029 * f * f * sin(1.6 * k + a + 0.91 * i) +
-                            0.016 * f * sin(3 * k - 1.75 * a)))
-            );
-        };
-        const N = 68;
-        c.lineJoin = 'round';
-        for (const i of [1, 0]) {
-            const ink = i ? cool : colour;
-            const tint = (alpha: number) => `rgba(${ink},${alpha})`;
-            const fade = c.createLinearGradient(0, 0, w, 0);
-            fade.addColorStop(0, tint(i ? 0.52 : 0.98));
-            fade.addColorStop(0.19, tint(0.34));
-            fade.addColorStop(0.32, tint(0));
-            fade.addColorStop(0.68, tint(0));
-            fade.addColorStop(0.81, tint(0.45));
-            fade.addColorStop(1, tint(i ? 0.82 : 1));
-            c.strokeStyle = fade;
-            const path = (f: number) => {
-                c.beginPath();
-                for (let j = -1; j <= N + 1; j++) c.lineTo((j * w) / N, band(j / N, f, i));
-            };
-            const data = this.hazePixels.data;
-            const [red, green, blue] = ink.split(',').map(Number);
-            data.fill(0);
-            for (let x = 0; x < 240; x++) {
-                const u = (x + 0.5) / 240;
-                const center = (band(u, 0, i) * 144) / h;
-                const strength = clip((abs(u - 0.5) - 0.14) * 2.9) * (i ? 28 : 46);
-                if (!strength) continue;
-                const lo = max(0, Math.floor(center - 32));
-                const hi = min(144, Math.ceil(center + 32));
-                for (let y = lo; y < hi; y++) {
-                    const r = abs(y + 0.5 - center) / sy;
-                    const j = Math.floor(r);
-                    if (j >= 32) continue;
-                    const k = (y * 240 + x) * 4;
-                    data[k] = red;
-                    data[k + 1] = green;
-                    data[k + 2] = blue;
-                    data[k + 3] = strength * (FALLOFF[j] + (r - j) * (FALLOFF[j + 1] - FALLOFF[j]));
+        this.on.caption(show.title, show.tex ? smooth(title) : 0);
+        this.drawMosaic(show, now);
+        if (now - this.probedAt > 120 || this.still) this.sample(now);
+    }
+
+    private drawMosaic(show: Item, now: number) {
+        const m = this.pen;
+        m.globalCompositeOperation = 'source-over';
+        m.globalAlpha = 1;
+        m.fillStyle = '#0a0a0c';
+        m.fillRect(0, 0, TW, TH);
+        for (const k of this.cells) {
+            const x = k.c * CW;
+            const y = k.r * CH;
+            const frag = (1 - k.mix) * k.a;
+            if (frag > 0.01 && k.blob) {
+                // Soft colour tiles, drifting in hue.
+                for (const b of k.blob) {
+                    const cx = x + CW * b.ox;
+                    const cy = y + CH * b.oy;
+                    const hue = (k.hue + b.shift + sin(now * b.speed + b.phase) * 24 + 360) % 360;
+                    const g = m.createRadialGradient(cx, cy, CW * 0.04, cx, cy, CW * b.outer);
+                    g.addColorStop(0, `hsla(${hue},58%,56%,${min(0.85, frag) * b.k})`);
+                    g.addColorStop(1, `hsla(${(hue + 36) % 360},52%,40%,0)`);
+                    m.globalAlpha = 1;
+                    m.fillStyle = g;
+                    m.fillRect(x, y, CW, CH);
+                }
+            } else if (frag > 0.01 && k.source) {
+                const tex = this.items[k.source.item]?.tex;
+                if (tex) {
+                    m.globalAlpha = frag;
+                    m.drawImage(tex, k.source.c * CW, k.source.r * CH, CW, CH, x, y, CW, CH);
                 }
             }
-            this.hazePen.putImageData(this.hazePixels, 0, 0);
-            c.globalAlpha = level;
-            c.drawImage(this.haze, 0, 0, w, h);
-            for (let k = 0; k < 21; k++) {
-                const f = k / 20;
-                path((i ? -1 : 1) * (f * f * 1.37 - 0.09));
-                c.globalAlpha = level * ((1 - f) * 0.116 + 0.014) * (i ? 0.73 : 1);
-                c.lineWidth = k % 7 === 0 ? 1.1 : 0.61;
-                c.stroke();
+            if (k.mix > 0.01 && show.tex) {
+                m.globalAlpha = k.mix;
+                m.drawImage(show.tex, x, y, CW, CH, x, y, CW, CH);
             }
-            path(-0.088 * (i ? -1 : 1));
-            c.lineWidth = 0.84;
-            c.globalAlpha = level * (i ? 0.14 : 0.31);
-            c.stroke();
         }
-        c.restore();
+        m.globalCompositeOperation = 'saturation';
+        m.globalAlpha = LIGHT.desaturate;
+        m.fillStyle = '#808080';
+        m.fillRect(0, 0, TW, TH);
+        m.globalCompositeOperation = 'source-over';
+        // Bezels: the wall is 64 screens.
+        m.globalAlpha = 1;
+        m.fillStyle = '#050506';
+        for (let c = 0; c <= WALL.cols; c++) m.fillRect(c * CW - 3, 0, 6, TH);
+        for (let r = 0; r <= WALL.rows; r++) m.fillRect(0, r * CH - 2, TW, 4);
+    }
+
+    /** The floor's colours: each screen column's light, greyed, and the wall's average. */
+    private sample(now: number) {
+        this.probedAt = now;
+        try {
+            this.probePen.drawImage(this.mosaic, 0, 0, TW, TH, 0, 0, WALL.cols, WALL.rows);
+            const d = this.probePen.getImageData(0, 0, WALL.cols, WALL.rows).data;
+            const all = [0, 0, 0];
+            this.pools = Array.from({ length: WALL.cols }, (_, c) => {
+                // The lower screens light the floor most.
+                const rgb = [0, 1, 2].map(
+                    (j) =>
+                        d[(2 * WALL.cols + c) * 4 + j] * 0.4 + d[(3 * WALL.cols + c) * 4 + j] * 0.6
+                );
+                const l = rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114;
+                rgb.forEach((v, j) => (all[j] += v / WALL.cols));
+                return rgb.map((v) => round(l + (v - l) * LIGHT.floorColour)).join(',');
+            });
+            const lamp = all.map(round).join(',');
+            if (lamp !== this.lamp) {
+                this.lamp = lamp;
+                this.on.wash(lamp);
+            }
+        } catch {
+            // A cross-origin image without CORS cannot be read; the floor keeps its last light.
+        }
     }
 
     private paint() {
@@ -491,8 +652,7 @@ export class Room {
         const w = stage.clientWidth;
         const h = stage.clientHeight;
         if (!w || !h || !this.items.length) return;
-        const dark = this.state.dark;
-        const dpr = min(2, max(1.4, devicePixelRatio));
+        const dpr = min(DPR_CAP, devicePixelRatio || 1);
         const wd = round(w * dpr);
         const ht = round(h * dpr);
         if (stage.width !== wd || stage.height !== ht) {
@@ -501,26 +661,44 @@ export class Room {
         }
         const c = context(stage, { alpha: false });
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const phone = w <= 560;
-        const flight = this.flight;
-        const fac = 1 - flight;
-        const yaw = this.pose[0] * fac;
-        const elevation = this.pose[1] * fac + 0.045 * flight;
-        const zoom = this.pose[2] * fac + flight;
+
+        // The camera: the orbit, eased towards the entrance while leaving.
+        const e = this.move;
+        const pose = this.leaving?.from ?? this.pose;
+        const yaw = pose[0] * (1 - e);
+        const elevation = pose[1] + (LEAVE.elevation - pose[1]) * e;
+        const zoom = pose[2] + (1 - pose[2]) * e;
+        const D = COMPOSITION.distance - LEAVE.approach * e;
+
+        // Fit the model at rest between the bar and the caption, and centre it there.
+        const top = this.bounds.top + COMPOSITION.margin;
+        const bottom = (this.bounds.bottom || h) - COMPOSITION.margin;
+        const box = REST_BOX;
+        const fit = min(
+            (w * COMPOSITION.fitWidth) / (box.right - box.left),
+            ((bottom - top) * COMPOSITION.fitHeight) / (box.bottom - box.top)
+        );
         const left = w * 0.5;
-        const top = phone ? 40 : clip(w * 0.04, 32, h * 0.1);
-        // Below the wall: the title and the button (about 150 px with their margin).
-        const usable = h - top - (phone ? 150 : 172);
+        const restMid = (top + bottom) / 2 - ((box.top + box.bottom) / 2) * fit;
+        this.on.frame({
+            x: left + box.left * fit,
+            y: restMid + box.top * fit,
+            w: (box.right - box.left) * fit,
+            h: (box.bottom - box.top) * fit
+        });
+        const F = zoom * fit;
         const co = cos(elevation);
         const si = sin(elevation);
-        const D = 5.75 - 4.43 * flight;
-        const radius = min(w * (phone ? 0.438 : 0.337), usable * 0.674);
-        const mid = (top + usable * 0.439) * fac + h * 0.5 * flight;
-        const F = zoom * radius * 5.75 * (1 + flight * 0.39);
-        const P = (x: number, y: number, z: number): [number, number] => {
-            const s = F / max(0.08, D + z * co - y * si);
-            return [left + x * s, mid + (-y * co - z * si) * s];
-        };
+        const project =
+            (mid: number) =>
+            (x: number, y: number, z: number): [number, number] => {
+                const s = F / max(0.08, D + z * co - y * si);
+                return [left + x * s, mid + (-y * co - z * si) * s];
+            };
+        // While leaving, the entrance holds its place on screen as the camera nears it.
+        const doorAtRest = restMid + unitAtRest(...DOOR)[1] * fit;
+        const mid = restMid + (doorAtRest - project(0)(...DOOR)[1] - restMid) * e;
+        const P = project(mid);
         const at = (t: number, y: number, r = 1) => {
             const [x, z] = ringAt(t, yaw, r);
             return P(x, y, z);
@@ -531,21 +709,12 @@ export class Room {
                 c.lineTo(q[0], q[1]);
             }
         };
-        const stroke = (ink: string, s: number) => {
-            c.strokeStyle = ink;
-            c.lineWidth = s;
-            c.stroke();
-        };
         const rim = (t0: number, t1: number, y: number, r: number, ink: string, s: number) => {
             c.beginPath();
             trace(t0, t1, y, r);
-            stroke(ink, s);
-        };
-        const line = (a: [number, number], b: [number, number], ink: string, s: number) => {
-            c.beginPath();
-            c.moveTo(...a);
-            c.lineTo(...b);
-            stroke(ink, s);
+            c.strokeStyle = ink;
+            c.lineWidth = s;
+            c.stroke();
         };
         const band = (t0: number, t1: number, y0: number, y1: number, r = 1) => {
             c.beginPath();
@@ -554,75 +723,47 @@ export class Room {
             c.closePath();
         };
         // The inside of the ring shows between its silhouettes.
-        const end = acos(-co / D);
+        const end = acos(clip(-co / D, -1, 1));
         const toT = (a: number) => (a - yaw) / (A / 2);
         const tLo = max(-1, toT(-end));
         const tHi = min(1, toT(end));
-
-        const from = this.items[this.from];
-        const to = this.items[this.to];
-        const t = to.tex ? this.blend : 0;
-        const tone = (it: Item) => (it.tex ? it.tone : WARM);
-        const hue = tone(from)
-            .map((x, j) => round(x + (tone(to)[j] - x) * t))
-            .join(',');
-        if (hue !== this.lamp) {
-            this.onWash(hue);
-            this.lamp = hue;
-        }
-        const shown = t < 0.5 ? this.from : this.to;
-        if (shown !== this.shown) this.shown = shown;
-        this.onCaption(this.items[shown].title, abs(1 - 2 * t));
-
-        const light = OPTION.bounce / 100;
-        const glowTint = (x: number, y: number, rx: number, ry: number, intensity: number) =>
-            glow(c, x, y, rx, ry, hue, intensity * light);
-        c.fillStyle = getComputedStyle(stage).getPropertyValue('--bg').trim() || '#0a0a0a';
-        c.fillRect(0, 0, w + 1, h + 1);
-        const back = (y: number) => P(0, y, 1);
-        const ground = back(-H)[1];
         const rx = F / D;
-        const cy = P(0, -H, 0)[1] + 0.04 * rx;
-        glow(
-            c,
-            left,
-            mid,
-            w * (phone ? 0.95 : 0.69),
-            h * 0.73,
-            dark ? '119,141,185' : '255,255,255',
-            dark ? 0.14 : 1
-        );
-        glowTint(left, back(H)[1], rx * 1.26, rx * 0.48, dark ? 0.145 : 0.135);
-        this.atmosphere(c, w, h, hue);
-        glow(c, left, cy + 0.055 * rx, rx * 1.42, rx * (si + 0.36), '0,7,23', dark ? 0.75 : 0.17);
-        glow(c, left, cy + 0.067 * rx, rx * 1.15, rx * (si + 0.21), '0,6,21', dark ? 0.68 : 0.115);
+        const centre = P(0, 0, 0);
+
+        // The dark room, its faint warm glow and the matte floor.
+        c.fillStyle = LIGHT.room;
+        c.fillRect(0, 0, w + 1, h + 1);
+        glow(c, left, centre[1], w * 0.62, h * 0.6, LIGHT.ambientTint, LIGHT.ambient);
+        const ground = P(0, -H, 0);
         c.save();
-        c.lineCap = 'round';
-        for (let j = 10; j >= 1; j--)
-            rim(-1, 1, -H, 1, `rgba(0,3,14,${0.004 + 0.007 * (10 - j)})`, j * j * rx * 0.0017);
+        c.translate(ground[0], ground[1]);
+        c.scale(rx * 1.9, rx * 1.9 * max(0.2, si));
+        const floor = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+        floor.addColorStop(0, LIGHT.floor);
+        floor.addColorStop(0.7, LIGHT.floor);
+        floor.addColorStop(1, `${LIGHT.floor}00`);
+        c.fillStyle = floor;
+        c.fillRect(-1, -1, 2, 2);
         c.restore();
-        glow(
-            c,
-            left,
-            cy,
-            rx * 0.98,
-            rx * (si + 0.11),
-            dark ? '60,64,80' : '255,255,255',
-            dark ? 0.21 : 0.42
-        );
-        glowTint(left, ground + 0.16 * rx, rx * 0.92, rx * 0.61, dark ? 0.46 : 0.33);
-        glowTint(left, ground + 0.039 * rx, rx * 0.79, rx * 0.24, dark ? 0.45 : 0.32);
-        // The wall's reflected light on the floor.
+
+        // Each screen's light pools on the floor beneath it, and spills out of the entrance.
         c.save();
-        c.translate(left, ground);
-        c.scale(1, -1);
-        const reflect = (it: Item, k: number) => {
-            if (!it.reflection) return;
-            c.globalAlpha = clip(k * light * (dark ? 0.16 : 0.11));
-            c.drawImage(it.reflection, -rx * 0.77, -rx * 0.255, 1.54 * rx, 0.36 * rx);
-        };
-        reflect(from, 1 - t);
-        if (t) reflect(to, t);
+        c.globalCompositeOperation = 'lighter';
+        const spill = P(0, -H, -1.25);
+        const flat = max(0.22, si);
+        glow(c, spill[0], spill[1], rx * 0.5, rx * 0.5 * flat, this.lamp, LIGHT.spill);
+        // The pools stay on the floor inside the ring.
+        c.beginPath();
+        for (let i = 0; i <= 96; i++) c.lineTo(...P(sin((i * tau) / 96), -H, cos((i * tau) / 96)));
+        c.closePath();
+        c.clip();
+        const size = rx * LIGHT.poolSize;
+        for (let k = 0; k < WALL.cols; k++) {
+            const [x, z] = ringAt(-1 + (2 * k + 1) / WALL.cols, yaw, LIGHT.poolReach);
+            const p = P(x, -H, z);
+            const near = D / max(0.08, D + z * co + H * si);
+            glow(c, p[0], p[1], size * near, size * near * flat, this.pools[k], LIGHT.pool);
+        }
         c.restore();
 
         // The screens.
@@ -631,131 +772,80 @@ export class Room {
         c.save();
         band(tLo, tHi, H, -H);
         c.clip();
-        c.fillStyle = '#141524';
+        c.fillStyle = '#0a0a0c';
         c.fillRect(0, 0, w, h);
-        const mapImage = (tex: HTMLCanvasElement) => {
-            const mw = tex.width;
-            const mh = tex.height;
-            for (let k = 0; k < cols; k++) {
-                const a = ts[k];
-                const b = ts[k + 1];
-                const m = (a + b) * 0.5;
-                const l = at(a, 0);
-                const r = at(b, 0);
-                const up = at(m, H);
-                const down = at(m, -H);
-                const dx = r[0] - l[0];
-                const dy = r[1] - l[1];
-                const vx = down[0] - up[0];
-                const vy = down[1] - up[1];
-                if (dx < 0.03 || r[0] < -40 || l[0] > w + 40) continue;
-                const extra = min(1.8 / dx, 0.9);
-                const sourceWidth = ((mw * (b - a)) / 2) * (1 + extra);
-                c.setTransform(dpr * dx, dpr * dy, dpr * vx, dpr * vy, dpr * up[0], dpr * up[1]);
-                c.drawImage(
-                    tex,
-                    clip(((m + 1) / 2) * mw - sourceWidth * 0.5, 0, mw - sourceWidth),
-                    0,
-                    sourceWidth,
-                    mh,
-                    -0.5 - extra * 0.5,
-                    -0.012,
-                    1 + extra,
-                    1.024
-                );
-            }
-            c.setTransform(dpr, 0, 0, dpr, 0, 0);
-        };
-        if (from.tex && !t) mapImage(from.tex);
-        else if (from.tex && to.tex && t) {
-            this.buffer ??= canvas(TW / 2, round(TH / 2));
-            const q = context(this.buffer);
-            q.globalAlpha = 1;
-            q.drawImage(from.tex, 0, 0, this.buffer.width, this.buffer.height);
-            q.globalAlpha = t;
-            q.drawImage(to.tex, 0, 0, this.buffer.width, this.buffer.height);
-            q.globalAlpha = 1;
-            mapImage(this.buffer);
+        for (let k = 0; k < cols; k++) {
+            const a = ts[k];
+            const b = ts[k + 1];
+            const m = (a + b) * 0.5;
+            const l = at(a, 0);
+            const r = at(b, 0);
+            const up = at(m, H);
+            const down = at(m, -H);
+            const dx = r[0] - l[0];
+            const dy = r[1] - l[1];
+            if (dx < 0.03 || r[0] < -40 || l[0] > w + 40) continue;
+            const extra = min(1.8 / dx, 0.9);
+            const sourceWidth = ((TW * (b - a)) / 2) * (1 + extra);
+            c.setTransform(
+                dpr * dx,
+                dpr * dy,
+                dpr * (down[0] - up[0]),
+                dpr * (down[1] - up[1]),
+                dpr * up[0],
+                dpr * up[1]
+            );
+            c.drawImage(
+                this.mosaic,
+                clip(((m + 1) / 2) * TW - sourceWidth * 0.5, 0, TW - sourceWidth),
+                0,
+                sourceWidth,
+                TH,
+                -0.5 - extra * 0.5,
+                -0.012,
+                1 + extra,
+                1.024
+            );
         }
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const v = LIGHT.vignette;
         c.fillStyle = grad(
             c.createLinearGradient(left - rx, 0, left + rx, 0),
-            '#03041699',
-            '#0408161f',
-            '#03041600',
-            '#0408161f',
-            '#04071799'
+            `rgba(0,0,0,${v})`,
+            `rgba(0,0,0,${v * 0.2})`,
+            'rgba(0,0,0,0)',
+            `rgba(0,0,0,${v * 0.2})`,
+            `rgba(0,0,0,${v})`
         );
         c.fillRect(0, 0, w, h);
-        for (let j = 1; j < WALL.rows; j++)
-            rim(tLo, tHi, H - (2 * H * j) / WALL.rows, 1, '#08092158', 0.75);
-        for (let j = 0; j <= WALL.cols; j++) {
-            const s = -1 + (2 * j) / WALL.cols;
-            if (s > tLo && s < tHi) line(at(s, H), at(s, -H), '#05071273', 0.8);
-        }
         c.restore();
-        rim(tLo, tHi, H, 1, dark ? '#9698a5' : '#737682', 1.8);
-        rim(tLo, tHi, H - 0.004, 1, '#0b0c17', 1.25);
-        rim(tLo, tHi, -H, 1, '#0a0c12', 2.65);
-        rim(tLo, tHi, -H - 0.006, 1, dark ? '#515263' : '#80818c', 0.75);
+        rim(tLo, tHi, H, 1, LIGHT.rim, 1.4);
+        rim(tLo, tHi, -H, 1, '#000000', 2);
 
-        // The shell: brushed metal outside, a lit top edge, and the ends of the wall.
-        const R1 = 1.012;
-        const metal = dark
-            ? ['#191c26', '#434852', '#2b2e3a', '#1b1d27', '#10121a', '#22242b']
-            : ['#9097a4', '#d6dbe4', '#f6f7fa', '#e0e3ea', '#c1c6d0', '#a4acb9'];
+        // The shell: matte and dark outside, a thin rim on top, and the ends of the wall.
         const endFace = (s: number) => {
             c.beginPath();
             for (const pt of [at(s, H), at(s, -H), at(s, -H, R1), at(s, H, R1)]) c.lineTo(...pt);
             c.closePath();
-            c.fillStyle = dark ? '#525662' : '#888f9e';
+            c.fillStyle = LIGHT.endFace;
             c.fill();
-            line(at(s, H, R1), at(s, -H, R1), dark ? '#888997' : '#f8faff', 1.1);
-        };
-        const cap = (t0: number, t1: number) => {
-            c.beginPath();
-            trace(t0, t1, H, R1);
-            trace(t1, t0, H);
-            c.closePath();
-            c.fillStyle = dark ? '#767988' : '#f7f8fd';
-            c.fill();
-            rim(t0, t1, H, R1, dark ? '#acb0bc' : '#ffffff', 0.8);
         };
         for (const sign of [-1, 1]) {
-            const a = sign * end;
-            const b = (sign * A) / 2 + yaw;
-            if (abs(b) < end) {
+            if (abs((sign * A) / 2 + yaw) < end) {
                 endFace(sign);
                 continue;
             }
-            const ta = toT(a);
-            const tb = sign;
-            c.save();
-            band(ta, tb, H, -H, R1);
-            c.clip();
-            c.fillStyle = grad(c.createLinearGradient(at(ta, 0)[0], 0, at(tb, 0)[0], 0), ...metal);
-            c.fillRect(0, 0, w, h);
-            c.fillStyle = grad(
-                c.createLinearGradient(0, at(ta, H)[1], 0, at(tb, -H)[1]),
-                '#ffffff35',
-                '#ffffff00',
-                '#080b2047'
-            );
-            c.fillRect(0, 0, w, h);
-            for (let j = 0; j <= 154; j++) {
-                const k = a + ((sign * j) / 154) * 1.64;
-                if (abs(k) > abs(b)) break;
-                line(at(toT(k), H, R1), at(toT(k), -H, R1), dark ? '#0505165f' : '#07152d2a', 0.76);
-            }
-            for (let j = 1; j <= WALL.cols; j++) {
-                const k = b - (sign * j * A) / WALL.cols;
-                if (abs(k) < end) break;
-                line(at(toT(k), H, R1), at(toT(k), -H, R1), '#0c0f234a', 1.1);
-            }
-            glowTint(...at(tb, H, R1), rx * 0.45, rx * 0.19, dark ? 0.31 : 0.23);
-            c.restore();
-            cap(ta, tb);
-            rim(ta, tb, -H + 0.009, R1, '#0a0d1938', 2.5);
-            rim(ta, tb, -H, R1, dark ? '#363a48' : '#a4a8b0', 0.8);
+            const ta = toT(sign * end);
+            band(ta, sign, H, -H, R1);
+            c.fillStyle = LIGHT.shell;
+            c.fill();
+            c.beginPath();
+            trace(ta, sign, H, R1);
+            trace(sign, ta, H);
+            c.closePath();
+            c.fillStyle = LIGHT.rim;
+            c.fill();
+            rim(ta, sign, -H, R1, '#000000', 1.5);
             endFace(sign);
         }
     }

@@ -2,7 +2,7 @@ import { useAuthSuspense } from '@repo/auth/tanstack/hooks';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { selectAssetVariantSrc } from '@repo/ui/lib/assetVariants';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router';
+import { createFileRoute, useNavigate, redirect, useRouter } from '@tanstack/react-router';
 import { useCallback, useMemo } from 'react';
 
 import { LandingRoom, type RoomCover } from '~/components/landing/LandingRoom';
@@ -38,6 +38,7 @@ function HomePage() {
     const { user } = useAuthSuspense();
     const { data: projects } = useSuspenseQuery(publishedProjectsQueryOptions(user?.email ?? null));
     const navigate = useNavigate();
+    const router = useRouter();
 
     // One cover per published presentation, with its title; a project without hero images shows
     // one of the kit's panoramas under its title.
@@ -65,7 +66,12 @@ function HomePage() {
         [projects]
     );
 
-    const open = useCallback(() => void navigate({ to: '/gallery' }), [navigate]);
+    // The Gallery's route and data start loading when a tap begins, so the switch under the black
+    // is quick; the navigation itself waits for the black (decision 80).
+    const prepare = useCallback(() => {
+        void router.preloadRoute({ to: '/gallery' }).catch(() => undefined);
+    }, [router]);
+    const open = useCallback(() => navigate({ to: '/gallery' }), [navigate]);
 
-    return <LandingRoom covers={covers} onOpen={open} />;
+    return <LandingRoom covers={covers} onOpen={open} onPrepare={prepare} />;
 }
