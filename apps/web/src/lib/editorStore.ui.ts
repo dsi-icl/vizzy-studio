@@ -1,5 +1,5 @@
 import { EditorEngine } from './editorEngine';
-import type { EditorState, SliceHelpers } from './editorStore.types';
+import type { EditorState, InspectorTab, SliceHelpers } from './editorStore.types';
 import { clampEraserWidth } from './eraser';
 
 type SliceSet = (
@@ -174,6 +174,10 @@ export function createUiSlice(set: SliceSet, get: SliceGet, helpers: SliceHelper
             set({ editingTextLayerId: numericId });
         },
 
-        stopTextEditing: () => set({ editingTextLayerId: null })
+        stopTextEditing: () => set({ editingTextLayerId: null }),
+
+        setInspectorTab: (inspectorTab: InspectorTab) => set({ inspectorTab }),
+
+        selectTool: () => set({ isDrawing: false, isErasing: false })
     };
 }

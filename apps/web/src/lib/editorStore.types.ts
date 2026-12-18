@@ -5,6 +5,9 @@ import type { Layer, LayerWithEditorState, Slide } from './types';
 
 export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
+/** The inspector's tabs beside the canvas (prototype `VK.inspector`). */
+export type InspectorTab = 'element' | 'slide' | 'layers' | 'media';
+
 export interface LayerClipboard {
     projectId: string;
     layers: LayerWithEditorState[];
@@ -44,6 +47,7 @@ export interface EditorState {
     shapeStroke: string;
     rectangleCornerRadius: number;
     editingTextLayerId: number | null;
+    inspectorTab: InspectorTab;
 
     // ── Wall binding ──
     boundWallId: string | null;
@@ -130,6 +134,9 @@ export interface EditorState {
     toggleSpacePreview: () => void;
     startTextEditing: (numericId: number) => void;
     stopTextEditing: () => void;
+    setInspectorTab: (tab: InspectorTab) => void;
+    /** The select tool: neither drawing nor erasing. */
+    selectTool: () => void;
 }
 
 /** Helpers threaded from editorStore.ts into each slice factory. */

@@ -174,6 +174,7 @@ export const useEditorStore =
                   shapeStroke: '#000000',
                   rectangleCornerRadius: 0,
                   editingTextLayerId: null,
+                  inspectorTab: 'slide',
                   boundWallId: null,
                   connectionStatus: 'connecting' as ConnectionStatus,
                   commitId: null,

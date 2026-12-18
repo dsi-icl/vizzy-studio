@@ -1,11 +1,7 @@
-import {
-    ArrowBendUpLeftIcon,
-    ArrowBendUpRightIcon,
-    CaretDownIcon,
-    PlusIcon,
-    SlideshowIcon
-} from '@phosphor-icons/react';
+import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, PlusIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
+import { TipButton } from '@repo/ui/components/tip-button';
+import { TooltipProvider } from '@repo/ui/components/tooltip';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
@@ -16,14 +12,12 @@ import { BackgroundPicker } from './BackgroundPicker';
 import { DraggableList } from './DraggableList';
 import { SlideItem } from './SlideItem';
 
-interface SlideListProps {
-    titleBarSize?: number;
-    collapsed?: boolean;
-    onCollapse?: () => void;
-    onExpand?: () => void;
-}
-
-export function SlideList({ collapsed, onCollapse, onExpand, titleBarSize = 48 }: SlideListProps) {
+/**
+ * The slide rail (prototype `VK.slideRail`): its head with the slide count, slide undo and redo
+ * (separate from the canvas's), *Add from Code* and *Add slide*; then the slides, which select
+ * with Shift or ⌘ and drag together.
+ */
+export function SlideList() {
     const slides = useEditorStore((s) => s.slides);
     const activeSlideId = useEditorStore((s) => s.activeSlideId);
     const selectedSlides = useEditorStore((s) => s.selectedSlides);
@@ -89,90 +83,48 @@ export function SlideList({ collapsed, onCollapse, onExpand, titleBarSize = 48 }
         }
     };
 
-    const toggleCollapse = () => {
-        if (collapsed) onExpand?.();
-        else onCollapse?.();
+    const moveSlide = (slideId: string, by: -1 | 1) => {
+        const i = sortedSlides.findIndex((x) => x.id === slideId);
+        const j = i + by;
+        if (i < 0 || j < 0 || j >= sortedSlides.length) return;
+        const next = [...sortedSlides];
+        [next[i], next[j]] = [next[j], next[i]];
+        reorderSlides(next);
     };
+    const history = (direction: 'undo' | 'redo') =>
+        EditorEngine.getInstance().transformHistory(direction, 'slides');
 
     return (
-        <div className="flex h-full flex-col overflow-hidden">
-            <div
-                className="flex shrink-0 cursor-pointer items-center justify-between border-b border-border bg-muted/50 px-4"
-                style={{ height: titleBarSize }}
-            >
-                <h2 className="flex flex-1">
-                    <button
-                        type="button"
-                        aria-expanded={!collapsed}
-                        onClick={toggleCollapse}
-                        className="flex flex-1 items-center gap-2 text-sm font-semibold"
-                        style={{ height: titleBarSize }}
+        <TooltipProvider>
+            <nav aria-label="Slides" className="flex h-full flex-col overflow-hidden">
+                <div className="flex h-12 shrink-0 items-center gap-1 border-b border-line pr-2 pl-4">
+                    <h2 className="flex-1 font-semibold">
+                        Slides <span className="font-normal text-text-2">{slides.length}</span>
+                    </h2>
+                    <TipButton
+                        tip="Undo slide change"
+                        aria-label="Undo slide change"
+                        onClick={() => history('undo')}
                     >
-                        <SlideshowIcon size={18} weight="bold" /> Slides
-                    </button>
-                </h2>
-                <div className="flex items-center gap-2">
-                    {(['undo', 'redo'] as const).map((direction) => {
-                        const Icon =
-                            direction === 'undo' ? ArrowBendUpLeftIcon : ArrowBendUpRightIcon;
-                        const label =
-                            direction === 'undo' ? 'Undo slide change' : 'Redo slide change';
-                        return (
-                            <Button
-                                key={direction}
-                                title={label}
-                                aria-label={label}
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 px-1"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    EditorEngine.getInstance().transformHistory(
-                                        direction,
-                                        'slides'
-                                    );
-                                }}
-                            >
-                                <Icon size={14} />
-                            </Button>
-                        );
-                    })}
-                    <Button
-                        aria-label="Add slide"
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2 text-xs"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            addSlide();
-                        }}
+                        <ArrowCounterClockwiseIcon />
+                    </TipButton>
+                    <TipButton
+                        tip="Redo slide change"
+                        aria-label="Redo slide change"
+                        onClick={() => history('redo')}
                     >
-                        <PlusIcon size={14} weight="bold" />
-                    </Button>
-                    <button
-                        type="button"
-                        aria-label="Toggle slides"
-                        aria-expanded={!collapsed}
-                        onClick={toggleCollapse}
-                    >
-                        <CaretDownIcon
-                            size={14}
-                            weight="bold"
-                            className={`text-muted-foreground transition-transform ${collapsed ? '' : 'rotate-180'}`}
-                        />
-                    </button>
-                </div>
-            </div>
-
-            {!collapsed && (
-                <div className="flex-1 space-y-1 overflow-y-auto p-2">
+                        <ArrowClockwiseIcon />
+                    </TipButton>
                     {projectId && activeSlideId && (
                         <BackgroundPicker
                             key={activeSlideId}
                             project={projectId}
                             id={activeSlideId}
+                            action="add"
                         />
                     )}
+                </div>
+                <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2">
                     <DraggableList
                         items={sortedSlides}
                         selectedIds={selectedSlides}
@@ -181,6 +133,10 @@ export function SlideList({ collapsed, onCollapse, onExpand, titleBarSize = 48 }
                         itemRenderer={(slide, { isSelected }) => (
                             <SlideItem
                                 slide={slide}
+                                n={sortedSlides.indexOf(slide) + 1}
+                                isFirst={sortedSlides[0] === slide}
+                                isLast={sortedSlides.at(-1) === slide}
+                                onMove={moveSlide}
                                 isSelected={isSelected}
                                 isActive={activeSlideId === slide.id}
                                 onCopySlide={copySlide}
@@ -197,13 +153,20 @@ export function SlideList({ collapsed, onCollapse, onExpand, titleBarSize = 48 }
                             />
                         )}
                         multiDragLabel={(count) => (
-                            <div className="rounded-md bg-primary p-2 text-primary-foreground shadow-lg">
+                            <div className="rounded-ctl border border-line bg-raised p-2 shadow-pop">
                                 {count} slides
                             </div>
                         )}
                     />
+                    <Button
+                        variant="ghost"
+                        className="justify-start text-text-2"
+                        onClick={() => addSlide()}
+                    >
+                        <PlusIcon /> Add slide
+                    </Button>
                 </div>
-            )}
-        </div>
+            </nav>
+        </TooltipProvider>
     );
 }

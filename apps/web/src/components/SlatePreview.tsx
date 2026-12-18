@@ -16,7 +16,7 @@ type SlatePreviewProps = {
     onWheel: (e: KonvaEventObject<WheelEvent>) => void;
 };
 
-const PREVIEW_SCALE = 0.15;
+const PREVIEW_SCALE = 0.1;
 
 export function SlatePreview({
     stageSlot,

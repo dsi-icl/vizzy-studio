@@ -1,12 +1,9 @@
-import {
-    CameraIcon,
-    CircleNotchIcon,
-    LightningIcon,
-    LightningSlashIcon
-} from '@phosphor-icons/react';
+import { CameraIcon, CircleNotchIcon, CodeIcon } from '@phosphor-icons/react';
+import { Button } from '@repo/ui/components/button';
 import { Input } from '@repo/ui/components/input';
-import { TipButton } from '@repo/ui/components/tip-button';
+import { Switch } from '@repo/ui/components/switch';
 import { throttle } from '@tanstack/pacer';
+import { Link } from '@tanstack/react-router';
 import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -14,7 +11,9 @@ import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import type { LayerWithEditorState } from '~/lib/types';
 
+import { Row } from './editor/AppearanceFields';
 import { ElementSettings } from './ElementSettings';
+import { editLink } from './StudioShell';
 
 interface WebLayerPanelProps {
     activeLayer: Extract<LayerWithEditorState, { type: 'web' }>;
@@ -24,6 +23,8 @@ interface WebLayerPanelProps {
 export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
     const [webUrl, setWebUrl] = useState(activeLayer.url);
     const [isCapturing, setIsCapturing] = useState(false);
+    const branch = useEditorStore((s) => s.workspaceBranch);
+    const format = useEditorStore((s) => s.stageId ?? undefined);
 
     // Keep local webUrl in sync when selection changes to a different web layer
     if (webUrl !== activeLayer.url && !isCapturing) {
@@ -114,48 +115,66 @@ export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
 
     if (activeLayer.url.startsWith('vizzy:element/'))
         return (
-            <ElementSettings
-                key={activeLayer.numericId + activeLayer.url}
-                layer={activeLayer}
-                project={projectId}
-            />
+            <div className="flex flex-col gap-2">
+                <p className="text-text-2">Shown here as a still. It runs on a wall.</p>
+                <div className="flex flex-wrap gap-2">
+                    <ElementSettings
+                        key={activeLayer.numericId + activeLayer.url}
+                        layer={activeLayer}
+                        project={projectId}
+                    />
+                    <Button
+                        variant="outline"
+                        nativeButton={false}
+                        render={<Link {...editLink(projectId, 'split', { branch, format })} />}
+                    >
+                        <CodeIcon /> Edit source
+                    </Button>
+                </div>
+            </div>
         );
     if (activeLayer.url.startsWith('vizzy:'))
         return (
-            <a
-                className="text-sm underline"
-                href={'/quarry/projects/' + projectId + '/source'}
-                target="_blank"
-                rel="noreferrer"
+            <Button
+                variant="outline"
+                nativeButton={false}
+                render={<Link {...editLink(projectId, 'split', { branch, format })} />}
             >
-                {activeLayer.url.slice(6)} · Edit code
-            </a>
+                <CodeIcon /> {activeLayer.url.slice(6)} · Edit source
+            </Button>
         );
     return (
-        <>
-            <Input
-                type="url"
-                placeholder="https://example.com"
-                value={webUrl}
-                onChange={(e) => handleWebUrlChange(e.target.value)}
-                className="h-7 min-w-48 flex-1 text-xs"
-            />
-            <TipButton
-                tip={activeLayer.proxy ? 'Disable Proxy' : 'Enable Proxy'}
-                aria-label={activeLayer.proxy ? 'Disable proxy' : 'Enable proxy'}
-                variant={activeLayer.proxy ? 'outline' : 'ghost'}
-                onClick={handleWebProxyToggle}
-            >
-                {activeLayer.proxy ? <LightningIcon /> : <LightningSlashIcon />}
-            </TipButton>
-            <TipButton
-                tip={activeLayer.url ? 'Capture screenshot' : 'Set a URL first'}
-                aria-label="Capture screenshot"
-                onClick={captureScreenshot}
-                disabled={!activeLayer.url || isCapturing}
-            >
-                {isCapturing ? <CircleNotchIcon className="animate-spin" /> : <CameraIcon />}
-            </TipButton>
-        </>
+        <div className="flex flex-col gap-1">
+            <Row label="Address">
+                <Input
+                    type="url"
+                    aria-label="Address"
+                    placeholder="https://example.com"
+                    value={webUrl}
+                    onChange={(e) => handleWebUrlChange(e.target.value)}
+                    className="font-mono"
+                />
+            </Row>
+            <Row label="Through Vizzy">
+                <Switch
+                    aria-label="Load through Vizzy"
+                    checked={!!activeLayer.proxy}
+                    onCheckedChange={handleWebProxyToggle}
+                />
+                <span className="text-text-2">
+                    {activeLayer.proxy ? 'For pages that refuse to be framed' : 'Off'}
+                </span>
+            </Row>
+            <Row label="Still">
+                <Button
+                    variant="outline"
+                    onClick={captureScreenshot}
+                    disabled={!activeLayer.url || isCapturing}
+                >
+                    {isCapturing ? <CircleNotchIcon className="animate-spin" /> : <CameraIcon />}
+                    {activeLayer.stillImage ? 'Capture again' : 'Capture still'}
+                </Button>
+            </Row>
+        </div>
     );
 }

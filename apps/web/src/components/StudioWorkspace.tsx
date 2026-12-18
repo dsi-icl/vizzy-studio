@@ -29,7 +29,10 @@ export function StudioFiles({ children }: { children: ReactNode }) {
 
 const FilesPanel = createContext<{ hidden: boolean; toggle: () => void } | null>(null);
 
-/** Source's *Hide files*: whether the left panel is hidden, kept per person (decision 55). */
+/**
+ * Whether the one left panel is hidden (Source's *Hide files*, the editor's slides toggle), kept
+ * per person (decision 55). Null in Split and on phones, where it always shows.
+ */
 export function useFilesPanel() {
     return use(FilesPanel);
 }
@@ -51,7 +54,7 @@ export function StudioWorkspace({
     const [hiddenPref, setHidden] = useState(
         () => typeof window !== 'undefined' && preferences.getItem(HIDDEN_KEY) === '1'
     );
-    const hidden = mode === 'source' && !phone && hiddenPref;
+    const hidden = mode !== 'split' && !phone && hiddenPref;
     const panel = {
         hidden,
         toggle: () => {
@@ -88,7 +91,7 @@ export function StudioWorkspace({
         );
     return (
         <FilesSlot value={files}>
-            <FilesPanel value={mode === 'source' && !phone ? panel : null}>
+            <FilesPanel value={mode !== 'split' && !phone ? panel : null}>
                 {/* One structure for every state, so hiding the files or crossing the phone
                     breakpoint never remounts the page's work (its open file and editor). */}
                 <ResizablePanelGroup

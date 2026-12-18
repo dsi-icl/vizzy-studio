@@ -1,5 +1,7 @@
+import { CodeIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import { Dialog, DialogTitle, DialogContent, DialogDescription } from '@repo/ui/components/dialog';
+import { TipButton } from '@repo/ui/components/tip-button';
 import { useState } from 'react';
 
 import { NewTabAnchor } from '~/components/NewTabLink';
@@ -15,7 +17,19 @@ type Catalog = {
     entries: Array<{ name: string; path: string; fields: Definitions; error?: string }>;
 };
 const input = 'block w-full min-w-0 rounded-md border bg-background px-3 py-2 text-sm';
-export function BackgroundPicker({ project, id }: { project: string; id: string }) {
+/**
+ * A slide's live background (prototype S05/live-background) and *Add from Code*
+ * (S05/add-from-code): `action` chooses which one the trigger opens.
+ */
+export function BackgroundPicker({
+    project,
+    id,
+    action
+}: {
+    project: string;
+    id: string;
+    action: 'add' | 'edit';
+}) {
     const branch = useEditorStore((s) => s.workspaceBranch);
     const source = branch ? project + ':' + branch : project;
     const slides = useEditorStore((s) => s.slides);
@@ -93,13 +107,20 @@ export function BackgroundPicker({ project, id }: { project: string; id: string 
     }
     if (!slide) return null;
     return (
-        <div className="flex flex-wrap gap-1 pb-1">
-            <Button size="xs" variant="outline" onClick={() => open('add')}>
-                Add from Code
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => open('edit')}>
-                Background
-            </Button>
+        <>
+            {action === 'add' ? (
+                <TipButton
+                    tip="Add a slide that runs a screen program"
+                    aria-label="Add from Code"
+                    onClick={() => void open('add')}
+                >
+                    <CodeIcon />
+                </TipButton>
+            ) : (
+                <Button variant="outline" onClick={() => void open('edit')}>
+                    {slide.program ? 'Change…' : 'Choose…'}
+                </Button>
+            )}
             <Dialog
                 open={!!mode}
                 onOpenChange={(v) => {
@@ -276,6 +297,6 @@ export function BackgroundPicker({ project, id }: { project: string; id: string 
                     </div>
                 </DialogContent>
             </Dialog>
-        </div>
+        </>
     );
 }

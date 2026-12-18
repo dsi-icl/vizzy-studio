@@ -2,7 +2,8 @@ import {
     DndContext,
     closestCenter,
     KeyboardSensor,
-    PointerSensor,
+    MouseSensor,
+    TouchSensor,
     useSensor,
     useSensors,
     useDndContext,
@@ -125,9 +126,17 @@ export function DraggableList<T extends DraggableItem>({
     const activeItem = items.find((item) => item.id === activeId);
 
     const sensors = useSensors(
-        useSensor(PointerSensor, {
+        // A mouse drags after moving 5 px; a finger presses and holds first, so a finger that
+        // moves at once scrolls the list instead (touch-adaptive controls, rule 9).
+        useSensor(MouseSensor, {
             activationConstraint: {
                 distance: 5
+            }
+        }),
+        useSensor(TouchSensor, {
+            activationConstraint: {
+                delay: 250,
+                tolerance: 8
             }
         }),
         useSensor(KeyboardSensor, {

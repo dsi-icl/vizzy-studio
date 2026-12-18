@@ -25,8 +25,9 @@ import {
 import { toast } from 'sonner';
 
 import { getAssetDragMimeType, type AssetLibraryAsset } from '~/components/AssetLibrary';
+import { EditorToolOptions } from '~/components/editor/EditorToolOptions';
+import { EditorToolRow } from '~/components/editor/EditorToolRow';
 import { EditorMapOverlay } from '~/components/EditorMapOverlay';
-import { EditorToolbar } from '~/components/EditorToolbar';
 import { KonvaBackgroundLayer } from '~/components/KonvaBackgroundLayer';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
 import { KonvaMapLayer } from '~/components/KonvaMapLayer';
@@ -594,9 +595,14 @@ export function EditorSlate() {
                 return;
             }
 
+            if (e.key === 'Escape' && (store.isDrawing || store.isErasing)) {
+                store.selectTool();
+                return;
+            }
             if (!store.selectedLayerIds.length) return;
 
             if (e.key === 'Delete' || e.key === 'Backspace') {
+                e.preventDefault();
                 store.deleteSelectedLayer();
                 return;
             }
@@ -2086,12 +2092,16 @@ export function EditorSlate() {
                     items={captures}
                     onImage={receiveImage}
                 />
-            )}{' '}
-            <EditorToolbar
-                fileInputRef={fileInputRef}
-                onUpload={handleUpload}
-                // onEditText={setEditingTextLayerId}
+            )}
+            <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/mp4"
+                aria-label="Choose a video"
+                onChange={handleUpload}
+                className="hidden"
             />
+            <EditorToolRow onChooseVideo={() => fileInputRef.current?.click()} />
             <SlatePreview
                 stageSlot={stageSlot}
                 stageScaleFactor={stageScaleFactor}
@@ -2099,7 +2109,11 @@ export function EditorSlate() {
                 onScrollTo={handlePreviewScrollTo}
                 onWheel={handleStageWheel}
             />
-            <div ref={stageWrapper} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div
+                ref={stageWrapper}
+                className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+                <EditorToolOptions />
                 <div
                     ref={stageSlot}
                     id="slate"

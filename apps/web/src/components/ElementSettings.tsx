@@ -70,8 +70,8 @@ export function ElementSettings({
     if (entry) query.set('file', entry.path);
     return (
         <>
-            <Button size="sm" variant="outline" onClick={show}>
-                {name} · Settings
+            <Button variant="outline" onClick={show}>
+                Settings…
             </Button>
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogContent className="max-h-[85vh] overflow-y-auto">
