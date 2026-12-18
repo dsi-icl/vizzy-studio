@@ -37,7 +37,14 @@ import * as Y from 'yjs';
 
 import { PreviewRuntime, usePreviewRuntime } from '~/components/PreviewRuntime';
 import { SourceExplorer, NewSource } from '~/components/SourceExplorer';
-import { People, StudioLive, useDraft, useStudioLink } from '~/components/StudioLive';
+import {
+    LiveSessionPicker,
+    People,
+    StudioLive,
+    useDraft,
+    useLiveSessions,
+    useStudioLink
+} from '~/components/StudioLive';
 import { StudioPreview } from '~/components/StudioPreview';
 import { WorkspaceAssets } from '~/components/WorkspaceAssets';
 import { WorkspaceChanges, snapshot, type Change } from '~/components/WorkspaceChanges';
@@ -70,7 +77,7 @@ import type { StudioLink } from '~/lib/studioLink';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 
 import { OpenFileTabs } from './OpenFileTabs';
-import { StudioBarActions, useBranches } from './StudioShell';
+import { StudioBarActions, StudioBarNote, StudioBarSave, useBranches } from './StudioShell';
 import { StudioFiles, useFilesPanel } from './StudioWorkspace';
 
 /**
@@ -570,6 +577,11 @@ function CodeWorkspace({
     }, [link, hasBackend, refreshRuntime]);
     const [checkpoints] = useState(() => new Map<string, unknown>());
     const [session, setSession] = useState<Session>();
+    const live = useLiveSessions(
+        embedded ? undefined : link,
+        preview ? preview.kind + '/' + preview.name : undefined,
+        setSession
+    );
     const [auto, setAuto] = useState(true);
     const showPreview = !embedded && auto && !!preview;
     const filesPanel = useFilesPanel();
@@ -785,19 +797,20 @@ function CodeWorkspace({
         <>
             {!embedded && (
                 <StudioBarActions>
-                    {!starter && link && (
-                        <StudioLive
-                            onSelect={setSession}
-                            link={link}
-                            entry={preview ? preview.kind + '/' + preview.name : undefined}
+                    {state && <StudioBarNote>{state}</StudioBarNote>}
+                    {!starter && link && <StudioLive link={link} active={live.active} />}
+                    {!starter && (
+                        <StudioBarSave
+                            primary={tree.dirty}
+                            disabled={blocked || !tree.dirty}
+                            title={
+                                tree.dirty
+                                    ? 'Save the shared code as a version · ⌘S'
+                                    : 'No changes since the last version'
+                            }
+                            onSave={() => setPanel('commit')}
                         />
                     )}
-                    {state && (
-                        <output className="truncate text-text-2 max-lg:hidden" aria-live="polite">
-                            {state}
-                        </output>
-                    )}
-                    {!starter && saveVersion}
                 </StudioBarActions>
             )}
             <StudioFiles>
@@ -1213,6 +1226,13 @@ function CodeWorkspace({
                                         <StudioPreview
                                             toolbar={{
                                                 status: previewStatus,
+                                                session: !embedded && (
+                                                    <LiveSessionPicker
+                                                        project={id}
+                                                        {...live}
+                                                        onChoose={live.choose}
+                                                    />
+                                                ),
                                                 hide: () => setAuto(false)
                                             }}
                                             session={session}

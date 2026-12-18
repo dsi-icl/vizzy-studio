@@ -21,7 +21,8 @@ export function StudioPreview({
     project: string;
     entry: string;
     preview?: string;
-    toolbar?: { status: ReactNode; hide: () => void };
+    /** The panel's own header: build status, which presentation receives live edits, and hide. */
+    toolbar?: { status: ReactNode; session?: ReactNode; hide: () => void };
     session?: Session;
 }) {
     const [simulated, simulate] = useState('');
@@ -106,7 +107,7 @@ export function StudioPreview({
     if (!toolbar && !wall && !controller) return frame;
     return (
         <section aria-label="Draft preview" className="flex h-full min-h-0 flex-col bg-muted/30">
-            <div className="flex min-h-11 shrink-0 items-center gap-2 border-b bg-background px-3 py-1.5 text-xs">
+            <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-line bg-panel px-3 py-1.5 text-xs">
                 {toolbar ? (
                     toolbar.status
                 ) : (
@@ -118,9 +119,10 @@ export function StudioPreview({
                               : 'Full screen'}
                     </strong>
                 )}
-                <div className="ml-auto min-w-0 truncate">
+                <div className="ml-auto flex min-w-0 items-center gap-2">
+                    {toolbar?.session}
                     {controller ? (
-                        <span className="text-muted-foreground">
+                        <span className="truncate text-text-2">
                             {continuous
                                 ? 'Test commands · Isolated'
                                 : 'Preview only · Commands disabled'}
@@ -129,7 +131,7 @@ export function StudioPreview({
                         wall && (
                             <select
                                 aria-label="Preview screen"
-                                className="max-w-full rounded border bg-background px-1 py-0.5"
+                                className="max-w-full min-w-0 truncate rounded-ctl border border-line bg-field px-1 py-0.5"
                                 value={index}
                                 onChange={(e) => setTile(Number(e.target.value))}
                             >

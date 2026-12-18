@@ -1,3 +1,4 @@
+import { PresentationIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useRef } from 'react';
 
@@ -90,32 +91,97 @@ export function People({ list }: { list: Collaborator[] }) {
         </>
     );
 }
-export function StudioLive({
-    link,
-    entry,
-    onSelect
-}: {
-    onSelect: (session?: Session) => void;
-    link: StudioLink;
-    entry?: string;
-}) {
-    const id = link.source;
-    const [progress, setProgress] = useState<
-        Record<string, { at: number; ready: number; total: number; done: boolean }>
-    >({});
-    const [targetWall, setTargetWall] = useState('');
+/**
+ * The presentations and slides that run this project's code, and the one live edits go to: the
+ * one the user chose, else one on a wall, else one that uses the open entry.
+ */
+export function useLiveSessions(
+    link: StudioLink | undefined,
+    entry: string | undefined,
+    onSelect: (session?: Session) => void
+) {
+    const id = link?.source ?? '';
     const [selected, setSelected] = useState('');
     const { data = [], refetch } = useQuery({
         queryKey: ['studio-sessions', id],
         queryFn: () => workspace<Session[]>(id, 'sessions'),
-        refetchInterval: 5000
+        refetchInterval: 5000,
+        enabled: !!link
     });
-    const key = (s: Session) => s.commit + '/' + s.slide;
-    const active =
-        data.find((s) => key(s) === selected) ??
-        data.find((s) => s.walls.length) ??
-        data.find((s) => entry && s.entries.includes(entry)) ??
-        data[0];
+    const active = link
+        ? (data.find((s) => sessionKey(s) === selected) ??
+          data.find((s) => s.walls.length) ??
+          data.find((s) => entry && s.entries.includes(entry)) ??
+          data[0])
+        : undefined;
+    useEffect(() => {
+        if (!link) return;
+        link.onSessions = () => {
+            void refetch();
+        };
+        return () => {
+            link.onSessions = undefined;
+        };
+    }, [link, refetch]);
+    useEffect(() => {
+        if (!link) return;
+        link.select(active);
+        onSelect(active);
+    }, [link, active, onSelect]);
+    return { sessions: link ? data : [], active, choose: setSelected };
+}
+
+const sessionKey = (s: Session) => s.commit + '/' + s.slide;
+
+/**
+ * Which presentation and slide receive live edits, with a way to open it (preview panel header).
+ */
+export function LiveSessionPicker({
+    project,
+    sessions,
+    active,
+    onChoose
+}: {
+    project: string;
+    sessions: Session[];
+    active?: Session;
+    onChoose: (key: string) => void;
+}) {
+    if (!active) return null;
+    return (
+        <span className="flex min-w-0 items-center gap-1">
+            <select
+                className="max-w-44 min-w-0 truncate rounded-ctl border border-line bg-field px-1 py-0.5"
+                aria-label="Presentation and slide for live editing"
+                title="Presentation and slide for live editing"
+                value={sessionKey(active)}
+                onChange={(e) => onChoose(e.target.value)}
+            >
+                {sessions.map((s) => (
+                    <option key={sessionKey(s)} value={sessionKey(s)}>
+                        {s.stage} / {s.name}
+                        {s.walls.length ? ' · Live' : ''}
+                    </option>
+                ))}
+            </select>
+            <NewTabAnchor
+                className="shrink-0 rounded-ctl p-1 text-text-2 hover:bg-hover hover:text-text"
+                href={'/quarry/editor/' + project + '/' + sessionKey(active)}
+                title="Show in presentation"
+                aria-label="Show in presentation"
+            >
+                <PresentationIcon className="size-4" aria-hidden />
+            </NewTabAnchor>
+        </span>
+    );
+}
+
+/** The Studio bar's part of live editing: the LIVE state, wall progress and *Show on wall*. */
+export function StudioLive({ link, active }: { link: StudioLink; active?: Session }) {
+    const [progress, setProgress] = useState<
+        Record<string, { at: number; ready: number; total: number; done: boolean }>
+    >({});
+    const [targetWall, setTargetWall] = useState('');
     useEffect(() => {
         const timers = new Map<string, ReturnType<typeof setTimeout>>();
         link.onProgress = (p) => {
@@ -135,46 +201,20 @@ export function StudioLive({
                 );
             setProgress((old) => ((old[p.wall]?.at ?? 0) > p.at ? old : { ...old, [p.wall]: p }));
         };
-        link.onSessions = () => {
-            void refetch();
-        };
         return () => {
             timers.forEach((timer) => clearTimeout(timer));
             link.onProgress = undefined;
-            link.onSessions = undefined;
         };
-    }, [link, refetch]);
-    useEffect(() => {
-        link.select(active);
-        onSelect(active);
-    }, [link, active, onSelect]);
+    }, [link]);
     if (!active) return null;
-    const project = id.split(':')[0];
+    const project = link.source.split(':')[0];
     const wall = active.walls.includes(targetWall) ? targetWall : active.walls[0];
+    const preparing = wall && progress[wall] && !progress[wall].done ? progress[wall] : undefined;
     return (
-        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
-            <select
-                className="max-w-44 truncate rounded border bg-background p-1.5"
-                aria-label="Presentation and slide for live editing"
-                value={key(active)}
-                onChange={(e) => setSelected(e.target.value)}
-            >
-                {data.map((s) => (
-                    <option key={key(s)} value={key(s)}>
-                        {s.stage} / {s.name}
-                        {s.walls.length ? ' · Live' : ''}
-                    </option>
-                ))}
-            </select>
-            <NewTabAnchor
-                className="underline"
-                href={'/quarry/editor/' + project + '/' + key(active)}
-            >
-                Show in presentation
-            </NewTabAnchor>
+        <>
             {active.walls.length > 1 ? (
                 <select
-                    className="max-w-44 truncate rounded border bg-background p-1.5 text-emerald-700"
+                    className="max-w-44 min-w-0 shrink truncate rounded-ctl border border-line bg-field p-1.5 text-signal"
                     aria-label="Live wall to disconnect"
                     value={wall}
                     onChange={(e) => setTargetWall(e.target.value)}
@@ -186,15 +226,27 @@ export function StudioLive({
                     ))}
                 </select>
             ) : (
-                wall && <strong className="text-emerald-700">Live · {wall}</strong>
+                wall && (
+                    <strong
+                        className="min-w-0 shrink truncate text-signal"
+                        title={'Live · ' + wall}
+                    >
+                        Live · {wall}
+                    </strong>
+                )
             )}
-            {wall && progress[wall] && !progress[wall].done && (
-                <output>
-                    Preparing · {progress[wall].ready}/{progress[wall].total} gateways ready
+            {preparing && (
+                <output
+                    className="min-w-0 shrink truncate text-text-2"
+                    title={
+                        'Preparing · ' + preparing.ready + '/' + preparing.total + ' gateways ready'
+                    }
+                >
+                    Preparing · {preparing.ready}/{preparing.total} gateways ready
                 </output>
             )}
             <WallBindingBar
-                key={key(active)}
+                key={sessionKey(active)}
                 engine={link}
                 target={{
                     layout: active.layout,
@@ -204,6 +256,6 @@ export function StudioLive({
                 }}
                 boundWallId={wall ?? null}
             />
-        </div>
+        </>
     );
 }

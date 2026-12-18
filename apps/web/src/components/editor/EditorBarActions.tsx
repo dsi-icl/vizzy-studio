@@ -17,7 +17,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 
-import { StudioBarActions } from '../StudioShell';
+import { StudioBarActions, StudioBarNote, StudioBarSave } from '../StudioShell';
 import { WallBindingBar } from '../WallBindingBar';
 
 const time = (at: Date) => at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -53,11 +53,16 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
     const note =
         saveStatus === 'saving' ? (
             <>
-                <CircleNotchIcon className="size-4 animate-spin" aria-hidden /> Saving…
+                <CircleNotchIcon
+                    className="inline size-4 animate-spin align-text-bottom"
+                    aria-hidden
+                />{' '}
+                Saving…
             </>
         ) : saveStatus === 'error' ? (
-            <span className="flex items-center gap-1.5 text-err">
-                <WarningCircleIcon className="size-4" aria-hidden /> Not saved
+            <span className="text-err">
+                <WarningCircleIcon className="inline size-4 align-text-bottom" aria-hidden /> Not
+                saved
             </span>
         ) : saveStatus === 'dirty' ? (
             'Unsaved changes'
@@ -69,25 +74,17 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
 
     return (
         <StudioBarActions>
-            <output
-                aria-live="polite"
-                className="flex items-center gap-1.5 text-text-2 max-xl:hidden"
-            >
+            <StudioBarNote title={typeof note === 'string' ? note : undefined}>
                 {note}
-            </output>
+            </StudioBarNote>
             <WallBindingBar engine={engine} boundWallId={boundWallId} />
             {canEdit && (
-                <Button
-                    variant={
-                        saveStatus === 'dirty' || saveStatus === 'error' ? 'default' : 'outline'
-                    }
+                <StudioBarSave
+                    primary={saveStatus === 'dirty' || saveStatus === 'error'}
                     disabled={saveStatus === 'saving'}
-                    aria-keyshortcuts="Meta+S"
                     title="Save version · ⌘S"
-                    onClick={() => setOpen(true)}
-                >
-                    Save version
-                </Button>
+                    onSave={() => setOpen(true)}
+                />
             )}
             {open && <SaveVersionDialog onClose={() => setOpen(false)} />}
         </StudioBarActions>

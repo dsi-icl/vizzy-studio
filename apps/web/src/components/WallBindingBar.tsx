@@ -145,7 +145,12 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                     <BroadcastIcon className="size-4 shrink-0" aria-hidden />
                     <span className="truncate font-semibold">LIVE on {wallName(boundWallId)}</span>
                     <span className="truncate max-xl:hidden">The room sees your edits</span>
-                    <Button variant="signal" size="sm" onClick={() => setStopping(true)}>
+                    <Button
+                        variant="signal"
+                        size="sm"
+                        className="shrink-0"
+                        onClick={() => setStopping(true)}
+                    >
                         Stop live
                     </Button>
                 </div>
@@ -172,7 +177,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
             >
                 <Countdown key={bindPending.requestId} seconds={TAKEOVER_SECONDS} />
                 <span className="truncate">Asking the room on {wallName(bindPending.wallId)}</span>
-                <Button variant="ghost" size="sm" onClick={cancelPendingBind}>
+                <Button variant="ghost" size="sm" className="shrink-0" onClick={cancelPendingBind}>
                     Cancel
                 </Button>
             </div>
@@ -188,7 +193,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                         Not shown on {wallName(lastBindAttempt.wallId)}
                         {lastBindAttempt.at ? ' · ' + lastBindAttempt.at : ''}
                     </span>
-                    <Button variant="ghost" size="sm" onClick={retryWallBind}>
+                    <Button variant="ghost" size="sm" className="shrink-0" onClick={retryWallBind}>
                         Ask again
                     </Button>
                 </span>
@@ -197,7 +202,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                 layout={target?.layout}
                 onSelect={handleWallSelect}
                 trigger={
-                    <Button variant="outline" title="Show on wall">
+                    <Button variant="outline" className="shrink-0" title="Show on wall">
                         <MonitorIcon />
                         <span className="max-xl:sr-only">Show on wall</span>
                         <CaretDownIcon />

@@ -79,6 +79,19 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
   resize; tags near the top edge and their links; _Replace…_ keeps geometry and undo restores.
   New e2e tests in `editor-live-fixes.spec.ts` were not run locally.
 
+## Source Studio bar (S08, 18 Dec 2026)
+
+- Source's bar matches the editor's: the quiet note, _Show on wall_, _Save version_, then
+  _Publish…_, on one row. The presentation and slide that receive live edits, and the link to show
+  it in the presentation, moved to the preview panel's header beside the screen choice. The LIVE
+  wall name uses the signal colour.
+- The "Unsent copy … on this device" strip shows only real unsent copies. A tab closed while its
+  last edits were saving no longer leaves a copy, and a copy whose text the shared draft already
+  holds is removed instead of offered (decision 84).
+- Checked in the built-in browser at 1440, 1280, 1024 and 768, light and dark, in Slides, Split
+  and Source. `studio-bar-layout.spec.ts` measures the bar at 1440, 1024 and 768 (not run
+  locally).
+
 ## Parity rows
 
 | Row       | Outcome  | Notes                                                                                                                                                                                                                                                                     |
@@ -88,7 +101,7 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
 | STU-P-42  | Met      | Fonts gate: loading notice, or error with _Retry_ and _Fonts in Media_. "Loading slide…" overlay unchanged.                                                                                                                                                               |
 | STU-P-43  | Met      | Connection banner unchanged.                                                                                                                                                                                                                                              |
 | STU-P-44  | Met      | Breadcrumb in the Studio bar.                                                                                                                                                                                                                                             |
-| STU-P-45  | Met      | Save note in the bar ("Saved 14:02", "Unsaved changes", "Saving…", "Not saved"); hidden below 1280 px to save room.                                                                                                                                                       |
+| STU-P-45  | Met      | Save note in the bar ("Saved 14:02", "Unsaved changes", "Saving…", "Not saved"); truncates first, with a tooltip, and hides below 1024 px.                                                                                                                                |
 | STU-P-46  | Met      | _Save version_ with a note, ⌘S, failure keeps the draft and offers _Try again_. Checked in the browser.                                                                                                                                                                   |
 | STU-P-47  | Met      | Left panel (shell) and inspector both resizable and collapsible from the tool row.                                                                                                                                                                                        |
 | STU-P-48  | Met      | Media tab _Upload_ opens the upload dialog.                                                                                                                                                                                                                               |
