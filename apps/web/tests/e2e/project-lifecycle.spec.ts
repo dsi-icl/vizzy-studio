@@ -66,6 +66,10 @@ test('create, publish, rename, and archive transitions update the public gallery
             new RegExp(`/quarry/editor/${projectId}/[0-9a-f]{24}/[^/?]+(\\?.*)?$`)
         );
         await expect(adminPage.getByText('Loading slide...')).toBeHidden();
+        // Only saved versions are published (decision 91): save one before publishing.
+        await adminPage.getByRole('button', { name: 'Save version' }).click();
+        await adminPage.getByRole('dialog').getByRole('button', { name: 'Save version' }).click();
+        await expect(adminPage.getByRole('dialog')).toHaveCount(0, { timeout: 15_000 });
 
         // Releases are published and unpublished per format from Versions (decision 61).
         await adminPage.goto(`/quarry/projects/${projectId}/versions`);
@@ -81,7 +85,8 @@ test('create, publish, rename, and archive transitions update the public gallery
         };
         await expect(releases).toContainText('No release published');
         await publish();
-        await expect(releases).toContainText('in the Gallery');
+        // The release number is stored at publish, one sequence per format (decision 92).
+        await expect(releases).toContainText('Release 1 (Version 1) in the Gallery');
         await galleryPage.reload();
         await expect(galleryPage.getByText(originalName, { exact: true }).first()).toBeVisible({
             timeout: 20_000
