@@ -268,3 +268,67 @@ test('open files keep their tabs, cursor and edits across Source, Split, Slides 
     await page.reload();
     await check();
 });
+
+test('the Split divider lets the code take most of the height', async ({ page }) => {
+    await openInteractionEditor(page, '?mode=split');
+    const divider = page.getByRole('separator', { name: 'Resize slide and source' });
+    const heights = () =>
+        page.evaluate(() => {
+            const height = (id: string) =>
+                document.querySelector(`[data-panel][id="${id}"]`)!.getBoundingClientRect().height;
+            return { slide: height('split-slide'), source: height('split-source') };
+        });
+    const box = (await divider.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, 0, { steps: 8 });
+    await page.mouse.up();
+    const up = await heights();
+    expect(up.slide).toBeLessThanOrEqual(170);
+    expect(up.source / (up.slide + up.source)).toBeGreaterThan(0.6);
+    await divider.focus();
+    await page.keyboard.press('End');
+    const down = await heights();
+    expect(down.source).toBeGreaterThanOrEqual(150);
+    expect(down.source).toBeLessThanOrEqual(170);
+});
+
+for (const scheme of ['light', 'dark'] as const)
+    test(`code editor menus and hints have their own surface (${scheme})`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        await openInteractionEditor(page, '?mode=slides');
+        await writeElement(page, 'Styled', 'styled-marker');
+        await openInteractionEditor(page, '?mode=split&entry=element%2FStyled');
+        await expect(page.locator('.cm-content')).toContainText('styled-marker');
+        await page.locator('.cm-line').first().click();
+        await page.keyboard.press('End');
+        await page.keyboard.press('Enter');
+        await page.keyboard.type('defineEl');
+        await page.keyboard.press('Control+Space');
+        const menu = page.locator('.cm-tooltip-autocomplete');
+        await expect(menu).toBeVisible();
+        const look = await menu.evaluate((el) => {
+            const raised = getComputedStyle(document.documentElement)
+                .getPropertyValue('--raised')
+                .trim();
+            const probe = document.createElement('div');
+            probe.style.backgroundColor = raised;
+            document.body.append(probe);
+            const expected = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            const selected = el.querySelector('li[aria-selected]');
+            return {
+                background: getComputedStyle(el).backgroundColor,
+                expected,
+                selected: selected ? getComputedStyle(selected).backgroundColor : null
+            };
+        });
+        expect(look.background).toBe(look.expected);
+        expect(look.selected).not.toBe('rgba(0, 0, 0, 0)');
+        await page.keyboard.press('Escape');
+        // The menu sits below the line, not over the code being typed.
+        const caret = (await page.locator('.cm-activeLine').boundingBox())!;
+        await page.keyboard.press('Control+Space');
+        const placed = (await menu.boundingBox())!;
+        expect(placed.y).toBeGreaterThanOrEqual(caret.y + caret.height - 1);
+    });
