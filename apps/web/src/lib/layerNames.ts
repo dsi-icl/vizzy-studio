@@ -1,10 +1,28 @@
 import type { LayerWithEditorState } from './types';
 
+const ENTITIES: Record<string, string> = {
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    '#39': "'",
+    nbsp: ' '
+};
+
+/** Text HTML as read: each tag separates words (paragraphs must not run together), entities decoded. */
+function textOf(html: string): string {
+    return html
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITIES[name])
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
 /** A layer's name for people: its text, file name, address or element, else its kind. */
 export function layerName(layer: LayerWithEditorState): string {
     switch (layer.type) {
         case 'text':
-            return layer.textHtml.replace(/<[^>]*>/g, '').slice(0, 40) || 'Text';
+            return textOf(layer.textHtml).slice(0, 40) || 'Text';
         case 'image':
             return layer.name?.trim() || 'Image';
         case 'video':
