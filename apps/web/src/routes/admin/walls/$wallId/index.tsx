@@ -1,4 +1,10 @@
-import { MonitorIcon, QrCodeIcon, StackIcon, TimerIcon } from '@phosphor-icons/react';
+import {
+    ArrowClockwiseIcon,
+    MonitorIcon,
+    QrCodeIcon,
+    StackIcon,
+    TimerIcon
+} from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Button } from '@repo/ui/components/button';
 import { DateDisplay } from '@repo/ui/components/date-display';
@@ -24,6 +30,7 @@ import {
     wallName
 } from '~/components/operations/walls';
 import {
+    $adminReloadScreens,
     $adminTimingProbe,
     type $adminDevicesForWall,
     type $adminGetWall
@@ -163,6 +170,21 @@ function WallPage() {
 /** The wall's screens at their positions; connected screens bright, the others crossed out. */
 function ScreenMap({ wall }: { wall: WallDetail }) {
     const geometry = wallGeometry(wall);
+    const reload = useMutation({
+        mutationFn: ({ node }: { node?: { c: number; r: number }; n?: number }) =>
+            $adminReloadScreens({ data: { wallId: wall.wallId, node } }),
+        onSuccess: (sent, { n }) =>
+            sent
+                ? toast.info(n ? `Reloading screen ${n}` : `Reloading ${sent} screens`, {
+                      description: n
+                          ? 'Its page reloads and rejoins the slide. The other screens keep showing.'
+                          : 'Their pages reload and rejoin the slide.'
+                  })
+                : toast.warning('No screen answered', {
+                      description: 'The screen is not connected to Vizzy.'
+                  }),
+        onError: (e: Error) => toast.error(e.message || 'Could not reload')
+    });
     if (!geometry)
         return (
             <EmptyState
@@ -172,32 +194,61 @@ function ScreenMap({ wall }: { wall: WallDetail }) {
             />
         );
     const online = new Set(wall.connectedScreens.map((s) => `${s.col}:${s.row}`));
-    const cells = [];
-    for (let row = 0; row < geometry.rows; row++)
-        for (let col = 0; col < geometry.columns; col++) {
-            const on = online.has(`${col}:${row}`);
-            cells.push(
-                <li
-                    key={`${col}:${row}`}
-                    aria-label={`Screen ${row * geometry.columns + col + 1}, ${on ? 'connected' : 'not connected'}`}
-                    className={cn(
-                        'relative flex items-start p-1 font-mono text-on-stage-2',
-                        on
-                            ? 'bg-surround'
-                            : 'bg-stage bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--surround-line)_6px_7px)]'
-                    )}
-                    style={{ aspectRatio: `${geometry.screenWidth} / ${geometry.screenHeight}` }}
-                >
-                    {row * geometry.columns + col + 1}
-                </li>
-            );
-        }
+    const cells = Array.from({ length: geometry.rows * geometry.columns }, (_, i) => {
+        const col = i % geometry.columns;
+        const row = Math.floor(i / geometry.columns);
+        const on = online.has(`${col}:${row}`);
+        const n = row * geometry.columns + col + 1;
+        const cell = cn(
+            'relative flex size-full items-start p-1 font-mono text-on-stage-2',
+            on
+                ? 'bg-surround'
+                : 'bg-stage bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--surround-line)_6px_7px)]'
+        );
+        return (
+            <li
+                key={`${col}:${row}`}
+                style={{ aspectRatio: `${geometry.screenWidth} / ${geometry.screenHeight}` }}
+            >
+                {on ? (
+                    <button
+                        type="button"
+                        className={cn(cell, 'hover:bg-hover focus-visible:z-10')}
+                        aria-label={`Reload screen ${n}`}
+                        title={`Reload screen ${n}`}
+                        disabled={reload.isPending}
+                        onClick={() => reload.mutate({ node: { c: col, r: row }, n })}
+                    >
+                        {n}
+                    </button>
+                ) : (
+                    <span className={cell} aria-label={`Screen ${n}, not connected`}>
+                        {n}
+                    </span>
+                )}
+            </li>
+        );
+    });
     return (
         <section aria-labelledby="h-screens-map">
             <SectionHead
                 id="h-screens-map"
                 title="Screens"
-                aside={`${wall.connectedScreens.length} of ${geometry.columns * geometry.rows} connected`}
+                aside={
+                    <span className="flex items-center gap-3">
+                        {wall.connectedScreens.length} of {geometry.columns * geometry.rows}{' '}
+                        connected
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={!wall.connectedScreens.length || reload.isPending}
+                            onClick={() => reload.mutate({})}
+                        >
+                            <ArrowClockwiseIcon />
+                            Reload all
+                        </Button>
+                    </span>
+                }
             />
             <ul
                 className="grid gap-px rounded-stage bg-surround-line p-px"
@@ -220,6 +271,9 @@ function ScreenMap({ wall }: { wall: WallDetail }) {
                     />
                     Not connected
                 </span>
+                {wall.connectedScreens.length ? (
+                    <span>Pick a connected screen to reload it.</span>
+                ) : null}
             </p>
         </section>
     );

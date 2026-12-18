@@ -14,6 +14,7 @@ import { z } from '~/lib/zod';
 import {
     adminCreateWall,
     setTimingProbe,
+    reloadWallScreens,
     adminDeleteWall,
     adminDevicesEnrollBySignature,
     adminDeleteDevice,
@@ -404,6 +405,16 @@ export const $adminStopImpersonation = createServerFn({ method: 'POST' })
     );
 
 export const $adminTimingProbe = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(z.object({ wallId: z.string(), enabled: z.boolean() }))
     .handler(({ data, context }) => setTimingProbe(data.wallId, data.enabled, context.user.email));
+
+export const $adminReloadScreens = createServerFn({ method: 'POST' })
+    .middleware([requirePermission('walls.manage')])
+    .validator(
+        z.object({
+            wallId: z.string(),
+            node: z.object({ c: z.int().nonnegative(), r: z.int().nonnegative() }).optional()
+        })
+    )
+    .handler(({ data, context }) => reloadWallScreens(data.wallId, data.node, context.user.email));

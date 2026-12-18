@@ -24,6 +24,7 @@ import { probeActive } from '~/lib/timingProbe';
 import type { AuditExecutionContextInput } from '~/server/audit';
 import { logAuditSuccess } from '~/server/audit';
 import { broadcastGalleryStateSnapshot, releaseBinding } from '~/server/bus/bus.binding';
+import { rebootAcrossGateways } from '~/server/bus/bus.control';
 import { getCluster } from '~/server/cluster';
 import { dbCol, collections } from '~/server/collections';
 import { adminEnrollDeviceBySignature, adminListDevices } from '~/server/devices';
@@ -1113,6 +1114,27 @@ export async function adminSendSmtpTest(
     });
 
     return { ok: true };
+}
+
+/** Reloads a wall's screens, or one screen, on every gateway. Returns how many screens were asked. */
+export async function reloadWallScreens(
+    wallId: string,
+    node: { c: number; r: number } | undefined,
+    actor: string
+) {
+    const wall = await findWallById(wallId);
+    if (!wall) throw Error('Wall not found');
+    const reboot = process.__REBOOT_WALL__;
+    if (!reboot) throw Error('Screens cannot be reached from this server right now.');
+    const sent = await rebootAcrossGateways(reboot, String(wall.wallId), node);
+    await logAuditSuccess({
+        action: 'WALL_SCREENS_RELOADED',
+        actorId: actor,
+        resourceType: 'wall',
+        resourceId: String(wall.wallId),
+        changes: { node: node ?? null, sent }
+    });
+    return sent;
 }
 
 export async function setTimingProbe(wallId: string, enabled: boolean, actor: string) {
