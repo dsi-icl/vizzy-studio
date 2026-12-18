@@ -136,8 +136,8 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         ).toBeVisible();
         await second.getByRole('button', { name: 'View changes' }).click();
         const review = second.getByRole('dialog', { name: 'Review file changes' });
-        await expect(review).toContainText('- first');
-        await expect(review).toContainText('+ second');
+        await expect(review.locator('.cm-merge-a .cm-changedLine')).toHaveText('first');
+        await expect(review.locator('.cm-merge-b .cm-changedLine')).toHaveText('second');
         await review.getByRole('button', { name: 'Close' }).click();
 
         // An untouched file keeps its editor, selection and undo history.

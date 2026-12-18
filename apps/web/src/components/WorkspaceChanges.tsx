@@ -1,7 +1,7 @@
 import { Button } from '@repo/ui/components/button';
-import { diffLines } from 'diff';
 import { useMemo, useRef, useState } from 'react';
 
+import { CodeDiff } from '~/components/CodeDiff';
 import { mergeDraft } from '~/lib/draftMerge';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 
@@ -29,48 +29,6 @@ export type Change = {
 
 export function snapshot(id: string, path: string) {
     return workspace<Snapshot>(id, 'files/' + path + '?review=1');
-}
-
-// Bound both diff work and DOM size for generated or minified sources.
-function Difference({ before, after, label }: { before: string; after: string; label: string }) {
-    const parts = useMemo(
-        () => diffLines(before, after, { timeout: 75, maxEditLength: 1000 }),
-        [before, after]
-    );
-    return (
-        <section className="min-w-0">
-            <h4 className="mb-2 font-medium">{label}</h4>
-            <pre className="max-h-[32vh] overflow-auto rounded border bg-muted/20 text-xs leading-5">
-                {before === after ? (
-                    'No text changes'
-                ) : parts ? (
-                    parts.map((part, index) => {
-                        const sign = part.removed ? '- ' : part.added ? '+ ' : '  ';
-                        return (
-                            <span
-                                key={index}
-                                className={
-                                    part.removed
-                                        ? 'bg-red-500/15'
-                                        : part.added
-                                          ? 'bg-emerald-500/15'
-                                          : ''
-                                }
-                            >
-                                {sign + part.value.replace(/\n(?!$)/g, '\n' + sign)}
-                                {!part.value.endsWith('\n') ? '  [no final newline]\n' : ''}
-                            </span>
-                        );
-                    })
-                ) : (
-                    <>
-                        Diff too large. Showing full text.{'\n'}
-                        {after}
-                    </>
-                )}
-            </pre>
-        </section>
-    );
 }
 
 function attribution(file: Snapshot) {
@@ -235,16 +193,22 @@ export function WorkspaceChanges({
                 )}
                 <div className={conflict ? 'grid gap-4 md:grid-cols-2' : ''}>
                     {conflict && (
-                        <Difference before={before} after={local} label="Your unsent edits" />
+                        <CodeDiff
+                            before={before}
+                            after={local}
+                            path={target}
+                            label="Your unsent edits"
+                        />
                     )}
                     {large ? (
                         <p>
                             This file now exceeds the editor limit. Reconcile it locally with Git.
                         </p>
                     ) : (
-                        <Difference
+                        <CodeDiff
                             before={before}
                             after={file.text ?? ''}
+                            path={target}
                             label={
                                 deleted ? 'Deleted from the branch' : 'Shared file at this update'
                             }
@@ -290,9 +254,10 @@ export function WorkspaceChanges({
                             Compare result with shared file
                         </summary>
                         {compare && (
-                            <Difference
+                            <CodeDiff
                                 before={file.text ?? ''}
                                 after={result}
+                                path={target}
                                 label="Changes you will share"
                             />
                         )}

@@ -82,7 +82,7 @@ Source is a code commit; version numbers are counted per format, oldest first, i
 | STU-P-121 | Met     | Save state in the bar ("Draft saved · not a version yet").                                                                                                                      |
 | STU-P-122 | Met     | Leave guard (`useBlocker`) while edits are unsent.                                                                                                                              |
 | STU-P-123 | Met     | _Review local copy_, _Delete copy_ (confirmed).                                                                                                                                 |
-| STU-P-124 | Met     | WorkspaceChanges kept.                                                                                                                                                          |
+| STU-P-124 | Met     | WorkspaceChanges kept; its differences use the merge view (see Code differences).                                                                                               |
 | STU-P-125 | Met     | Session lock with _Reopen Studio_.                                                                                                                                              |
 | STU-P-126 | Met     | _New file_ by kind in the explorer.                                                                                                                                             |
 | STU-P-127 | Met     | Per-folder new file.                                                                                                                                                            |
@@ -233,6 +233,20 @@ switch and _Publish…_ at the same x in every mode.
 - Project Media compact table is fixed-layout with set widths for kind, size, added and actions;
   the name cell takes the rest and wraps, so it no longer scrolls sideways at 1211 px (checked
   with a long name: 641 px scroll width in a 641 px box, was 714).
+
+## Code differences (18 Dec 2026)
+
+Every code difference in Source (_View changes_, _Resolve conflict_: your unsent edits, the shared
+file, and _Compare result with shared file_) uses one renderer, `components/CodeDiff.tsx`, in
+place of the old `<pre>` line list. It is a read-only CodeMirror merge view with the code editor's
+theme, language (JavaScript/TypeScript with JSX by extension, plain text otherwise) and token
+colours, following light and dark. Side by side from 900 px, one unified column when narrower.
+Removed lines in the danger colour (`--err`), added in the success colour (`--ok`), the changed
+characters within a line stronger; unchanged stretches longer than four lines fold to "n unchanged
+lines". Past the bounds in `lib/codeDiff.ts` (300,000 characters or 10,000 lines per side, or a
+line over 4,000 characters, as in minified code) it says _Diff too large_ and never hands the text
+to the merge view. Conflict merging (`lib/draftMerge.ts`) is unchanged. Versions and release
+review show no code differences.
 
 ## Questions and backend needed
 

@@ -7,6 +7,12 @@ import { tags } from '@lezer/highlight';
 
 import type { Hint, Reply } from './studioTypes.worker';
 
+const tint = (token: string, percent: number) =>
+    'color-mix(in srgb, var(' + token + ') ' + percent + '%, transparent)';
+
+/** Paths the editor treats as JavaScript or TypeScript (with JSX). */
+export const isScript = (path: string) => /\.[cm]?[jt]sx?$/.test(path);
+
 /**
  * The code editor's look, from the Foundations tokens, so light and dark follow the page. Every
  * CodeMirror surface is set here (gutters, tooltips, completion, search and lint panels): the
@@ -79,7 +85,28 @@ const look = {
     '.cm-diagnostic': { padding: '4px 8px' },
     '.cm-diagnostic-error': { borderLeftColor: 'var(--err)' },
     '.cm-diagnostic-warning': { borderLeftColor: 'var(--warn)' },
-    '.cm-diagnostic-info': { borderLeftColor: 'var(--accent)' }
+    '.cm-diagnostic-info': { borderLeftColor: 'var(--accent)' },
+    // Merge view (code differences): removed in the danger colour, added in the success colour,
+    // stronger on the characters that changed. Same selectors as @codemirror/merge's base theme.
+    '&.cm-merge-a .cm-changedLine, .cm-deletedChunk': { backgroundColor: tint('--err', 10) },
+    '&.cm-merge-b .cm-changedLine, .cm-inlineChangedLine': { backgroundColor: tint('--ok', 12) },
+    '&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText, &.cm-merge-b .cm-deletedText':
+        {
+            background: tint('--err', 26),
+            borderRadius: '2px'
+        },
+    '&.cm-merge-b .cm-changedText': { background: tint('--ok', 30), borderRadius: '2px' },
+    '&.cm-merge-a .cm-changedLineGutter, .cm-deletedLineGutter': { background: 'var(--err)' },
+    '&.cm-merge-b .cm-changedLineGutter': { background: 'var(--ok)' },
+    '.cm-inlineChangedLineGutter': { background: 'var(--warn)' },
+    '.cm-collapsedLines': {
+        color: 'var(--text-2)',
+        background: 'var(--panel)',
+        borderTop: '1px solid var(--line)',
+        borderBottom: '1px solid var(--line)',
+        fontFamily: 'var(--sans)',
+        fontSize: '12px'
+    }
 };
 const highlight = syntaxHighlighting(
     HighlightStyle.define([
@@ -156,7 +183,7 @@ export function studioEditor(path: string) {
             worker!.postMessage({ kind, id, path, text, pos } satisfies Hint);
         });
     }
-    if (/\.[cm]?[jt]sx?$/.test(path)) {
+    if (isScript(path)) {
         extensions.push(
             javascriptLanguage.data.of({
                 autocomplete: async (ctx: CompletionContext): Promise<CompletionResult | null> => {
