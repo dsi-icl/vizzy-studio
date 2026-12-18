@@ -217,12 +217,16 @@ description (what setting it does), Run's descriptions, branch and archive conse
 "Only people who may publish can change the release…" (says whom to ask), the phone upload
 instructions, and every confirmation's consequences.
 
-## One-line Studio bar from 1024 px (18 Dec 2026)
+## One-line Studio bar (18 Dec 2026)
 
-The Studio bar no longer wraps from 1024 px, so the project menu does not drop when the editor's
-actions join it (measured: icons at the same x and y on Overview and in the editor at 1024 and
-1440). Below 1280 px the "Projects /" crumb hides (the Studio tab leads there) and the project
-name truncates at 160 px.
+The Studio bar never wraps, so the project menu does not drop when the editor's actions join it
+(measured: icons at the same x and y on Overview and in the editor at 1024 and 1440). Below 1280 px
+the "Projects /" crumb hides (the Studio tab leads there) and the project name truncates at
+160 px. The page's quiet note takes the room left over and truncates first, with its text as a
+tooltip; it never counts towards the bar's width. In Slides, Split and Source, below 1024 px
+_Save version_ and _Publish…_ move into a _More actions_ menu at the end of the bar (S08). Checked
+at 1440, 1280, 1024 and 768 in all three modes: one 60 px row, nothing past the edge, and the mode
+switch and _Publish…_ at the same x in every mode.
 
 ## Narrow widths (18 Dec 2026)
 

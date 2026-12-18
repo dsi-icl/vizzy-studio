@@ -1,6 +1,7 @@
 import {
     CaretDownIcon,
     CheckIcon,
+    DotsThreeIcon,
     EyeIcon,
     FolderIcon,
     GearIcon,
@@ -26,12 +27,14 @@ import { SegmentedControl, SegmentedControlItem } from '@repo/ui/components/segm
 import { SideRail, SideRailItem } from '@repo/ui/components/side-rail';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { tabState } from '@repo/ui/lib/browser-storage';
+import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
     createContext,
     use,
     useEffect,
+    useMemo,
     useRef,
     useState,
     useSyncExternalStore,
@@ -124,12 +127,74 @@ export function editLink(projectId: string, mode: StudioMode, search: Search = {
  */
 export const STUDIO_PAGE = 'w-full px-gutter py-8 max-lg:px-6 max-md:px-4';
 
-const BarSlot = createContext<HTMLElement | null>(null);
+/** *Save version* as the overflow menu offers it. */
+type MenuSave = { disabled: boolean; onSave: () => void };
+type Bar = { slot: HTMLElement | null; save: (item: MenuSave | null) => void };
+const BarSlot = createContext<Bar | null>(null);
 
-/** Puts page controls (save state, *Show on wall*, *Save version*) into the Studio bar. */
+/**
+ * Puts page controls into the Studio bar, in this order: the quiet note (`StudioBarNote`), *Show
+ * on wall* and *Save version* (`StudioBarSave`). *Publish…* follows from the shell.
+ */
 export function StudioBarActions({ children }: { children: ReactNode }) {
-    const slot = use(BarSlot);
-    return slot ? createPortal(children, slot) : null;
+    const bar = use(BarSlot);
+    return bar?.slot ? createPortal(children, bar.slot) : null;
+}
+
+/**
+ * The bar's quiet note ("Draft saved · not a version yet"). It takes the room left and truncates
+ * first, with a tooltip; its size never counts towards the bar's, so it pushes nothing.
+ */
+export function StudioBarNote({ children, title }: { children: ReactNode; title?: string }) {
+    return (
+        <output
+            aria-live="polite"
+            title={title ?? (typeof children === 'string' ? children : undefined)}
+            className="min-w-0 flex-1 truncate text-right text-text-2 contain-inline-size max-lg:hidden"
+        >
+            {children}
+        </output>
+    );
+}
+
+/**
+ * *Save version* in the bar. Below 1024 px it moves into the bar's overflow menu with *Publish…*,
+ * so the bar keeps one line.
+ */
+export function StudioBarSave({
+    primary,
+    disabled,
+    title,
+    onSave
+}: {
+    primary: boolean;
+    disabled: boolean;
+    title: string;
+    onSave: () => void;
+}) {
+    const bar = use(BarSlot);
+    const latest = useRef(onSave);
+    useEffect(() => {
+        latest.current = onSave;
+    });
+    const save = bar?.save;
+    useEffect(() => {
+        if (!save) return;
+        save({ disabled, onSave: () => latest.current() });
+        return () => save(null);
+    }, [save, disabled]);
+    return (
+        <Button
+            variant={primary ? 'default' : 'outline'}
+            className="shrink-0 max-lg:hidden"
+            disabled={disabled}
+            aria-keyshortcuts="Meta+S"
+            title={title}
+            onClick={onSave}
+        >
+            Save version
+        </Button>
+    );
 }
 
 export function StudioShell({
@@ -162,6 +227,8 @@ export function StudioShell({
     const stageId = format ?? chosen;
     const navigate = useNavigate();
     const [slot, setSlot] = useState<HTMLElement | null>(null);
+    const [save, setSave] = useState<MenuSave | null>(null);
+    const bar = useMemo<Bar>(() => ({ slot, save: setSave }), [slot]);
     const [publishing, setPublishing] = useState(false);
     const role = projectRoleOf(project, user);
     const admin = isAdmin(user?.role);
@@ -260,11 +327,11 @@ export function StudioShell({
     );
 
     return (
-        <BarSlot value={slot}>
+        <BarSlot value={bar}>
             <div className="flex h-full min-h-0 flex-col">
                 <section
                     aria-label="Presentation"
-                    className="flex min-h-bar-context shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-6 py-2 max-lg:px-4 lg:flex-nowrap"
+                    className="flex min-h-bar-context shrink-0 items-center gap-4 border-b border-line bg-panel px-6 py-2 max-lg:gap-3 max-lg:px-4"
                 >
                     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
                         <Link to="/quarry" className="text-text-2 hover:text-text max-xl:hidden">
@@ -329,12 +396,49 @@ export function StudioShell({
                             ))}
                         </SegmentedControl>
                     )}
-                    <div className="ml-auto flex min-w-0 items-center gap-2">
-                        <div ref={setSlot} className="flex min-w-0 items-center gap-2" />
+                    {/* The note takes what is left and truncates; nothing here wraps or shrinks. */}
+                    <div className="ml-auto flex flex-1 items-center justify-end gap-2">
+                        <div ref={setSlot} className="flex flex-1 items-center justify-end gap-2" />
                         {editor && (
-                            <Button variant="outline" onClick={() => setPublishing(true)}>
+                            <Button
+                                variant="outline"
+                                className={cn('shrink-0', mode && 'max-lg:hidden')}
+                                onClick={() => setPublishing(true)}
+                            >
                                 Publish…
                             </Button>
+                        )}
+                        {mode && (save || editor) && (
+                            <DropdownMenu>
+                                <DropdownMenuTrigger
+                                    render={
+                                        <Button
+                                            variant="outline"
+                                            size="icon"
+                                            className="shrink-0 lg:hidden"
+                                            aria-label="More actions"
+                                            title="More actions"
+                                        />
+                                    }
+                                >
+                                    <DotsThreeIcon />
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                    {save && (
+                                        <DropdownMenuItem
+                                            disabled={save.disabled}
+                                            onClick={save.onSave}
+                                        >
+                                            Save version
+                                        </DropdownMenuItem>
+                                    )}
+                                    {editor && (
+                                        <DropdownMenuItem onClick={() => setPublishing(true)}>
+                                            Publish…
+                                        </DropdownMenuItem>
+                                    )}
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         )}
                     </div>
                 </section>
