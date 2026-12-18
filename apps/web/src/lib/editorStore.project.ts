@@ -20,6 +20,7 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
                 stageId: null,
                 stageName: null,
                 layers: new Map(),
+                selectedLayerIds: [],
                 hoveredLayerId: null,
                 slides: [],
                 activeSlideId: null,
@@ -91,6 +92,7 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
                 loading: true,
                 saveStatus: 'idle',
                 layers: new Map(),
+                selectedLayerIds: [],
                 hoveredLayerId: null,
                 activeSlideId: slideId
             });
