@@ -1,3 +1,5 @@
+import type { SourceRequest } from './sourceRequest';
+
 export type StudioMode = 'slides' | 'split' | 'source';
 
 /**
@@ -12,25 +14,35 @@ export type EditPlace = {
     slide?: string;
 };
 
-/** Link props for an editing mode. Slides and Split are the slide editor; Source is its own page. */
-export function editLink(projectId: string, mode: StudioMode, place: EditPlace = {}) {
+/**
+ * Link props for an editing mode. Slides and Split are the slide editor; Source is its own page.
+ * `source` names what Split's or Source's code editor opens (see `sourceRequestOf`).
+ */
+export function editLink(
+    projectId: string,
+    mode: StudioMode,
+    place: EditPlace = {},
+    source?: SourceRequest | null
+) {
     const branch = place.branch || undefined;
+    const code: { file?: string; entry?: string; create?: 'element' } =
+        mode === 'slides' || !source ? {} : source;
     if (mode === 'source')
         return {
             to: '/quarry/projects/$projectId/source',
             params: { projectId },
-            search: { branch }
+            search: { branch, ...code }
         } as const;
     const editorMode = mode === 'split' ? ('split' as const) : ('slides' as const);
     if (place.commit && place.slide)
         return {
             to: '/quarry/editor/$projectId/$commitId/$slideId',
             params: { projectId, commitId: place.commit, slideId: place.slide },
-            search: { mode: editorMode }
+            search: { mode: editorMode, ...code }
         } as const;
     return {
         to: '/quarry/editor/$projectId',
         params: { projectId },
-        search: { branch, format: place.format || undefined, mode: editorMode }
+        search: { branch, format: place.format || undefined, mode: editorMode, ...code }
     } as const;
 }

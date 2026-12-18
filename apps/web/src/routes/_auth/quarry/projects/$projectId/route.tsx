@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, useMatches, useNavigate } from '@tanstack/react-router';
 
 import { StudioShell, type StudioPage } from '~/components/StudioShell';
+import { sourceSearch } from '~/lib/sourceRequest';
 import { z } from '~/lib/zod';
 import { projectQueryOptions } from '~/server/projects.queries';
 
@@ -10,7 +11,8 @@ export const Route = createFileRoute('/_auth/quarry/projects/$projectId')({
             .string()
             .regex(/^[a-f0-9]{32}$/)
             .optional()
-            .catch(undefined)
+            .catch(undefined),
+        ...sourceSearch
     }),
     loader: async ({ context, params }) => {
         const project = await context.queryClient.ensureQueryData(

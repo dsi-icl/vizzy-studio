@@ -124,14 +124,7 @@ export function ElementSettings({
                         );
                     })}
                     {(error || entry?.error) && <p role="alert">{error || entry?.error}</p>}
-                    <Link
-                        {...source}
-                        className="text-sm underline"
-                        onClick={() => {
-                            source.onClick();
-                            setOpen(false);
-                        }}
-                    >
+                    <Link {...source} className="text-sm underline" onClick={() => setOpen(false)}>
                         Edit source
                     </Link>
                     <div className="flex justify-end gap-2">

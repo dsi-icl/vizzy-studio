@@ -1,0 +1,240 @@
+import { expect, test, type Page } from 'playwright/test';
+
+import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
+
+const SHAPE_LAYER = {
+    numericId: 2,
+    type: 'shape',
+    shape: 'rectangle',
+    config: {
+        cx: 360,
+        cy: 360,
+        width: 300,
+        height: 220,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        zIndex: 1,
+        visible: true
+    },
+    fill: '#2563eb',
+    strokeColor: '#bfdbfe',
+    strokeDash: [],
+    strokeWidth: 8
+} as const;
+
+test.use({ storageState: actorStorageState('user_editor') });
+
+async function openInteractionEditor(page: Page, search = '') {
+    const { fixtures } = readHarnessManifest();
+    await page.goto(
+        `/quarry/editor/${fixtures.interactionProjectId}/${fixtures.interactionCommitId}/${fixtures.interactionSlideId}${search}`
+    );
+    await expect(page.getByText('Loading slide...')).toBeHidden();
+    await waitForCanvasReady(page, '#slate canvas');
+    await expect
+        .poll(
+            () =>
+                page.evaluate(
+                    () =>
+                        (
+                            window as Window & {
+                                __EDITOR_ENGINE__?: { connectionStatus: string };
+                            }
+                        ).__EDITOR_ENGINE__?.connectionStatus ?? null
+                ),
+            { timeout: 15_000, intervals: [25, 50, 100, 200] }
+        )
+        .toBe('connected');
+}
+
+const LINE_LAYER = {
+    numericId: 4,
+    type: 'line',
+    line: [200, 400, 600, 600],
+    config: {
+        cx: 400,
+        cy: 500,
+        width: 400,
+        height: 200,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        zIndex: 3,
+        visible: true
+    },
+    strokeColor: '#f8fafc',
+    strokeDash: [],
+    strokeWidth: 12
+} as const;
+
+/** Page coordinates of a stage point, or of a Transformer anchor when `anchor` is given. */
+async function stagePoint(page: Page, x: number, y: number, anchor?: string) {
+    return page.evaluate(
+        ({ x, y, anchor }) => {
+            type Node = { getAbsolutePosition: () => { x: number; y: number } };
+            type Stage = {
+                container: () => HTMLElement;
+                scaleX: () => number;
+                findOne: (selector: string) => Node | undefined;
+            };
+            const stages = (window as unknown as { Konva: { stages: Stage[] } }).Konva.stages;
+            const stage = stages.find((s) => s.container().closest('#slate'))!;
+            const box = stage.container().getBoundingClientRect();
+            if (anchor) {
+                const point = stage.findOne('.' + anchor)!.getAbsolutePosition();
+                return { x: box.left + point.x, y: box.top + point.y };
+            }
+            return { x: box.left + x * stage.scaleX(), y: box.top + y * stage.scaleX() };
+        },
+        { x, y, anchor }
+    );
+}
+
+test('a drawn line moves and resizes like other layers', async ({ page }) => {
+    await openInteractionEditor(page);
+    await page.evaluate((layer) => {
+        const harnessWindow = window as unknown as {
+            __EDITOR_STORE__: {
+                getState: () => { upsertLayer: (layer: unknown) => void };
+                setState: (state: { selectedLayerIds: string[] }) => void;
+            };
+            __EDITOR_ENGINE__: { sendJSON: (message: Record<string, unknown>) => void };
+        };
+        harnessWindow.__EDITOR_STORE__.getState().upsertLayer(layer);
+        harnessWindow.__EDITOR_ENGINE__.sendJSON({
+            type: 'upsert_layer',
+            origin: 'test:line_layer',
+            layer
+        });
+        harnessWindow.__EDITOR_STORE__.setState({ selectedLayerIds: [String(layer.numericId)] });
+    }, LINE_LAYER);
+    const line = () =>
+        page.evaluate(() => {
+            const projected = (
+                window as unknown as {
+                    __EDITOR_ENGINE__: {
+                        projected: Map<number, { line: number[]; config: { width: number } }>;
+                    };
+                }
+            ).__EDITOR_ENGINE__.projected.get(4)!;
+            return { points: projected.line, width: projected.config.width };
+        });
+    await expect.poll(async () => (await line()).points).toEqual(LINE_LAYER.line);
+
+    // Drag the stroke by its middle.
+    const start = await stagePoint(page, 400, 500);
+    const end = await stagePoint(page, 500, 550);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move((start.x + end.x) / 2, (start.y + end.y) / 2, { steps: 4 });
+    await page.mouse.move(end.x, end.y, { steps: 4 });
+    await page.mouse.up();
+    await expect
+        .poll(async () => (await line()).points.map((v, i) => Math.round(v - LINE_LAYER.line[i])))
+        .toEqual([100, 50, 100, 50].map((v) => expect.closeTo(v, -1)));
+
+    // Resize it with the Transformer's right handle.
+    const handle = await stagePoint(page, 0, 0, 'middle-right');
+    await page.mouse.move(handle.x, handle.y);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 40, handle.y, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => (await line()).width).toBeGreaterThan(LINE_LAYER.config.width);
+});
+
+/** Writes an element file into the interaction project's workspace. */
+async function writeElement(page: Page, name: string, marker: string) {
+    const { fixtures } = readHarnessManifest();
+    const base = '/api/projects/' + fixtures.interactionProjectId + '/workspace/';
+    const tree = await (await page.request.get(base + 'tree')).json();
+    const response = await page.request.put(base + 'files/elements/' + name + '.tsx', {
+        headers: { 'x-vizzy-workspace': '1' },
+        data: {
+            version: tree.version,
+            text:
+                "import { defineElement, h } from '@dsi-icl/vizzy-sdk';\n// " +
+                marker +
+                '\nexport default defineElement(() => <main>' +
+                marker +
+                '</main>);\n'
+        }
+    });
+    expect(response.ok(), await response.text()).toBeTruthy();
+}
+
+async function placeElement(page: Page, numericId: number, name: string) {
+    await page.evaluate(
+        ({ numericId, name }) => {
+            const harness = window as unknown as {
+                __EDITOR_STORE__: {
+                    getState: () => {
+                        upsertLayer: (layer: unknown) => void;
+                        setInspectorTab: (tab: string) => void;
+                    };
+                    setState: (state: { selectedLayerIds: string[] }) => void;
+                };
+                __EDITOR_ENGINE__: { sendJSON: (message: Record<string, unknown>) => void };
+            };
+            const layer = {
+                numericId,
+                type: 'web',
+                url: 'vizzy:element/' + name,
+                programValues: {},
+                scale: 1,
+                config: {
+                    cx: 1200 + numericId * 10,
+                    cy: 600,
+                    width: 800,
+                    height: 600,
+                    rotation: 0,
+                    scaleX: 1,
+                    scaleY: 1,
+                    zIndex: numericId,
+                    visible: true
+                }
+            };
+            harness.__EDITOR_STORE__.getState().upsertLayer(layer);
+            harness.__EDITOR_ENGINE__.sendJSON({
+                type: 'upsert_layer',
+                origin: 'test:live_element',
+                layer
+            });
+            harness.__EDITOR_STORE__.setState({ selectedLayerIds: [String(numericId)] });
+            harness.__EDITOR_STORE__.getState().setInspectorTab('element');
+        },
+        { numericId, name }
+    );
+}
+
+async function expectSourceOpen(page: Page, name: string, marker: string) {
+    await expect(page.getByText('elements/' + name + '.tsx', { exact: true })).toBeVisible();
+    await expect(page.locator('.cm-content')).toContainText(marker);
+    await expect(page.locator('.cm-content').getByText(marker).first()).toBeInViewport();
+}
+
+test('Edit source opens the element file from a fresh load and with the code panel open', async ({
+    page
+}) => {
+    await openInteractionEditor(page, '?mode=slides');
+    await writeElement(page, 'ProbeOne', 'probe-one-marker');
+    await writeElement(page, 'ProbeTwo', 'probe-two-marker');
+
+    // From Slides: Split opens with the element's file.
+    await placeElement(page, 61, 'ProbeOne');
+    await page.getByRole('button', { name: 'Edit source' }).click();
+    await expect(page).toHaveURL(/mode=split/);
+    await expectSourceOpen(page, 'ProbeOne', 'probe-one-marker');
+
+    // With Split already open on another file, Edit source switches to this one.
+    await placeElement(page, 62, 'ProbeTwo');
+    await page.getByRole('button', { name: 'Edit source' }).click();
+    await expectSourceOpen(page, 'ProbeTwo', 'probe-two-marker');
+
+    // Back to the first one, and the address names it on a fresh load too.
+    await placeElement(page, 61, 'ProbeOne');
+    await expectSourceOpen(page, 'ProbeOne', 'probe-one-marker');
+    await openInteractionEditor(page, '?mode=split&entry=element%2FProbeTwo');
+    await expectSourceOpen(page, 'ProbeTwo', 'probe-two-marker');
+    await expect(page).not.toHaveURL(/entry=/);
+});

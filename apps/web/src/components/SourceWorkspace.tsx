@@ -29,7 +29,7 @@ import {
     ResizableHandle
 } from '@repo/ui/components/resizable';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { Link, useBlocker } from '@tanstack/react-router';
+import { Link, useBlocker, useRouter, useSearch } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Awareness } from 'y-protocols/awareness';
@@ -53,7 +53,7 @@ import {
     type StoredDraft
 } from '~/lib/localDrafts';
 import { watchRecoveryLock } from '~/lib/recoverySession';
-import { sourceFileOf, type SourceRequest } from '~/lib/sourceRequest';
+import { sourceFileOf, sourceRequestKey, sourceRequestOf } from '~/lib/sourceRequest';
 import type { Session } from '~/lib/studioLink';
 import type { StudioLink } from '~/lib/studioLink';
 import { workspace, type Tree } from '~/lib/workspaceClient';
@@ -311,16 +311,13 @@ function storageFailure() {
 export function SourceWorkspace({
     projectId,
     branch,
-    embedded = false,
-    request = null
+    embedded = false
 }: {
     projectId: string;
     /** The workspace branch key, or null for main. */
     branch: string | null;
     /** Under the slide in Split: no preview, *Save version* beside the file. */
     embedded?: boolean;
-    /** In Split: the live element whose file to open, or a new element to start. */
-    request?: SourceRequest | null;
 }) {
     const [locked, setLocked] = useState(false);
     const lock = useCallback(() => setLocked(true), []);
@@ -341,7 +338,6 @@ export function SourceWorkspace({
             projectId={projectId}
             branch={branch}
             embedded={embedded}
-            request={request}
         />
     );
 }
@@ -349,15 +345,19 @@ function CodeWorkspace({
     lock,
     projectId,
     branch,
-    embedded,
-    request
+    embedded
 }: {
     lock: () => void;
     projectId: string;
     branch: string | null;
     embedded: boolean;
-    request: SourceRequest | null;
 }) {
+    // What to open comes from the address (`sourceRequestOf`), on a fresh load and while open.
+    // This route's own search, so a workspace being left does not take the next page's request.
+    const search = useSearch({ strict: false });
+    const request = sourceRequestOf(search as Record<string, unknown>);
+    const requestKey = sourceRequestKey(request);
+    const router = useRouter();
     const id = branch ? projectId + ':' + branch : projectId;
     const [tree, setTree] = useState<Tree>();
     const [path, setPath] = useState('');
@@ -449,8 +449,6 @@ function CodeWorkspace({
                 if (tree.scope) setVault(new DraftVault(id, tree.scope, lock));
                 else setRecoveryProblem('Local recovery is disabled for this session.');
                 setTree((old) => (old && old.version > tree.version ? old : tree));
-                const requested = new URLSearchParams(window.location.search).get('file');
-                if (requested && tree.files.some((f) => f.path === requested)) setPath(requested);
             })
             .catch((err) => setProblem(err.message));
     }, [id]);
@@ -557,26 +555,38 @@ function CodeWorkspace({
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     });
-    // Split follows the selected live element and *Write a new element*: open the element's file
-    // once the open one has saved, or start a new element in the explorer.
-    const handled = useRef(0);
+    // Act on the address's request once: open the file (after the open one has saved), or start
+    // a new element in the explorer; then drop it from the address so asking again works.
     const [newElement, startElement] = useState(0);
     useEffect(() => {
-        if (!request || !tree || handled.current === request.id) return;
+        if (!request || !tree) return;
         if ('create' in request) {
-            handled.current = request.id;
             // The explorer starts it, or the first-file form before there is a first version.
-            startElement(request.id);
+            startElement((n) => n + 1);
             startFile(true);
-            return;
+        } else {
+            if (blocked) return;
+            const file =
+                'entry' in request
+                    ? sourceFileOf(tree.entries, request.entry)
+                    : tree.files.some((f) => f.path === request.file)
+                      ? request.file
+                      : null;
+            if (file && file !== path) open(file);
         }
-        if (blocked) return;
-        handled.current = request.id;
-        const file = sourceFileOf(tree.entries, request.entry);
-        if (file && file !== path) open(file);
-        // `open` is redeclared each render; the request id guards against repeats.
+        void router.navigate({
+            to: '.',
+            search: (prev: Record<string, unknown>) => ({
+                ...prev,
+                file: undefined,
+                entry: undefined,
+                create: undefined
+            }),
+            replace: true
+        } as never);
+        // `open` is redeclared each render; the request leaves the address once handled.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [request, tree, blocked, path]);
+    }, [requestKey, tree, blocked, path]);
     const current = tree?.refName ?? 'main';
     if (!tree)
         return problem ? (
@@ -900,7 +910,7 @@ function CodeWorkspace({
                                     tree={tree}
                                     blocked={blocked}
                                     create={create}
-                                    kind={request && 'create' in request ? request.create : 'file'}
+                                    kind={newElement ? 'element' : 'file'}
                                     cancel={() => startFile(false)}
                                 />
                             ) : (

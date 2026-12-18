@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { sourceEntryOf, sourceFileOf, useSourceRequest } from './sourceRequest';
+import { sourceEntryOf, sourceFileOf, sourceRequestKey, sourceRequestOf } from './sourceRequest';
 import type { LayerWithEditorState } from './types';
 
 const config = {
@@ -41,14 +41,14 @@ describe('Split source requests', () => {
         expect(sourceFileOf(entries, 'element/Missing')).toBeNull();
     });
 
-    test('asking again for the same file is a new request', () => {
-        const { ask } = useSourceRequest.getState();
-        ask({ entry: 'element/Welcome' });
-        const first = useSourceRequest.getState().request!;
-        ask({ entry: 'element/Welcome' });
-        const second = useSourceRequest.getState().request!;
-        expect(second.id).not.toBe(first.id);
-        ask({ create: 'element' });
-        expect(useSourceRequest.getState().request).toMatchObject({ create: 'element' });
+    test('the address names one request', () => {
+        expect(sourceRequestOf({ entry: 'element/Welcome' })).toEqual({ entry: 'element/Welcome' });
+        expect(sourceRequestOf({ create: 'element', entry: 'element/Welcome' })).toEqual({
+            create: 'element'
+        });
+        expect(sourceRequestOf({ file: 'README.md' })).toEqual({ file: 'README.md' });
+        expect(sourceRequestOf({ entry: '../secret' })).toBeNull();
+        expect(sourceRequestOf({})).toBeNull();
+        expect(sourceRequestKey({ entry: 'element/Welcome' })).toBe('entry:element/Welcome');
     });
 });

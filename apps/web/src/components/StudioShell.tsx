@@ -44,7 +44,9 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 
 import { isAdmin } from '~/lib/authz';
+import { useEditorStore } from '~/lib/editorStore';
 import { formatLabel, projectRoleOf } from '~/lib/projectRole';
+import { sourceEntryOf } from '~/lib/sourceRequest';
 import { editLink, type EditPlace, type StudioMode } from '~/lib/studioLinks';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions } from '~/server/projects.queries';
@@ -229,6 +231,13 @@ export function StudioShell({
     const editor = admin || role === 'owner' || role === 'editor';
     const search = { branch: branch || undefined };
     const place: EditPlace = { branch, format: stageId, ...editing };
+    // Split and Source open the selected live element's file.
+    const selectedEntry = useEditorStore((s) =>
+        editing && s.selectedLayerIds.length === 1
+            ? sourceEntryOf(s.layers.get(Number(s.selectedLayerIds[0])))
+            : null
+    );
+    const code = selectedEntry ? { entry: selectedEntry } : null;
 
     useEffect(() => {
         if (mode) tabState.setItem(editKey(projectId), mode);
@@ -240,7 +249,7 @@ export function StudioShell({
             if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'e') return;
             event.preventDefault();
             const next = mode === 'source' ? 'slides' : mode === 'split' ? 'slides' : 'source';
-            void navigate(editLink(projectId, next, place));
+            void navigate(editLink(projectId, next, place, code));
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
@@ -383,7 +392,7 @@ export function StudioShell({
                                 <SegmentedControlItem
                                     key={m}
                                     value={m}
-                                    render={<Link {...editLink(projectId, m, place)} />}
+                                    render={<Link {...editLink(projectId, m, place, code)} />}
                                 >
                                     {m === 'slides' ? 'Slides' : m === 'split' ? 'Split' : 'Source'}
                                 </SegmentedControlItem>

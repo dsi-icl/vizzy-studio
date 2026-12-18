@@ -43,4 +43,18 @@ describe('editLink', () => {
             search: { branch }
         });
     });
+
+    test('Split and Source carry what the code editor opens; Slides does not', () => {
+        const place = { commit: 'c1', slide: 's2' };
+        const entry = { entry: 'element/Welcome' };
+        expect(editLink('p', 'split', place, entry).search).toEqual({
+            mode: 'split',
+            entry: 'element/Welcome'
+        });
+        expect(editLink('p', 'source', place, entry).search).toEqual({
+            branch: undefined,
+            entry: 'element/Welcome'
+        });
+        expect(editLink('p', 'slides', place, entry).search).toEqual({ mode: 'slides' });
+    });
 });

@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 
 import { lastEditMode, rememberSlide, StudioShell } from '~/components/StudioShell';
 import { useEditorStore } from '~/lib/editorStore';
+import { sourceSearch } from '~/lib/sourceRequest';
 import { editLink } from '~/lib/studioLinks';
 import { z } from '~/lib/zod';
 import { commitQueryOptions } from '~/server/projects.queries';
@@ -16,7 +17,8 @@ export const Route = createFileRoute('/_auth/quarry/editor')({
             .string()
             .regex(/^[a-f0-9]{32}$/)
             .optional()
-            .catch(undefined)
+            .catch(undefined),
+        ...sourceSearch
     }),
     head: () => ({
         meta: [{ title: 'Editor · Studio · Vizzy Studio' }]

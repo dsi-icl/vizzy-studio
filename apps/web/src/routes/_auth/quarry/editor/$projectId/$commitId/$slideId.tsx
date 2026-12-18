@@ -9,7 +9,7 @@ import {
 } from '@repo/ui/components/resizable';
 import { cn } from '@repo/ui/lib/utils';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Link, useParams, useSearch } from '@tanstack/react-router';
+import { createFileRoute, Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
 import { EditorBarActions } from '~/components/editor/EditorBarActions';
@@ -25,7 +25,7 @@ import { EditorColourPaletteProvider } from '~/lib/editorColourPalette';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import { canEditIn } from '~/lib/projectRole';
-import { sourceEntryOf, useSourceRequest } from '~/lib/sourceRequest';
+import { sourceEntryOf } from '~/lib/sourceRequest';
 import { commitQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
 export const Route = createFileRoute('/_auth/quarry/editor/$projectId/$commitId/$slideId')({
@@ -156,8 +156,9 @@ function SlideEditorInner({
     const loadProject = useEditorStore((s) => s.loadProject);
     const live = useEditorStore((s) => !!s.boundWallId);
     const inspector = useInspectorPanel();
-    const sourceRequest = useSourceRequest((s) => s.request);
-    // Split applies to the selected live element: choosing one opens its file there.
+    const navigate = useNavigate();
+    // Split applies to the selected live element: choosing one, or opening Split with one
+    // selected, opens its file there (through the address, like every other way in).
     const selected = useEditorStore((s) =>
         s.selectedLayerIds.length === 1 ? s.selectedLayerIds[0] : null
     );
@@ -165,8 +166,13 @@ function SlideEditorInner({
         selected ? sourceEntryOf(s.layers.get(Number(selected))) : null
     );
     useEffect(() => {
-        if (selectedEntry) useSourceRequest.getState().ask({ entry: selectedEntry });
-    }, [selected, selectedEntry]);
+        if (mode !== 'split' || !selectedEntry) return;
+        void navigate({
+            to: '.',
+            search: (prev: Record<string, unknown>) => ({ ...prev, entry: selectedEntry }),
+            replace: true
+        } as never);
+    }, [mode, selected, selectedEntry, navigate]);
 
     // Load project from commit DAG on mount (slideId only used for initial load)
     useEffect(() => {
@@ -240,12 +246,7 @@ function SlideEditorInner({
                         </ResizablePanel>
                         <ResizableHandle aria-label="Resize slide and source" />
                         <ResizablePanel id="split-source" minSize={160}>
-                            <SourceWorkspace
-                                projectId={projectId}
-                                branch={branch}
-                                embedded
-                                request={sourceRequest}
-                            />
+                            <SourceWorkspace projectId={projectId} branch={branch} embedded />
                         </ResizablePanel>
                     </ResizablePanelGroup>
                 ) : (
