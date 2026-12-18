@@ -18,7 +18,7 @@ For user roles and operational decisions see [Who can do what in Vizzy?](PERMISS
 5. Editor `hello` only authenticates/registers transport identity; scope is set via `switch_scope`.
 6. `leave_scope` clears editor scope only; it does not unregister the peer.
 7. `switch_scope` goes through the shared websocket mutation rate-limit path.
-8. `requesterEmail` is not client input anymore; it is derived from `authContext.user.email`.
+8. `requesterName` is not client input; the server reads it from the account behind `authContext.user.email`.
 9. Scope registration resolves project view and edit rights. The [bus policy](../apps/web/src/server/bus/bus.authz.ts) and action handlers govern operations on that scope.
 
 ## Auth Context Model
@@ -95,9 +95,9 @@ Semantics:
 
 ## Requester Identity Derivation
 
-`request_bind_wall` override requests still carry `requesterEmail` for gallery UX, but it is now computed server-side:
+`request_bind_wall` override requests carry `requesterName` to the Gallery, computed server-side. Room devices never receive the requester's email:
 
-1. Source of truth: `entry.meta.authContext.user.email`
+1. Source of truth: the account name for `entry.meta.authContext.user.email`, left out when it is empty or looks like an email address
 2. Client no longer sends requester identity in `hello` or `switch_scope`.
 
 ## Permission changes during a session

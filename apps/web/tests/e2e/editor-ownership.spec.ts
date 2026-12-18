@@ -140,10 +140,13 @@ test('editor takeover approval and last-editor disconnect hand ownership back to
             }
         );
 
-        await expect(galleryPage.getByText(/Takeover request from/)).toBeVisible({
-            timeout: 15_000
+        // The room device names the requester and never shows their email (GAL-45).
+        const takeover = galleryPage.getByRole('alertdialog', {
+            name: 'Editor Test wants the wall'
         });
-        await galleryPage.getByRole('button', { name: 'Approve' }).click();
+        await expect(takeover).toBeVisible({ timeout: 15_000 });
+        await expect(takeover).not.toContainText('@');
+        await takeover.getByRole('button', { name: 'Allow' }).click();
         await waitForWallHydrated(wallPage, { source: 'live', foregroundLayerCount: 2 });
 
         // Abruptly closing the final editor socket exercises server-side ownership

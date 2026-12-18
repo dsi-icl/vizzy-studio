@@ -161,7 +161,7 @@ Notes for `/bus`:
 
 - WS mutation rate limiting is enforced for state-changing message types.
 - WS handshake messages (`hello`, `hello_auth`) are rate-limited and failed `hello_auth` closes the peer; limiter identity is IP-based, so peers behind the same NAT/proxy can temporarily throttle each other.
-- `requesterEmail` for bind override is server-derived from peer auth context (not trusted client payload).
+- `requesterName` for bind override is server-derived from peer auth context (not trusted client payload); the email is never sent to room devices.
 
 ### `WS /yjs/$` (`apps/web/src/routes/yjs/$.ts`)
 

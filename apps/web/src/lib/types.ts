@@ -649,7 +649,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         commitId: z.string(),
         slideId: z.string(),
         expiresAt: z.number(),
-        requesterEmail: z.email().optional()
+        requesterName: z.string().min(1).optional()
     }),
     z.object({
         type: z.literal('bind_override_decision'),

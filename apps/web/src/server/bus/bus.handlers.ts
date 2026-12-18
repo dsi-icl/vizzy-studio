@@ -65,7 +65,7 @@ import {
 } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
 import { getCluster } from '~/server/cluster/access';
-import { dbCol } from '~/server/collections';
+import { collections, dbCol } from '~/server/collections';
 import { ensureDeviceByPublicKey } from '~/server/devices';
 import { resolveAuthContextFromRequest } from '~/server/requestAuthContext';
 
@@ -930,6 +930,14 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             return;
         }
 
+        // Room devices see the requester's name, never their email (GAL-40, GAL-45).
+        const requesterName = userEmail
+            ? (
+                  await collections.users.findOne({ email: userEmail }, { projection: { name: 1 } })
+              )?.name?.trim()
+            : undefined;
+        const roomName = requesterName && !requesterName.includes('@') ? requesterName : null;
+
         const existingRequestId = pendingBindOverrideByWall.get(data.wallId);
         if (existingRequestId) {
             clearPendingBindOverride(existingRequestId);
@@ -969,7 +977,7 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             commitId: data.commitId,
             slideId: resolvedSlideId,
             expiresAt,
-            ...(userEmail ? { requesterEmail: userEmail } : {})
+            ...(roomName ? { requesterName: roomName } : {})
         } satisfies GSMessage);
 
         getCluster()?.relay({ kind: 'approval', wallId: data.wallId, payload: requestPayload });

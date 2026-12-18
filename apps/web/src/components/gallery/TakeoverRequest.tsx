@@ -12,6 +12,7 @@ export function TakeoverRequest({
     expiresAt,
     onDecide
 }: {
+    /** The requester's name; room devices never show an email (GAL-45). */
     requester: string | null;
     replaces: string | null;
     expiresAt: number;
@@ -79,7 +80,7 @@ export function TakeoverRequest({
                     </div>
                     <div className="min-w-0">
                         <h2 id="takeover-title" className="text-title font-semibold">
-                            {requester ? `${requester} wants the wall` : 'Studio wants the wall'}
+                            {requester ?? 'Someone'} wants the wall
                         </h2>
                         <p
                             id="takeover-detail"

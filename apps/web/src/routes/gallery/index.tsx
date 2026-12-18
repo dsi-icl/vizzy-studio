@@ -71,8 +71,6 @@ type WallListEntry = {
     boundSource?: 'live' | 'gallery' | 'signage' | null;
 };
 
-const formatRequesterLabel = (email?: string) => email ?? 'Studio';
-
 function HomePage() {
     const { user } = useAuth();
     const [activeTag, setActiveTag] = useState<string | null>(null);
@@ -101,7 +99,7 @@ function HomePage() {
         commitId: string;
         slideId: string;
         expiresAt: number;
-        requesterEmail?: string;
+        requesterName?: string;
     } | null>(null);
     const pendingOverrideIdRef = useRef<string | null>(null);
     const [aboutOpen, setAboutOpen] = useState(false);
@@ -378,7 +376,7 @@ function HomePage() {
                 if (!wallId || req.wallId !== wallId) return;
                 pendingOverrideIdRef.current = req.requestId;
                 setPendingOverride(req);
-                toast.message(`${formatRequesterLabel(req.requesterEmail)} wants to take over.`);
+                toast.message(`${req.requesterName ?? 'Someone'} wants to take over.`);
             }),
             galleryEngine.onBindOverrideResult((result) => {
                 if (result.requestId !== pendingOverrideIdRef.current) return;
@@ -703,7 +701,7 @@ function HomePage() {
             )}
             {pendingOverride ? (
                 <TakeoverRequest
-                    requester={pendingOverride.requesterEmail ?? null}
+                    requester={pendingOverride.requesterName ?? null}
                     replaces={boundProjectName}
                     expiresAt={pendingOverride.expiresAt}
                     onDecide={decideOverride}
