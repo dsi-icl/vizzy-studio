@@ -129,7 +129,7 @@ test.describe('media asset persistence', () => {
             timeout: 30000
         });
         await page.keyboard.press('Escape');
-        await page.goto(project + '/code');
+        await page.goto(project + '/source');
         await page.getByRole('button', { name: 'Linked media' }).click();
         const field = page.getByLabel('Project upload');
         const path = 'test/' + randomUUID();

@@ -1,0 +1,489 @@
+import {
+    CaretDownIcon,
+    CheckIcon,
+    EyeIcon,
+    FolderIcon,
+    GearIcon,
+    GitBranchIcon,
+    PencilSimpleIcon,
+    PlusIcon,
+    TerminalIcon
+} from '@phosphor-icons/react';
+import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import { Button } from '@repo/ui/components/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuGroup,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger
+} from '@repo/ui/components/dropdown-menu';
+import { SegmentedControl, SegmentedControlItem } from '@repo/ui/components/segmented-control';
+import { SideRail, SideRailItem } from '@repo/ui/components/side-rail';
+import { WallGlyph } from '@repo/ui/components/wall-glyph';
+import { tabState } from '@repo/ui/lib/browser-storage';
+import { cn } from '@repo/ui/lib/utils';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
+import {
+    createContext,
+    use,
+    useEffect,
+    useState,
+    useSyncExternalStore,
+    type ReactNode
+} from 'react';
+import { createPortal } from 'react-dom';
+
+import { isAdmin } from '~/lib/authz';
+import { formatLabel, projectRoleOf } from '~/lib/projectRole';
+import { workspace, type SourceBranch } from '~/lib/workspaceClient';
+import { projectQueryOptions } from '~/server/projects.queries';
+
+import { PublishDialog } from './PublishDialog';
+
+/**
+ * The Studio shell (prototype `VK.studioBar` and `VK.studioRail`): the context bar with the
+ * project, its format and branch switchers, the editing-mode switch, *Show on wall* (filled by the
+ * page), *Save version* (filled by the page) and *Publish…*; and the project menu beside the page.
+ *
+ * Project pages pass `current`; the editor and Source pass `mode` too, which shows the
+ * Slides / Split / Source switch (⌘E toggles code and slides) and collapses the menu to icons
+ * (decisions 58, 67, 71). Pages put their own bar controls in with `<StudioBarActions>`.
+ */
+export type StudioMode = 'slides' | 'split' | 'source';
+export type StudioPage = 'overview' | 'edit' | 'media' | 'versions' | 'run' | 'settings';
+
+type Search = { format?: string; branch?: string };
+
+const formatKey = (projectId: string) => 'studio-format:' + projectId;
+const editKey = (projectId: string) => 'studio-edit:' + projectId;
+const listeners = new Set<() => void>();
+function notify() {
+    for (const listener of listeners) listener();
+}
+function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+}
+
+/** The format (stage) being worked on in this tab; the default format until one is chosen. */
+export function useStudioFormat(project: {
+    id: string;
+    defaultStageId: string;
+    stages: { id: string; archivedAt?: number | null }[];
+}) {
+    const stored = useSyncExternalStore(
+        subscribe,
+        () => tabState.getItem(formatKey(project.id)),
+        () => null
+    );
+    const live = project.stages.filter((s) => !s.archivedAt);
+    const format = live.some((s) => s.id === stored) ? stored! : project.defaultStageId;
+    return format;
+}
+export function chooseFormat(projectId: string, stageId: string) {
+    tabState.setItem(formatKey(projectId), stageId);
+    notify();
+}
+
+/** Where the project menu's Edit returns: the last editing mode used in this tab (decision 67). */
+export function lastEditMode(projectId: string): StudioMode {
+    const mode = typeof window === 'undefined' ? null : tabState.getItem(editKey(projectId));
+    return mode === 'split' || mode === 'source' ? mode : 'slides';
+}
+
+/** Link props for an editing mode. Slides and Split are the slide editor; Source is its own page. */
+export function editLink(projectId: string, mode: StudioMode, search: Search = {}) {
+    const branch = search.branch || undefined;
+    if (mode === 'source')
+        return {
+            to: '/quarry/projects/$projectId/source',
+            params: { projectId },
+            search: { branch }
+        } as const;
+    return {
+        to: '/quarry/editor/$projectId',
+        params: { projectId },
+        search: {
+            branch,
+            format: search.format,
+            mode: mode === 'split' ? ('split' as const) : ('slides' as const)
+        }
+    } as const;
+}
+
+const BarSlot = createContext<HTMLElement | null>(null);
+
+/** Puts page controls (save state, *Show on wall*, *Save version*) into the Studio bar. */
+export function StudioBarActions({ children }: { children: ReactNode }) {
+    const slot = use(BarSlot);
+    return slot ? createPortal(children, slot) : null;
+}
+
+export function StudioShell({
+    projectId,
+    current,
+    mode,
+    format,
+    onFormat,
+    branch = '',
+    onBranch,
+    children
+}: {
+    projectId: string;
+    current: StudioPage | null;
+    /** The editing mode, in the editor and Source only. */
+    mode?: StudioMode;
+    /** The format (stage) shown; defaults to the tab's chosen format. */
+    format?: string;
+    /** Switch format. Defaults to remembering the choice for this tab. */
+    onFormat?: (stageId: string) => void;
+    /** The workspace branch key; '' is main. */
+    branch?: string;
+    /** Switch branch. Defaults to adding `?branch=` to project pages. */
+    onBranch?: (key: string) => void;
+    children: ReactNode;
+}) {
+    const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
+    const { data: user } = useSuspenseQuery(authQueryOptions());
+    const chosen = useStudioFormat(project);
+    const stageId = format ?? chosen;
+    const navigate = useNavigate();
+    const [slot, setSlot] = useState<HTMLElement | null>(null);
+    const [publishing, setPublishing] = useState(false);
+    const role = projectRoleOf(project, user);
+    const admin = isAdmin(user?.role);
+    const editor = admin || role === 'owner' || role === 'editor';
+    const search: Search = { branch: branch || undefined };
+
+    useEffect(() => {
+        if (mode) tabState.setItem(editKey(projectId), mode);
+    }, [mode, projectId]);
+
+    useEffect(() => {
+        if (!mode) return;
+        const onKey = (event: KeyboardEvent) => {
+            if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'e') return;
+            event.preventDefault();
+            const next = mode === 'source' ? 'slides' : mode === 'split' ? 'slides' : 'source';
+            void navigate(editLink(projectId, next, { ...search, format: stageId }));
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    });
+
+    const rail = (
+        <SideRail label="Project" compact={!!mode}>
+            <SideRailItem
+                icon={EyeIcon}
+                label="Overview"
+                aria-current={current === 'overview' ? 'page' : undefined}
+                render={
+                    <Link
+                        to="/quarry/projects/$projectId"
+                        params={{ projectId }}
+                        search={search}
+                        activeOptions={{ exact: true }}
+                    />
+                }
+            />
+            {editor && (
+                <SideRailItem
+                    icon={PencilSimpleIcon}
+                    label="Edit"
+                    aria-current={current === 'edit' ? 'page' : undefined}
+                    render={
+                        <Link
+                            {...editLink(projectId, mode ?? lastEditMode(projectId), {
+                                ...search,
+                                format: stageId
+                            })}
+                        />
+                    }
+                />
+            )}
+            <SideRailItem
+                icon={FolderIcon}
+                label="Media"
+                aria-current={current === 'media' ? 'page' : undefined}
+                render={<Link to="/quarry/projects/$projectId/media" params={{ projectId }} />}
+            />
+            <SideRailItem
+                icon={GitBranchIcon}
+                label="Versions"
+                aria-current={current === 'versions' ? 'page' : undefined}
+                render={
+                    <Link
+                        to="/quarry/projects/$projectId/versions"
+                        params={{ projectId }}
+                        search={search}
+                    />
+                }
+            />
+            {admin && (
+                <SideRailItem
+                    icon={TerminalIcon}
+                    label="Run"
+                    aria-current={current === 'run' ? 'page' : undefined}
+                    render={
+                        <Link
+                            to="/quarry/projects/$projectId/run"
+                            params={{ projectId }}
+                            search={search}
+                        />
+                    }
+                />
+            )}
+            {role !== 'viewer' && (
+                <SideRailItem
+                    icon={GearIcon}
+                    label="Settings"
+                    aria-current={current === 'settings' ? 'page' : undefined}
+                    render={
+                        <Link to="/quarry/projects/$projectId/settings" params={{ projectId }} />
+                    }
+                />
+            )}
+        </SideRail>
+    );
+
+    return (
+        <BarSlot value={slot}>
+            <div className="flex h-full min-h-0 flex-col">
+                <section
+                    aria-label="Presentation"
+                    className="flex min-h-bar-context shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-6 py-2 max-lg:px-4"
+                >
+                    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
+                        <Link to="/quarry" className="text-text-2 hover:text-text max-sm:hidden">
+                            Projects
+                        </Link>
+                        <span aria-hidden className="text-text-3 max-sm:hidden">
+                            /
+                        </span>
+                        <Link
+                            to="/quarry/projects/$projectId"
+                            params={{ projectId }}
+                            className="max-w-64 truncate font-semibold hover:underline max-md:max-w-40"
+                        >
+                            {project.name}
+                        </Link>
+                        <FormatSwitch
+                            projectId={projectId}
+                            current={stageId}
+                            canAdd={editor}
+                            onChoose={(id) =>
+                                onFormat ? onFormat(id) : chooseFormat(projectId, id)
+                            }
+                        />
+                        <BranchSwitch
+                            projectId={projectId}
+                            current={branch}
+                            onChoose={(key) =>
+                                onBranch
+                                    ? onBranch(key)
+                                    : void navigate({
+                                          to: '.',
+                                          search: (old: Record<string, unknown>) => ({
+                                              ...old,
+                                              branch: key || undefined
+                                          })
+                                      })
+                            }
+                        />
+                    </nav>
+                    {mode && (
+                        <SegmentedControl
+                            aria-label="Editing mode"
+                            aria-keyshortcuts="Meta+E"
+                            title="Slides, Split or Source · ⌘E"
+                            value={[mode]}
+                        >
+                            {(['slides', 'split', 'source'] as const).map((m) => (
+                                <SegmentedControlItem
+                                    key={m}
+                                    value={m}
+                                    render={
+                                        <Link
+                                            {...editLink(projectId, m, {
+                                                ...search,
+                                                format: stageId
+                                            })}
+                                        />
+                                    }
+                                >
+                                    {m === 'slides' ? 'Slides' : m === 'split' ? 'Split' : 'Source'}
+                                </SegmentedControlItem>
+                            ))}
+                        </SegmentedControl>
+                    )}
+                    <div className="ml-auto flex min-w-0 items-center gap-2">
+                        <div ref={setSlot} className="flex min-w-0 items-center gap-2" />
+                        {editor && (
+                            <Button variant="outline" onClick={() => setPublishing(true)}>
+                                Publish…
+                            </Button>
+                        )}
+                    </div>
+                </section>
+                <div className="flex min-h-0 flex-1 max-md:flex-col">
+                    {rail}
+                    <div className="relative min-h-0 min-w-0 flex-1">{children}</div>
+                </div>
+            </div>
+            {publishing && (
+                <PublishDialog
+                    projectId={projectId}
+                    stageId={stageId}
+                    branch={branch}
+                    onClose={() => setPublishing(false)}
+                />
+            )}
+        </BarSlot>
+    );
+}
+
+function FormatSwitch({
+    projectId,
+    current,
+    canAdd,
+    onChoose
+}: {
+    projectId: string;
+    current: string;
+    canAdd: boolean;
+    onChoose: (stageId: string) => void;
+}) {
+    const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
+    const stages = project.stages.filter((s) => !s.archivedAt);
+    const stage = stages.find((s) => s.id === current) ?? stages[0];
+    if (!stage) return null;
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger
+                render={
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        className="font-mono"
+                        aria-label={`Format: ${stage.name}, ${formatLabel(stage.layout)}. Switch format`}
+                    />
+                }
+            >
+                {formatLabel(stage.layout)}
+                <CaretDownIcon />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-72">
+                <DropdownMenuGroup>
+                    <DropdownMenuLabel>Formats</DropdownMenuLabel>
+                    {stages.map((s) => (
+                        <DropdownMenuItem key={s.id} onClick={() => onChoose(s.id)}>
+                            <span className="flex w-12 shrink-0 justify-center">
+                                <WallGlyph wall={s.layout} size={3} />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                                <span className="block truncate">{s.name}</span>
+                                <span className="block text-text-2">
+                                    <span className="font-mono">{formatLabel(s.layout)}</span>
+                                    {' · '}
+                                    {s.publishedCommitId ? 'In the Gallery' : 'No release yet'}
+                                </span>
+                            </span>
+                            {s.id === stage.id ? <CheckIcon /> : null}
+                        </DropdownMenuItem>
+                    ))}
+                </DropdownMenuGroup>
+                {canAdd && (
+                    <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                            render={
+                                <Link
+                                    to="/quarry/projects/$projectId/settings"
+                                    params={{ projectId }}
+                                    hash="formats"
+                                />
+                            }
+                        >
+                            <PlusIcon /> Add format…
+                        </DropdownMenuItem>
+                    </>
+                )}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
+/** The project's workspace branches; main only when they cannot be read (viewers). */
+export function useBranches(projectId: string) {
+    return useQuery({
+        queryKey: ['workspace-branches', projectId],
+        queryFn: () => workspace<SourceBranch[]>(projectId, 'branches'),
+        retry: false
+    });
+}
+
+function BranchSwitch({
+    projectId,
+    current,
+    onChoose
+}: {
+    projectId: string;
+    current: string;
+    onChoose: (key: string) => void;
+}) {
+    const { data } = useBranches(projectId);
+    const open = (data ?? []).filter((b) => !b.archived);
+    const name = data?.find((b) => b.key === current)?.name ?? (current ? '…' : 'main');
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger
+                render={
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Branch: ${name}. Switch branch`}
+                        className="max-w-48"
+                    />
+                }
+            >
+                <GitBranchIcon />
+                <span className="truncate font-mono">{name}</span>
+                <CaretDownIcon />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-60">
+                <DropdownMenuGroup>
+                    <DropdownMenuLabel>Branches</DropdownMenuLabel>
+                    {(open.length
+                        ? open
+                        : [{ key: '', name: 'main', dirty: false, commit: '' }]
+                    ).map((b) => (
+                        <DropdownMenuItem key={b.key} onClick={() => onChoose(b.key)}>
+                            <span className={cn('min-w-0 flex-1 truncate font-mono')}>
+                                {b.name}
+                            </span>
+                            {b.dirty ? <span className="text-text-2">draft</span> : null}
+                            {b.key === current ? <CheckIcon /> : null}
+                        </DropdownMenuItem>
+                    ))}
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                    render={
+                        <Link
+                            to="/quarry/projects/$projectId/versions"
+                            params={{ projectId }}
+                            search={{ branch: current || undefined }}
+                            hash="branches"
+                        />
+                    }
+                >
+                    Manage branches…
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}

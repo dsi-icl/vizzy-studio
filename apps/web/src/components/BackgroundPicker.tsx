@@ -155,7 +155,7 @@ export function BackgroundPicker({ project, id }: { project: string; id: string 
                                     href={
                                         '/quarry/projects/' +
                                         project +
-                                        '/code?' +
+                                        '/source?' +
                                         (branch ? 'branch=' + branch + '&' : '') +
                                         'file=' +
                                         encodeURIComponent(entry.path)

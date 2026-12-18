@@ -332,7 +332,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
         await editorPage.keyboard.press('ControlOrMeta+s');
         await expect(dirtyIndicator).toBeHidden({ timeout: 15_000 });
 
-        await editorPage.goto(`/quarry/projects/${manifest.fixtures.mediaProjectId}/assets`);
+        await editorPage.goto(`/quarry/projects/${manifest.fixtures.mediaProjectId}/media`);
         const deleteAsset = async (name: string) => {
             const row = editorPage.getByRole('row').filter({ hasText: name });
             await expect(row).toBeVisible({ timeout: 15_000 });

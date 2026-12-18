@@ -4,7 +4,7 @@ import {
     ResizablePanelGroup
 } from '@repo/ui/components/resizable';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Link, useParams } from '@tanstack/react-router';
+import { createFileRoute, Link, useParams, useSearch } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
 import { usePanelRef } from 'react-resizable-panels';
 
@@ -13,6 +13,9 @@ import { LayerList } from '~/components/LayerList';
 import { MainBoard } from '~/components/MainBoard';
 import { ParametersPanel } from '~/components/ParametersPanel';
 import { SlideList } from '~/components/SlideList';
+import { SourceWorkspace } from '~/components/SourceWorkspace';
+import { lastEditMode } from '~/components/StudioShell';
+import { StudioWorkspace } from '~/components/StudioWorkspace';
 import { useFontsState } from '~/hooks/useFonts';
 import { EditorColourPaletteProvider } from '~/lib/editorColourPalette';
 import { EditorEngine } from '~/lib/editorEngine';
@@ -115,15 +118,16 @@ function SlideEditorInner({
     commitId: string;
     slideId: string;
 }) {
+    const search = useSearch({ from: '/_auth/quarry/editor' });
+    const mode = search.mode ?? (lastEditMode(projectId) === 'split' ? 'split' : 'slides');
+    const { data: commit } = useSuspenseQuery(commitQueryOptions(commitId));
+    const branch = commit.workspaceBranch ?? null;
     const loadProject = useEditorStore((s) => s.loadProject);
 
-    const [hasInitialisedSlides, setHasInitialisedSlides] = useState(false);
     const [hasInitialisedParams, setHasInitialisedParams] = useState(false);
-    const slidePanelRef = usePanelRef();
     const layerPanelRef = usePanelRef();
     const paramsPanelRef = usePanelRef();
     const mediaPanelRef = usePanelRef();
-    const [slidesCollapsed, setSlidesCollapsed] = useState(true);
     const [layersCollapsed, setLayersCollapsed] = useState(false);
     const [paramsCollapsed, setParamsCollapsed] = useState(true);
     const [mediaCollapsed, setMediaCollapsed] = useState(false);
@@ -160,14 +164,6 @@ function SlideEditorInner({
     }, [handleKeyboardSave]);
 
     useEffect(() => {
-        if (hasInitialisedSlides) return;
-        if (slidesCollapsed && slidePanelRef.current) {
-            slidePanelRef.current.collapse();
-            setHasInitialisedSlides(true);
-        }
-    }, [hasInitialisedSlides, slidesCollapsed, slidePanelRef]);
-
-    useEffect(() => {
         if (hasInitialisedParams) return;
         if (paramsCollapsed && paramsPanelRef.current) {
             paramsPanelRef.current.collapse();
@@ -175,90 +171,89 @@ function SlideEditorInner({
         }
     }, [hasInitialisedParams, paramsCollapsed, paramsPanelRef]);
 
+    const panels = (
+        <ResizablePanelGroup
+            orientation="horizontal"
+            className="h-full min-h-0 w-full overflow-hidden font-sans text-foreground"
+        >
+            <ResizablePanel className="min-h-0 overflow-hidden">
+                <MainBoard />
+            </ResizablePanel>
+            <ResizableHandle />
+            <ResizablePanel defaultSize={300} minSize={200} className="min-h-0 overflow-hidden">
+                <ResizablePanelGroup
+                    orientation="vertical"
+                    className="h-full min-h-0 overflow-hidden border-t border-border bg-card/50"
+                >
+                    <ResizablePanel
+                        collapsible
+                        collapsedSize={titleBarSize}
+                        minSize={titleBarSize}
+                        panelRef={layerPanelRef}
+                        onResize={({ inPixels }) => setLayersCollapsed(inPixels <= titleBarSize)}
+                    >
+                        <LayerList
+                            titleBarSize={titleBarSize}
+                            collapsed={layersCollapsed}
+                            onCollapse={() => layerPanelRef.current?.collapse()}
+                            onExpand={() => layerPanelRef.current?.expand()}
+                        />
+                    </ResizablePanel>
+                    <ResizableHandle withHandle />
+                    <ResizablePanel
+                        collapsible
+                        collapsedSize={titleBarSize}
+                        minSize={titleBarSize}
+                        panelRef={paramsPanelRef}
+                        onResize={({ inPixels }) => setParamsCollapsed(inPixels <= titleBarSize)}
+                    >
+                        <ParametersPanel
+                            titleBarSize={titleBarSize}
+                            collapsed={paramsCollapsed}
+                            onCollapse={() => paramsPanelRef.current?.collapse()}
+                            onExpand={() => paramsPanelRef.current?.expand()}
+                        />
+                    </ResizablePanel>
+                    <ResizableHandle withHandle />
+                    <ResizablePanel
+                        collapsible
+                        collapsedSize={titleBarSize}
+                        minSize={titleBarSize}
+                        panelRef={mediaPanelRef}
+                        onResize={({ inPixels }) => setMediaCollapsed(inPixels <= titleBarSize)}
+                    >
+                        <AssetLibraryPanel
+                            projectId={projectId}
+                            titleBarSize={titleBarSize}
+                            collapsed={mediaCollapsed}
+                            onCollapse={() => mediaPanelRef.current?.collapse()}
+                            onExpand={() => mediaPanelRef.current?.expand()}
+                        />
+                    </ResizablePanel>
+                </ResizablePanelGroup>
+            </ResizablePanel>
+        </ResizablePanelGroup>
+    );
+
+    // Slides and Split share the Studio's one left panel (decision 72). In Split, the chosen file's
+    // source opens under the slide.
     return (
         <EditorColourPaletteProvider>
-            <ResizablePanelGroup
-                orientation="horizontal"
-                className="h-full min-h-0 w-full overflow-hidden font-sans text-foreground"
-            >
-                <ResizablePanel className="min-h-0 overflow-hidden">
-                    <MainBoard />
-                </ResizablePanel>
-                <ResizableHandle />
-                <ResizablePanel defaultSize={300} minSize={200} className="min-h-0 overflow-hidden">
-                    <ResizablePanelGroup
-                        orientation="vertical"
-                        className="h-full min-h-0 overflow-hidden border-t border-border bg-card/50"
-                    >
-                        <ResizablePanel
-                            collapsible
-                            collapsedSize={titleBarSize}
-                            minSize={titleBarSize}
-                            panelRef={slidePanelRef}
-                            onResize={({ inPixels }) =>
-                                setSlidesCollapsed(inPixels <= titleBarSize)
-                            }
-                        >
-                            <SlideList
-                                titleBarSize={titleBarSize}
-                                collapsed={slidesCollapsed}
-                                onCollapse={() => slidePanelRef.current?.collapse()}
-                                onExpand={() => slidePanelRef.current?.expand()}
-                            />
+            <StudioWorkspace mode={mode} slides={<SlideList titleBarSize={titleBarSize} />}>
+                {mode === 'split' ? (
+                    <ResizablePanelGroup orientation="vertical" remember="studio-split">
+                        <ResizablePanel id="split-slide" defaultSize="60%" minSize={160}>
+                            {panels}
                         </ResizablePanel>
-                        <ResizableHandle withHandle />
-                        <ResizablePanel
-                            collapsible
-                            collapsedSize={titleBarSize}
-                            minSize={titleBarSize}
-                            panelRef={layerPanelRef}
-                            onResize={({ inPixels }) =>
-                                setLayersCollapsed(inPixels <= titleBarSize)
-                            }
-                        >
-                            <LayerList
-                                titleBarSize={titleBarSize}
-                                collapsed={layersCollapsed}
-                                onCollapse={() => layerPanelRef.current?.collapse()}
-                                onExpand={() => layerPanelRef.current?.expand()}
-                            />
-                        </ResizablePanel>
-                        <ResizableHandle withHandle />
-                        <ResizablePanel
-                            collapsible
-                            collapsedSize={titleBarSize}
-                            minSize={titleBarSize}
-                            panelRef={paramsPanelRef}
-                            onResize={({ inPixels }) =>
-                                setParamsCollapsed(inPixels <= titleBarSize)
-                            }
-                        >
-                            <ParametersPanel
-                                titleBarSize={titleBarSize}
-                                collapsed={paramsCollapsed}
-                                onCollapse={() => paramsPanelRef.current?.collapse()}
-                                onExpand={() => paramsPanelRef.current?.expand()}
-                            />
-                        </ResizablePanel>
-                        <ResizableHandle withHandle />
-                        <ResizablePanel
-                            collapsible
-                            collapsedSize={titleBarSize}
-                            minSize={titleBarSize}
-                            panelRef={mediaPanelRef}
-                            onResize={({ inPixels }) => setMediaCollapsed(inPixels <= titleBarSize)}
-                        >
-                            <AssetLibraryPanel
-                                projectId={projectId}
-                                titleBarSize={titleBarSize}
-                                collapsed={mediaCollapsed}
-                                onCollapse={() => mediaPanelRef.current?.collapse()}
-                                onExpand={() => mediaPanelRef.current?.expand()}
-                            />
+                        <ResizableHandle aria-label="Resize slide and source" />
+                        <ResizablePanel id="split-source" minSize={160}>
+                            <SourceWorkspace projectId={projectId} branch={branch} embedded />
                         </ResizablePanel>
                     </ResizablePanelGroup>
-                </ResizablePanel>
-            </ResizablePanelGroup>
+                ) : (
+                    panels
+                )}
+            </StudioWorkspace>
         </EditorColourPaletteProvider>
     );
 }

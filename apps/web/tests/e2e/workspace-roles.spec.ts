@@ -63,7 +63,7 @@ test('a role change propagates across gateways while editing and enrolled displa
             page.goto('/admin/users'),
             projects.goto('/quarry'),
             studio.goto('/quarry/editor/' + id + '/' + commit + '/' + slide),
-            code.goto('/quarry/projects/' + id + '/code?file=' + path),
+            code.goto('/quarry/projects/' + id + '/source?file=' + path),
             grid.goto('/gallery?w=' + wallId + '&c=0&r=0&enroll'),
             remote.goto('/controller?w=' + wallId + '&c=0&r=0')
         ]);

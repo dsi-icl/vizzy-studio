@@ -49,7 +49,7 @@ export default defineElement(({ col, row, layout }) => (
             data: { version, text }
         });
         expect(res.ok(), await res.text()).toBeTruthy();
-        await page.goto('/quarry/projects/' + id + '/code?file=' + file);
+        await page.goto('/quarry/projects/' + id + '/source?file=' + file);
         const frame = page.frameLocator('iframe[title="' + entry + '"]');
         await expect(frame.getByText(label)).toBeVisible({ timeout: 12000 });
         if (!controller) await expect(frame.getByText(/Screen 1 · Row 1/)).toBeVisible();

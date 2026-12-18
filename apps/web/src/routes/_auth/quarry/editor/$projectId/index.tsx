@@ -1,21 +1,38 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
 
-import { $ensureMutableHead } from '~/server/projects.fns';
-import { $getCommit } from '~/server/projects.fns';
+import { $ensureMutableHead, $getCommit, $openBranchHead } from '~/server/projects.fns';
 
+/**
+ * Opens a format's working copy on a branch: main's, or the branch's own. Either is made on
+ * first use; a branch with only code so far starts from main's slides.
+ */
 export const Route = createFileRoute('/_auth/quarry/editor/$projectId/')({
-    beforeLoad: async ({ params }) => {
-        const headCommitId = await $ensureMutableHead({ data: { projectId: params.projectId } });
+    beforeLoad: async ({ params, search }) => {
+        const { projectId } = params;
+        const headCommitId = search.branch
+            ? await $openBranchHead({
+                  data: {
+                      projectId,
+                      stageId: search.format ?? (await $ensureMutableHeadStage(projectId)),
+                      workspaceBranch: search.branch
+                  }
+              })
+            : await $ensureMutableHead({ data: { projectId, stageId: search.format } });
         const commit = await $getCommit({ data: { id: headCommitId } });
         const firstSlideId = commit?.content?.slides?.[0]?.id ?? 'default';
 
         throw redirect({
             to: '/quarry/editor/$projectId/$commitId/$slideId',
-            params: {
-                projectId: params.projectId,
-                commitId: headCommitId,
-                slideId: firstSlideId
-            }
+            params: { projectId, commitId: headCommitId, slideId: firstSlideId },
+            search: { mode: search.mode }
         });
     }
 });
+
+/** The format a branch is looked up in when none is given: the one main's head belongs to. */
+async function $ensureMutableHeadStage(projectId: string) {
+    const head = await $ensureMutableHead({ data: { projectId } });
+    const commit = await $getCommit({ data: { id: head } });
+    if (!commit) throw new Error('Project has no working copy');
+    return commit.stageId;
+}

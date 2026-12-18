@@ -72,7 +72,7 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await git('push', 'origin', name);
         const refs = await (await page.request.get(base + 'branches')).json();
         const branch = refs.find((ref: { name: string }) => ref.name === name).key;
-        const url = '/quarry/projects/' + id + '/code?branch=' + branch + '&file=' + file;
+        const url = '/quarry/projects/' + id + '/source?branch=' + branch + '&file=' + file;
         const branchApi = base + 'branches/' + branch + '/';
         const { scope } = await (await page.request.get(branchApi + 'tree?recovery=1')).json();
         expect(scope).toMatch(/^[a-f0-9]{64}$/);

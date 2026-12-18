@@ -124,7 +124,7 @@ export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
         return (
             <a
                 className="text-sm underline"
-                href={'/quarry/projects/' + projectId + '/code'}
+                href={'/quarry/projects/' + projectId + '/source'}
                 target="_blank"
                 rel="noreferrer"
             >

@@ -54,7 +54,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
     });
     expect(backend.ok(), await backend.text()).toBeTruthy();
     const start = await tree();
-    const url = '/quarry/projects/' + id + '/code?file=' + path;
+    const url = '/quarry/projects/' + id + '/source?file=' + path;
     const second = await browser.newPage({
         baseURL: process.env.TEST_SECOND_GATEWAY,
         storageState: actorStorageState('user_editor')
@@ -108,7 +108,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await expect(page.getByRole('link', { name: /Show in presentation/ })).toBeVisible();
         await expect(visual.getByRole('link', { name: 'Code', exact: true })).toHaveAttribute(
             'href',
-            '/quarry/projects/' + id + '/code'
+            '/quarry/projects/' + id + '/source'
         );
         await page.getByLabel('Launch live preview', { exact: true }).click();
         await page.getByRole('button', { name: /Test Grid Wall/ }).click();

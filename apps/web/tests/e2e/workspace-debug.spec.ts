@@ -33,7 +33,7 @@ test('server dry run maps an exception and keeps test logs out of live history',
         data: { version: (await write.json()).version, message: 'Add diagnostic fixture' }
     });
     expect(commit.ok(), await commit.text()).toBe(true);
-    const url = '/quarry/projects/' + id + '/code?file=' + path;
+    const url = '/quarry/projects/' + id + '/source?file=' + path;
     // A second actor edits the committed file via Studio on the other gateway.
     const author = await browser.newPage({
         baseURL: process.env.TEST_SECOND_GATEWAY,
@@ -139,7 +139,7 @@ test('draft backend and service tests restore only their isolated state', async 
             }
         });
         expect(write.ok(), await write.text()).toBeTruthy();
-        await page.goto('/quarry/projects/' + id + '/code?file=' + path);
+        await page.goto('/quarry/projects/' + id + '/source?file=' + path);
         await page.getByRole('button', { name: 'Test & release' }).click({ timeout: 20000 });
         const run = page.getByRole('button', { name: 'Run test' });
         await run.click();

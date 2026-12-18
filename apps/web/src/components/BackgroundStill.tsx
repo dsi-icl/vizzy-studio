@@ -132,7 +132,7 @@ export function BackgroundStill({
                 href={
                     '/quarry/projects/' +
                     source.split(':')[0] +
-                    '/code?entry=' +
+                    '/source?entry=' +
                     encodeURIComponent('slide/' + program.name) +
                     (source.includes(':') ? '&branch=' + source.split(':')[1] : '')
                 }

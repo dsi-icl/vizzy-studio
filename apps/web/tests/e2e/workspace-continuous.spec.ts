@@ -42,7 +42,7 @@ test('two gateways share a preview, hot replace a backend and preserve the prior
     );
     await put('server/index.ts', backend('First'));
     await put('project/controller.tsx', app);
-    const url = '/quarry/projects/' + id + '/code?file=project/controller.tsx';
+    const url = '/quarry/projects/' + id + '/source?file=project/controller.tsx';
     const other = await browser.newPage({
         baseURL: process.env.TEST_SECOND_GATEWAY,
         storageState: actorStorageState('user_admin')

@@ -126,7 +126,7 @@ export function ElementSettings({
                         className="text-sm underline"
                         target="_blank"
                         rel="noreferrer"
-                        href={'/quarry/projects/' + project + '/code?' + query}
+                        href={'/quarry/projects/' + project + '/source?' + query}
                     >
                         Edit source
                     </a>

@@ -15,7 +15,7 @@ export function WorkspaceInsert({ project }: { project: string }) {
                 href={
                     '/quarry/projects/' +
                     project +
-                    '/code' +
+                    '/source' +
                     (branch ? '?branch=' + encodeURIComponent(branch) : '')
                 }
                 target="_blank"

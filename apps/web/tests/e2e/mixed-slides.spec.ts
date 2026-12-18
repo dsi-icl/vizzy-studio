@@ -102,7 +102,7 @@ test('review keeps a background alive, previews on a test wall and restores its 
         });
         const wallPage = await screen.newPage();
         await wallPage.goto('/wall?w=' + wall + '&c=0&r=0');
-        await page.goto('/quarry/projects/' + project + '/commits');
+        await page.goto('/quarry/projects/' + project + '/versions');
         await expect(async () => {
             await page
                 .getByRole('row')
@@ -225,7 +225,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
         await expect(page.locator('iframe[title="slide/' + name + '"]')).toHaveCount(0);
         await checkStill();
         await page.getByRole('button', { name: 'Clear still' }).click();
-        await page.goto('/quarry/projects/' + project + '/commits');
+        await page.goto('/quarry/projects/' + project + '/versions');
         const row = page
             .getByRole('row')
             .filter({ has: page.getByRole('button', { name: 'Review and publish' }) });

@@ -118,7 +118,7 @@ if (app)
                         }
                     }
                 );
-            await page.goto('/quarry/projects/' + project + '/code');
+            await page.goto('/quarry/projects/' + project + '/source');
             await git('init', '-b', 'main');
             await git('fetch', '--no-tags', resolve(app), 'HEAD');
             const sha = await git('rev-parse', 'FETCH_HEAD');
@@ -218,7 +218,7 @@ if (app)
                         );
                 }
                 const pendingPeers = 'Unable to confirm edits on every gateway. Retry.';
-                await page.goto('/quarry/projects/' + project + '/commits');
+                await page.goto('/quarry/projects/' + project + '/versions');
                 // The server-rendered button can be visible before hydration finishes.
                 await expect(async () => {
                     if (!(await page.getByRole('dialog').isVisible()))
@@ -737,7 +737,7 @@ if (app)
                 const second = await git('rev-parse', 'HEAD');
                 expect((await serviceRow())?.source).toBe(sha);
                 const dialog = page.getByRole('dialog');
-                await page.goto('/quarry/projects/' + project + '/commits');
+                await page.goto('/quarry/projects/' + project + '/versions');
                 await page
                     .getByRole('button', { name: /Review code|Review and publish/ })
                     .first()

@@ -65,7 +65,7 @@ test('create, publish, rename, and archive transitions update the public gallery
         await expect(adminPage.getByText('Loading slide...')).toBeHidden();
 
         await adminPage.goBack();
-        await expect(adminPage).toHaveURL(`/quarry/projects/${projectId}/commits`);
+        await expect(adminPage).toHaveURL(`/quarry/projects/${projectId}/versions`);
         const head = adminPage.getByRole('cell', { name: 'HEAD', exact: true });
         await expect(head).toHaveCount(1);
         await expect(head).toBeVisible();

@@ -13,7 +13,7 @@ test.describe('custom-render project navigation', () => {
         await expect(page.getByRole('tab', { name: 'Stages' })).toHaveCount(0);
         await page.getByRole('tab', { name: 'Assets' }).click();
         await expect(page).toHaveURL(
-            new RegExp(`/quarry/projects/${fixtures.customRenderProjectId}/assets$`)
+            new RegExp(`/quarry/projects/${fixtures.customRenderProjectId}/media$`)
         );
         await expect(page.getByRole('heading', { name: 'Project Media' })).toBeVisible();
         await page.getByText('Upload assets', { exact: true }).click();
