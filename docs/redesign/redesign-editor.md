@@ -1,0 +1,130 @@
+# Redesign: Editor
+
+Third slice of the Vizzy V2 redesign port: the slide editor (S05, S06, S07, S10), showing on a
+wall (S15), the media panel and phone upload (S18).
+
+## What changed
+
+- Tool row (decision 69): Undo, Redo, Select V, Text T, Shapes R/O, Draw P, Eraser E, Media M,
+  Web page W, Video, Live element L; Snap, Grid G, slides and inspector toggles, More (Refresh all
+  screens…, Clear slide…, Keyboard shortcuts ?). It scrolls sideways when narrow and keeps its
+  right-hand toggles in view; this fixes the stage cut off on the right at 1024 px.
+- Draw and Eraser options float over the canvas: colour, width, dash (with dash-dot), Esc to stop.
+- Inspector with Element, Slide, Layers and Media tabs. Position in screens, pixels on demand
+  (decision 76). Below 1024 px it floats over the canvas and starts closed.
+- Studio bar (via `StudioBarActions`): save note, _Show on wall_ / LIVE / _Stop live_, _Save
+  version_ with ⌘S and a "What changed" note. LIVE draws the signal frame round the canvas.
+- Slides rail: numbers, program name and cue, row menu (also on right-click), Move earlier/later,
+  slide undo and redo, _Add from Code_. Layers rows: reveal Hide/Lock, row menu on right-click.
+- Drag by touch in the slide and layer lists (touch sensor with a press delay).
+- Shift+arrow resizes (decision 75); Esc deselects or leaves Draw/Eraser; Delete/Backspace delete.
+- Stills only (13a): programs no longer run in the canvas; _Preview background_ / _Use preview
+  still_ / _Clear still_ are gone.
+- Upload dialog and the phone page restyled; the phone page keeps per-file errors and
+  "Finalising upload…" (STU-P-194).
+
+## Parity rows
+
+| Row       | Outcome  | Notes                                                                                                                                                                                                                                                                     |
+| --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| STU-P-40  | Met      | Head or a given slide.                                                                                                                                                                                                                                                    |
+| STU-P-41  | Met      | "Slide editor unavailable" empty state with a link to Settings.                                                                                                                                                                                                           |
+| STU-P-42  | Met      | Fonts gate: loading notice, or error with _Retry_ and _Fonts in Media_. "Loading slide…" overlay unchanged.                                                                                                                                                               |
+| STU-P-43  | Met      | Connection banner unchanged.                                                                                                                                                                                                                                              |
+| STU-P-44  | Met      | Breadcrumb in the Studio bar.                                                                                                                                                                                                                                             |
+| STU-P-45  | Met      | Save note in the bar ("Saved 14:02", "Unsaved changes", "Saving…", "Not saved"); hidden below 1280 px to save room.                                                                                                                                                       |
+| STU-P-46  | Met      | _Save version_ with a note, ⌘S, failure keeps the draft and offers _Try again_. Checked in the browser.                                                                                                                                                                   |
+| STU-P-47  | Met      | Left panel (shell) and inspector both resizable and collapsible from the tool row.                                                                                                                                                                                        |
+| STU-P-48  | Met      | Media tab _Upload_ opens the upload dialog.                                                                                                                                                                                                                               |
+| STU-P-49  | Met      | Click places in the centre; drag onto the slide places at the pointer (checked: an image layer added).                                                                                                                                                                    |
+| STU-P-50  | Met      | Delete on an asset tile, removing its layers (current behaviour kept; not run in the browser).                                                                                                                                                                            |
+| STU-P-51  | Met      | Shapes menu, R and O.                                                                                                                                                                                                                                                     |
+| STU-P-52  | Met      | Fill, stroke, stroke width 5–50, corner radius in the Element tab.                                                                                                                                                                                                        |
+| STU-P-53  | Met      | Solid, dotted, dashed, dash-dot for shapes and the pen.                                                                                                                                                                                                                   |
+| STU-P-54  | Met      | Full colour picker on every colour row.                                                                                                                                                                                                                                   |
+| STU-P-55  | Met      | Draw P; a drawn line checked in the browser.                                                                                                                                                                                                                              |
+| STU-P-56  | Met      | Eraser on a selected drawn line; size in the options bar (`EraserTool` props unchanged).                                                                                                                                                                                  |
+| STU-P-57  | Met      | Text T adds a layer; _Edit text_ in the Element tab; double-click unchanged.                                                                                                                                                                                              |
+| STU-P-58  | Met      | Text editor toolbar unchanged.                                                                                                                                                                                                                                            |
+| STU-P-59  | Met      | Map from _Live element_; latitude, longitude, zoom, pitch, bearing, style in the Element tab.                                                                                                                                                                             |
+| STU-P-60  | Met      | Address, _Through Vizzy_, zoom, _Capture still_.                                                                                                                                                                                                                          |
+| STU-P-61  | Met      | _Live element_ menu (L): the project's elements, Map, "Write a new element in Split…".                                                                                                                                                                                    |
+| STU-P-62  | Met      | _Settings…_ and _Edit source_.                                                                                                                                                                                                                                            |
+| STU-P-63  | Removed  | Programs no longer run on the canvas (13a).                                                                                                                                                                                                                               |
+| STU-P-64  | Question | The three buttons are removed. The automatic in-browser draft still stays as the only still source while server stills (13b) are open; without it a program background would show nothing.                                                                                |
+| STU-P-65  | Met      | Slide tab _Live background_ (_Choose…_ / _Change…_ opens the program dialog); _Add from Code_ in the Slides header.                                                                                                                                                       |
+| STU-P-66  | Met      | Slide tab _Background style_.                                                                                                                                                                                                                                             |
+| STU-P-67  | Met      | Unchanged.                                                                                                                                                                                                                                                                |
+| STU-P-68  | Met      | _Synchronise_ switch.                                                                                                                                                                                                                                                     |
+| STU-P-69  | Met      | Playback controls and scrubber in the Element tab.                                                                                                                                                                                                                        |
+| STU-P-70  | Met      | Filters for administrators.                                                                                                                                                                                                                                               |
+| STU-P-71  | Met      | Column, row, width, height in screens, or X, Y, width, height in pixels; rotation; disabled when locked.                                                                                                                                                                  |
+| STU-P-72  | Met      | _Fit to wall width_.                                                                                                                                                                                                                                                      |
+| STU-P-73  | Met      | Motion editor unchanged (not restyled).                                                                                                                                                                                                                                   |
+| STU-P-74  | Met      | Unchanged.                                                                                                                                                                                                                                                                |
+| STU-P-75  | Met      | Snap toggle.                                                                                                                                                                                                                                                              |
+| STU-P-76  | Met      | Grid toggle, G.                                                                                                                                                                                                                                                           |
+| STU-P-77  | Met      | Unchanged; the Element tab shows "n selected".                                                                                                                                                                                                                            |
+| STU-P-78  | Met      | Six align buttons for a multi-selection.                                                                                                                                                                                                                                  |
+| STU-P-79  | Met      | _Bring to front_, _Send to back_. The prototype's one-step forward/back are not built (no decision).                                                                                                                                                                      |
+| STU-P-80  | Met      | Drag by mouse or touch; icon and name; click selects.                                                                                                                                                                                                                     |
+| STU-P-81  | Met      | Hide and Lock on the row.                                                                                                                                                                                                                                                 |
+| STU-P-82  | Met      | Row menu (and right-click): Copy, Hide, Lock, Delete. Checked in the browser.                                                                                                                                                                                             |
+| STU-P-83  | Met      | Unchanged.                                                                                                                                                                                                                                                                |
+| STU-P-84  | Met      | Delete and Backspace; checked with undo.                                                                                                                                                                                                                                  |
+| STU-P-85  | Met      | Unchanged.                                                                                                                                                                                                                                                                |
+| STU-P-86  | Met      | Shift+arrow resizes (decision 75, replaces the 1° rotation); Esc deselects or leaves the tool. Checked.                                                                                                                                                                   |
+| STU-P-87  | Met      | Buttons and keys; checked.                                                                                                                                                                                                                                                |
+| STU-P-88  | Met      | Slide undo/redo in the Slides header; checked on a move.                                                                                                                                                                                                                  |
+| STU-P-89  | Met      | More → _Clear slide…_ with confirmation.                                                                                                                                                                                                                                  |
+| STU-P-90  | Met      | More → _Refresh all screens…_ with confirmation.                                                                                                                                                                                                                          |
+| STU-P-91  | Met      | _Add slide_.                                                                                                                                                                                                                                                              |
+| STU-P-92  | Met      | Row menu _Rename_ or double-click.                                                                                                                                                                                                                                        |
+| STU-P-93  | Met      | Row menu _Duplicate_.                                                                                                                                                                                                                                                     |
+| STU-P-94  | Met      | Row menu _Delete_.                                                                                                                                                                                                                                                        |
+| STU-P-95  | Met      | Drag, or _Move earlier_ / _Move later_ (checked).                                                                                                                                                                                                                         |
+| STU-P-96  | Met      | Unchanged.                                                                                                                                                                                                                                                                |
+| STU-P-97  | Met      | Program name and cue on the row.                                                                                                                                                                                                                                          |
+| STU-P-98  | Met      | Overview strip made smaller (scale 0.1).                                                                                                                                                                                                                                  |
+| STU-P-99  | Met      | Unchanged.                                                                                                                                                                                                                                                                |
+| STU-P-100 | Met      | _Show on wall_ picker, asking the room (20 s ring, _Cancel_), not shown (_Ask again_), LIVE banner, magenta frame, _Stop live_ with confirmation. LIVE and _Stop live_ checked; asking and declined need a connected wall and were checked in code only.                  |
+| STU-P-190 | Met      | Code for this project only with time left; expiry message. Question: the prototype says 30 minutes and offers _New code_; the server issues 15-minute links, so the dialog says so and a new code comes from reopening Upload. Changing the lifetime is a backend change. |
+| STU-P-191 | Met      | "Checking the link", then the expired screen. Checked with a bad link.                                                                                                                                                                                                    |
+| STU-P-192 | Met      | _Choose photos and videos_, several at once.                                                                                                                                                                                                                              |
+| STU-P-193 | Met      | Bar and % per file, "n of m uploaded", "Keep this page open", a done note. Checked by uploading from the QR link in a second tab.                                                                                                                                         |
+| STU-P-194 | Met      | Error icon and "Not uploaded" per file; "Finalising upload…". Finalising checked; the error state is checked in code only.                                                                                                                                                |
+
+## Open decisions and backend needs
+
+- 13b (how stills are captured) is open: the in-browser draft still remains (see STU-P-64).
+- 13c/13d test runs with last-known data and a live-sources switch need backend work (a last-known
+  data store, AUT-109..111); not built.
+- Which built-in layers become code templates is open; built-in layers are unchanged.
+- The phone page cannot name the project: the token check returns only the project id.
+- Viewers can open a slide by its address and see the editing tools (current behaviour); edits do
+  not save, and _Save version_ and _Publish…_ are hidden. Question: should viewers get a read-only
+  editor? The editor's entry route denies viewers because it makes a working copy.
+- S15 "connecting" (screen count) and "degraded" states are not built.
+- At 1024 px the Studio bar wraps its actions to a second line (shell layout).
+
+## Shared files changed
+
+- `components/StudioWorkspace.tsx`: the editor can hide the slides panel outside Split.
+- `components/WallBindingBar.tsx`: restyled; props unchanged (also used by Source's StudioLive).
+- `components/WorkspaceFrame.tsx`: unused `editor` prop removed.
+- `components/DraggableList.tsx`: mouse and touch sensors (slides and layers lists).
+- `components/UploadDialog.tsx`: restyled (also used by Media and the admin assets page).
+- `StrokeTool` and `EraserTool` props are unchanged.
+
+## How checked
+
+- `bun run lint` (no errors), `bun run test:unit` (only the three existing `SERVER_DATABASE_URL`
+  failures). e2e not run; selectors updated for the new text.
+- Built-in browser on the test project "Redesign editor check" as editor@example.test, at 1440
+  dark and light, 1024, 768 and 390: drawing, Esc, Shift+arrow, Delete, ⌘Z, slide moves and slide
+  undo, layer and slide menus by right-click, the shortcuts dialog, _Save version_ with ⌘S, the
+  LIVE state and _Stop live_, media drag onto the slide, and the phone page through the QR link in
+  a second tab at 390 (upload, done, expired). As viewer@example.test: no _Save version_ or
+  _Publish…_.
+- Phone uploads finish only when the dev server runs under Bun (`bunx --bun vite dev`); under
+  Node the upload hook fails with "Bun is not defined" and stays at "Finalising upload…".
