@@ -354,7 +354,6 @@ function NeedsAttention({ projectId, stageId }: { projectId: string; stageId: st
                 <PublishDialog
                     projectId={projectId}
                     stageId={stageId}
-                    branch=""
                     onClose={() => setPublishing(false)}
                 />
             )}

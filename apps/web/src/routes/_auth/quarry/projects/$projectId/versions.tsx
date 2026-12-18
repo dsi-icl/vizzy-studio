@@ -231,7 +231,6 @@ type Deployment = Awaited<ReturnType<typeof deployment>>;
 function Releases({ projectId, versions }: { projectId: string; versions: Version[] }) {
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const mayPublish = useMayPublish();
-    const { branch } = Route.useSearch();
     const [publishing, setPublishing] = useState<string>();
     const [unpublishing, setUnpublishing] = useState<string>();
     const runtime = useQuery({
@@ -327,7 +326,6 @@ function Releases({ projectId, versions }: { projectId: string; versions: Versio
                 <PublishDialog
                     projectId={projectId}
                     stageId={publishing}
-                    branch={branch ?? ''}
                     onClose={() => setPublishing(undefined)}
                 />
             )}

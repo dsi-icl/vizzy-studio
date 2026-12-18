@@ -453,7 +453,6 @@ export function StudioShell({
                 <PublishDialog
                     projectId={projectId}
                     stageId={stageId}
-                    branch={branch}
                     onClose={() => setPublishing(false)}
                 />
             )}

@@ -8,7 +8,7 @@ export type Version = Commit & {
     number: number | null;
     /** The branch the version belongs to, by name; 'main' when it has no branch. */
     branchName: string;
-    /** The format's working copy, which *Save and publish* snapshots first. */
+    /** The format's or a branch's working copy: never published (decision 91). */
     working: boolean;
 };
 

@@ -170,7 +170,6 @@ function Formats({ project, editor }: { project: Project; editor: boolean }) {
                 <PublishDialog
                     projectId={project.id}
                     stageId={publishing}
-                    branch=""
                     onClose={() => setPublishing(undefined)}
                 />
             )}

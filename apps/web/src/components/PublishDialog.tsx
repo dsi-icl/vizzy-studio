@@ -38,18 +38,17 @@ export function useMayPublish() {
 
 /**
  * Publish… from the Studio bar: choose the version the Gallery shows for one format (decisions 2,
- * 23, 41). Any saved version on any branch may be published; the working copy is saved first.
- * Versions with programs open the release review, which pins their code.
+ * 23, 41). Any saved version on any branch may be published; a working copy never is (decision
+ * 91), so current edits are saved as a version first. Versions with programs open the release
+ * review, which pins their code.
  */
 export function PublishDialog({
     projectId,
     stageId,
-    branch,
     onClose
 }: {
     projectId: string;
     stageId: string;
-    branch: string;
     onClose: () => void;
 }) {
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
@@ -67,10 +66,7 @@ export function PublishDialog({
     if (!stage) return null;
     const versions = commits ? versionsOf(commits, stage) : [];
     const published = versions.find((v) => v.id === stage.publishedCommitId);
-    const candidates = versions.filter(
-        (v) =>
-            v.id !== stage.publishedCommitId && (!v.working || (v.workspaceBranch ?? '') === branch)
-    );
+    const candidates = versions.filter((v) => !v.working && v.id !== stage.publishedCommitId);
     const shown = showAll ? candidates : candidates.slice(0, 6);
     const selected = candidates.find((v) => v.id === chosen) ?? candidates[0];
     const custom = !!project.customRenderUrl;
@@ -133,7 +129,7 @@ export function PublishDialog({
                             ) : candidates.length === 0 ? (
                                 <EmptyState
                                     title="Nothing new to publish"
-                                    body="Save a version in the editor first."
+                                    body="Only saved versions are published. Save one in the editor first (⌘S)."
                                     bare
                                 />
                             ) : (
@@ -168,9 +164,7 @@ export function PublishDialog({
                                                     )}
                                                 </span>
                                                 <span className="block truncate text-text-2">
-                                                    {v.working
-                                                        ? 'Saved as a version when you publish'
-                                                        : v.message}
+                                                    {v.message}
                                                     {' · '}
                                                     <DateDisplay
                                                         value={v.updatedAt ?? v.createdAt}
