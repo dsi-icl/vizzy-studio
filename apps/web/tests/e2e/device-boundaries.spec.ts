@@ -69,7 +69,7 @@ test('a pending wall remains in the enrollment posture', async ({ context, page 
     await page.goto(`/wall?w=${manifest.fixtures.wallId}&c=0&r=0`);
     await waitForWallBusReady(page);
 
-    await expect(page.getByText("This screen hasn't been registered yet")).toBeVisible();
+    await expect(page.getByText('Scan to enrol this screen')).toBeVisible();
     await expect(page.getByText('Visual harness', { exact: false })).toBeHidden();
 });
 

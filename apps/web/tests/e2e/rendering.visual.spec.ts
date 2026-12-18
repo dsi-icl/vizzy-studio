@@ -61,7 +61,7 @@ test.describe('canonical rendering @visual', () => {
         });
         await page.goto(`/wall?w=${manifest.fixtures.wallId}&c=0&r=0`);
 
-        await expect(page.getByText("This screen hasn't been registered yet")).toBeHidden();
+        await expect(page.getByText('Scan to enrol this screen')).toBeHidden();
         const editorPage = await context.newPage();
         await editorPage.goto(
             `/quarry/editor/${manifest.fixtures.renderingProjectId}/${manifest.fixtures.renderingCommitId}/${manifest.fixtures.renderingSlideId}`

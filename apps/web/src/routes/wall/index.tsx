@@ -1,6 +1,6 @@
 'use client';
 
-import { TriangleDashedIcon } from '@phosphor-icons/react';
+import { GridFourIcon } from '@phosphor-icons/react';
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
 import { createFileRoute } from '@tanstack/react-router';
 import QRCode from 'qrcode';
@@ -11,6 +11,7 @@ import { SpatialLayer } from '~/components/SpatialLayer';
 import { TiledImage } from '~/components/TiledImage';
 import { TimedImage } from '~/components/TimedImage';
 import { TimingOverlay } from '~/components/TimingOverlay';
+import { WallNotice } from '~/components/wall/WallNotice';
 import { WallBackgroundCanvas } from '~/components/WallBackgroundCanvas';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { useWallFonts } from '~/hooks/useWallFonts';
@@ -504,8 +505,8 @@ function WallApp() {
                     width: 240,
                     errorCorrectionLevel: 'L',
                     color: {
-                        dark: '#939393FF',
-                        light: '#00000000'
+                        dark: '#000000FF',
+                        light: '#FFFFFFFF'
                     }
                 });
             })
@@ -591,34 +592,40 @@ function WallApp() {
 
     if (deviceEnrollmentId) {
         return (
-            <div className="flex h-screen w-screen flex-col items-center justify-center gap-5 bg-neutral-900 px-6 text-neutral-500">
-                <TriangleDashedIcon size={56} weight="thin" />
-                <p className="text-center text-xl font-medium">
-                    This screen hasn't been registered yet
-                </p>
-                <div className="flex flex-col items-center p-10">
-                    {enrollmentQrDataUrl ? (
+            <WallNotice
+                icon={
+                    enrollmentQrDataUrl ? (
                         <img
                             src={enrollmentQrDataUrl}
-                            alt="Device enrollment QR code"
+                            alt="Enrolment code"
                             loading="eager"
                             fetchPriority="high"
                             decoding="async"
-                            width={200}
-                            height={200}
+                            width={240}
+                            height={240}
+                            className="size-[37vmin] rounded-[2.2vmin] bg-white p-[1.9vmin]"
                         />
-                    ) : null}
-                </div>
-            </div>
+                    ) : (
+                        <div className="size-[37vmin]" />
+                    )
+                }
+                message="Scan to enrol this screen"
+                detail={
+                    <span className="font-mono text-[2.4vmin]">
+                        {deviceEnrollmentId.slice(0, 8)}
+                    </span>
+                }
+            />
         );
     }
 
     if (isClient && hasMissingParams)
         return (
-            <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-neutral-900 text-neutral-400">
-                <TriangleDashedIcon size={64} weight="thin" />
-                <p className="text-lg">This screen hasn't been assigned a position yet</p>
-            </div>
+            <WallNotice
+                icon={<GridFourIcon weight="thin" />}
+                message="This screen has no position yet"
+                detail="Place it on a wall in Operations."
+            />
         );
 
     const stage = layers
