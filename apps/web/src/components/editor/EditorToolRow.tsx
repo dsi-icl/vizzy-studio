@@ -47,7 +47,7 @@ import { useEditorStore } from '~/lib/editorStore';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 
 import { useFilesPanel } from '../StudioWorkspace';
-import { useEditorLink } from './editorLink';
+import { useSourceLink } from './editorLink';
 import { EditorShortcuts } from './EditorShortcuts';
 import { useInspectorPanel } from './inspectorPanel';
 import { isTypingTarget } from './keys';
@@ -390,6 +390,8 @@ function Divider() {
     return <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-line" />;
 }
 
+const NEW_ELEMENT = { create: 'element' } as const;
+
 /** *Live element* (L): the project's programmable elements, and the built-in map (decision 69). */
 function LiveElementMenu({
     projectId,
@@ -405,7 +407,7 @@ function LiveElementMenu({
     const [items, setItems] = useState<Tree['entries'] | null>(null);
     const [open, setOpen] = useState(false);
     const add = useEditorStore((s) => s.addWebLayer);
-    const split = useEditorLink(projectId, 'split');
+    const split = useSourceLink(projectId, NEW_ELEMENT);
     const source = branch ? projectId + ':' + branch : projectId;
 
     useEffect(() => {

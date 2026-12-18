@@ -53,6 +53,7 @@ import {
     type StoredDraft
 } from '~/lib/localDrafts';
 import { watchRecoveryLock } from '~/lib/recoverySession';
+import { sourceFileOf, type SourceRequest } from '~/lib/sourceRequest';
 import type { Session } from '~/lib/studioLink';
 import type { StudioLink } from '~/lib/studioLink';
 import { workspace, type Tree } from '~/lib/workspaceClient';
@@ -310,13 +311,16 @@ function storageFailure() {
 export function SourceWorkspace({
     projectId,
     branch,
-    embedded = false
+    embedded = false,
+    request = null
 }: {
     projectId: string;
     /** The workspace branch key, or null for main. */
     branch: string | null;
     /** Under the slide in Split: no preview, *Save version* beside the file. */
     embedded?: boolean;
+    /** In Split: the live element whose file to open, or a new element to start. */
+    request?: SourceRequest | null;
 }) {
     const [locked, setLocked] = useState(false);
     const lock = useCallback(() => setLocked(true), []);
@@ -337,6 +341,7 @@ export function SourceWorkspace({
             projectId={projectId}
             branch={branch}
             embedded={embedded}
+            request={request}
         />
     );
 }
@@ -344,12 +349,14 @@ function CodeWorkspace({
     lock,
     projectId,
     branch,
-    embedded
+    embedded,
+    request
 }: {
     lock: () => void;
     projectId: string;
     branch: string | null;
     embedded: boolean;
+    request: SourceRequest | null;
 }) {
     const id = branch ? projectId + ':' + branch : projectId;
     const [tree, setTree] = useState<Tree>();
@@ -443,9 +450,6 @@ function CodeWorkspace({
                 else setRecoveryProblem('Local recovery is disabled for this session.');
                 setTree((old) => (old && old.version > tree.version ? old : tree));
                 const requested = new URLSearchParams(window.location.search).get('file');
-                const entry = new URLSearchParams(window.location.search).get('entry');
-                const match = tree.entries.find((e) => e.kind + '/' + e.name === entry);
-                if (match) setPath(match.path);
                 if (requested && tree.files.some((f) => f.path === requested)) setPath(requested);
             })
             .catch((err) => setProblem(err.message));
@@ -553,6 +557,26 @@ function CodeWorkspace({
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     });
+    // Split follows the selected live element and *Write a new element*: open the element's file
+    // once the open one has saved, or start a new element in the explorer.
+    const handled = useRef(0);
+    const [newElement, startElement] = useState(0);
+    useEffect(() => {
+        if (!request || !tree || handled.current === request.id) return;
+        if ('create' in request) {
+            handled.current = request.id;
+            // The explorer starts it, or the first-file form before there is a first version.
+            startElement(request.id);
+            startFile(true);
+            return;
+        }
+        if (blocked) return;
+        handled.current = request.id;
+        const file = sourceFileOf(tree.entries, request.entry);
+        if (file && file !== path) open(file);
+        // `open` is redeclared each render; the request id guards against repeats.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [request, tree, blocked, path]);
     const current = tree?.refName ?? 'main';
     if (!tree)
         return problem ? (
@@ -695,6 +719,8 @@ function CodeWorkspace({
                 ) : (
                     <>
                         <SourceExplorer
+                            key={newElement}
+                            start={newElement ? 'element' : undefined}
                             tree={tree}
                             path={path}
                             open={open}
@@ -874,6 +900,7 @@ function CodeWorkspace({
                                     tree={tree}
                                     blocked={blocked}
                                     create={create}
+                                    kind={request && 'create' in request ? request.create : 'file'}
                                     cancel={() => startFile(false)}
                                 />
                             ) : (

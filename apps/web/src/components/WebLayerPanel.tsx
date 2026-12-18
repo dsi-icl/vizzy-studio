@@ -9,10 +9,11 @@ import { toast } from 'sonner';
 
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
+import { sourceEntryOf } from '~/lib/sourceRequest';
 import type { LayerWithEditorState } from '~/lib/types';
 
 import { Row } from './editor/AppearanceFields';
-import { useEditorLink } from './editor/editorLink';
+import { useSourceLink } from './editor/editorLink';
 import { ElementSettings } from './ElementSettings';
 
 interface WebLayerPanelProps {
@@ -23,7 +24,9 @@ interface WebLayerPanelProps {
 export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
     const [webUrl, setWebUrl] = useState(activeLayer.url);
     const [isCapturing, setIsCapturing] = useState(false);
-    const split = useEditorLink(projectId, 'split');
+    const entry = sourceEntryOf(activeLayer);
+    // Edit source opens this element's file in Split, in place.
+    const split = useSourceLink(projectId, entry ? { entry } : null);
 
     // Keep local webUrl in sync when selection changes to a different web layer
     if (webUrl !== activeLayer.url && !isCapturing) {

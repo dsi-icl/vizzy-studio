@@ -25,6 +25,7 @@ import { EditorColourPaletteProvider } from '~/lib/editorColourPalette';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import { canEditIn } from '~/lib/projectRole';
+import { sourceEntryOf, useSourceRequest } from '~/lib/sourceRequest';
 import { commitQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
 export const Route = createFileRoute('/_auth/quarry/editor/$projectId/$commitId/$slideId')({
@@ -155,6 +156,17 @@ function SlideEditorInner({
     const loadProject = useEditorStore((s) => s.loadProject);
     const live = useEditorStore((s) => !!s.boundWallId);
     const inspector = useInspectorPanel();
+    const sourceRequest = useSourceRequest((s) => s.request);
+    // Split applies to the selected live element: choosing one opens its file there.
+    const selected = useEditorStore((s) =>
+        s.selectedLayerIds.length === 1 ? s.selectedLayerIds[0] : null
+    );
+    const selectedEntry = useEditorStore((s) =>
+        selected ? sourceEntryOf(s.layers.get(Number(selected))) : null
+    );
+    useEffect(() => {
+        if (selectedEntry) useSourceRequest.getState().ask({ entry: selectedEntry });
+    }, [selected, selectedEntry]);
 
     // Load project from commit DAG on mount (slideId only used for initial load)
     useEffect(() => {
@@ -228,7 +240,12 @@ function SlideEditorInner({
                         </ResizablePanel>
                         <ResizableHandle aria-label="Resize slide and source" />
                         <ResizablePanel id="split-source" minSize={160}>
-                            <SourceWorkspace projectId={projectId} branch={branch} embedded />
+                            <SourceWorkspace
+                                projectId={projectId}
+                                branch={branch}
+                                embedded
+                                request={sourceRequest}
+                            />
                         </ResizablePanel>
                     </ResizablePanelGroup>
                 ) : (

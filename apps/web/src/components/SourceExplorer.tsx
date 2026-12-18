@@ -42,9 +42,10 @@ export function NewSource({
     blocked,
     create,
     folder = '',
+    kind: initialKind = 'file',
     cancel
-}: Creation & { folder?: string; cancel: () => void }) {
-    const [kind, setKind] = useState<Kind | 'file'>('file');
+}: Creation & { folder?: string; kind?: Kind | 'file'; cancel: () => void }) {
+    const [kind, setKind] = useState<Kind | 'file'>(initialKind);
     const [value, setValue] = useState('');
     const [error, report] = useState('');
     const input = useRef<HTMLInputElement>(null);
@@ -184,11 +185,18 @@ export function SourceExplorer({
     create,
     path,
     open,
-    people
-}: Creation & { path: string; open: (path: string) => void; people: Collaborator[] }) {
+    people,
+    start: startKind
+}: Creation & {
+    path: string;
+    open: (path: string) => void;
+    people: Collaborator[];
+    /** Opens with the new-file form at the top, set to this kind. */
+    start?: Kind;
+}) {
     const [folded, fold] = useState<string[]>([]);
     const [query, search] = useState('');
-    const [adding, add] = useState<string>();
+    const [adding, add] = useState<string | undefined>(startKind && '');
     const filter = query.trim().toLowerCase();
     const root = hierarchy(tree.files, filter);
     const list = useRef<HTMLDivElement>(null);
@@ -244,6 +252,7 @@ export function SourceExplorer({
                         tree={tree}
                         blocked={blocked}
                         folder={prefix}
+                        kind={prefix ? 'file' : startKind}
                         create={async (file) => {
                             await create(file);
                             fold((old) => old.filter((folder) => !file.path.startsWith(folder)));

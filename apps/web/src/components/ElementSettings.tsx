@@ -1,13 +1,15 @@
 import { Button } from '@repo/ui/components/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@repo/ui/components/dialog';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 
-import { NewTabAnchor } from '~/components/NewTabLink';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import { valuesFor, type Definitions, type Values } from '~/lib/programParameters';
 import type { LayerWithEditorState } from '~/lib/types';
 import { workspace } from '~/lib/workspaceClient';
+
+import { useSourceLink } from './editor/editorLink';
 
 type Entry = { name: string; path: string; fields: Definitions; error?: string };
 export function ElementSettings({
@@ -18,8 +20,10 @@ export function ElementSettings({
     project: string;
 }) {
     const branch = useEditorStore((s) => s.workspaceBranch);
-    const source = branch ? project + ':' + branch : project;
+    const workspaceId = branch ? project + ':' + branch : project;
     const name = layer.url.slice('vizzy:element/'.length);
+    // Same tab: Split opens this element's file under the slide.
+    const source = useSourceLink(project, { entry: 'element/' + name });
     const [open, setOpen] = useState(false);
     const [entry, setEntry] = useState<Entry>();
     const [values, setValues] = useState<Values>({});
@@ -32,7 +36,7 @@ export function ElementSettings({
         setValues(layer.programValues ?? {});
         setOriginal(JSON.stringify(layer.programValues));
         try {
-            const catalog = await workspace<{ entries: Entry[] }>(source, 'elements');
+            const catalog = await workspace<{ entries: Entry[] }>(workspaceId, 'elements');
             const selected = catalog.entries.find((e) => e.name === name);
             if (!selected) throw Error('This element is missing from the workspace.');
             setEntry(selected);
@@ -65,9 +69,6 @@ export function ElementSettings({
             setError((e as Error).message);
         }
     }
-    const query = new URLSearchParams();
-    if (branch) query.set('branch', branch);
-    if (entry) query.set('file', entry.path);
     return (
         <>
             <Button variant="outline" onClick={show}>
@@ -123,12 +124,16 @@ export function ElementSettings({
                         );
                     })}
                     {(error || entry?.error) && <p role="alert">{error || entry?.error}</p>}
-                    <NewTabAnchor
+                    <Link
+                        {...source}
                         className="text-sm underline"
-                        href={'/quarry/projects/' + project + '/source?' + query}
+                        onClick={() => {
+                            source.onClick();
+                            setOpen(false);
+                        }}
                     >
                         Edit source
-                    </NewTabAnchor>
+                    </Link>
                     <div className="flex justify-end gap-2">
                         <Button
                             variant="outline"
