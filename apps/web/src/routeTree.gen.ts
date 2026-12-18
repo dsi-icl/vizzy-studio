@@ -61,6 +61,8 @@ import { Route as ApiWallFontsRouteImport } from './routes/api/wall/fonts'
 import { Route as ApiWallMediaCookieRouteImport } from './routes/api/wall/media-cookie'
 import { Route as AuthQuarryProjectsProjectIdRouteRouteImport } from './routes/_auth/quarry/projects/$projectId/route'
 import { Route as AuthQuarryProjectsNewRouteImport } from './routes/_auth/quarry/projects/new'
+import { Route as AuthQuarrySignageIndexRouteImport } from './routes/_auth/quarry/signage/index'
+import { Route as AuthQuarrySignageSlideshowIdRouteImport } from './routes/_auth/quarry/signage/$slideshowId'
 import { Route as AdminWallsWallIdIndexRouteImport } from './routes/admin/walls/$wallId/index'
 import { Route as ApiPortalV1BindRouteImport } from './routes/api/portal/v1/bind'
 import { Route as ApiPortalV1RebootRouteImport } from './routes/api/portal/v1/reboot'
@@ -342,6 +344,17 @@ const AuthQuarryProjectsNewRoute = AuthQuarryProjectsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => AuthQuarryProjectsRouteRoute,
 } as any)
+const AuthQuarrySignageIndexRoute = AuthQuarrySignageIndexRouteImport.update({
+  id: '/quarry/signage/',
+  path: '/quarry/signage/',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const AuthQuarrySignageSlideshowIdRoute =
+  AuthQuarrySignageSlideshowIdRouteImport.update({
+    id: '/quarry/signage/$slideshowId',
+    path: '/quarry/signage/$slideshowId',
+    getParentRoute: () => AuthRouteRoute,
+  } as any)
 const AdminWallsWallIdIndexRoute = AdminWallsWallIdIndexRouteImport.update({
   id: '/walls/$wallId/',
   path: '/walls/$wallId/',
@@ -516,9 +529,11 @@ export interface FileRoutesByFullPath {
   '/admin/walls/': typeof AdminWallsIndexRoute
   '/quarry/projects/$projectId': typeof AuthQuarryProjectsProjectIdRouteRouteWithChildren
   '/quarry/projects/new': typeof AuthQuarryProjectsNewRoute
+  '/quarry/signage/$slideshowId': typeof AuthQuarrySignageSlideshowIdRoute
   '/api/portal/v1/bind': typeof ApiPortalV1BindRoute
   '/api/portal/v1/reboot': typeof ApiPortalV1RebootRoute
   '/api/portal/v1/slides': typeof ApiPortalV1SlidesRouteWithChildren
+  '/quarry/signage/': typeof AuthQuarrySignageIndexRoute
   '/admin/walls/$wallId/': typeof AdminWallsWallIdIndexRoute
   '/quarry/editor/$projectId/$slideId': typeof AuthQuarryEditorProjectIdSlideIdRoute
   '/quarry/projects/$projectId/assets': typeof AuthQuarryProjectsProjectIdAssetsRoute
@@ -587,9 +602,11 @@ export interface FileRoutesByTo {
   '/admin/signage': typeof AdminSignageIndexRoute
   '/admin/walls': typeof AdminWallsIndexRoute
   '/quarry/projects/new': typeof AuthQuarryProjectsNewRoute
+  '/quarry/signage/$slideshowId': typeof AuthQuarrySignageSlideshowIdRoute
   '/api/portal/v1/bind': typeof ApiPortalV1BindRoute
   '/api/portal/v1/reboot': typeof ApiPortalV1RebootRoute
   '/api/portal/v1/slides': typeof ApiPortalV1SlidesRouteWithChildren
+  '/quarry/signage': typeof AuthQuarrySignageIndexRoute
   '/admin/walls/$wallId': typeof AdminWallsWallIdIndexRoute
   '/quarry/editor/$projectId/$slideId': typeof AuthQuarryEditorProjectIdSlideIdRoute
   '/quarry/projects/$projectId/assets': typeof AuthQuarryProjectsProjectIdAssetsRoute
@@ -663,9 +680,11 @@ export interface FileRoutesById {
   '/admin/walls/': typeof AdminWallsIndexRoute
   '/_auth/quarry/projects/$projectId': typeof AuthQuarryProjectsProjectIdRouteRouteWithChildren
   '/_auth/quarry/projects/new': typeof AuthQuarryProjectsNewRoute
+  '/_auth/quarry/signage/$slideshowId': typeof AuthQuarrySignageSlideshowIdRoute
   '/api/portal/v1/bind': typeof ApiPortalV1BindRoute
   '/api/portal/v1/reboot': typeof ApiPortalV1RebootRoute
   '/api/portal/v1/slides': typeof ApiPortalV1SlidesRouteWithChildren
+  '/_auth/quarry/signage/': typeof AuthQuarrySignageIndexRoute
   '/admin/walls/$wallId/': typeof AdminWallsWallIdIndexRoute
   '/_auth/quarry/editor/$projectId/$slideId': typeof AuthQuarryEditorProjectIdSlideIdRoute
   '/_auth/quarry/projects/$projectId/assets': typeof AuthQuarryProjectsProjectIdAssetsRoute
@@ -738,9 +757,11 @@ export interface FileRouteTypes {
     | '/admin/walls/'
     | '/quarry/projects/$projectId'
     | '/quarry/projects/new'
+    | '/quarry/signage/$slideshowId'
     | '/api/portal/v1/bind'
     | '/api/portal/v1/reboot'
     | '/api/portal/v1/slides'
+    | '/quarry/signage/'
     | '/admin/walls/$wallId/'
     | '/quarry/editor/$projectId/$slideId'
     | '/quarry/projects/$projectId/assets'
@@ -809,9 +830,11 @@ export interface FileRouteTypes {
     | '/admin/signage'
     | '/admin/walls'
     | '/quarry/projects/new'
+    | '/quarry/signage/$slideshowId'
     | '/api/portal/v1/bind'
     | '/api/portal/v1/reboot'
     | '/api/portal/v1/slides'
+    | '/quarry/signage'
     | '/admin/walls/$wallId'
     | '/quarry/editor/$projectId/$slideId'
     | '/quarry/projects/$projectId/assets'
@@ -884,9 +907,11 @@ export interface FileRouteTypes {
     | '/admin/walls/'
     | '/_auth/quarry/projects/$projectId'
     | '/_auth/quarry/projects/new'
+    | '/_auth/quarry/signage/$slideshowId'
     | '/api/portal/v1/bind'
     | '/api/portal/v1/reboot'
     | '/api/portal/v1/slides'
+    | '/_auth/quarry/signage/'
     | '/admin/walls/$wallId/'
     | '/_auth/quarry/editor/$projectId/$slideId'
     | '/_auth/quarry/projects/$projectId/assets'
@@ -1313,6 +1338,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthQuarryProjectsNewRouteImport
       parentRoute: typeof AuthQuarryProjectsRouteRoute
     }
+    '/_auth/quarry/signage/': {
+      id: '/_auth/quarry/signage/'
+      path: '/quarry/signage'
+      fullPath: '/quarry/signage/'
+      preLoaderRoute: typeof AuthQuarrySignageIndexRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_auth/quarry/signage/$slideshowId': {
+      id: '/_auth/quarry/signage/$slideshowId'
+      path: '/quarry/signage/$slideshowId'
+      fullPath: '/quarry/signage/$slideshowId'
+      preLoaderRoute: typeof AuthQuarrySignageSlideshowIdRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/admin/walls/$wallId/': {
       id: '/admin/walls/$wallId/'
       path: '/walls/$wallId'
@@ -1537,6 +1576,8 @@ interface AuthRouteRouteChildren {
   AuthQuarryEditorRouteRoute: typeof AuthQuarryEditorRouteRouteWithChildren
   AuthQuarryProjectsRouteRoute: typeof AuthQuarryProjectsRouteRouteWithChildren
   AuthQuarryIndexRoute: typeof AuthQuarryIndexRoute
+  AuthQuarrySignageSlideshowIdRoute: typeof AuthQuarrySignageSlideshowIdRoute
+  AuthQuarrySignageIndexRoute: typeof AuthQuarrySignageIndexRoute
   AuthQuarryViewProjectIdCommitIdRoute: typeof AuthQuarryViewProjectIdCommitIdRoute
 }
 
@@ -1544,6 +1585,8 @@ const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthQuarryEditorRouteRoute: AuthQuarryEditorRouteRouteWithChildren,
   AuthQuarryProjectsRouteRoute: AuthQuarryProjectsRouteRouteWithChildren,
   AuthQuarryIndexRoute: AuthQuarryIndexRoute,
+  AuthQuarrySignageSlideshowIdRoute: AuthQuarrySignageSlideshowIdRoute,
+  AuthQuarrySignageIndexRoute: AuthQuarrySignageIndexRoute,
   AuthQuarryViewProjectIdCommitIdRoute: AuthQuarryViewProjectIdCommitIdRoute,
 }
 

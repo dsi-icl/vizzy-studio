@@ -2,7 +2,7 @@
 export const catalogue = {
     'project.publish': 'Publish editable projects',
     'project.audit.view': 'View project audits',
-    'signage.manage': 'Manage assigned playlists',
+    'signage.manage': 'Manage every signage loop and where it plays',
     'media.public': 'Manage public assets',
     'processing.view': 'View processing jobs',
     'processing.manage': 'Retry jobs and reprocess media',

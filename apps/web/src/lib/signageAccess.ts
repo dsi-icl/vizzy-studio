@@ -1,4 +1,11 @@
-export function isGlobalManager(user: { role?: string | null } | null | undefined): boolean {
+import { hasPermission, type Account } from './permissions';
+
+/** Operators and administrators: every loop, where it plays and when (decision 4). */
+export function managesAllSignage(user: Account | null | undefined): boolean {
+    return hasPermission(user, 'signage.manage');
+}
+
+function isStaff(user: { role?: string | null } | null | undefined): boolean {
     return user?.role === 'admin' || user?.role === 'operator';
 }
 
@@ -6,18 +13,18 @@ export function canBindWall(
     user: { role?: string | null } | null | undefined,
     wall: { allowLivePreview?: boolean | null } | null | undefined
 ): boolean {
-    return wall?.allowLivePreview === true || isGlobalManager(user);
+    return wall?.allowLivePreview === true || isStaff(user);
 }
 
 export function canEditSlideshow(
-    user: { email: string; role?: string | null } | null | undefined,
+    user: (Account & { email: string }) | null | undefined,
     slideshow: {
         createdBy: string;
         collaborators: readonly { email: string; role: 'viewer' | 'editor' }[];
     }
 ): boolean {
     if (!user) return false;
-    if (isGlobalManager(user)) return true;
+    if (managesAllSignage(user)) return true;
     if (slideshow.createdBy === user.email) return true;
     return slideshow.collaborators.some(
         ({ email, role }) => email === user.email && role === 'editor'
@@ -25,9 +32,9 @@ export function canEditSlideshow(
 }
 
 export function canManageSlideshow(
-    user: { email: string; role?: string | null } | null | undefined,
+    user: (Account & { email: string }) | null | undefined,
     slideshow: { createdBy: string }
 ): boolean {
     if (!user) return false;
-    return slideshow.createdBy === user.email || isGlobalManager(user);
+    return slideshow.createdBy === user.email || managesAllSignage(user);
 }

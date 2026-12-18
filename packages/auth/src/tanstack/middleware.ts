@@ -188,5 +188,3 @@ export const requirePermission = (permission: Permission) =>
             }
         });
     });
-
-export const signageMiddleware = requirePermission('signage.manage');

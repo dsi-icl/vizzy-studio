@@ -313,9 +313,18 @@ function QuarryIndex() {
             <div className="mx-auto w-full max-w-5xl shrink-0 px-6 pt-4">
                 <div className="mb-6 flex items-center justify-between">
                     <h2 className="text-xl font-semibold">Projects</h2>
-                    <Button render={<Link to="/quarry/projects/new" />} nativeButton={false}>
-                        <PlusIcon /> New project
-                    </Button>
+                    <div className="flex gap-2">
+                        <Button
+                            variant="outline"
+                            render={<Link to="/quarry/signage" />}
+                            nativeButton={false}
+                        >
+                            Signage loops
+                        </Button>
+                        <Button render={<Link to="/quarry/projects/new" />} nativeButton={false}>
+                            <PlusIcon /> New project
+                        </Button>
+                    </div>
                 </div>
                 <div className="flex items-center gap-2">
                     <div className="relative flex-1">

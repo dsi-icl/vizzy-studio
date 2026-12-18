@@ -1,5 +1,6 @@
 import {
     ArrowLeftIcon,
+    PencilSimpleIcon,
     PlayIcon,
     PlusIcon,
     TrashIcon,
@@ -25,7 +26,7 @@ import { toast } from 'sonner';
 import { field } from '~/components/library/ProjectLibrary';
 import { SignageEntryList } from '~/components/SignageEntryList';
 import { WallPresetPicker } from '~/components/WallPresetPicker';
-import { canEditSlideshow, canManageSlideshow, isGlobalManager } from '~/lib/signageAccess';
+import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
 import { adminWallsQueryOptions } from '~/server/admin.queries';
 import { wallLayoutTemplatesQueryOptions } from '~/server/projects.queries';
 import { $deleteSignageSlideshow, $updateSignageSlideshow } from '~/server/signage.fns';
@@ -65,7 +66,7 @@ function SignageEditor({
     const { data: persistedStatus } = useSuspenseQuery(signageEntryStatusQueryOptions(initial.id));
     const [draft, setDraft] = useState(initial);
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-    const globalManager = isGlobalManager(user);
+    const globalManager = managesAllSignage(user);
     const canEdit = canEditSlideshow(user, initial);
     const canManage = canManageSlideshow(user, initial);
     const canDelete = canManage && !initial.enabled;
@@ -113,10 +114,15 @@ function SignageEditor({
     const deleteMutation = useMutation({
         mutationFn: () => $deleteSignageSlideshow({ data: { id: initial.id } }),
         onSuccess: async () => {
-            await queryClient.invalidateQueries({
-                queryKey: signageSlideshowsQueryOptions().queryKey
+            await navigate({ to: '/admin/signage' });
+            // Leave first, then drop the deleted loop's queries: refetching them would fail.
+            queryClient.removeQueries({
+                queryKey: signageSlideshowQueryOptions(initial.id).queryKey
             });
-            navigate({ to: '/admin/signage' });
+            await queryClient.invalidateQueries({
+                queryKey: signageSlideshowsQueryOptions().queryKey,
+                exact: true
+            });
         },
         onError: (error: Error) => toast.error(error.message)
     });
@@ -168,12 +174,27 @@ function SignageEditor({
             <PageHead
                 title={draft.name || 'Untitled loop'}
                 description={
-                    canEdit
-                        ? 'Changes apply when you save.'
-                        : 'You can see this loop but not change it.'
+                    <>
+                        Owned by {initial.createdBy}.{' '}
+                        {canEdit
+                            ? 'Changes apply when you save.'
+                            : 'You can see this loop but not change it.'}
+                    </>
                 }
                 actions={
                     <>
+                        <Button
+                            variant="outline"
+                            render={
+                                <Link
+                                    to="/quarry/signage/$slideshowId"
+                                    params={{ slideshowId: initial.id }}
+                                />
+                            }
+                            nativeButton={false}
+                        >
+                            <PencilSimpleIcon /> Edit in Studio
+                        </Button>
                         <Button
                             variant="destructive"
                             disabled={!canDelete || deleteMutation.isPending}

@@ -71,17 +71,14 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         };
     }
 
-    async findManageableByUser(userEmail: string): Promise<PublicDoc<ProjectDocument>[]> {
+    /** Projects the person owns: signage loops take slides only from these (decision 4). */
+    async findOwnedByUser(userEmail: string): Promise<PublicDoc<ProjectDocument>[]> {
         return this.find(
             {
                 deletedAt: { $exists: false },
                 $or: [
                     { createdBy: userEmail },
-                    {
-                        collaborators: {
-                            $elemMatch: { email: userEmail, role: { $in: ['owner', 'editor'] } }
-                        }
-                    }
+                    { collaborators: { $elemMatch: { email: userEmail, role: 'owner' } } }
                 ]
             },
             { sort: { name: 1 } }

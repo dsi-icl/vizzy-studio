@@ -3,9 +3,9 @@ import type { PublicDoc } from '@repo/db/collections';
 import type { AuthContext, SignageSlideEntry, SignageSlideshowDocument } from '@repo/db/documents';
 import { stageLayoutsEqual, type StageLayout } from '@repo/db/schema';
 
-import { canEditSlideshow, canManageSlideshow, isGlobalManager } from '~/lib/signageAccess';
+import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
 import { logAuditSuccess } from '~/server/audit';
-import { dbCol } from '~/server/collections';
+import { collections, dbCol } from '~/server/collections';
 import { getStageLayoutLimits } from '~/server/projects';
 
 type Slideshow = PublicDoc<SignageSlideshowDocument>;
@@ -22,7 +22,7 @@ export interface ResolvedSignageEntry {
 }
 
 function canViewSlideshow(actor: SignageActor, slideshow: Slideshow): boolean {
-    if (isGlobalManager(actor)) return true;
+    if (managesAllSignage(actor)) return true;
     if (slideshow.createdBy === actor.email) return true;
     return slideshow.collaborators.some(({ email }) => email === actor.email);
 }
@@ -61,7 +61,7 @@ async function assertAddedEntryProjectsPermitted(
     currentEntries: SignageSlideEntry[],
     nextEntries: SignageSlideEntry[]
 ) {
-    if (isGlobalManager(actor)) return;
+    if (managesAllSignage(actor)) return;
     const alreadyReferenced = new Set(currentEntries.map(slideReference));
     const addedProjectIds = new Set(
         nextEntries
@@ -70,13 +70,11 @@ async function assertAddedEntryProjectsPermitted(
     );
     if (addedProjectIds.size === 0) return;
     const permitted = new Set(
-        (await dbCol.projects.findManageableByUser(actor.email)).map(({ id }) => id)
+        (await dbCol.projects.findOwnedByUser(actor.email)).map(({ id }) => id)
     );
     const denied = Array.from(addedProjectIds).filter((projectId) => !permitted.has(projectId));
     if (denied.length > 0) {
-        throw new Error(
-            `Cannot add slides from project(s) you cannot manage: ${denied.join(', ')}`
-        );
+        throw new Error(`Only slides from projects you own can be added: ${denied.join(', ')}`);
     }
 }
 
@@ -113,7 +111,7 @@ async function assertTargetsAvailable(slideshowId: string | null, wallIds: strin
 }
 
 export async function listSignageSlideshows(actor: SignageActor): Promise<Slideshow[]> {
-    return dbCol.signageSlideshows.findAccessible(actor.email, isGlobalManager(actor));
+    return dbCol.signageSlideshows.findAccessible(actor.email, managesAllSignage(actor));
 }
 
 export async function getSignageSlideshow(actor: SignageActor, id: string): Promise<Slideshow> {
@@ -131,9 +129,18 @@ export async function createSignageSlideshow(
         defaultDisplayDurationMs: number;
         defaultGapDurationMs: number;
         gapMode: 'hold' | 'blank';
+        /** Operations may create a loop for its owner (decision 4); everyone else owns what they create. */
+        owner?: string;
     }
 ): Promise<Slideshow> {
     await assertLayoutWithinConfiguredGrid(input.layout);
+    const owner = input.owner?.trim().toLowerCase() || actor.email;
+    if (owner !== actor.email) {
+        if (!managesAllSignage(actor))
+            throw new Error('Only Operations can create a loop for someone else');
+        if (!(await collections.users.findOne({ email: owner }, { projection: { _id: 1 } })))
+            throw new Error(`No account for ${owner}`);
+    }
     const slideshow = await dbCol.signageSlideshows.insert({
         name: input.name.trim(),
         layout: input.layout,
@@ -143,7 +150,7 @@ export async function createSignageSlideshow(
         entries: [],
         targetWallIds: [],
         enabled: false,
-        createdBy: actor.email,
+        createdBy: owner,
         collaborators: []
     });
     await logAuditSuccess({
@@ -151,7 +158,7 @@ export async function createSignageSlideshow(
         actorId: actor.email,
         resourceType: 'signage_slideshow',
         resourceId: slideshow.id,
-        changes: { name: slideshow.name, layout: slideshow.layout }
+        changes: { name: slideshow.name, layout: slideshow.layout, owner }
     });
     return slideshow;
 }
@@ -176,7 +183,7 @@ export async function updateSignageSlideshow(
     const changesTargets =
         current.enabled !== input.enabled ||
         current.targetWallIds.join('\0') !== input.targetWallIds.join('\0');
-    if (changesTargets && !isGlobalManager(actor)) {
+    if (changesTargets && !managesAllSignage(actor)) {
         throw new Error('Only admins and operators can change targets or activation');
     }
     const nextCollaborators = sanitizeCollaborators(input.collaborators, current.createdBy);
@@ -238,7 +245,7 @@ export async function deleteSignageSlideshow(actor: SignageActor, id: string): P
     if (!canManageSlideshow(actor, slideshow)) {
         throw new Error('Only the slideshow creator, admins and operators can delete a slideshow');
     }
-    if (slideshow.enabled && !isGlobalManager(actor)) {
+    if (slideshow.enabled && !managesAllSignage(actor)) {
         throw new Error('Only admins and operators can disable an active slideshow');
     }
     await dbCol.signageSlideshows.update(id, { enabled: false });
@@ -312,9 +319,9 @@ export async function resolveSignageEntries(
 }
 
 export async function listSignageSources(actor: SignageActor, layout: StageLayout) {
-    const projects = isGlobalManager(actor)
+    const projects = managesAllSignage(actor)
         ? await dbCol.projects.find({ deletedAt: { $exists: false } }, { sort: { name: 1 } })
-        : await dbCol.projects.findManageableByUser(actor.email);
+        : await dbCol.projects.findOwnedByUser(actor.email);
     const sources = [];
     for (const project of projects) {
         const stages = project.stages.filter(
@@ -330,6 +337,7 @@ export async function listSignageSources(actor: SignageActor, layout: StageLayou
             projectId: project.id,
             projectName: project.name,
             stageName: stage.name,
+            commitId: commit.id,
             slides: commit.content.slides
                 .slice()
                 .sort((left, right) => left.order - right.order)

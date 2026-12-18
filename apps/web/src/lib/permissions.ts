@@ -1,1 +1,1 @@
-export { hasPermission } from '@repo/db/permissions';
+export { hasPermission, type Account } from '@repo/db/permissions';

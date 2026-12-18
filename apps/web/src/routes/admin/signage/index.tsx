@@ -1,31 +1,17 @@
 import { PauseCircleIcon, PlusIcon, SlideshowIcon } from '@phosphor-icons/react';
-import type { StageLayout } from '@repo/db/schema';
 import { Button } from '@repo/ui/components/button';
-import {
-    Dialog,
-    DialogBody,
-    DialogClose,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle
-} from '@repo/ui/components/dialog';
 import { EmptyState } from '@repo/ui/components/feedback';
-import { Field } from '@repo/ui/components/field';
-import { Input } from '@repo/ui/components/input';
 import { PageHead } from '@repo/ui/components/page-head';
 import { Status } from '@repo/ui/components/status';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState } from 'react';
-import { toast } from 'sonner';
 
 import { EmptyList } from '~/components/library/AdminFeedback';
 import { glyphSize } from '~/components/operations/walls';
 import { useAdminRows } from '~/components/ResourceTable';
-import { WallPresetPicker } from '~/components/WallPresetPicker';
-import { $createSignageSlideshow } from '~/server/signage.fns';
+import { NewLoopDialog } from '~/components/signage/NewLoopDialog';
 import { signageSlideshowsQueryOptions } from '~/server/signage.queries';
 
 export const Route = createFileRoute('/admin/signage/')({
@@ -34,88 +20,22 @@ export const Route = createFileRoute('/admin/signage/')({
     head: () => ({ meta: [{ title: 'Signage · Operations · Vizzy' }] })
 });
 
-function NewLoop({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
-    const queryClient = useQueryClient();
-    const navigate = useNavigate();
-    const [name, setName] = useState('');
-    const [layout, setLayout] = useState<StageLayout | null>(null);
-    const create = useMutation({
-        mutationFn: () =>
-            $createSignageSlideshow({
-                data: {
-                    name: name.trim(),
-                    layout: layout!,
-                    defaultDisplayDurationMs: 10_000,
-                    defaultGapDurationMs: 0,
-                    gapMode: 'hold'
-                }
-            }),
-        onSuccess: async (created) => {
-            await queryClient.invalidateQueries({ queryKey: ['signage', 'slideshows'] });
-            void navigate({
-                to: '/admin/signage/$slideshowId',
-                params: { slideshowId: created.id }
-            });
-        },
-        onError: (error: Error) => toast.error(error.message)
-    });
-    return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent size="md">
-                <DialogHeader>
-                    <DialogTitle>New loop</DialogTitle>
-                </DialogHeader>
-                <form
-                    className="contents"
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        if (name.trim() && layout && !create.isPending) create.mutate();
-                    }}
-                >
-                    <DialogBody className="flex flex-col gap-5">
-                        <Field id="signage-name" label="Name">
-                            <Input
-                                id="signage-name"
-                                value={name}
-                                onChange={(event) => setName(event.target.value)}
-                                placeholder="Lobby loop"
-                                required
-                            />
-                        </Field>
-                        <WallPresetPicker
-                            idPrefix="signage-new"
-                            value={layout}
-                            onChange={(next) => setLayout(next)}
-                        />
-                    </DialogBody>
-                    <DialogFooter>
-                        <DialogClose render={<Button type="button" variant="outline" />}>
-                            Cancel
-                        </DialogClose>
-                        <Button
-                            type="submit"
-                            disabled={!name.trim() || !layout || create.isPending}
-                        >
-                            Create loop
-                        </Button>
-                    </DialogFooter>
-                </form>
-            </DialogContent>
-        </Dialog>
-    );
-}
-
 function SignageIndex() {
     const { data: slideshows } = useSuspenseQuery(signageSlideshowsQueryOptions());
     const [creating, setCreating] = useState(false);
-    const { rows, toolbar, reset } = useAdminRows(slideshows, 'Search loops', (s) => s.name, [
-        {
-            title: 'statuses',
-            all: 'Enabled or not',
-            options: ['Enabled', 'Disabled'],
-            key: (s) => (s.enabled ? 'Enabled' : 'Disabled')
-        }
-    ]);
+    const { rows, toolbar, reset } = useAdminRows(
+        slideshows,
+        'Search loops',
+        (s) => s.name + ' ' + s.createdBy,
+        [
+            {
+                title: 'statuses',
+                all: 'Enabled or not',
+                options: ['Enabled', 'Disabled'],
+                key: (s) => (s.enabled ? 'Enabled' : 'Disabled')
+            }
+        ]
+    );
     return (
         <>
             <PageHead
@@ -127,7 +47,7 @@ function SignageIndex() {
                     </Button>
                 }
             />
-            <NewLoop open={creating} onOpenChange={setCreating} />
+            <NewLoopDialog open={creating} onOpenChange={setCreating} chooseOwner />
             {slideshows.length === 0 ? (
                 <EmptyState
                     icon={SlideshowIcon}
@@ -169,6 +89,9 @@ function SignageIndex() {
                                                 {s.layout.columns} × {s.layout.rows} screens,{' '}
                                                 {s.layout.screenWidth} × {s.layout.screenHeight}
                                             </span>
+                                        </span>
+                                        <span className="w-48 truncate text-ui text-text-2">
+                                            {s.createdBy}
                                         </span>
                                         <span className="text-ui text-text-2">
                                             {s.entries.length}{' '}

@@ -17,15 +17,12 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useHydrated, useNavigate } from '@tanstack/react-router';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Stage, Layer as KonvaLayer, Rect, Ellipse } from 'react-konva';
+import { Stage } from 'react-konva';
 import { toast } from 'sonner';
 
-import { KonvaBackgroundLayer } from '~/components/KonvaBackgroundLayer';
-import { KonvaLineSegments } from '~/components/KonvaLineSegments';
-import { ReadOnlyMediaLayer, ReadOnlyTextLayer } from '~/components/ReadOnlyLayers';
+import { ReadOnlySlideLayer } from '~/components/ReadOnlySlide';
 import { ViewerSlatePreview } from '~/components/ViewerSlatePreview';
 import { useFonts } from '~/hooks/useFonts';
-import { getStageGridLines } from '~/lib/editorHelpers';
 import { migrateLegacyLayers, type LayerWithEditorState } from '~/lib/types';
 import { workspace, type SourceBranch } from '~/lib/workspaceClient';
 import { $createBranchHead } from '~/server/projects.fns';
@@ -84,18 +81,6 @@ function CommitViewer() {
     const sortedLayers = useMemo(
         () => [...activeLayers].sort((a, b) => a.config.zIndex - b.config.zIndex),
         [activeLayers]
-    );
-    const backgroundLayer = useMemo(
-        () =>
-            sortedLayers.find(
-                (layer): layer is Extract<LayerWithEditorState, { type: 'background' }> =>
-                    layer.type === 'background' && layer.config.visible
-            ) ?? null,
-        [sortedLayers]
-    );
-    const foregroundLayers = useMemo(
-        () => sortedLayers.filter((layer) => layer.type !== 'background'),
-        [sortedLayers]
     );
 
     useLayoutEffect(() => {
@@ -307,141 +292,10 @@ function CommitViewer() {
                                         scaleX={stageScaleFactor}
                                         scaleY={stageScaleFactor}
                                     >
-                                        <KonvaLayer>
-                                            {backgroundLayer ? (
-                                                <KonvaBackgroundLayer
-                                                    key={`bg_${backgroundLayer.numericId}`}
-                                                    layer={backgroundLayer}
-                                                    previewScale={1}
-                                                    layout={stageLayout}
-                                                />
-                                            ) : null}
-                                            {foregroundLayers
-                                                .filter((layer) => layer.config.visible)
-                                                .map((layer) => {
-                                                    if (layer.type === 'image') {
-                                                        return (
-                                                            <ReadOnlyMediaLayer
-                                                                key={`img_${layer.numericId}`}
-                                                                layer={layer}
-                                                            />
-                                                        );
-                                                    }
-                                                    if (layer.type === 'video') {
-                                                        return (
-                                                            <ReadOnlyMediaLayer
-                                                                key={`vid_${layer.numericId}`}
-                                                                layer={layer}
-                                                            />
-                                                        );
-                                                    }
-                                                    if (layer.type === 'web') {
-                                                        return (
-                                                            <ReadOnlyMediaLayer
-                                                                key={`web_${layer.numericId}`}
-                                                                layer={layer}
-                                                            />
-                                                        );
-                                                    }
-                                                    if (layer.type === 'text') {
-                                                        return (
-                                                            <ReadOnlyTextLayer
-                                                                key={`txt_${layer.numericId}`}
-                                                                layer={layer}
-                                                            />
-                                                        );
-                                                    }
-                                                    if (layer.type === 'shape') {
-                                                        const common = {
-                                                            x: layer.config.cx,
-                                                            y: layer.config.cy,
-                                                            rotation: layer.config.rotation,
-                                                            scaleX: layer.config.scaleX,
-                                                            scaleY: layer.config.scaleY,
-                                                            fill: layer.fill,
-                                                            stroke: layer.strokeColor,
-                                                            strokeWidth: layer.strokeWidth,
-                                                            listening: false as const
-                                                        };
-                                                        if (layer.shape === 'rectangle') {
-                                                            return (
-                                                                <Rect
-                                                                    key={`shape_${layer.numericId}`}
-                                                                    {...common}
-                                                                    width={layer.config.width}
-                                                                    height={layer.config.height}
-                                                                    offsetX={layer.config.width / 2}
-                                                                    offsetY={
-                                                                        layer.config.height / 2
-                                                                    }
-                                                                    cornerRadius={
-                                                                        layer.cornerRadius
-                                                                    }
-                                                                    dash={layer.strokeDash}
-                                                                />
-                                                            );
-                                                        }
-                                                        if (layer.shape === 'oval') {
-                                                            return (
-                                                                <Ellipse
-                                                                    key={`shape_${layer.numericId}`}
-                                                                    {...common}
-                                                                    radiusX={layer.config.width / 2}
-                                                                    radiusY={
-                                                                        layer.config.height / 2
-                                                                    }
-                                                                    dash={layer.strokeDash}
-                                                                />
-                                                            );
-                                                        }
-                                                    }
-                                                    if (layer.type === 'line') {
-                                                        return (
-                                                            <KonvaLineSegments
-                                                                key={`lin_${layer.numericId}`}
-                                                                layer={layer}
-                                                                listening={false}
-                                                            />
-                                                        );
-                                                    }
-                                                    if (layer.type === 'map') {
-                                                        return (
-                                                            <Rect
-                                                                key={`map_${layer.numericId}`}
-                                                                x={layer.config.cx}
-                                                                y={layer.config.cy}
-                                                                width={layer.config.width}
-                                                                height={layer.config.height}
-                                                                scaleX={layer.config.scaleX}
-                                                                scaleY={layer.config.scaleY}
-                                                                offsetX={layer.config.width / 2}
-                                                                offsetY={layer.config.height / 2}
-                                                                rotation={layer.config.rotation}
-                                                                fill="#1f2937"
-                                                                stroke="#334155"
-                                                                strokeWidth={2}
-                                                                listening={false}
-                                                            />
-                                                        );
-                                                    }
-                                                    // Fallback placeholder
-                                                    return (
-                                                        <Rect
-                                                            key={`fallback_${layer.numericId}`}
-                                                            x={layer.config.cx}
-                                                            y={layer.config.cy}
-                                                            width={layer.config.width}
-                                                            height={layer.config.height}
-                                                            offsetX={layer.config.width / 2}
-                                                            offsetY={layer.config.height / 2}
-                                                            rotation={layer.config.rotation}
-                                                            fill="#555"
-                                                            listening={false}
-                                                        />
-                                                    );
-                                                })}
-                                            {getStageGridLines(stageLayout, 2)}
-                                        </KonvaLayer>
+                                        <ReadOnlySlideLayer
+                                            layers={activeLayers}
+                                            layout={stageLayout}
+                                        />
                                     </Stage>
                                 </div>
                                 {!activeSlideId && slides.length > 0 && (
