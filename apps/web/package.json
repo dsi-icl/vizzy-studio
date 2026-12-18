@@ -3,7 +3,7 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "dev": "vite dev",
+        "dev": "bun --bun vite dev",
         "build": "vite build",
         "faviconize": "node ./tools/faviconize.ts",
         "preview": "vite preview",
