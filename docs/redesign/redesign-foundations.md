@@ -44,7 +44,7 @@ the footer, sign-in and first-run setup, the legal pages and the shared resizabl
 
 ## Prototype references checked
 
-- F01 identity-and-tokens (palette, type, sizes, logo and glyph): tokens and `Logo`, `WallGlyph`.
+- F01 identity-and-tokens (palette, type, sizes, logo and glyph): tokens and `Logo`, `WallGlyph` (`boxed` fits it in the fixed list box, decision 70).
 - F02 component specimens (buttons, fields, menus, sheets, navigation, feedback): kit restyle.
 - F03 context-bar: global bar anatomy compared side by side at 1440 px.
 - F04 light and dark: both themes checked on real screens.

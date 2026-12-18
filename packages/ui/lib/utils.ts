@@ -18,7 +18,9 @@ const twMerge = extendTailwindMerge({
                 'rail',
                 'rail-compact',
                 'inspector',
-                'gutter'
+                'gutter',
+                'glyph-box-w',
+                'glyph-box-h'
             ],
             radius: ['stage', 'ctl', 'box'],
             shadow: ['pop', 'sheet'],

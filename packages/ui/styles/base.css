@@ -37,7 +37,8 @@
  *   Radii      rounded-stage 3, rounded-ctl 6, rounded-box 8, rounded-full (pills).
  *   Sizes      h-control (32, becomes 48 on touch-only devices), h-control-l 40, h-touch 48 (decision
  *              53, standard touch control), h-touch-primary 56 (primary touch action), h-bar 52 (global
- *              bar), h-bar-context 60, h-bar-room 76, w-rail 232, w-rail-compact 64, w-inspector 300.
+ *              bar), h-bar-context 60, h-bar-room 76, w-rail 232, w-rail-compact 64, w-inspector 300,
+ *              w-glyph-box-w × h-glyph-box-h 92 × 20 (the wall glyph box in lists).
  *   Elevation  shadow-pop (menus, popovers, dialogs, toasts), shadow-sheet (side sheets), bg-scrim.
  *              Layers: z-(--z-frame) 30, z-(--z-guide) 60, z-(--z-overlay) 70, z-(--z-toast) 80,
  *              z-(--z-tip) 90.
@@ -81,6 +82,9 @@
     --rail-w-compact: 64px;
     --inspector-w: 300px;
     --gutter: 48px;
+    /* Fixed box a wall glyph fits in wherever walls or formats are listed (decision 70). */
+    --glyph-box-w: 92px;
+    --glyph-box-h: 20px;
 
     /* The stage is a true neutral dark in both themes. */
     --stage: #121212;
@@ -334,6 +338,8 @@
     --spacing-rail-compact: var(--rail-w-compact);
     --spacing-inspector: var(--inspector-w);
     --spacing-gutter: var(--gutter);
+    --spacing-glyph-box-w: var(--glyph-box-w);
+    --spacing-glyph-box-h: var(--glyph-box-h);
 
     --shadow-pop: var(--shadow-pop);
     --shadow-sheet: var(--shadow-sheet);
