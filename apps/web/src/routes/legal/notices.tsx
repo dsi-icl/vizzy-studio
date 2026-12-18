@@ -78,10 +78,7 @@ function LegalNoticesPage() {
     }, [data]);
 
     return (
-        <LegalPage
-            title="Third-party notices"
-            description="Generated from the dependencies in the production build."
-        >
+        <LegalPage title="Third-party notices">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-text-2">
                 <a
                     className="text-accent-text underline underline-offset-2"

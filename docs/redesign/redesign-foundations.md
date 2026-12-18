@@ -74,6 +74,11 @@ Left: _Download full notice file_ (a download, not a page); the area tabs in the
 (moving between areas, not looking elsewhere); the Gallery device's _About this screen_ mail link
 (room device).
 
+## Noise text (decision 84, 18 Dec 2026)
+
+Removed: the third-party notices page's subtitle ("Generated from the dependencies…").
+Kept: the privacy notice's "Last updated" date (a legal fact).
+
 ## Prototype references checked
 
 - F01 identity-and-tokens (palette, type, sizes, logo and glyph): tokens and `Logo`, `WallGlyph` (`boxed` fits it in the fixed list box, decision 70).
