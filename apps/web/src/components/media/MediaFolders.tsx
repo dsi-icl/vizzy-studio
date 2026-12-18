@@ -342,7 +342,9 @@ function FolderDialogs({
         return joinFolder(inside, folderName(editing.path));
     })();
     const taken =
-        !!path && folders.includes(path) && (editing?.kind !== 'rename' || path !== editing.path);
+        !!path &&
+        folders.includes(path) &&
+        !((editing?.kind === 'rename' || editing?.kind === 'move') && path === editing.path);
     const nameError =
         editing?.kind === 'move'
             ? null
@@ -557,8 +559,13 @@ export function MoveToFolderDialog({
                         onKeyDown={(e) => {
                             if (e.key !== 'Enter') return;
                             e.preventDefault();
-                            if (canCreate) pick(created);
+                            // An existing folder with this name, or the only match, before Create.
+                            const named = matches.find(
+                                (f) => label(f).toLowerCase() === typed.toLowerCase()
+                            );
+                            if (named !== undefined) pick(named);
                             else if (matches.length === 1) pick(matches[0]);
+                            else if (canCreate) pick(created);
                         }}
                     />
                     <ul
