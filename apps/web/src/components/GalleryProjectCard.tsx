@@ -1,7 +1,8 @@
 import { useAuth } from '@repo/auth/tanstack/hooks';
 import type { Project } from '@repo/ui/components/project-card';
 import { ProjectCard } from '@repo/ui/components/project-card';
-import { useCallback, useRef, useLayoutEffect } from 'react';
+import type { WallGeometry } from '@repo/ui/components/wall-glyph';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
 import { bindGalleryWallAndWait } from '~/lib/galleryBindAck';
@@ -11,6 +12,8 @@ import { createSignedServerFnFetch } from '~/lib/signedFetch';
 import { $issueControllerPortalToken } from '~/server/portal.fns';
 
 const BIND_ACK_TIMEOUT_MS = 5000;
+/** Undo after Hold to end (decision 9). */
+const UNDO_END_MS = 6000;
 
 interface GalleryProjectCardProps {
     project: Project & {
@@ -22,102 +25,124 @@ interface GalleryProjectCardProps {
         boundProjectId?: string | null;
         boundSource?: string | null;
         boundCommitId?: string | null;
+        boundSlideId?: string | null;
     }>;
+    wallName: string | null;
+    layout: WallGeometry | null;
+    live: boolean;
     autoOpenSignal?: string | number | null;
     forceDemoteFullscreenSignal?: string | number | null;
     forceCloseMinimizedSignal?: string | number | null;
     forceCloseSignal?: string | number | null;
-    allowWallActions?: boolean;
-    availableWalls?: Array<{
-        id: string;
-        name: string;
-        connectedNodes: number;
-        isBound?: boolean;
-    }>;
 }
 
+/** Shows a project on this Gallery's own wall (decisions 8 and 21) and drives it. */
 export function GalleryProjectCard({
     project,
     bindings,
+    wallName,
+    layout,
+    live,
     autoOpenSignal,
     forceDemoteFullscreenSignal,
     forceCloseMinimizedSignal,
-    forceCloseSignal,
-    allowWallActions = true,
-    availableWalls = []
+    forceCloseSignal
 }: GalleryProjectCardProps) {
     const { user } = useAuth();
 
     const wallId = useGalleryStore((s) => s.wallId);
     const isEnrolledDevice = useGalleryStore((s) => s.isEnrolledDevice);
-    const canAdminBindWall = user?.role === 'admin';
-    const canBindWall = allowWallActions && (canAdminBindWall || isEnrolledDevice);
-
-    const handleLoadProject = useCallback(
-        async (wallId: string) => {
-            if (!project.publishedCommitId) {
-                toast.error('This project has no published commit');
-                return false;
-            }
-
-            try {
-                const engine = GalleryEngine.getInstance();
-                if (!(await engine.waitUntilReady(BIND_ACK_TIMEOUT_MS))) {
-                    toast.error('Gallery is disconnected. Reconnect and try again.');
-                    return false;
-                }
-                await bindGalleryWallAndWait(
-                    engine,
-                    { wallId, projectId: project.id, commitId: project.publishedCommitId },
-                    BIND_ACK_TIMEOUT_MS
-                );
-                toast.success('Project loaded on wall');
-                return true;
-            } catch (e: any) {
-                toast.error(e?.message ?? 'Could not load project on wall');
-                return false;
-            }
-        },
-        [project.id, project.publishedCommitId]
-    );
-
-    const handleWallRebootRequest = useCallback(async (_wallId: string) => {
-        try {
-            const engine = GalleryEngine.getInstance();
-            engine.sendJSON({ type: 'reboot' });
-            return true;
-        } catch (e: any) {
-            toast.error(e?.message ?? 'Could not refresh wall screens');
-            return false;
-        }
-    }, []);
-
-    const handleWallUnbindRequest = useCallback(async (wallId: string) => {
-        try {
-            const engine = GalleryEngine.getInstance();
-            engine.unbindWall(wallId);
-            return true;
-        } catch (e: any) {
-            toast.error(e?.message ?? 'Could not unbind wall');
-            return false;
-        }
-    }, []);
+    const canBindWall = Boolean(wallId) && (user?.role === 'admin' || isEnrolledDevice);
 
     // Publishing changes the next launch only. Keep the grant effect stable across catalogue refreshes.
     const current = useRef({ bindings, published: project.publishedCommitId });
     useLayoutEffect(() => {
         current.current = { bindings, published: project.publishedCommitId };
     }, [bindings, project.publishedCommitId]);
-    const handleControllerTokenRequest = useCallback(
-        async (wallId: string, launchId?: string) => {
-            const isWallNotBoundError = (error: unknown) => {
-                const message =
-                    typeof error === 'object' && error !== null && 'message' in error
-                        ? String((error as { message?: unknown }).message ?? '')
-                        : '';
-                return message.includes('Wall is not currently bound');
-            };
 
+    const show = useCallback(
+        async (commitId: string | null | undefined, slideId?: string) => {
+            if (!wallId) throw new Error('This Gallery has no wall.');
+            if (!commitId) throw new Error('This project has no published version.');
+            const engine = GalleryEngine.getInstance();
+            if (!(await engine.waitUntilReady(BIND_ACK_TIMEOUT_MS))) {
+                throw new Error('Gallery is disconnected. Reconnect and try again.');
+            }
+            try {
+                await bindGalleryWallAndWait(
+                    engine,
+                    { wallId, projectId: project.id, commitId, slideId },
+                    BIND_ACK_TIMEOUT_MS
+                );
+            } catch {
+                throw new Error('Nothing changed.');
+            }
+        },
+        [wallId, project.id]
+    );
+
+    const handleShowOnWall = useCallback(
+        () => show(project.publishedCommitId),
+        [show, project.publishedCommitId]
+    );
+
+    const handleRefreshWall = useCallback(() => {
+        try {
+            GalleryEngine.getInstance().sendJSON({ type: 'reboot' });
+            return true;
+        } catch (e: unknown) {
+            toast.error(e instanceof Error ? e.message : 'Could not refresh the screens');
+            return false;
+        }
+    }, []);
+
+    // Hold to end: the wall goes dark at once (decision 28). Undo brings the presentation back at
+    // the same slide with a short reload (decision 39); after that, Show again starts afresh.
+    const handleEnd = useCallback(() => {
+        if (!wallId) return;
+        const bound = current.current.bindings.find(
+            (w) =>
+                w.wallId === wallId &&
+                w.boundSource === 'gallery' &&
+                w.boundProjectId === project.id
+        );
+        const commitId = bound?.boundCommitId ?? current.current.published;
+        const slideId = bound?.boundSlideId ?? undefined;
+        try {
+            GalleryEngine.getInstance().unbindWall(wallId);
+        } catch (e: unknown) {
+            toast.error(e instanceof Error ? e.message : 'Could not end the presentation');
+            return;
+        }
+        const restore = (commit: string | null | undefined, slide?: string) =>
+            void show(commit, slide).catch(() => toast.error('Couldn’t show it on the wall'));
+        let undone = false;
+        toast('Presentation ended', {
+            duration: UNDO_END_MS,
+            action: {
+                label: 'Undo',
+                onClick: () => {
+                    undone = true;
+                    restore(commitId, slideId);
+                }
+            },
+            onAutoClose: () => {
+                if (undone) return;
+                toast('Presentation ended', {
+                    action: {
+                        label: 'Show again',
+                        onClick: () => restore(current.current.published)
+                    }
+                });
+            }
+        });
+    }, [wallId, project.id, show]);
+
+    const handleControllerTokenRequest = useCallback(
+        async (launchId?: string) => {
+            if (!wallId) return null;
+            const isWallNotBoundError = (error: unknown) =>
+                error instanceof Error && error.message.includes('Wall is not currently bound');
             const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
             const maxAttempts = 8;
@@ -160,50 +185,34 @@ export function GalleryProjectCard({
                         await sleep(200);
                         continue;
                     }
-                    toast.error(
-                        (typeof e === 'object' && e !== null && 'message' in e
-                            ? String((e as { message?: unknown }).message ?? '')
-                            : '') || 'Could not initialize controller API token'
-                    );
+                    // GAL-P55: the card says the controller couldn't connect; the side bar still works.
                     return null;
                 }
             }
 
             return null;
         },
-        [project.id]
+        [wallId, project.id]
     );
-
-    const hasCustomRenderUrl =
-        typeof project.customRenderUrl === 'string' && project.customRenderUrl.trim().length > 0;
-    const previewHref =
-        user && project.publishedCommitId && !hasCustomRenderUrl
-            ? `/quarry/view/${encodeURIComponent(project.id)}/${encodeURIComponent(project.publishedCommitId)}`
-            : undefined;
-    const previewDisabledReason =
-        user && hasCustomRenderUrl
-            ? 'Preview is unavailable because this project uses a custom render URL.'
-            : undefined;
 
     return (
         <ProjectCard
             project={project}
-            previewHref={previewHref}
-            previewDisabledReason={previewDisabledReason}
-            loadUnavailableMessage={
-                !user && !isEnrolledDevice ? 'Sign in to load this project on a wall.' : undefined
+            wallId={wallId}
+            wallName={wallName}
+            format={layout}
+            live={live}
+            showUnavailableMessage={
+                !user && !isEnrolledDevice ? 'Sign in to show this on a wall.' : undefined
             }
             autoOpenSignal={autoOpenSignal}
             forceDemoteFullscreenSignal={forceDemoteFullscreenSignal}
             forceCloseMinimizedSignal={forceCloseMinimizedSignal}
             forceCloseSignal={forceCloseSignal}
-            availableWalls={availableWalls}
-            onLoadProject={canBindWall ? handleLoadProject : undefined}
-            onWallRebootRequest={canBindWall ? handleWallRebootRequest : undefined}
-            onWallUnbindRequest={canBindWall ? handleWallUnbindRequest : undefined}
+            onShowOnWall={canBindWall ? handleShowOnWall : undefined}
+            onRefreshWall={canBindWall ? handleRefreshWall : undefined}
+            onEnd={canBindWall ? handleEnd : undefined}
             onControllerTokenRequest={canBindWall ? handleControllerTokenRequest : undefined}
-            presetWallId={wallId}
-            hideWallPicker={!canAdminBindWall && isEnrolledDevice}
         />
     );
 }

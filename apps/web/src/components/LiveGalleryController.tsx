@@ -1,3 +1,5 @@
+import { BroadcastIcon, CaretDownIcon, CaretUpIcon } from '@phosphor-icons/react';
+import { Button } from '@repo/ui/components/button';
 import { useEffect, useState } from 'react';
 
 import { createSignedServerFnFetch } from '~/lib/signedFetch';
@@ -41,20 +43,34 @@ export function LiveGalleryController({
         };
     }, [wall, project, commit]);
     if (!token) return null;
+    // Studio holds the wall (GAL-P53): the project's app controls stay usable here while Studio
+    // drives the slides. Hide folds the panel to its bar.
     return (
         <section
             aria-label="Live project controller"
-            className="fixed inset-x-4 bottom-4 z-40 hidden flex-col rounded-lg border bg-background shadow-lg has-[iframe]:flex"
+            className="fixed inset-x-4 bottom-4 z-40 hidden flex-col overflow-hidden rounded-2xl border border-line bg-raised text-text shadow-sheet has-[iframe]:flex"
         >
-            <button
-                type="button"
-                aria-expanded={!collapsed}
-                className="p-3 text-sm"
-                onClick={() => collapse(!collapsed)}
-            >
-                {collapsed ? 'Show' : 'Hide'} live controller · Studio controls slide navigation
-            </button>
-            <div className={collapsed ? 'hidden' : 'h-[60vh]'}>
+            <header className="flex h-16 shrink-0 items-center gap-3 pr-2 pl-5">
+                <BroadcastIcon className="size-5 text-text-2" aria-hidden />
+                <p className="min-w-0 flex-1 truncate text-body">
+                    <span className="font-semibold">Studio is editing live</span>
+                    <span className="text-text-2"> · Studio controls the slides</span>
+                </p>
+                <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-signal-frame bg-signal-bg px-2 text-xs font-semibold tracking-wide text-signal">
+                    <span aria-hidden className="size-1.5 rounded-full bg-signal-fill" />
+                    STUDIO
+                </span>
+                <Button
+                    variant="ghost"
+                    size="touch"
+                    aria-expanded={!collapsed}
+                    onClick={() => collapse(!collapsed)}
+                >
+                    {collapsed ? <CaretUpIcon /> : <CaretDownIcon />}
+                    {collapsed ? 'Show' : 'Hide'}
+                </Button>
+            </header>
+            <div className={collapsed ? 'hidden' : 'h-[60vh] border-t border-line'}>
                 <WorkspaceFrame
                     controller
                     wall={wall}

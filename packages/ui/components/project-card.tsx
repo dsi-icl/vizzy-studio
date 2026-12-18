@@ -1,29 +1,27 @@
-import {
-    ArrowClockwiseIcon,
-    ArrowRightIcon,
-    CircleNotchIcon,
-    EyeIcon
-} from '@phosphor-icons/react';
-import { motion } from 'motion/react';
+import { CircleNotchIcon, InfoIcon, PlayIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { cn } from '../lib/utils';
 import { Badge } from './badge';
 import { Button } from './button';
 import {
+    ControllerActions,
+    GALLERY_CONTROLLER_MESSAGE,
+    type GalleryControllerAction
+} from './controller-actions';
+import {
     MorphingDialog,
-    MorphingDialogClose,
     MorphingDialogContainer,
     MorphingDialogContent,
     MorphingDialogDescription,
     MorphingDialogImage,
-    MorphingDialogMinimize,
-    NonMorphingDialogImage,
     MorphingDialogSubtitle,
     MorphingDialogTitle,
     MorphingDialogTrigger,
+    NonMorphingDialogImage,
     useMorphingDialog
 } from './morphing-dialog';
-import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
+import { WallGlyph, type WallGeometry } from './wall-glyph';
 
 export interface Project {
     name: string;
@@ -42,42 +40,39 @@ export interface Project {
     customRenderUrl?: string | null;
 }
 
+type ControllerGrant =
+    | string
+    | {
+          token: string;
+          expiresAt: number;
+          revision: number;
+          launchId?: string;
+          watch?: (refresh: (revision: number) => void) => () => void;
+      }
+    | null
+    | void;
+
 interface ProjectCardProps {
     project: Project;
+    /** The Gallery's own wall (decision 21: a Gallery drives only its own wall). */
+    wallId?: string | null;
+    wallName?: string | null;
+    /** The wall's format, shown on the details image. */
+    format?: WallGeometry | null;
+    /** This project is showing on the wall now. */
+    live?: boolean;
     autoOpenSignal?: string | number | null;
     forceDemoteFullscreenSignal?: string | number | null;
     forceCloseMinimizedSignal?: string | number | null;
     forceCloseSignal?: string | number | null;
-    presetWallId?: string | null;
-    availableWalls?: Array<{
-        id: string;
-        name: string;
-        connectedNodes: number;
-        isBound?: boolean;
-    }>;
-    hideWallPicker?: boolean;
-    onLoadProject?: (wallId: string) => Promise<boolean | void>;
-    onWallRebootRequest?: (wallId: string) => Promise<boolean | void> | boolean | void;
-    onWallUnbindRequest?: (wallId: string) => Promise<boolean | void> | boolean | void;
-    onControllerTokenRequest?: (
-        wallId: string,
-        launchId?: string
-    ) => Promise<
-        | string
-        | {
-              token: string;
-              expiresAt: number;
-              revision: number;
-              launchId?: string;
-              watch?: (refresh: (revision: number) => void) => () => void;
-          }
-        | null
-        | void
-    >;
-    onActiveWallIdChange?: (wallId: string | null) => void;
-    previewHref?: string;
-    previewDisabledReason?: string;
-    loadUnavailableMessage?: string;
+    /** Show on wall (decision 8). Rejects with a readable reason when nothing changed. */
+    onShowOnWall?: () => Promise<void>;
+    onRefreshWall?: () => Promise<boolean | void> | boolean | void;
+    /** Hold to end: the wall goes dark at once (decision 28); the caller offers Undo. */
+    onEnd?: () => void;
+    onControllerTokenRequest?: (launchId?: string) => Promise<ControllerGrant>;
+    /** Why Show on wall is unavailable here, for visitors (GAL-P44). */
+    showUnavailableMessage?: string;
 }
 
 function buildControllerUrl(
@@ -124,45 +119,95 @@ function buildControllerUrl(
     }
 }
 
+/** The magenta LIVE chip (signal colour is for LIVE only). */
+function LiveChip({ className }: { className?: string }) {
+    return (
+        <span
+            className={cn(
+                'inline-flex h-6 items-center gap-1.5 rounded-full border border-signal-frame bg-signal-bg px-2 text-xs font-semibold tracking-wide text-signal',
+                className
+            )}
+        >
+            <span aria-hidden className="size-1.5 rounded-full bg-signal-fill" />
+            LIVE
+        </span>
+    );
+}
+
+function FormatChip({ format }: { format: WallGeometry }) {
+    return (
+        <span className="absolute bottom-3 left-3 z-10 inline-flex h-7 items-center gap-2 rounded-full bg-scrim px-2.5 text-xs font-medium text-on-stage backdrop-blur-sm">
+            <WallGlyph wall={format} size={3} />
+            {format.columns} × {format.rows}
+        </span>
+    );
+}
+
+function ProjectAbout({ project }: { project: Project }) {
+    return (
+        <div className="flex flex-col gap-3">
+            <MorphingDialogImage
+                src={project.imageUrl}
+                blurhash={project.blurhash}
+                sizes={project.sizes}
+                images={project.images}
+                alt={project.name}
+                state="opened"
+                className="aspect-[2.15/1] h-auto w-full rounded-box object-cover"
+            />
+            <div>
+                <div className="text-title font-semibold">{project.name}</div>
+                <div className="text-ui text-text-2">{project.author}</div>
+            </div>
+            {project.tags.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                    {project.tags.map((tag) => (
+                        <Badge key={tag} variant="secondary">
+                            {tag}
+                        </Badge>
+                    ))}
+                </div>
+            ) : null}
+            <p className="text-body text-text-2">{project.description}</p>
+        </div>
+    );
+}
+
 function ProjectCardDialogBody({
     project,
+    wallId,
+    wallName,
+    format,
+    live,
     autoOpenSignal,
-    onLoadProject,
-    onWallRebootRequest,
+    onShowOnWall,
+    onRefreshWall,
     onControllerTokenRequest,
-    onActiveWallIdChange,
-    availableWalls = [],
-    presetWallId,
-    hideWallPicker = false,
-    previewHref,
-    previewDisabledReason,
-    loadUnavailableMessage
-}: ProjectCardProps) {
-    const { state, fullscreen } = useMorphingDialog();
+    showUnavailableMessage,
+    onActiveWallIdChange
+}: ProjectCardProps & { onActiveWallIdChange: (wallId: string | null) => void }) {
+    const { state, fullscreen, minimize, close } = useMorphingDialog();
     const nativeFrame = useRef<HTMLIFrameElement>(null);
-    const loadInFlightRef = useRef(false);
-    const [showWallPicker, setShowWallPicker] = useState(false);
-    const [isLoadingWall, setIsLoadingWall] = useState(false);
+    const showInFlightRef = useRef(false);
+    const [isShowing, setIsShowing] = useState(false);
+    const [showError, setShowError] = useState<string | null>(null);
     const [activeWallId, setActiveWallId] = useState<string | null>(null);
     const [controllerReloadNonce, setControllerReloadNonce] = useState(0);
     const [controllerPortalToken, setControllerPortalToken] = useState<string | null>(null);
-    const [isRefreshingController, setIsRefreshingController] = useState(false);
+    const [grantFailed, setGrantFailed] = useState(false);
+    const [isRefreshing, setIsRefreshing] = useState(false);
     const [refreshRebootDone, setRefreshRebootDone] = useState(false);
     const [refreshIframeLoaded, setRefreshIframeLoaded] = useState(false);
-    const [errorMessage, setErrorMessage] = useState<string | null>(null);
-    const [previewReasonTooltipOpen, setPreviewReasonTooltipOpen] = useState(false);
-    const previewTooltipPinnedRef = useRef(false);
+    const [aboutOpen, setAboutOpen] = useState(false);
 
     const hasController = Boolean(activeWallId);
     const isFullscreen = state === 'fullscreen';
+    const customController = Boolean(project.customControlUrl?.trim());
 
     useEffect(() => {
-        if (!activeWallId) {
+        if (!activeWallId || !onControllerTokenRequest) {
             setControllerPortalToken(null);
-            return;
-        }
-        if (!onControllerTokenRequest) {
-            setControllerPortalToken(null);
+            setGrantFailed(false);
             return;
         }
 
@@ -174,11 +219,12 @@ function ProjectCardDialogBody({
         let attempt = 0;
         let requestedRevision = 0;
         setControllerPortalToken(null);
+        setGrantFailed(false);
         const request = async () => {
             clearTimeout(timer);
             const current = ++attempt;
             try {
-                const grant = await onControllerTokenRequest(activeWallId, launchId);
+                const grant = await onControllerTokenRequest(launchId);
                 if (cancelled || current !== attempt) return;
                 if (!grant) throw Error('Grant unavailable');
                 if (typeof grant === 'string') {
@@ -196,21 +242,22 @@ function ProjectCardDialogBody({
                     );
                 revision = grant.revision;
                 launchId = grant.launchId;
-                if (!project.customControlUrl?.trim() && launchId)
+                if (!customController && launchId)
                     detach ??= grant.watch?.((next) => {
                         // The same binding is also announced on every screen join and disconnect.
                         if (next <= Math.max(revision ?? 0, requestedRevision)) return;
                         requestedRevision = next;
                         void request();
                     });
-                if (!project.customControlUrl?.trim())
+                if (!customController)
                     timer = setTimeout(
                         request,
                         Math.max(1000, grant.expiresAt - Date.now() - 300000)
                     );
             } catch {
-                if (!cancelled && current === attempt && revision !== undefined)
-                    timer = setTimeout(request, 30000);
+                if (cancelled || current !== attempt) return;
+                if (revision !== undefined) timer = setTimeout(request, 30000);
+                else setGrantFailed(true);
             }
         };
         void request();
@@ -219,73 +266,39 @@ function ProjectCardDialogBody({
             detach?.();
             clearTimeout(timer);
         };
-    }, [activeWallId, controllerReloadNonce, onControllerTokenRequest, project.customControlUrl]);
+    }, [activeWallId, controllerReloadNonce, onControllerTokenRequest, customController]);
 
-    const handleSelectWall = async (wallId: string) => {
-        if (!onLoadProject) return;
-        if (loadInFlightRef.current) return;
-        if (!wallId || wallId.trim().length === 0) {
-            setErrorMessage('Invalid wall selection');
-            return;
-        }
-        loadInFlightRef.current = true;
-        setIsLoadingWall(true);
-        setErrorMessage(null);
+    const handleShowOnWall = async () => {
+        if (!onShowOnWall || !wallId || showInFlightRef.current) return;
+        showInFlightRef.current = true;
+        setIsShowing(true);
+        setShowError(null);
         try {
-            const ok = await onLoadProject(wallId);
-            if (ok === false) return;
+            await onShowOnWall();
             setActiveWallId(wallId);
-            setShowWallPicker(false);
             fullscreen();
-        } catch (error: any) {
-            setErrorMessage(error?.message ?? 'Could not load project on this wall');
-        } finally {
-            setIsLoadingWall(false);
-            loadInFlightRef.current = false;
-        }
-    };
-
-    const handleLoadButton = async () => {
-        if (isLoadingWall) return;
-        if (presetWallId) {
-            if (hideWallPicker) {
-                await handleSelectWall(presetWallId);
-                return;
-            }
-            const exists = availableWalls.some((wall) => wall.id === presetWallId);
-            if (exists) {
-                await handleSelectWall(presetWallId);
-                return;
-            }
-            setErrorMessage(
-                'Preset wall is not connected. Please select another wall or contact an administrator.'
+        } catch (error) {
+            setShowError(
+                error instanceof Error && error.message ? error.message : 'Nothing changed.'
             );
-            if (hideWallPicker) return;
+        } finally {
+            setIsShowing(false);
+            showInFlightRef.current = false;
         }
-        if (hideWallPicker) return;
-        setShowWallPicker((prev) => !prev);
     };
 
-    const panelClassName =
-        isFullscreen && hasController
-            ? 'grid-cols-[minmax(0,4fr)_minmax(320px,1fr)]'
-            : 'grid-cols-[0fr_minmax(0,1fr)]';
+    useEffect(() => {
+        if (!autoOpenSignal || !wallId) return;
+        setActiveWallId(wallId);
+    }, [autoOpenSignal, wallId]);
 
     useEffect(() => {
-        if (!autoOpenSignal) return;
-        if (!presetWallId) return;
-        setActiveWallId(presetWallId);
-    }, [autoOpenSignal, presetWallId]);
+        if (!isFullscreen || !wallId || activeWallId === wallId) return;
+        setActiveWallId(wallId);
+    }, [isFullscreen, wallId, activeWallId]);
 
     useEffect(() => {
-        if (!isFullscreen) return;
-        if (!presetWallId) return;
-        if (activeWallId === presetWallId) return;
-        setActiveWallId(presetWallId);
-    }, [isFullscreen, presetWallId, activeWallId]);
-
-    useEffect(() => {
-        onActiveWallIdChange?.(activeWallId);
+        onActiveWallIdChange(activeWallId);
     }, [activeWallId, onActiveWallIdChange]);
 
     const controllerUrl = useMemo(() => {
@@ -305,260 +318,221 @@ function ProjectCardDialogBody({
         onControllerTokenRequest
     ]);
 
-    const handleWallRebootRequest = async () => {
-        if (!activeWallId || isRefreshingController) return;
-        setErrorMessage(null);
+    const handleRefresh = useCallback(async () => {
+        if (!activeWallId || isRefreshing) return;
         setRefreshRebootDone(false);
-        setRefreshIframeLoaded(false);
+        setRefreshIframeLoaded(!controllerUrl);
         setControllerReloadNonce((prev) => prev + 1);
-        setIsRefreshingController(true);
+        setIsRefreshing(true);
         try {
-            const ok = onWallRebootRequest
-                ? await Promise.resolve(onWallRebootRequest(activeWallId))
-                : true;
-            if (ok === false) setErrorMessage('Could not refresh wall screens');
-        } catch (error: any) {
-            setErrorMessage(error?.message ?? 'Could not refresh wall screens');
+            await Promise.resolve(onRefreshWall?.());
+        } finally {
+            setRefreshRebootDone(true);
         }
-        setRefreshRebootDone(true);
-    };
+    }, [activeWallId, isRefreshing, controllerUrl, onRefreshWall]);
 
     useEffect(() => {
-        if (!isRefreshingController) return;
-        if (!refreshRebootDone) return;
-        if (!refreshIframeLoaded) return;
-        setIsRefreshingController(false);
-    }, [isRefreshingController, refreshRebootDone, refreshIframeLoaded]);
+        if (isRefreshing && refreshRebootDone && refreshIframeLoaded) setIsRefreshing(false);
+    }, [isRefreshing, refreshRebootDone, refreshIframeLoaded]);
 
-    const handleOpenPreview = useCallback(() => {
-        if (!previewHref) return;
-        window.open(previewHref, '_blank', 'noopener,noreferrer');
-    }, [previewHref]);
-    const togglePinnedPreviewReasonTooltip = useCallback(() => {
-        previewTooltipPinnedRef.current = !previewTooltipPinnedRef.current;
-        setPreviewReasonTooltipOpen(previewTooltipPinnedRef.current);
-    }, []);
-    const previewState: 'enabled' | 'disabled' | 'hidden' = previewHref
-        ? 'enabled'
-        : previewDisabledReason
-          ? 'disabled'
-          : 'hidden';
+    // The standard controller's side bar lives inside its frame and posts its actions here.
+    useEffect(() => {
+        if (!isFullscreen) return;
+        const receive = ({ origin, source, data }: MessageEvent) => {
+            if (
+                origin !== window.location.origin ||
+                !nativeFrame.current ||
+                source !== nativeFrame.current.contentWindow ||
+                data?.type !== GALLERY_CONTROLLER_MESSAGE
+            )
+                return;
+            const action = data.action as GalleryControllerAction;
+            if (action === 'minimise') minimize();
+            else if (action === 'refresh') void handleRefresh();
+            else if (action === 'end') close();
+        };
+        window.addEventListener('message', receive);
+        return () => window.removeEventListener('message', receive);
+    }, [isFullscreen, minimize, close, handleRefresh]);
+
+    if (isFullscreen && hasController) {
+        // The standard controller draws its own side bar; a custom one, or none, gets this one.
+        const ownSideBar = customController || !controllerUrl;
+        return (
+            <div className="flex h-full min-h-0 flex-col">
+                <header className="flex h-16 shrink-0 items-center gap-2 pr-4 pl-6">
+                    <MorphingDialogTitle className="min-w-0 truncate text-title font-semibold">
+                        {project.name}
+                    </MorphingDialogTitle>
+                    <Button
+                        variant="ghost"
+                        size="icon-touch"
+                        aria-label="About this presentation"
+                        aria-pressed={aboutOpen}
+                        onClick={() => setAboutOpen((open) => !open)}
+                    >
+                        <InfoIcon className="size-5" />
+                    </Button>
+                    <span className="flex-1" />
+                    {live ? <LiveChip /> : null}
+                </header>
+                <div className="flex min-h-0 flex-1">
+                    {aboutOpen ? (
+                        <aside className="w-96 shrink-0 overflow-y-auto border-r border-line px-6 pb-6">
+                            <ProjectAbout project={project} />
+                        </aside>
+                    ) : null}
+                    <div className="relative min-w-0 flex-1">
+                        {controllerUrl ? (
+                            <iframe
+                                ref={nativeFrame}
+                                title={`Controller for ${project.name}`}
+                                src={controllerUrl}
+                                className="h-full w-full border-0 bg-background"
+                                onLoad={() => {
+                                    if (isRefreshing) setRefreshIframeLoaded(true);
+                                }}
+                            />
+                        ) : (
+                            <div className="grid h-full place-items-center p-8 text-center">
+                                {grantFailed ? (
+                                    <div className="flex max-w-md flex-col items-center gap-2">
+                                        <WarningIcon className="size-7 text-warn" aria-hidden />
+                                        <p className="text-body font-semibold">
+                                            The controller couldn’t connect
+                                        </p>
+                                        <p className="text-ui text-text-2">
+                                            The presentation is still on the wall. Refresh to try
+                                            again, or end it from the side bar.
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <p className="flex items-center gap-3 text-ui text-text-2">
+                                        <CircleNotchIcon className="size-5 animate-spin" />
+                                        Connecting to wall…
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                        {isRefreshing && !ownSideBar ? (
+                            <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center">
+                                <span className="flex items-center gap-2 rounded-full bg-raised px-4 py-2 text-ui shadow-pop">
+                                    <CircleNotchIcon className="size-4 animate-spin" />
+                                    Refreshing the screens…
+                                </span>
+                            </div>
+                        ) : null}
+                    </div>
+                    {ownSideBar ? (
+                        <aside className="flex w-60 shrink-0 flex-col justify-end border-l border-line p-2">
+                            <ControllerActions
+                                onMinimise={minimize}
+                                onRefresh={() => void handleRefresh()}
+                                refreshing={isRefreshing}
+                                onEnd={close}
+                            />
+                        </aside>
+                    ) : null}
+                </div>
+            </div>
+        );
+    }
 
     return (
         <>
-            <div
-                className={`grid h-full min-h-0 w-full ${panelClassName} transition-all duration-300`}
-            >
-                <div
-                    className={`min-w-0 overflow-hidden border-r ${
-                        isFullscreen && hasController
-                            ? 'opacity-100'
-                            : 'pointer-events-none opacity-0'
-                    } transition-opacity duration-300`}
+            <div className="relative">
+                <MorphingDialogImage
+                    src={project.imageUrl}
+                    blurhash={project.blurhash}
+                    sizes={project.sizes}
+                    images={project.images}
+                    alt={project.name}
+                    state="opened"
+                    className="aspect-[2.15/1] h-auto w-full object-cover"
+                />
+                {format ? <FormatChip format={format} /> : null}
+                {live ? <LiveChip className="absolute top-3 left-3 z-10" /> : null}
+                <button
+                    type="button"
+                    aria-label="Close"
+                    onClick={close}
+                    className="absolute top-3 right-3 z-10 grid size-touch place-items-center rounded-full bg-scrim text-on-stage backdrop-blur-sm hover:bg-black/70 focus-visible:outline-2 focus-visible:outline-accent"
                 >
-                    {hasController && controllerUrl ? (
-                        <iframe
-                            ref={nativeFrame}
-                            title={`Controller for ${project.name}`}
-                            src={controllerUrl}
-                            className="h-full w-full border-0 bg-background"
-                            onLoad={() => {
-                                if (isRefreshingController) {
-                                    setRefreshIframeLoaded(true);
-                                }
-                            }}
-                        />
-                    ) : null}
+                    <XIcon className="size-5" />
+                </button>
+            </div>
+            <div className="flex flex-col gap-3 p-6">
+                <div>
+                    <MorphingDialogTitle className="text-title font-semibold">
+                        {project.name}
+                    </MorphingDialogTitle>
+                    <MorphingDialogSubtitle className="text-ui text-text-2">
+                        {project.author}
+                    </MorphingDialogSubtitle>
                 </div>
-
-                <div className="min-w-0">
-                    <MorphingDialogImage
-                        src={project.imageUrl}
-                        blurhash={project.blurhash}
-                        sizes={project.sizes}
-                        images={project.images}
-                        alt={project.name}
-                        state={'opened'}
-                        className="h-52 w-full object-cover"
-                    />
-                    <div className="p-6">
-                        <MorphingDialogTitle className="text-2xl">
-                            {project.name}
-                        </MorphingDialogTitle>
-                        <MorphingDialogSubtitle className="text-sm">
-                            {project.author}
-                        </MorphingDialogSubtitle>
-
-                        <div className="mt-4 flex flex-wrap gap-2">
+                <MorphingDialogDescription
+                    disableLayoutAnimation
+                    className="flex flex-col gap-3"
+                    variants={{
+                        initial: { opacity: 0, y: 24 },
+                        animate: { opacity: 1, y: 0 },
+                        exit: { opacity: 0, y: 24 }
+                    }}
+                >
+                    <p className="text-body text-text-2">{project.description}</p>
+                    {project.tags.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
                             {project.tags.map((tag) => (
-                                <Badge key={tag} variant="outline">
+                                <Badge key={tag} variant="secondary">
                                     {tag}
                                 </Badge>
                             ))}
                         </div>
-
-                        <MorphingDialogDescription
-                            disableLayoutAnimation
-                            variants={{
-                                initial: { opacity: 0, scale: 0.8, y: 100 },
-                                animate: { opacity: 1, scale: 1, y: 0 },
-                                exit: { opacity: 0, scale: 0.8, y: 100 }
-                            }}
-                        >
-                            <p className="mt-2 opacity-50">{project.description}</p>
-
-                            {showWallPicker && !hideWallPicker ? (
-                                <div className="mt-5 rounded-md border">
-                                    <div className="mb-2 text-xs font-medium text-muted-foreground">
-                                        Select a wall
-                                    </div>
-                                    <div className="max-h-40 space-y-1 overflow-auto">
-                                        {availableWalls.length > 0 ? (
-                                            availableWalls.map((wall) => (
-                                                <button
-                                                    key={wall.id}
-                                                    type="button"
-                                                    disabled={isLoadingWall}
-                                                    onClick={() => handleSelectWall(wall.id)}
-                                                    className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-sm transition-colors"
-                                                >
-                                                    <span>{wall.name}</span>
-                                                    <span className="text-xs text-muted-foreground">
-                                                        {wall.connectedNodes} node
-                                                        {wall.connectedNodes !== 1 ? 's' : ''}
-                                                        {wall.isBound ? ' · bound' : ''}
-                                                    </span>
-                                                </button>
-                                            ))
-                                        ) : (
-                                            <div className="px-2 py-3 text-xs text-muted-foreground">
-                                                No walls available
-                                            </div>
-                                        )}
-                                    </div>
-                                    {errorMessage ? (
-                                        <div className="mt-2 text-xs text-red-500">
-                                            {errorMessage}
+                    ) : null}
+                    <div className="mt-2 flex min-h-touch-primary items-center justify-end gap-4">
+                        {onShowOnWall && wallId ? (
+                            isShowing ? (
+                                <p
+                                    role="status"
+                                    className="flex flex-1 items-center gap-3 text-ui text-text-2"
+                                >
+                                    <CircleNotchIcon className="size-5 animate-spin" />
+                                    Showing on {wallName ?? 'the wall'}…
+                                </p>
+                            ) : showError ? (
+                                <>
+                                    <div role="alert" className="flex flex-1 items-start gap-3">
+                                        <WarningIcon className="mt-0.5 size-5 shrink-0 text-warn" />
+                                        <div>
+                                            <p className="text-ui font-semibold">
+                                                Couldn’t show it on the wall
+                                            </p>
+                                            <p className="text-xs text-text-2">{showError}</p>
                                         </div>
-                                    ) : null}
-                                </div>
-                            ) : null}
-
-                            {!isFullscreen ? (
-                                onLoadProject || previewState !== 'hidden' ? (
-                                    <div className="mt-5 flex items-center gap-2">
-                                        {onLoadProject ? (
-                                            <Button
-                                                className="min-w-0 flex-1"
-                                                onClick={handleLoadButton}
-                                                disabled={isLoadingWall}
-                                            >
-                                                {isLoadingWall ? (
-                                                    <CircleNotchIcon className="animate-spin" />
-                                                ) : (
-                                                    <>
-                                                        Load project <ArrowRightIcon />
-                                                    </>
-                                                )}
-                                            </Button>
-                                        ) : null}
-                                        {previewState === 'enabled' ? (
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                onClick={handleOpenPreview}
-                                                className="shrink-0"
-                                            >
-                                                Preview
-                                            </Button>
-                                        ) : null}
-                                        {previewState === 'disabled' ? (
-                                            <Tooltip
-                                                open={previewReasonTooltipOpen}
-                                                onOpenChange={(nextOpen) => {
-                                                    if (
-                                                        previewTooltipPinnedRef.current &&
-                                                        !nextOpen
-                                                    ) {
-                                                        return;
-                                                    }
-                                                    if (!nextOpen) {
-                                                        previewTooltipPinnedRef.current = false;
-                                                    }
-                                                    setPreviewReasonTooltipOpen(nextOpen);
-                                                }}
-                                            >
-                                                <TooltipTrigger
-                                                    render={
-                                                        <span
-                                                            className="inline-flex shrink-0 cursor-not-allowed"
-                                                            role="button"
-                                                            tabIndex={0}
-                                                            onClick={(event) => {
-                                                                event.preventDefault();
-                                                                event.stopPropagation();
-                                                                togglePinnedPreviewReasonTooltip();
-                                                            }}
-                                                            onKeyDown={(event) => {
-                                                                if (
-                                                                    event.key === 'Enter' ||
-                                                                    event.key === ' '
-                                                                ) {
-                                                                    event.preventDefault();
-                                                                    event.stopPropagation();
-                                                                    togglePinnedPreviewReasonTooltip();
-                                                                }
-                                                            }}
-                                                        >
-                                                            <Button
-                                                                type="button"
-                                                                variant="outline"
-                                                                disabled
-                                                                className="pointer-events-none shrink-0"
-                                                            >
-                                                                Preview
-                                                            </Button>
-                                                        </span>
-                                                    }
-                                                />
-                                                <TooltipContent side="top">
-                                                    {previewDisabledReason ??
-                                                        'Preview is currently unavailable for this project.'}
-                                                </TooltipContent>
-                                            </Tooltip>
-                                        ) : null}
                                     </div>
-                                ) : loadUnavailableMessage ? (
-                                    <p className="mt-5 text-xs text-muted-foreground">
-                                        {loadUnavailableMessage}
-                                    </p>
-                                ) : null
-                            ) : null}
-                        </MorphingDialogDescription>
+                                    <Button
+                                        variant="secondary"
+                                        size="touch"
+                                        onClick={() => void handleShowOnWall()}
+                                    >
+                                        Retry
+                                    </Button>
+                                </>
+                            ) : (
+                                <Button
+                                    size="touch-primary"
+                                    onClick={() => void handleShowOnWall()}
+                                >
+                                    <PlayIcon weight="fill" />
+                                    Show on wall
+                                </Button>
+                            )
+                        ) : showUnavailableMessage ? (
+                            <p className="flex-1 text-ui text-text-2">{showUnavailableMessage}</p>
+                        ) : null}
                     </div>
-                </div>
+                </MorphingDialogDescription>
             </div>
-
-            {isFullscreen && hasController ? (
-                <motion.button
-                    onClick={handleWallRebootRequest}
-                    disabled={isRefreshingController}
-                    type="button"
-                    aria-label="Minimize dialog"
-                    className="absolute top-6 right-26 z-10 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,1)]"
-                    initial="initial"
-                    animate="animate"
-                    exit="exit"
-                >
-                    {isRefreshingController ? (
-                        <CircleNotchIcon size={24} className="animate-spin" />
-                    ) : (
-                        <ArrowClockwiseIcon size={24} />
-                    )}
-                </motion.button>
-            ) : null}
-            <MorphingDialogMinimize />
-            <MorphingDialogClose />
         </>
     );
 }
@@ -569,20 +543,13 @@ export function ProjectCard({
     forceDemoteFullscreenSignal,
     forceCloseMinimizedSignal,
     forceCloseSignal,
-    onLoadProject,
-    onWallRebootRequest,
-    onWallUnbindRequest,
-    onControllerTokenRequest,
-    availableWalls,
-    presetWallId,
-    hideWallPicker,
-    previewHref,
-    previewDisabledReason,
-    loadUnavailableMessage
+    onEnd,
+    live,
+    ...rest
 }: ProjectCardProps) {
     const activeWallIdRef = useRef<string | null>(null);
     const prevDialogStateRef = useRef<'closed' | 'expanded' | 'fullscreen' | 'minimized'>('closed');
-    const skipUnbindOnNextCloseRef = useRef(false);
+    const skipEndOnNextCloseRef = useRef(false);
     const lastExternalCloseMinimizedSignalRef = useRef<string | number | null | undefined>(
         undefined
     );
@@ -597,7 +564,7 @@ export function ProjectCard({
             return;
         lastExternalCloseMinimizedSignalRef.current = forceCloseMinimizedSignal;
         if (prevDialogStateRef.current === 'minimized') {
-            skipUnbindOnNextCloseRef.current = true;
+            skipEndOnNextCloseRef.current = true;
         }
     }, [forceCloseMinimizedSignal]);
 
@@ -612,7 +579,7 @@ export function ProjectCard({
             prevDialogStateRef.current === 'fullscreen' ||
             prevDialogStateRef.current === 'minimized'
         ) {
-            skipUnbindOnNextCloseRef.current = true;
+            skipEndOnNextCloseRef.current = true;
         }
     }, [forceCloseSignal]);
 
@@ -620,6 +587,7 @@ export function ProjectCard({
         activeWallIdRef.current = wallId;
     }, []);
 
+    // Closing a running presentation's card ends it: only Hold to end closes it (Esc minimises).
     const handleDialogStateChange = useCallback(
         (state: 'closed' | 'expanded' | 'fullscreen' | 'minimized') => {
             const prev = prevDialogStateRef.current;
@@ -627,16 +595,14 @@ export function ProjectCard({
 
             if (state !== 'closed' || prev === 'closed') return;
             const activeWallId = activeWallIdRef.current;
-            if (skipUnbindOnNextCloseRef.current) {
-                skipUnbindOnNextCloseRef.current = false;
-                activeWallIdRef.current = null;
+            activeWallIdRef.current = null;
+            if (skipEndOnNextCloseRef.current) {
+                skipEndOnNextCloseRef.current = false;
                 return;
             }
-            if (!activeWallId || !onWallUnbindRequest) return;
-            void Promise.resolve(onWallUnbindRequest(activeWallId));
-            activeWallIdRef.current = null;
+            if (activeWallId) onEnd?.();
         },
-        [onWallUnbindRequest]
+        [onEnd]
     );
 
     return (
@@ -652,90 +618,76 @@ export function ProjectCard({
                 duration: 0.25
             }}
         >
-            <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-xl border border-border/70 bg-card/60">
+            <div className="pointer-events-none absolute inset-0 z-0 flex flex-col gap-3">
                 <NonMorphingDialogImage
                     src={project.imageUrl}
                     blurhash={project.blurhash}
                     sizes={project.sizes}
                     images={project.images}
                     alt={project.name}
-                    state={'closed'}
-                    className="h-48 w-full object-cover"
+                    state="closed"
+                    className="aspect-video h-auto w-full rounded-box object-cover"
                 />
-                <div className="flex w-full grow flex-col justify-between p-3">
-                    <div>
-                        <div className="flex items-start justify-between">
-                            <div className="text-left">
-                                <div>{project.name}</div>
-                                <div className="text-sm">{project.author}</div>
-                            </div>
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-1">
-                            {project.tags.slice(0, 3).map((tag) => (
-                                <Badge key={tag} variant="secondary" className="text-xs">
-                                    {tag}
-                                </Badge>
-                            ))}
-                        </div>
-                    </div>
-                </div>
             </div>
             <MorphingDialogTrigger
-                style={{
-                    borderRadius: '12px'
-                }}
-                className="relative isolate flex min-h-full w-full flex-col overflow-hidden border bg-card"
+                style={{ borderRadius: '8px' }}
+                className="group/card relative isolate flex w-full flex-col gap-3 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
             >
-                <MorphingDialogImage
-                    src={project.imageUrl}
-                    blurhash={project.blurhash}
-                    sizes={project.sizes}
-                    images={project.images}
-                    alt={project.name}
-                    state={'closed'}
-                    className="h-48 w-full object-cover"
-                />
-                <div className="flex w-full grow flex-col justify-between p-3">
-                    <div>
-                        <div className="flex items-start justify-between">
-                            <div className="text-left">
-                                <MorphingDialogTitle>{project.name}</MorphingDialogTitle>
-                                <MorphingDialogSubtitle className="text-sm">
-                                    {project.author}
-                                </MorphingDialogSubtitle>
-                            </div>
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-1">
+                <div className="relative w-full">
+                    <MorphingDialogImage
+                        src={project.imageUrl}
+                        blurhash={project.blurhash}
+                        sizes={project.sizes}
+                        images={project.images}
+                        alt={project.name}
+                        state="closed"
+                        className="aspect-video h-auto w-full rounded-box object-cover"
+                    />
+                    {live ? <LiveChip className="absolute top-3 left-3 z-10" /> : null}
+                </div>
+                <div className="flex w-full flex-col gap-1 px-0.5">
+                    <MorphingDialogTitle className="text-body font-semibold text-text">
+                        {project.name}
+                    </MorphingDialogTitle>
+                    <MorphingDialogSubtitle className="text-ui text-text-2">
+                        {project.author}
+                    </MorphingDialogSubtitle>
+                    {project.tags.length > 0 ? (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
                             {project.tags.slice(0, 3).map((tag) => (
-                                <Badge key={tag} variant="secondary" className="text-xs">
+                                <Badge key={tag} variant="secondary">
                                     {tag}
                                 </Badge>
                             ))}
+                            {project.tags.length > 3 ? (
+                                <Badge variant="outline">+{project.tags.length - 3}</Badge>
+                            ) : null}
                         </div>
-                    </div>
+                    ) : null}
                 </div>
             </MorphingDialogTrigger>
             <MorphingDialogContainer>
                 <MorphingDialogContent
-                    style={{
-                        borderRadius: '24px'
-                    }}
-                    className="pointer-events-auto relative isolate mx-auto flex h-auto w-md flex-col overflow-hidden border bg-card"
-                    minimizedPreviewBlurhash={project.blurhash}
+                    style={{ borderRadius: '16px' }}
+                    className="pointer-events-auto relative isolate mx-auto flex h-auto w-[min(40rem,calc(100vw-2rem))] flex-col overflow-hidden bg-raised text-text shadow-sheet"
+                    minimizedImage={
+                        project.images?.[0] ??
+                        (project.imageUrl
+                            ? {
+                                  src: project.imageUrl,
+                                  blurhash: project.blurhash,
+                                  sizes: project.sizes
+                              }
+                            : undefined)
+                    }
                     minimizedLabel={project.name}
                 >
                     <ProjectCardDialogBody
                         project={project}
-                        previewHref={previewHref}
-                        previewDisabledReason={previewDisabledReason}
-                        loadUnavailableMessage={loadUnavailableMessage}
-                        presetWallId={presetWallId}
-                        availableWalls={availableWalls}
-                        hideWallPicker={hideWallPicker}
-                        onLoadProject={onLoadProject}
-                        onWallRebootRequest={onWallRebootRequest}
-                        onControllerTokenRequest={onControllerTokenRequest}
+                        live={live}
+                        autoOpenSignal={autoOpenSignal}
                         onActiveWallIdChange={handleActiveWallIdChange}
+                        {...rest}
                     />
                 </MorphingDialogContent>
             </MorphingDialogContainer>

@@ -147,7 +147,7 @@ function AreaTab({
     );
 }
 
-function initials(name: string) {
+export function initials(name: string) {
     const parts = name
         .replace(/@.*/, '')
         .split(/[\s._-]+/)

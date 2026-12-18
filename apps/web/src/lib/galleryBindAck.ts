@@ -10,7 +10,8 @@ interface BindWallMessage {
     wallId: string;
     projectId: string;
     commitId: string;
-    slideId: 'default';
+    /** A slide id, or `default` for the presentation's first slide. */
+    slideId: string;
 }
 
 interface GalleryBindingClient {
@@ -21,7 +22,7 @@ interface GalleryBindingClient {
 /** Confirm the requested binding before reporting success or issuing a controller grant. */
 export function bindGalleryWallAndWait(
     client: GalleryBindingClient,
-    input: { wallId: string; projectId: string; commitId: string },
+    input: { wallId: string; projectId: string; commitId: string; slideId?: string },
     timeoutMs = 15_000
 ): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -44,7 +45,8 @@ export function bindGalleryWallAndWait(
             reject(new Error('Could not load project on wall'));
         }, timeoutMs);
         try {
-            if (client.sendJSON({ type: 'bind_wall', ...input, slideId: 'default' }) === false) {
+            const { slideId = 'default', ...target } = input;
+            if (client.sendJSON({ type: 'bind_wall', ...target, slideId }) === false) {
                 throw new Error('Gallery connection is not ready');
             }
         } catch (error) {

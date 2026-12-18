@@ -1,9 +1,12 @@
-import { TriangleDashedIcon } from '@phosphor-icons/react';
+import { ImagesIcon } from '@phosphor-icons/react';
 import { useAuth } from '@repo/auth/tanstack/hooks';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { stageLayoutsEqual, type StageLayout } from '@repo/db/schema';
 import { Button } from '@repo/ui/components/button';
+import { EmptyState } from '@repo/ui/components/feedback';
+import { Logo } from '@repo/ui/components/logo';
 import type { Project } from '@repo/ui/components/project-card';
+import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import { AnimatePresence, motion } from 'motion/react';
@@ -11,11 +14,18 @@ import QRCode from 'qrcode';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { AboutScreenDialog } from '~/components/gallery/AboutScreenDialog';
+import { GalleryFooterLine } from '~/components/gallery/GalleryFooterLine';
+import { GalleryRoomHeader } from '~/components/gallery/GalleryRoomHeader';
+import { TakeoverRequest } from '~/components/gallery/TakeoverRequest';
+import { useDarkRoom } from '~/components/gallery/useDarkRoom';
 import { GalleryProjectCard } from '~/components/GalleryProjectCard';
 import { LiveGalleryController } from '~/components/LiveGalleryController';
 import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { initGalleryStore, useGalleryStore } from '~/lib/galleryStore';
+import { createSignedServerFnFetch } from '~/lib/signedFetch';
+import { $getGalleryWallName } from '~/server/galleryWall.fns';
 import { publishedProjectsQueryOptions } from '~/server/projects.queries';
 import { wallsQueryOptions } from '~/server/walls.queries';
 
@@ -61,10 +71,7 @@ type WallListEntry = {
     boundSource?: 'live' | 'gallery' | 'signage' | null;
 };
 
-const formatRequesterLabel = (email?: string) => {
-    // TODO Lookup through university LDAP to get names maybe ?
-    return `${email}`;
-};
+const formatRequesterLabel = (email?: string) => email ?? 'Studio';
 
 function HomePage() {
     const { user } = useAuth();
@@ -96,7 +103,8 @@ function HomePage() {
         expiresAt: number;
         requesterEmail?: string;
     } | null>(null);
-    const [overrideClockNow, setOverrideClockNow] = useState<number>(() => Date.now());
+    const pendingOverrideIdRef = useRef<string | null>(null);
+    const [aboutOpen, setAboutOpen] = useState(false);
     const filtersAsideRef = useRef<HTMLElement | null>(null);
     const liveBoundForTargetRef = useRef(false);
     const lastGalleryBoundProjectRef = useRef<string | null>(null);
@@ -116,25 +124,30 @@ function HomePage() {
     }, [searchStr]);
 
     const galleryEnrollmentGateActive = enrollmentModeEnabled && Boolean(deviceEnrollmentId);
-    const canChooseWall = user?.role === 'admin';
+    // The Gallery device (`?l=gallery`) has its own room chrome and sits in a dark room (decision 51).
+    const device = useMemo(
+        () => new URLSearchParams(searchStr).get('l') === 'gallery',
+        [searchStr]
+    );
+    useDarkRoom(device);
 
+    // Administrators also read the full wall list; everyone else gets wall state from the engine.
     const { data: walls = [] } = useQuery({
         ...wallsQueryOptions(),
-        enabled: canChooseWall
+        enabled: user?.role === 'admin'
     });
-
-    const availableWalls = useMemo(
-        () =>
-            canChooseWall
-                ? walls.map((wall) => ({
-                      id: wall.wallId,
-                      name: wall.name,
-                      connectedNodes: wall.connectedNodes,
-                      isBound: Boolean(wall.boundProjectId)
-                  }))
-                : [],
-        [canChooseWall, walls]
-    );
+    const { data: storedWallName } = useQuery({
+        queryKey: ['gallery-wall-name', wallId],
+        queryFn: () =>
+            $getGalleryWallName({
+                data: { wallId: wallId! },
+                fetch: createSignedServerFnFetch({ deviceKind: 'gallery', wallId: wallId! })
+            }),
+        enabled: Boolean(wallId),
+        retry: false,
+        staleTime: 5 * 60_000
+    });
+    const wallName = wallId ? (storedWallName ?? wallId) : null;
 
     const galleryEngine = useMemo(
         () => (typeof window !== 'undefined' ? GalleryEngine.getInstance() : null),
@@ -363,27 +376,27 @@ function HomePage() {
             }),
             galleryEngine.onBindOverrideRequested((req) => {
                 if (!wallId || req.wallId !== wallId) return;
+                pendingOverrideIdRef.current = req.requestId;
                 setPendingOverride(req);
                 toast.message(`${formatRequesterLabel(req.requesterEmail)} wants to take over.`);
             }),
             galleryEngine.onBindOverrideResult((result) => {
-                if (!pendingOverride || result.requestId !== pendingOverride.requestId) return;
+                if (result.requestId !== pendingOverrideIdRef.current) return;
+                pendingOverrideIdRef.current = null;
                 setPendingOverride(null);
-                if (!result.allow) {
-                    toast.message(
-                        result.reason === 'timeout'
-                            ? 'The takeover request expired.'
-                            : result.reason === 'unknown_wall'
-                              ? 'This wall no longer exists.'
-                              : 'Takeover request declined.'
-                    );
-                }
+                // A lapsed request disappears without a notice (decision 45).
+                if (result.allow || result.reason === 'timeout') return;
+                toast.message(
+                    result.reason === 'unknown_wall'
+                        ? 'This wall no longer exists.'
+                        : 'You kept the wall'
+                );
             })
         ];
         return () => {
             for (const unsub of unsubs) unsub();
         };
-    }, [galleryEngine, queryClient, wallId, pendingOverride, viewerEmail]);
+    }, [galleryEngine, queryClient, wallId, viewerEmail]);
 
     useEffect(() => {
         const deviceId = deviceEnrollmentId?.trim();
@@ -402,7 +415,7 @@ function HomePage() {
                     width: 240,
                     errorCorrectionLevel: 'L',
                     color: {
-                        dark: '#939393FF',
+                        dark: '#000000FF',
                         light: '#00000000'
                     }
                 });
@@ -420,12 +433,12 @@ function HomePage() {
 
     useEffect(() => {
         if (!pendingOverride) return;
-        const tick = () => {
-            setOverrideClockNow(Date.now());
-        };
-        tick();
-        const id = window.setInterval(tick, 250);
-        return () => window.clearInterval(id);
+        // The 20 s window is strict (decision 38): the card goes when it lapses.
+        const id = window.setTimeout(
+            () => setPendingOverride((current) => (current === pendingOverride ? null : current)),
+            Math.max(0, pendingOverride.expiresAt - Date.now())
+        );
+        return () => window.clearTimeout(id);
     }, [pendingOverride]);
 
     useEffect(() => {
@@ -460,13 +473,10 @@ function HomePage() {
         };
     }, []);
 
-    const overrideSecondsLeft = pendingOverride
-        ? Math.ceil(Math.max(0, pendingOverride.expiresAt - overrideClockNow) / 1000)
-        : 0;
-
     const decideOverride = (allow: boolean) => {
         if (!galleryEngine || !pendingOverride) return;
         galleryEngine.decideBindOverride(pendingOverride.requestId, pendingOverride.wallId, allow);
+        // The result toast ("You kept the wall", "This wall no longer exists.") follows from the server.
         setPendingOverride(null);
     };
 
@@ -572,16 +582,14 @@ function HomePage() {
         return targetWall.boundProjectId;
     }, [wallId, walls]);
 
-    const effectiveActiveTag = autoOpenProjectId ? null : activeTag;
-
     const filteredProjects = useMemo(() => {
-        const list = effectiveActiveTag
-            ? projectsData.filter((p) => p.tags.includes(effectiveActiveTag))
+        const list = activeTag
+            ? projectsData.filter((p) => p.tags.includes(activeTag))
             : projectsData;
         return [...list].sort((a, b) =>
             a.name.localeCompare(b.name, 'en-GB', { sensitivity: 'base', numeric: true })
         );
-    }, [effectiveActiveTag, projectsData]);
+    }, [activeTag, projectsData]);
 
     const liveWall = walls.find((w) => w.wallId === wallId && w.boundSource === 'live');
     const autoOpenBindingSignature = useMemo(() => {
@@ -618,32 +626,65 @@ function HomePage() {
         return `wall:${wallId}:close:${syncedCloseProjectId}:rev:${syncedCloseRevision}`;
     }, [wallId, syncedCloseProjectId, syncedCloseRevision]);
 
+    const boundProjectName = useMemo(() => {
+        const bound = walls.find((wall) => wall.wallId === wallId)?.boundProjectId;
+        return bound ? (publishedProjects.find((p) => p.id === bound)?.name ?? null) : null;
+    }, [walls, wallId, publishedProjects]);
+    const liveProjectId =
+        walls.find((wall) => wall.wallId === wallId && wall.boundSource === 'gallery')
+            ?.boundProjectId ?? null;
+
     if (galleryEnrollmentGateActive) {
         return (
-            <div className="flex h-full flex-col items-center justify-center gap-5 bg-background px-6 text-center text-neutral-500">
-                <TriangleDashedIcon size={56} weight="thin" />
-                <p className="text-center text-xl font-medium">
-                    This gallery hasn't been registered yet
-                </p>
-                <div className="flex flex-col items-center p-10">
+            <div className="flex h-full flex-col items-center justify-center gap-8 bg-background px-6 text-center">
+                <div className="rounded-box bg-white p-5">
                     {enrollmentQrDataUrl ? (
                         <img
                             src={enrollmentQrDataUrl}
-                            alt="Device enrollment QR code"
+                            alt="Enrolment code"
                             loading="eager"
                             fetchPriority="high"
                             decoding="async"
-                            width={200}
-                            height={200}
+                            width={240}
+                            height={240}
                         />
-                    ) : null}
+                    ) : (
+                        <div className="size-60" />
+                    )}
                 </div>
+                <div className="flex flex-col gap-2">
+                    <p className="text-display font-medium text-text">Scan to enrol this Gallery</p>
+                    <p className="font-mono text-ui text-text-3">
+                        {deviceEnrollmentId?.slice(0, 8)}
+                    </p>
+                </div>
+                <Logo className="absolute bottom-10 h-8 opacity-70" />
             </div>
         );
     }
 
+    const layoutNote = assignedWallLayout
+        ? null
+        : wallId || requestedWallId
+          ? 'Main stages · no wall layout template configured'
+          : 'Main stages';
+    const chip =
+        'h-control justify-center rounded-ctl px-3 text-ui touch-only:h-touch aria-pressed:border-line-3 aria-pressed:bg-press aria-pressed:text-text';
+
     return (
-        <div className="flex h-full flex-col overflow-hidden py-8">
+        <div className="flex h-full flex-col overflow-hidden bg-background text-text">
+            {device ? (
+                <GalleryRoomHeader
+                    wallName={wallName}
+                    layout={assignedWallLayout}
+                    onAbout={() => setAboutOpen(true)}
+                />
+            ) : wallId ? (
+                <div className="flex h-bar shrink-0 items-center gap-3 px-gutter text-body font-medium">
+                    {assignedWallLayout ? <WallGlyph wall={assignedWallLayout} size={5} /> : null}
+                    <span className="truncate">{wallName}</span>
+                </div>
+            ) : null}
             {wallId && liveWall?.boundProjectId && liveWall.boundCommitId && (
                 <LiveGalleryController
                     key={[
@@ -659,77 +700,45 @@ function HomePage() {
                 />
             )}
             {pendingOverride ? (
-                <div className="fixed inset-0 z-80 flex items-center justify-center">
-                    <div className="absolute inset-0 bg-background/90" />
-                    <div className="relative z-81 w-[min(42rem,95vw)] rounded-lg border border-border bg-background p-4 shadow-2xl">
-                        <div className="flex flex-col gap-3">
-                            <div className="text-sm font-semibold">
-                                Takeover request from{' '}
-                                {formatRequesterLabel(pendingOverride.requesterEmail)}
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                                <span className="font-bold">
-                                    {formatRequesterLabel(pendingOverride.requesterEmail)}
-                                </span>{' '}
-                                wants to take over the wall. Approving will switch away from the
-                                current live content.
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                                For safety, this request auto-declines in {overrideSecondsLeft}s.
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <Button
-                                    size="sm"
-                                    variant="destructive"
-                                    onClick={() => decideOverride(false)}
-                                >
-                                    Deny
-                                </Button>
-                                <Button size="sm" onClick={() => decideOverride(true)}>
-                                    Approve
-                                </Button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <TakeoverRequest
+                    requester={pendingOverride.requesterEmail ?? null}
+                    replaces={boundProjectName}
+                    expiresAt={pendingOverride.expiresAt}
+                    onDecide={decideOverride}
+                />
             ) : null}
-            <div className="flex min-h-0 flex-1 flex-col gap-8 px-8 md:flex-row md:px-[5vw]">
+            <div className="flex min-h-0 flex-1 flex-col gap-gutter px-gutter pt-4 md:flex-row">
                 <aside
                     ref={filtersAsideRef}
-                    className="w-full shrink-0 md:flex md:min-h-0 md:w-1/5 md:flex-col"
+                    aria-label="Filters"
+                    className="flex w-full shrink-0 flex-col gap-3 md:min-h-0 md:w-60 xl:w-72"
                 >
-                    <h2 className="mb-4 text-lg font-semibold">Filters</h2>
-                    <p className="mb-3 text-xs text-muted-foreground">
-                        {assignedWallLayout
-                            ? `${assignedWallLayout.columns}×${assignedWallLayout.rows} stages · ${assignedWallLayout.screenWidth}×${assignedWallLayout.screenHeight}px panels`
-                            : wallId || requestedWallId
-                              ? 'Main stages · no wall layout template configured'
-                              : 'Main stages'}
-                    </p>
-                    <div className="grid grid-cols-3 gap-1">
+                    {layoutNote ? <p className="text-xs text-text-3">{layoutNote}</p> : null}
+                    <div className="grid grid-cols-3 gap-1.5">
                         <Button
-                            variant={!effectiveActiveTag && !activeBucket ? 'secondary' : 'ghost'}
-                            size="sm"
+                            variant="ghost"
+                            aria-pressed={!activeTag && !activeBucket}
                             onClick={handleClearAll}
-                            className="w-full"
+                            className={chip}
                         >
-                            All ({projectsData.length})
+                            All{' '}
+                            <span className="text-text-3 tabular-nums">{projectsData.length}</span>
                         </Button>
                         {visibleBuckets.map((bucket) => (
                             <Button
                                 key={bucket.key}
-                                variant={activeBucket === bucket.key ? 'secondary' : 'ghost'}
-                                size="sm"
+                                variant="ghost"
+                                aria-pressed={activeBucket === bucket.key}
                                 onClick={() => handleBucketClick(bucket.key)}
-                                className="w-full"
+                                className={chip}
                             >
-                                {bucket.key}
+                                {bucket.key.replace('-', '–')}
                             </Button>
                         ))}
                     </div>
-                    <div className="relative md:min-h-0 md:flex-1">
+                    <div className="relative border-t border-line md:min-h-0 md:flex-1">
                         <div className="gallery-gradient pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-3 bg-linear-to-b from-background to-transparent md:block" />
-                        <div className="flex scrollbar-none flex-wrap gap-2 md:h-full md:flex-col md:flex-nowrap md:overflow-y-auto md:py-3 md:pr-2">
+                        <div className="flex scrollbar-none gap-1 overflow-x-auto py-2 md:h-full md:flex-col md:overflow-x-visible md:overflow-y-auto md:py-3">
                             <AnimatePresence mode="popLayout" initial={false}>
                                 {visibleTags.map((tag) => (
                                     <motion.div
@@ -743,14 +752,17 @@ function HomePage() {
                                             duration: 0.3,
                                             bounce: 0.2
                                         }}
-                                        className="w-auto md:w-full"
+                                        className="shrink-0 md:w-full"
                                     >
                                         <Button
-                                            variant={
-                                                effectiveActiveTag === tag ? 'secondary' : 'ghost'
+                                            variant="ghost"
+                                            aria-pressed={activeTag === tag}
+                                            onClick={() =>
+                                                setActiveTag((current) =>
+                                                    current === tag ? null : tag
+                                                )
                                             }
-                                            onClick={() => setActiveTag(tag)}
-                                            className="w-full justify-start"
+                                            className="h-control w-full justify-start px-3 text-ui aria-pressed:bg-press aria-pressed:text-text touch-only:h-touch"
                                         >
                                             {tag}
                                         </Button>
@@ -761,15 +773,25 @@ function HomePage() {
                         <div className="gallery-gradient pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden h-4 bg-linear-to-t from-background to-transparent md:block" />
                     </div>
                 </aside>
-                <main className="relative min-h-0 w-full flex-1 md:w-4/5">
-                    <div className="gallery-gradient pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-linear-to-b from-background to-transparent" />
-                    <div className="h-full scrollbar-none overflow-y-auto py-6">
+                <main className="relative min-h-0 w-full flex-1">
+                    <div className="gallery-gradient pointer-events-none absolute inset-x-0 top-0 z-10 h-4 bg-linear-to-b from-background to-transparent" />
+                    <div className="h-full scrollbar-none overflow-y-auto pt-2 pb-6">
                         {filteredProjects.length === 0 ? (
-                            <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed p-12 text-muted-foreground">
-                                <p>No published projects yet</p>
-                            </div>
+                            <EmptyState
+                                icon={ImagesIcon}
+                                title={
+                                    projectsData.length === 0
+                                        ? 'No published projects yet'
+                                        : 'Nothing matches this filter'
+                                }
+                                body={
+                                    projectsData.length === 0
+                                        ? 'Projects appear here once they are published for this wall.'
+                                        : undefined
+                                }
+                            />
                         ) : (
-                            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+                            <div className="grid gap-x-5 gap-y-7 min-[2400px]:grid-cols-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                                 <AnimatePresence mode="popLayout">
                                     {filteredProjects.map((project) => (
                                         <motion.div
@@ -788,8 +810,9 @@ function HomePage() {
                                             <GalleryProjectCard
                                                 bindings={walls}
                                                 project={project}
-                                                allowWallActions={!galleryEnrollmentGateActive}
-                                                availableWalls={availableWalls}
+                                                wallName={wallName}
+                                                layout={assignedWallLayout}
+                                                live={liveProjectId === project.id}
                                                 autoOpenSignal={
                                                     autoOpenProjectId === project.id
                                                         ? autoOpenSignal
@@ -814,6 +837,13 @@ function HomePage() {
                     <div className="gallery-gradient pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-linear-to-t from-background to-transparent" />
                 </main>
             </div>
+            {device ? <GalleryFooterLine onAbout={() => setAboutOpen(true)} /> : null}
+            <AboutScreenDialog
+                open={aboutOpen}
+                onOpenChange={setAboutOpen}
+                wallName={wallName}
+                layout={assignedWallLayout}
+            />
         </div>
     );
 }
