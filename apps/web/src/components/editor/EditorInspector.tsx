@@ -38,6 +38,7 @@ import { PlaybackControls } from '../PlaybackControls';
 import { VideoScrubber } from '../VideoScrubber';
 import { WebLayerPanel } from '../WebLayerPanel';
 import { AppearanceFields, Row } from './AppearanceFields';
+import { SelectionTagButton, useSelectionTag } from './SelectionTag';
 
 const TABS: [InspectorTab, string][] = [
     ['element', 'Element'],
@@ -199,6 +200,7 @@ function ElementPane({ projectId }: { projectId: string }) {
                 <h2 className="min-w-0 truncate font-semibold">{layerName(layer)}</h2>
                 <span className="shrink-0 text-text-2">{layerKind(layer)}</span>
             </div>
+            <InspectorTag layer={layer} projectId={projectId} />
             {isLocked && <p className="text-text-2">Locked. Unlock it in Layers to change it.</p>}
             {layer.type === 'text' && (
                 <Button
@@ -240,6 +242,18 @@ function ElementPane({ projectId }: { projectId: string }) {
             <DeleteButton label="Delete element" />
         </div>
     );
+}
+
+/** The selection tag's file link, reachable by keyboard here (decision 85). */
+function InspectorTag({ layer, projectId }: { layer: LayerWithEditorState; projectId: string }) {
+    const branch = useEditorStore((s) => s.workspaceBranch);
+    const content = useSelectionTag(
+        layer,
+        projectId,
+        branch ? projectId + ':' + branch : projectId
+    );
+    if (content.kind === 'name') return null;
+    return <SelectionTagButton content={content} projectId={projectId} className="self-start" />;
 }
 
 function DeleteButton({ label }: { label: string }) {

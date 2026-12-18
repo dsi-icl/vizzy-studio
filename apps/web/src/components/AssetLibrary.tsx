@@ -19,9 +19,10 @@ import {
 } from '@repo/ui/components/dialog';
 import { ProjectImage } from '@repo/ui/components/project-image';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { toast } from 'sonner';
 
+import { assetForUrl, useMediaReveal } from '~/lib/mediaReveal';
 import {
     assetPickerFilename,
     assetPreviewFilename,
@@ -78,6 +79,31 @@ export function AssetLibrary({
         null
     );
     const place = isPicker || (folder && !manager.folders.includes(folder)) ? null : folder;
+
+    // The selection's name tag asks to show a file: open its folder, then scroll to it, focus it
+    // and mark it for a moment.
+    const revealRequest = useMediaReveal((s) => s.request);
+    const [revealed, setRevealed] = useState<{ asset: string; request: number }>();
+    const shown = useRef(0);
+    useEffect(() => {
+        if (isPicker || !revealRequest || shown.current === revealRequest.id) return;
+        const asset = assetForUrl(assets, revealRequest.url, revealRequest.name);
+        if (!asset) return;
+        shown.current = revealRequest.id;
+        setShowFolders(false);
+        setFolder(asset.projectId === projectId && !asset.public ? (asset.folder ?? '') : null);
+        setRevealed({ asset: asset.id, request: revealRequest.id });
+    }, [assets, isPicker, projectId, revealRequest]);
+    useEffect(() => {
+        if (!revealed) return;
+        const tile = document.querySelector<HTMLElement>(
+            `[data-asset-id="${CSS.escape(revealed.asset)}"]`
+        );
+        tile?.scrollIntoView({ block: 'nearest' });
+        tile?.focus({ preventScroll: true });
+        const timer = setTimeout(() => setRevealed(undefined), 1600);
+        return () => clearTimeout(timer);
+    }, [revealed]);
     const folderOf = useMemo(
         () => new Map(assets.map((asset) => [asset.id, asset.folder ?? ''])),
         [assets]
@@ -472,7 +498,9 @@ export function AssetLibrary({
                                         className={`bg-checkerboard group relative max-w-25 cursor-pointer overflow-hidden rounded-md border bg-background transition-colors hover:border-primary ${
                                             isSelected
                                                 ? 'border-primary ring-2 ring-primary/40'
-                                                : 'border-border'
+                                                : revealed?.asset === asset.id
+                                                  ? 'border-accent ring-2 ring-accent'
+                                                  : 'border-border'
                                         }`}
                                         title={
                                             asset.deepZoom?.status === 'failed'

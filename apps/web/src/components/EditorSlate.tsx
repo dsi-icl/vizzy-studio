@@ -91,6 +91,7 @@ import { getLinePaths, type Layer, type LayerWithEditorState } from '~/lib/types
 import { $createUploadToken } from '~/server/projects.fns';
 
 import { DraftStills, type Capture } from './DraftStills';
+import { SelectionTag } from './editor/SelectionTag';
 import { SlatePreview } from './SlatePreview';
 import { useImagePinch } from './useImagePinch';
 
@@ -1214,6 +1215,20 @@ export function EditorSlate() {
     };
 
     const gesture = useRef<string | undefined>(undefined);
+
+    // The selection's name tag steps aside while something is dragged or resized.
+    const [manipulating, setManipulating] = useState(false);
+    useEffect(() => {
+        const stage = stageInstance.current;
+        if (!stage) return;
+        const start = () => setManipulating(true);
+        const end = () => setManipulating(false);
+        stage.on('dragstart.tag transformstart.tag', start);
+        stage.on('dragend.tag transformend.tag', end);
+        return () => {
+            stage.off('.tag');
+        };
+    }, [loading]);
 
     // Dragging one selected layer carries every other selected, unlocked layer by the same delta,
     // live, as one gesture (one undo step). Konva moves only the dragged node; the companions'
@@ -2682,6 +2697,18 @@ export function EditorSlate() {
                             </KonvaLayer>
                             <PeerCursors key={slideScopeKey} stageScaleFactor={stageScaleFactor} />
                         </Stage>
+                        {singleSelectedLayer &&
+                            !manipulating &&
+                            editingTextLayerId === null &&
+                            projectId &&
+                            sourceId && (
+                                <SelectionTag
+                                    layer={singleSelectedLayer}
+                                    scale={stageScaleFactor}
+                                    projectId={projectId}
+                                    source={sourceId}
+                                />
+                            )}
                     </div>
                 </div>
             </div>

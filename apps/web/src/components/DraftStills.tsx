@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
 import type { SlideEvent } from '~/lib/slideNavigation';
@@ -18,6 +18,15 @@ function nextCapture() {
         first();
     }
 }
+/** The working copy's file tree the editor draws stills from, refreshed in the background. */
+export const draftTreeQueryOptions = (source: string) =>
+    queryOptions({
+        queryKey: ['draft-stills', source],
+        queryFn: () => workspace<Tree>(source, 'tree'),
+        refetchInterval: 12000,
+        retry: false
+    });
+
 export type Capture = {
     key: string;
     entry: string;
@@ -37,12 +46,7 @@ export function DraftStills({
     slide: string;
     onImage: (key: string, image?: ImageBitmap) => void;
 }) {
-    const { data, refetch } = useQuery({
-        queryKey: ['draft-stills', source],
-        queryFn: () => workspace<Tree>(source, 'tree'),
-        refetchInterval: 12000,
-        retry: false
-    });
+    const { data, refetch } = useQuery(draftTreeQueryOptions(source));
     const draft = useDraft(source, data?.entries.length ? data.version : undefined);
     useEffect(() => {
         const changed = (e: Event) => {
