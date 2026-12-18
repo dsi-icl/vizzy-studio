@@ -672,7 +672,7 @@ function Compact({ assets, actions }: { assets: Asset[]; actions: Actions }) {
         select.selected.length === assets.filter(actions.own).length;
     return (
         <div className="overflow-x-auto rounded-box border border-line">
-            <table className="w-full text-left">
+            <table className="w-full table-fixed text-left">
                 <thead className="border-b border-line text-text-2">
                     <tr>
                         {select ? (
@@ -686,10 +686,10 @@ function Compact({ assets, actions }: { assets: Asset[]; actions: Actions }) {
                             </th>
                         ) : null}
                         <th className="px-4 py-2.5 font-medium">Name</th>
-                        <th className="px-4 py-2.5 font-medium max-md:hidden">Kind</th>
-                        <th className="px-4 py-2.5 text-right font-medium">Size</th>
-                        <th className="px-4 py-2.5 font-medium max-md:hidden">Added</th>
-                        <th className="w-10" aria-label="Actions" />
+                        <th className="w-28 px-4 py-2.5 font-medium max-md:hidden">Kind</th>
+                        <th className="w-24 px-4 py-2.5 text-right font-medium">Size</th>
+                        <th className="w-36 px-4 py-2.5 font-medium max-md:hidden">Added</th>
+                        <th className="w-12" aria-label="Actions" />
                     </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -710,7 +710,7 @@ function Compact({ assets, actions }: { assets: Asset[]; actions: Actions }) {
                                         <Pick asset={asset} actions={actions} />
                                     </td>
                                 ) : null}
-                                <td className="max-w-80 px-4 py-1.5">
+                                <td className="px-4 py-1.5">
                                     <Name asset={asset} shared={!actions.own(asset)} />
                                     <State asset={asset} />
                                 </td>

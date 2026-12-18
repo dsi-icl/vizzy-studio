@@ -224,6 +224,12 @@ actions join it (measured: icons at the same x and y on Overview and in the edit
 1440). Below 1280 px the "Projects /" crumb hides (the Studio tab leads there) and the project
 name truncates at 160 px.
 
+## Narrow widths (18 Dec 2026)
+
+- Project Media compact table is fixed-layout with set widths for kind, size, added and actions;
+  the name cell takes the rest and wraps, so it no longer scrolls sideways at 1211 px (checked
+  with a long name: 641 px scroll width in a 641 px box, was 714).
+
 ## Questions and backend needed
 
 - Question: STU-P-11, title-only creation has no decision.
