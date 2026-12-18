@@ -24,10 +24,7 @@ export function SlideList() {
     const reorderSlides = useEditorStore((s) => s.reorderSlides);
     const toggleSlideSelection = useEditorStore((s) => s.toggleSlideSelection);
     const switchSlide = useEditorStore((s) => s.switchSlide);
-    const copySlide = useEditorStore((s) => s.copySlide);
     const addSlide = useEditorStore((s) => s.addSlide);
-    const deleteSlide = useEditorStore((s) => s.deleteSlide);
-    const renameSlide = useEditorStore((s) => s.renameSlide);
     const projectId = useEditorStore((s) => s.projectId);
     const navigate = useNavigate();
     const sortedSlides = [...slides].sort((a, b) => a.order - b.order);
@@ -52,24 +49,6 @@ export function SlideList() {
         });
     }, [projectId, activeSlideId, slides, switchSlide, navigate]);
 
-    const handleDelete = async (slideId: string) => {
-        const isActive = activeSlideId === slideId;
-        await deleteSlide(slideId);
-        if (isActive) {
-            const { slides: updatedSlides, commitId } = useEditorStore.getState();
-            const next = updatedSlides[0];
-            if (next && projectId && commitId) {
-                switchSlide(next.id);
-                navigate({
-                    to: '/quarry/editor/$projectId/$commitId/$slideId',
-                    params: { projectId, commitId, slideId: next.id },
-                    search: true,
-                    replace: true
-                });
-            }
-        }
-    };
-
     const handleSelect = (id: string, shiftKey: boolean, ctrlKey: boolean) => {
         toggleSlideSelection(id, shiftKey, ctrlKey);
         if (!shiftKey && !ctrlKey) {
@@ -86,14 +65,6 @@ export function SlideList() {
         }
     };
 
-    const moveSlide = (slideId: string, by: -1 | 1) => {
-        const i = sortedSlides.findIndex((x) => x.id === slideId);
-        const j = i + by;
-        if (i < 0 || j < 0 || j >= sortedSlides.length) return;
-        const next = [...sortedSlides];
-        [next[i], next[j]] = [next[j], next[i]];
-        reorderSlides(next);
-    };
     const history = (direction: 'undo' | 'redo') =>
         EditorEngine.getInstance().transformHistory(direction, 'slides');
 
@@ -132,15 +103,9 @@ export function SlideList() {
                             <SlideItem
                                 slide={slide}
                                 n={sortedSlides.indexOf(slide) + 1}
-                                isFirst={sortedSlides[0] === slide}
-                                isLast={sortedSlides.at(-1) === slide}
-                                onMove={moveSlide}
                                 isSelected={isSelected}
                                 isActive={activeSlideId === slide.id}
-                                onCopySlide={copySlide}
-                                onRenameSlide={renameSlide}
-                                onDeleteSlide={handleDelete}
-                                canDelete={slides.length > 1}
+                                editable
                             />
                         )}
                         overlayRenderer={(slide) => (

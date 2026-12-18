@@ -146,7 +146,7 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
   pointer), _Background…_ (decision 88), and Snap and Grid. Items that do not apply are left out.
 - One action registry (`lib/editorActions.ts`) holds each command's label, icon, shortcut and
   implementation. The slide menu, the tool row and its keys, the inspector's Arrange, Align and
-  Distribute, the Layers row menu and the shortcuts dialog all read it. New keys: ⌘X, ⌘D, ⌘A,
+  Distribute, the Layers and Slides row menus and the shortcuts dialog all read it. New keys: ⌘X, ⌘D, ⌘A,
   ⌘] and ⌘[ (one step), ⇧⌘] and ⇧⌘[ (front, back), ⇧⌘L (lock), ⇧⌘H (hide).
 - Paste reads the system clipboard: images upload through the normal media upload and land at the
   pointer; text becomes a text layer; the editor's own copied layers win while the clipboard still
@@ -154,8 +154,10 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
 - _Rename…_ gives a layer its own name (`config.label`, up to 80 characters), shown in Layers, the
   inspector and the menus; an empty name goes back to the default.
 - Not in the menu: _Text colour_, because text colour lives in the text's rich text (the text
-  toolbar sets it per selection). The slide rows' own menus in the Slides panel are unchanged and
-  are not routed through the registry: their commands act on slides, not layers.
+  toolbar sets it per selection).
+- The Slides panel's row menus (Duplicate, Rename, Move earlier, Move later, Delete) run the same
+  registry with the row's slide as their target; moves at the ends and deleting the last slide are
+  left out rather than greyed.
 - Unit tests cover which items show per selection, the keys, one-step ordering, distribution and
   what a paste puts down. The e2e tests are in `editor-slide-menu.spec.ts` (not run locally).
 

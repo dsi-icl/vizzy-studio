@@ -64,9 +64,21 @@ import type { LayerWithEditorState } from './types';
 export type ActionTarget = {
     /** Wall pixels, for actions that place something (paste, add here). */
     at?: Point;
-    /** Opens a Studio link; given where an action may leave the slide editor (Edit code). */
-    navigate?: (link: ReturnType<typeof editLink>) => void;
+    /** The slide a slide row's menu acts on. */
+    slide?: string;
+    /** Opens an address; given where an action changes the page (Edit code, deleting a slide). */
+    navigate?: (link: StudioLink) => void;
 };
+
+/** An address in the Studio, as the router's `navigate` takes it. */
+export type StudioLink =
+    | ReturnType<typeof editLink>
+    | {
+          to: '/quarry/editor/$projectId/$commitId/$slideId';
+          params: { projectId: string; commitId: string; slideId: string };
+          search: true;
+          replace: true;
+      };
 
 export interface EditorAction {
     label: string | ((s: EditorState) => string);
@@ -77,7 +89,7 @@ export interface EditorAction {
     icon: Icon | ((s: EditorState) => Icon);
     destructive?: boolean;
     /** Whether the action applies now; menus omit what does not. */
-    available?: (s: EditorState) => boolean;
+    available?: (s: EditorState, target: ActionTarget) => boolean;
     run: (s: EditorState, target: ActionTarget) => void;
 }
 
@@ -118,6 +130,37 @@ export function pasteInto(clip: SystemClipboard | null, at?: Point) {
         default:
             return false;
     }
+}
+
+const slideOf = (s: EditorState, id: string | undefined) => s.slides.find((x) => x.id === id);
+const sortedSlides = (s: EditorState) => [...s.slides].sort((a, b) => a.order - b.order);
+const slidePlace = (s: EditorState, id: string | undefined) =>
+    sortedSlides(s).findIndex((x) => x.id === id);
+
+function moveSlide(s: EditorState, id: string, by: -1 | 1) {
+    const next = sortedSlides(s);
+    const i = next.findIndex((x) => x.id === id);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= next.length) return;
+    [next[i], next[j]] = [next[j], next[i]];
+    s.reorderSlides(next);
+}
+
+/** Deletes a slide; deleting the open one opens the first that is left. */
+async function deleteSlide(s: EditorState, id: string, navigate: ActionTarget['navigate']) {
+    const wasOpen = s.activeSlideId === id;
+    await s.deleteSlide(id);
+    if (!wasOpen) return;
+    const { slides, commitId, projectId, switchSlide } = useEditorStore.getState();
+    const next = slides[0];
+    if (!next || !projectId || !commitId) return;
+    void switchSlide(next.id);
+    navigate?.({
+        to: '/quarry/editor/$projectId/$commitId/$slideId',
+        params: { projectId, commitId, slideId: next.id },
+        search: true,
+        replace: true
+    });
 }
 
 const ALIGN = {
@@ -428,6 +471,42 @@ export const editorActions = {
         }
     },
 
+    // ── A slide row (Slides panel) ──
+    'duplicate-slide': {
+        label: 'Duplicate',
+        icon: CopySimpleIcon,
+        available: (s, { slide }) => !!slideOf(s, slide),
+        run: (s, { slide }) => void s.copySlide(slideOf(s, slide)!)
+    },
+    'rename-slide': {
+        label: 'Rename',
+        icon: PencilSimpleIcon,
+        available: (s, { slide }) => !!slideOf(s, slide),
+        run: (_s, { slide }) => useEditorRequests.setState({ renameSlide: slide! })
+    },
+    'move-slide-earlier': {
+        label: 'Move earlier',
+        icon: ArrowUpIcon,
+        available: (s, { slide }) => slidePlace(s, slide) > 0,
+        run: (s, { slide }) => moveSlide(s, slide!, -1)
+    },
+    'move-slide-later': {
+        label: 'Move later',
+        icon: ArrowDownIcon,
+        available: (s, { slide }) => {
+            const i = slidePlace(s, slide);
+            return i >= 0 && i < s.slides.length - 1;
+        },
+        run: (s, { slide }) => moveSlide(s, slide!, 1)
+    },
+    'delete-slide': {
+        label: 'Delete',
+        icon: TrashIcon,
+        destructive: true,
+        available: (s, { slide }) => !!slideOf(s, slide) && s.slides.length > 1,
+        run: (s, { slide, navigate }) => void deleteSlide(s, slide!, navigate)
+    },
+
     // ── The slide ──
     background: {
         label: 'Background…',
@@ -462,14 +541,18 @@ export function iconOf(id: ActionId, s: EditorState = useEditorStore.getState())
     return typeof icon === 'function' ? (icon as (s: EditorState) => Icon)(s) : icon;
 }
 
-export function isAvailable(id: ActionId, s: EditorState = useEditorStore.getState()) {
-    return registry[id].available?.(s) ?? true;
+export function isAvailable(
+    id: ActionId,
+    s: EditorState = useEditorStore.getState(),
+    target: ActionTarget = {}
+) {
+    return registry[id].available?.(s, target) ?? true;
 }
 
 /** Runs an action if it applies; returns whether it ran. */
 export function runAction(id: ActionId, target: ActionTarget = {}) {
     const s = useEditorStore.getState();
-    if (!isAvailable(id, s)) return false;
+    if (!isAvailable(id, s, target)) return false;
     registry[id].run(s, target);
     return true;
 }

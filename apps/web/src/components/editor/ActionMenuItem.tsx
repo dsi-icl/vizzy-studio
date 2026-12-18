@@ -6,6 +6,7 @@ import { createElement } from 'react';
 import {
     actionOf,
     iconOf,
+    isAvailable,
     labelOf,
     runAction,
     type ActionId,
@@ -15,7 +16,7 @@ import { useEditorStore } from '~/lib/editorStore';
 
 /**
  * A registry action as a menu item (decision 89): its icon, label and shortcut, and running it.
- * The slide menu and the Layers row menu both use this, so neither keeps its own copy.
+ * The slide menu and the Layers and Slides row menus use this, so none keeps its own copy.
  */
 export function ActionMenuItem({
     id,
@@ -30,6 +31,8 @@ export function ActionMenuItem({
     // Re-render when the state behind a toggled label (Lock / Unlock) changes.
     const s = useEditorStore();
     const action = actionOf(id);
+    // Menus leave out what does not apply rather than greying it.
+    if (!isAvailable(id, s, target)) return null;
     return (
         <DropdownMenuItem
             variant={action.destructive ? 'destructive' : 'default'}

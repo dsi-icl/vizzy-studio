@@ -4,11 +4,14 @@ import type { EditorState } from '../../src/lib/editorStore.types';
 import type { LayerWithEditorState } from '../../src/lib/types';
 
 // The menu is worked out from the state given; the live store (and its server calls) stays out.
+let live: Partial<EditorState> = {};
 mock.module('../../src/lib/editorStore', () => ({
-    useEditorStore: { getState: () => ({}), setState: () => {} }
+    useEditorStore: { getState: () => live, setState: () => {} }
 }));
 
-const { actionForKey, slideMenuFor, slideMenuIds } = await import('../../src/lib/editorActions');
+const { actionForKey, isAvailable, runAction, slideMenuFor, slideMenuIds } =
+    await import('../../src/lib/editorActions');
+const { useEditorRequests } = await import('../../src/lib/editorRequests');
 
 const config = (zIndex: number, extra: Record<string, unknown> = {}) => ({
     cx: 100,
@@ -54,7 +57,7 @@ const text = (id: number) =>
     }) as LayerWithEditorState;
 const image = (id: number) =>
     ({ numericId: id, type: 'image', config: config(id), url: '/a.png' }) as LayerWithEditorState;
-const live = (id: number) =>
+const element = (id: number) =>
     ({
         numericId: id,
         type: 'web',
@@ -119,7 +122,7 @@ describe('the slide menu lists what applies to the selection (decision 89)', () 
     test('text, media and a live element each lead with their own items', () => {
         expect(menu([text(1)], [1])[0]).toBe('edit-text');
         expect(menu([image(1)], [1]).slice(0, 2)).toEqual(['replace-media', 'show-in-media']);
-        expect(menu([live(1)], [1])[0]).toBe('edit-code');
+        expect(menu([element(1)], [1])[0]).toBe('edit-code');
     });
 
     test('several layers: align, and distribute from three; no rename', () => {
@@ -183,5 +186,40 @@ describe('keys run the same actions', () => {
         expect(key('t')).toBe('add-text');
         expect(key('T', { shiftKey: true })).toBeNull();
         expect(key('c', { altKey: true, metaKey: true })).toBeNull();
+    });
+});
+
+describe('slide rows run the same registry (decision 89)', () => {
+    const slide = (id: string, order: number) => ({ id, order, name: id, layers: [] });
+    const rows = (calls: string[], count = 3) =>
+        ({
+            slides: Array.from({ length: count }, (_, i) => slide('s' + i, i)).reverse(),
+            activeSlideId: 's0',
+            copySlide: async (x: { id: string }) => void calls.push('copy ' + x.id),
+            reorderSlides: (next: { id: string }[]) =>
+                void calls.push('order ' + next.map((x) => x.id).join(' '))
+        }) as unknown as EditorState;
+    const row = (id: string) => ({ slide: id });
+
+    test('moves leave out the ends; delete leaves out the last slide', () => {
+        const s = rows([]);
+        expect(isAvailable('move-slide-earlier', s, row('s0'))).toBe(false);
+        expect(isAvailable('move-slide-later', s, row('s0'))).toBe(true);
+        expect(isAvailable('move-slide-later', s, row('s2'))).toBe(false);
+        expect(isAvailable('delete-slide', s, row('s1'))).toBe(true);
+        expect(isAvailable('delete-slide', rows([], 1), row('s0'))).toBe(false);
+        expect(isAvailable('duplicate-slide', s, row('gone'))).toBe(false);
+    });
+
+    test('duplicate, move and rename act on the row’s slide', () => {
+        const calls: string[] = [];
+        live = rows(calls);
+        expect(runAction('duplicate-slide', row('s1'))).toBe(true);
+        expect(runAction('move-slide-later', row('s0'))).toBe(true);
+        expect(runAction('move-slide-earlier', row('s0'))).toBe(false);
+        expect(calls).toEqual(['copy s1', 'order s1 s0 s2']);
+        runAction('rename-slide', row('s2'));
+        expect(useEditorRequests.getState().renameSlide).toBe('s2');
+        live = {};
     });
 });

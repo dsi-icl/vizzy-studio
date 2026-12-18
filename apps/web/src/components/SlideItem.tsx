@@ -1,24 +1,30 @@
-import {
-    ArrowDownIcon,
-    ArrowUpIcon,
-    CodeIcon,
-    CopyIcon,
-    DotsThreeIcon,
-    PencilSimpleIcon,
-    TrashIcon
-} from '@phosphor-icons/react';
+import { CodeIcon, DotsThreeIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuItem,
     DropdownMenuSeparator,
     DropdownMenuTrigger
 } from '@repo/ui/components/dropdown-menu';
 import { cn } from '@repo/ui/lib/utils';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
+import type { ActionId } from '~/lib/editorActions';
+import { useEditorRequests } from '~/lib/editorRequests';
+import { useEditorStore } from '~/lib/editorStore';
 import type { Slide } from '~/lib/types';
+
+import { ActionMenuItem } from './editor/ActionMenuItem';
+
+/** The row menu: registry actions on this row's slide (decision 89); null is a separator. */
+const SLIDE_ROW_MENU: (ActionId | null)[] = [
+    'duplicate-slide',
+    'rename-slide',
+    'move-slide-earlier',
+    'move-slide-later',
+    null,
+    'delete-slide'
+];
 
 interface SlideItemProps {
     slide: Slide;
@@ -26,34 +32,16 @@ interface SlideItemProps {
     n?: number;
     isSelected: boolean;
     isActive: boolean;
-    onCopySlide?: (slide: Slide) => void;
-    onRenameSlide?: (slideId: string, name: string) => void;
-    onDeleteSlide?: (slideId: string) => void;
-    /** Move the slide one place earlier (-1) or later (1); the keyboard path for reordering. */
-    onMove?: (slideId: string, by: -1 | 1) => void;
-    canDelete?: boolean;
-    isFirst?: boolean;
-    isLast?: boolean;
+    /** Whether the row has its menu and renames in place; not on the drag overlay. */
+    editable?: boolean;
 }
 
 /**
  * A row of the slide rail (prototype `VK.slideRail`): its number, title, and the screen program
  * with its cue. The row menu (⋯, or right-click) has Duplicate, Rename, Move earlier, Move later
- * and Delete; it shows on the current slide, on hover, focus and touch (touch-adaptive controls).
+ * and Delete from the editor's actions (decision 89); it shows on the current slide, on hover, focus and touch (touch-adaptive controls).
  */
-export function SlideItem({
-    slide,
-    n,
-    isSelected,
-    isActive,
-    onCopySlide,
-    onRenameSlide,
-    onDeleteSlide,
-    onMove,
-    canDelete = true,
-    isFirst,
-    isLast
-}: SlideItemProps) {
+export function SlideItem({ slide, n, isSelected, isActive, editable = false }: SlideItemProps) {
     const [editing, setEditing] = useState(false);
     const [editValue, setEditValue] = useState(slide.name);
     const [menu, setMenu] = useState(false);
@@ -69,15 +57,24 @@ export function SlideItem({
     const commitRename = () => {
         const trimmed = editValue.trim();
         setEditing(false);
-        if (trimmed && trimmed !== slide.name) {
-            onRenameSlide?.(slide.id, trimmed);
-        }
+        if (trimmed && trimmed !== slide.name)
+            useEditorStore.getState().renameSlide(slide.id, trimmed);
     };
-    const rename = () => {
+    const rename = useCallback(() => {
         setEditValue(slide.name);
         setEditing(true);
-    };
-    const hasMenu = !!(onCopySlide || onRenameSlide || onDeleteSlide || onMove);
+    }, [slide.name]);
+    // _Rename_ in the row menu runs from the action registry, which asks this row to edit.
+    useEffect(
+        () =>
+            useEditorRequests.subscribe(({ renameSlide }) => {
+                if (renameSlide !== slide.id) return;
+                useEditorRequests.setState({ renameSlide: null });
+                rename();
+            }),
+        [rename, slide.id]
+    );
+    const hasMenu = editable;
 
     return (
         <div
@@ -118,7 +115,7 @@ export function SlideItem({
                 <div
                     className="min-w-0 flex-1"
                     onDoubleClick={(e) => {
-                        if (!onRenameSlide) return;
+                        if (!editable) return;
                         e.stopPropagation();
                         rename();
                     }}
@@ -155,43 +152,12 @@ export function SlideItem({
                         <DotsThreeIcon />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-48">
-                        {onCopySlide && (
-                            <DropdownMenuItem onClick={() => onCopySlide(slide)}>
-                                <CopyIcon /> Duplicate
-                            </DropdownMenuItem>
-                        )}
-                        {onRenameSlide && (
-                            <DropdownMenuItem onClick={rename}>
-                                <PencilSimpleIcon /> Rename
-                            </DropdownMenuItem>
-                        )}
-                        {onMove && (
-                            <>
-                                <DropdownMenuItem
-                                    disabled={isFirst}
-                                    onClick={() => onMove(slide.id, -1)}
-                                >
-                                    <ArrowUpIcon /> Move earlier
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    disabled={isLast}
-                                    onClick={() => onMove(slide.id, 1)}
-                                >
-                                    <ArrowDownIcon /> Move later
-                                </DropdownMenuItem>
-                            </>
-                        )}
-                        {onDeleteSlide && (
-                            <>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                    variant="destructive"
-                                    disabled={!canDelete}
-                                    onClick={() => onDeleteSlide(slide.id)}
-                                >
-                                    <TrashIcon /> Delete
-                                </DropdownMenuItem>
-                            </>
+                        {SLIDE_ROW_MENU.map((id) =>
+                            id === null ? (
+                                <DropdownMenuSeparator key="separator" />
+                            ) : (
+                                <ActionMenuItem key={id} id={id} target={{ slide: slide.id }} />
+                            )
                         )}
                     </DropdownMenuContent>
                 </DropdownMenu>
