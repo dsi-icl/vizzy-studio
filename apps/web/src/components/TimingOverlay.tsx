@@ -72,7 +72,7 @@ export function TimingOverlay({
         <output
             aria-live="off"
             ref={output}
-            className="pointer-events-none absolute top-2 left-2 z-[1000001] bg-black/90 p-2 font-mono text-white"
+            className="pointer-events-none absolute top-4 left-4 z-[1000001] bg-black/90 px-[18px] py-[14px] font-mono text-[26px] whitespace-pre text-white"
         />
     ) : null;
 }
