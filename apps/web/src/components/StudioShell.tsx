@@ -264,19 +264,19 @@ export function StudioShell({
             <div className="flex h-full min-h-0 flex-col">
                 <section
                     aria-label="Presentation"
-                    className="flex min-h-bar-context shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-6 py-2 max-lg:px-4"
+                    className="flex min-h-bar-context shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-6 py-2 max-lg:px-4 lg:flex-nowrap"
                 >
                     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
-                        <Link to="/quarry" className="text-text-2 hover:text-text max-sm:hidden">
+                        <Link to="/quarry" className="text-text-2 hover:text-text max-xl:hidden">
                             Projects
                         </Link>
-                        <span aria-hidden className="text-text-3 max-sm:hidden">
+                        <span aria-hidden className="text-text-3 max-xl:hidden">
                             /
                         </span>
                         <Link
                             to="/quarry/projects/$projectId"
                             params={{ projectId }}
-                            className="max-w-64 truncate font-semibold hover:underline max-md:max-w-40"
+                            className="max-w-64 truncate font-semibold hover:underline max-xl:max-w-40"
                         >
                             {project.name}
                         </Link>
