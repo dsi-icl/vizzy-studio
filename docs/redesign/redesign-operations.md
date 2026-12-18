@@ -106,6 +106,12 @@ Removed:
   Metadata's replace warning and Add access's note, Capacity's sampling note, every confirmation's
   consequences, empty states with an action, and errors.
 
+## Narrow widths (18 Dec 2026)
+
+- Shared media table is fixed-layout with set widths for preview, size and date; the name cell
+  wraps and the folder path breaks anywhere, so the table fits at 1211 px and below in List and
+  List with previews (checked with a long name and folder: scroll width equals client width).
+
 ## Parity rows
 
 | Row       | Outcome      | Notes                                                                                                                                                                                                                                                                                                                              |

@@ -261,10 +261,10 @@ function SharedMedia() {
             />
         );
     }
-    const header = (key: Sort, name: string) => (
+    const header = (key: Sort, name: string, width?: string) => (
         <th
             scope="col"
-            className="px-4 py-2.5 text-left font-medium text-text-2"
+            className={cn('px-4 py-2.5 text-left font-medium text-text-2', width)}
             aria-sort={sort?.key === key ? (sort.desc ? 'descending' : 'ascending') : undefined}
         >
             <button
@@ -498,7 +498,7 @@ function SharedMedia() {
                             </ul>
                         ) : (
                             <div className="overflow-x-auto rounded-box border border-line">
-                                <table className="w-full text-body">
+                                <table className="w-full table-fixed text-body">
                                     <thead className="border-b border-line bg-panel text-ui">
                                         <tr>
                                             <th scope="col" className="w-10 pl-4">
@@ -511,12 +511,18 @@ function SharedMedia() {
                                                     onCheckedChange={(on) => selection.all(on)}
                                                 />
                                             </th>
-                                            <th scope="col" className="w-14 px-4 py-2.5">
+                                            <th
+                                                scope="col"
+                                                className={cn(
+                                                    'px-4 py-2.5',
+                                                    view === 'list-preview' ? 'w-24' : 'w-16'
+                                                )}
+                                            >
                                                 <span className="sr-only">Preview</span>
                                             </th>
                                             {header('name', 'Name')}
-                                            {header('size', 'Size')}
-                                            {header('createdAt', 'Date added')}
+                                            {header('size', 'Size', 'w-28')}
+                                            {header('createdAt', 'Date added', 'w-40')}
                                             <th scope="col" className="w-14 px-4 py-2.5">
                                                 <span className="sr-only">Actions</span>
                                             </th>
@@ -551,12 +557,14 @@ function SharedMedia() {
                                                     <div className="font-medium wrap-anywhere">
                                                         {asset.name}
                                                     </div>
-                                                    <div className="mt-0.5 flex items-center gap-1 text-ui text-text-2">
-                                                        <TypeIcon asset={asset} />
-                                                        {typeOf(asset)}
+                                                    <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-ui text-text-2">
+                                                        <span className="inline-flex items-center gap-1">
+                                                            <TypeIcon asset={asset} />
+                                                            {typeOf(asset)}
+                                                        </span>
                                                         {asset.folder && place === null ? (
-                                                            <span className="ml-2 inline-flex items-center gap-1">
-                                                                <FolderIcon className="size-3.5" />
+                                                            <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
+                                                                <FolderIcon className="size-3.5 shrink-0" />
                                                                 {folderLabel(asset.folder)}
                                                             </span>
                                                         ) : null}
