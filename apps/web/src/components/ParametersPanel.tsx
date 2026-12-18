@@ -312,7 +312,7 @@ export function ParametersPanel() {
                         <SegmentedControl
                             aria-label="Units"
                             value={[pixels ? 'px' : 'screens']}
-                            onValueChange={(v) => showPixels(v[0] === 'px')}
+                            onValueChange={([unit]) => unit && showPixels(unit === 'px')}
                         >
                             <SegmentedControlItem value="screens">Screens</SegmentedControlItem>
                             <SegmentedControlItem value="px">Pixels</SegmentedControlItem>
