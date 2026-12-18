@@ -1,222 +1,407 @@
+import { DatabaseIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
+import { Checkbox } from '@repo/ui/components/checkbox';
+import { EmptyState, ErrorNotice } from '@repo/ui/components/feedback';
+import { Field } from '@repo/ui/components/field';
+import { Input } from '@repo/ui/components/input';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue
+} from '@repo/ui/components/select';
+import {
+    Sheet,
+    SheetBody,
+    SheetContent,
+    SheetFooter,
+    SheetHeader,
+    SheetTitle
+} from '@repo/ui/components/sheet';
+import { Skeleton } from '@repo/ui/components/skeleton';
+import { Switch } from '@repo/ui/components/switch';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
 import type { Settings } from '~/lib/workspace';
 import { workspace } from '~/lib/workspaceClient';
 
+/**
+ * Run page settings (S17): feeds an administrator turns on, service modes and task schedules.
+ * Modes and schedules live in the branch's source settings and apply from its next release.
+ */
 type Inputs = { admin: boolean; inputs: Array<{ name: string; enabled: boolean }> };
 type RecordVersion = { version: number; value: Settings };
-export function WorkspaceSchedules({
+type Mode = 'off' | 'demand' | 'always';
+type ServiceDraft = Record<string, { mode: Mode; version: number; warm: boolean }>;
+type TaskDraft = Record<string, { every: string; bound: boolean }>;
+
+const MODES: { value: Mode; label: string }[] = [
+    { value: 'off', label: 'Off' },
+    { value: 'demand', label: 'While the project is on a wall' },
+    { value: 'always', label: 'Always' }
+];
+
+function useSettings(project: string) {
+    return useQuery({
+        queryKey: ['workspace-settings', project],
+        queryFn: () => workspace<RecordVersion>(project, 'settings'),
+        staleTime: 0
+    });
+}
+
+function useSaveSettings(project: string, done: () => void) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (body: RecordVersion) => workspace(project, 'settings', 'PUT', body),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: ['workspace-settings', project] });
+            done();
+        }
+    });
+}
+
+/** Read-only feeds approved by operators; an administrator turns each on for this project. */
+export function ProjectFeeds({ project }: { project: string }) {
+    const queryClient = useQueryClient();
+    const feeds = useQuery({
+        queryKey: ['workspace-inputs', project],
+        queryFn: () => workspace<Inputs>(project, 'inputs')
+    });
+    const toggle = useMutation({
+        mutationFn: (input: { name: string; enabled: boolean }) =>
+            workspace<Inputs>(project, 'inputs', 'PUT', input),
+        onSuccess: (next) => queryClient.setQueryData(['workspace-inputs', project], next),
+        onError: (e) => toast.error(e.message)
+    });
+    if (feeds.isPending) return <Skeleton className="h-24" />;
+    if (feeds.isError)
+        return (
+            <ErrorNotice
+                title="Couldn't read feeds"
+                body={feeds.error.message}
+                onRetry={() => void feeds.refetch()}
+            />
+        );
+    if (!feeds.data.inputs.length)
+        return (
+            <EmptyState
+                icon={DatabaseIcon}
+                title="No feeds"
+                body="Operators approve read-only data for projects. None is available yet."
+            />
+        );
+    return (
+        <div className="flex flex-col gap-3">
+            <p className="text-text-2">
+                Read-only data approved by operators. A feed you turn on reaches this project’s
+                services at their next run.
+            </p>
+            <ul className="divide-y divide-line rounded-box border border-line">
+                {feeds.data.inputs.map((input) => (
+                    <li key={input.name} className="flex items-center gap-3 px-4 py-3">
+                        <DatabaseIcon className="size-4.5 shrink-0 text-text-2" aria-hidden />
+                        <span className="min-w-0 flex-1 truncate font-mono">{input.name}</span>
+                        <Switch
+                            aria-label={'Feed ' + input.name}
+                            checked={input.enabled}
+                            disabled={!feeds.data.admin || toggle.isPending}
+                            onCheckedChange={(enabled) =>
+                                toggle.mutate({ name: input.name, enabled })
+                            }
+                        />
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
+
+/** Service modes in a sheet: off, while on a wall or always; contract version; warm standby. */
+export function ServiceModes({
     project,
     services,
-    tasks
+    open,
+    onOpenChange
 }: {
     project: string;
     services: string[];
-    tasks: string[];
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
 }) {
-    const [data, setData] = useState<RecordVersion>();
-    const [feed, setFeed] = useState<Inputs>();
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState('');
-    async function toggle() {
-        if (data) {
-            setData(undefined);
-            setError('');
-            return;
-        }
-        setBusy(true);
-        try {
-            setData(await workspace<RecordVersion>(project, 'settings'));
-            setFeed(undefined);
-            setFeed(await workspace<Inputs>(project, 'inputs').catch(() => undefined));
-        } catch (e) {
-            toast.error((e as Error).message);
-        } finally {
-            setBusy(false);
-        }
-    }
-    async function save(form: HTMLFormElement) {
-        if (!data) return;
-        const values = new FormData(form);
-        const schedules = Object.fromEntries(
-            tasks.filter((name) => values.get(name)).map((name) => [name, Number(values.get(name))])
-        );
-        setBusy(true);
-        try {
-            await workspace(project, 'settings', 'PUT', {
-                version: data.version,
-                value: {
-                    ...data.value,
-                    services: Object.fromEntries(
-                        services
-                            .filter((n) => values.get('mode:' + n))
-                            .map((n) => [
-                                n,
-                                {
-                                    mode: values.get('mode:' + n),
-                                    warm: values.has('warm:' + n),
-                                    version: Number(values.get('version:' + n))
-                                }
-                            ])
-                    ),
-                    schedules,
-                    boundTasks: Object.keys(schedules).filter((n) => values.has('bound:' + n))
-                }
-            });
-
-            setData(undefined);
-            setError('');
-            toast.success('Schedules saved for the next release');
-        } catch (e) {
-            setError((e as Error).message);
-        } finally {
-            setBusy(false);
-        }
-    }
     return (
-        <div className="space-y-2">
-            <Button variant="outline" disabled={busy} aria-expanded={!!data} onClick={toggle}>
-                Tasks and feeds
-            </Button>
-            {data &&
-                feed?.inputs.map((input) => (
-                    <div key={input.name}>
-                        <div className="rounded border p-3 text-sm">
-                            <label className="flex items-center gap-2">
-                                <input
-                                    type="checkbox"
-                                    checked={input.enabled}
-                                    disabled={!feed.admin || busy}
-                                    onChange={async (e) => {
-                                        setBusy(true);
-                                        try {
-                                            setFeed(
-                                                await workspace<Inputs>(project, 'inputs', 'PUT', {
-                                                    name: input.name,
-                                                    enabled: e.currentTarget.checked
-                                                })
-                                            );
-                                        } catch (e) {
-                                            toast.error((e as Error).message);
-                                        } finally {
-                                            setBusy(false);
-                                        }
-                                    }}
-                                />
-                                Project input · {input.name}
-                            </label>
-                            <p className="mt-1 text-muted-foreground">
-                                An administrator can enable this read-only feed for active project
-                                backends. Changes apply on the next tick.
-                            </p>
-                        </div>
-                    </div>
+        <Sheet open={open} onOpenChange={onOpenChange}>
+            <SheetContent>
+                <SheetHeader>
+                    <SheetTitle>Service modes</SheetTitle>
+                </SheetHeader>
+                {open && (
+                    <ServiceModesForm
+                        project={project}
+                        services={services}
+                        close={() => onOpenChange(false)}
+                    />
+                )}
+            </SheetContent>
+        </Sheet>
+    );
+}
+
+function ServiceModesForm({
+    project,
+    services,
+    close
+}: {
+    project: string;
+    services: string[];
+    close: () => void;
+}) {
+    const settings = useSettings(project);
+    const [draft, setDraft] = useState<ServiceDraft>();
+    const save = useSaveSettings(project, () => {
+        toast.success('Service modes saved for the next release');
+        close();
+    });
+    if (settings.isPending)
+        return (
+            <SheetBody>
+                <Skeleton className="h-40" />
+            </SheetBody>
+        );
+    if (settings.isError)
+        return (
+            <SheetBody>
+                <ErrorNotice
+                    title="Couldn't read settings"
+                    body={settings.error.message}
+                    onRetry={() => void settings.refetch()}
+                />
+            </SheetBody>
+        );
+    const saved = settings.data;
+    const current: ServiceDraft =
+        draft ??
+        Object.fromEntries(
+            services.map((n) => {
+                const s = saved.value.services?.[n];
+                return [n, { mode: s?.mode ?? 'off', version: s?.version ?? 1, warm: !!s?.warm }];
+            })
+        );
+    const set = (name: string, patch: Partial<ServiceDraft[string]>) =>
+        setDraft({ ...current, [name]: { ...current[name], ...patch } });
+    return (
+        <form
+            className="flex min-h-0 flex-1 flex-col"
+            onSubmit={(e) => {
+                e.preventDefault();
+                save.mutate({
+                    version: saved.version,
+                    value: {
+                        ...saved.value,
+                        services: Object.fromEntries(
+                            services.flatMap((n) => {
+                                const { mode, warm, version } = current[n];
+                                return mode === 'off' ? [] : [[n, { mode, warm, version }]];
+                            })
+                        )
+                    }
+                });
+            }}
+        >
+            <SheetBody className="flex flex-col gap-6">
+                <p className="text-text-2">
+                    From the next release. Only the published release runs services for every wall.
+                    A new contract version starts with empty state; walls on earlier releases keep
+                    the version they match.
+                </p>
+                {!services.length && (
+                    <p className="text-text-2">Add a service under server/ in Source first.</p>
+                )}
+                {services.map((name) => (
+                    <fieldset key={name} className="flex flex-col gap-3 border-t border-line pt-4">
+                        <legend className="float-left mb-1 font-mono font-medium">{name}</legend>
+                        <Field id={'mode-' + name} label="Runs" className="clear-left">
+                            <Select
+                                items={MODES}
+                                value={current[name].mode}
+                                onValueChange={(mode) => set(name, { mode: mode as Mode })}
+                            >
+                                <SelectTrigger id={'mode-' + name} className="w-full">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {MODES.map((m) => (
+                                        <SelectItem key={m.value} value={m.value}>
+                                            {m.label}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </Field>
+                        <Field id={'version-' + name} label="Contract version">
+                            <Input
+                                id={'version-' + name}
+                                type="number"
+                                min={1}
+                                max={65535}
+                                required
+                                className="w-28"
+                                value={current[name].version}
+                                onChange={(e) => set(name, { version: Number(e.target.value) })}
+                            />
+                        </Field>
+                        <label className="flex items-start gap-2.5">
+                            <Checkbox
+                                className="mt-0.5"
+                                checked={current[name].warm}
+                                onCheckedChange={(warm) => set(name, { warm })}
+                            />
+                            <span>
+                                Warm standby
+                                <span className="block text-text-2">
+                                    A second gateway keeps its checkpoint, to take over at once.
+                                </span>
+                            </span>
+                        </label>
+                    </fieldset>
                 ))}
-            {data && (
-                <form
-                    className="space-y-3 rounded border p-4"
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        void save(e.currentTarget);
-                    }}
-                >
-                    {services.length > 0 && (
-                        <fieldset className="space-y-3">
-                            <legend>Persistent services</legend>
-                            <p>
-                                Only the published default stage supplies service code for all
-                                walls. Changing the contract version starts with empty state. Older
-                                walls only receive matching versions.
-                            </p>
-                            {services.map((n) => (
-                                <div key={n} className="flex flex-wrap gap-3">
-                                    <label>
-                                        {n}{' '}
-                                        <select
-                                            name={'mode:' + n}
-                                            defaultValue={data.value.services?.[n]?.mode ?? ''}
-                                        >
-                                            <option value="">Disabled</option>
-                                            <option value="demand">
-                                                While project is on a wall
-                                            </option>
-                                            <option value="always">Always running</option>
-                                        </select>
-                                    </label>
-                                    <label>
-                                        Contract version{' '}
-                                        <input
-                                            className="w-20"
-                                            type="number"
-                                            min={1}
-                                            max={65535}
-                                            required
-                                            name={'version:' + n}
-                                            defaultValue={data.value.services?.[n]?.version ?? 1}
-                                        />
-                                    </label>
-                                    <label>
-                                        <input
-                                            type="checkbox"
-                                            name={'warm:' + n}
-                                            defaultChecked={data.value.services?.[n]?.warm}
-                                        />{' '}
-                                        Warm standby
-                                    </label>
-                                </div>
-                            ))}
-                        </fieldset>
-                    )}
-                    <p>
-                        Enter an interval in seconds. Leave it blank to disable a task. Changes
-                        apply when you build, pin and publish a new release. Keep shared jobs on the
-                        published release only. Opt in only for jobs safe to run once per version
-                        concurrently.
-                    </p>
-                    {!tasks.length && <p>Create a task in the file explorer to schedule it.</p>}
+                {save.isError && <ErrorNotice title="Couldn't save" body={save.error.message} />}
+            </SheetBody>
+            <SheetFooter>
+                <Button type="button" variant="outline" onClick={close}>
+                    Cancel
+                </Button>
+                <Button type="submit" disabled={save.isPending || !services.length}>
+                    {save.isPending ? 'Saving…' : 'Save'}
+                </Button>
+            </SheetFooter>
+        </form>
+    );
+}
+
+/** The schedule editor: an interval per task, and whether it keeps running while on a wall. */
+export function TaskSchedules({
+    project,
+    tasks,
+    close
+}: {
+    project: string;
+    tasks: string[];
+    close: () => void;
+}) {
+    const settings = useSettings(project);
+    const [draft, setDraft] = useState<TaskDraft>();
+    const save = useSaveSettings(project, () => {
+        toast.success('Schedules saved for the next release');
+        close();
+    });
+    if (settings.isPending) return <Skeleton className="h-40" />;
+    if (settings.isError)
+        return (
+            <ErrorNotice
+                title="Couldn't read settings"
+                body={settings.error.message}
+                onRetry={() => void settings.refetch()}
+            />
+        );
+    const saved = settings.data;
+    const current: TaskDraft =
+        draft ??
+        Object.fromEntries(
+            tasks.map((n) => [
+                n,
+                {
+                    every: String(saved.value.schedules[n] ?? ''),
+                    bound: !!saved.value.boundTasks?.includes(n)
+                }
+            ])
+        );
+    const set = (name: string, patch: Partial<TaskDraft[string]>) =>
+        setDraft({ ...current, [name]: { ...current[name], ...patch } });
+    const missing = Object.keys(saved.value.schedules).filter((name) => !tasks.includes(name));
+    return (
+        <form
+            className="flex flex-col gap-4 rounded-box border border-line bg-panel p-5 max-md:p-4"
+            onSubmit={(e) => {
+                e.preventDefault();
+                const schedules = Object.fromEntries(
+                    tasks.filter((n) => current[n].every).map((n) => [n, Number(current[n].every)])
+                );
+                save.mutate({
+                    version: saved.version,
+                    value: {
+                        ...saved.value,
+                        schedules,
+                        boundTasks: Object.keys(schedules).filter((n) => current[n].bound)
+                    }
+                });
+            }}
+        >
+            <p className="text-text-2">
+                From the next release. Give an interval in seconds, or leave it empty to turn a task
+                off. Keep shared jobs on the published release; let a task run on every release on a
+                wall only if it is safe to run once per version at the same time.
+            </p>
+            {!tasks.length && (
+                <p className="text-text-2">Add a task under server/ in Source first.</p>
+            )}
+            {tasks.length > 0 && (
+                <ul className="divide-y divide-line rounded-box border border-line">
                     {tasks.map((name) => (
-                        <div key={name} className="flex flex-wrap gap-3">
-                            <label className="flex items-center gap-3">
-                                <span className="min-w-36 font-mono">{name}</span>
-                                <input
-                                    className="rounded border p-2"
-                                    name={name}
+                        <li
+                            key={name}
+                            className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3"
+                        >
+                            <span className="min-w-40 flex-1 truncate font-mono">{name}</span>
+                            <label className="flex items-center gap-2">
+                                Every
+                                <Input
                                     type="number"
                                     min={60}
                                     max={31536000}
                                     step={1}
-                                    placeholder="Disabled"
-                                    defaultValue={data.value.schedules[name] ?? ''}
-                                />{' '}
+                                    placeholder="Off"
+                                    className="w-28"
+                                    aria-label={'Interval of ' + name + ' in seconds'}
+                                    value={current[name].every}
+                                    onChange={(e) => set(name, { every: e.target.value })}
+                                />
                                 seconds
                             </label>
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    name={'bound:' + name}
-                                    defaultChecked={data.value.boundTasks?.includes(name)}
-                                />{' '}
+                            <label className="flex items-center gap-2.5">
+                                <Checkbox
+                                    checked={current[name].bound}
+                                    onCheckedChange={(bound) => set(name, { bound })}
+                                />
                                 Keep running while this release is on a wall
                             </label>
-                        </div>
+                        </li>
                     ))}
-                    {Object.keys(data.value.schedules)
-                        .filter((name) => !tasks.includes(name))
-                        .map((name) => (
-                            <p key={name}>Saving removes the schedule for missing task {name}.</p>
-                        ))}
-                    {error && (
-                        <p className="text-destructive" role="alert">
-                            {error}
-                        </p>
-                    )}
-                    <Button disabled={busy} type="submit">
-                        Save schedules
-                    </Button>
-                </form>
+                </ul>
             )}
-        </div>
+            {missing.map((name) => (
+                <ErrorNotice
+                    key={name}
+                    tone="warn"
+                    title={
+                        <>
+                            Saving removes the schedule of <span className="font-mono">{name}</span>
+                            , which is no longer in the code.
+                        </>
+                    }
+                />
+            ))}
+            {save.isError && <ErrorNotice title="Couldn't save" body={save.error.message} />}
+            <div className="flex justify-end gap-3">
+                <Button type="button" variant="outline" onClick={close}>
+                    Cancel
+                </Button>
+                <Button type="submit" disabled={save.isPending}>
+                    {save.isPending ? 'Saving…' : 'Save schedules'}
+                </Button>
+            </div>
+        </form>
     );
 }

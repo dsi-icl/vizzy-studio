@@ -5,7 +5,6 @@ import type { ClientSession, Collection } from 'mongodb';
 import { collections, dbCol } from '~/server/collections';
 
 import { diagnostics } from './diagnostics';
-import { routing } from './routing';
 import type { Run } from './runs';
 import { conflict } from './store';
 
@@ -82,23 +81,10 @@ export async function deployment(id: string, canControl: boolean) {
                   : run.release !== release?._id || !run.ready
                     ? 'Starting'
                     : 'Running';
-        const copies =
-            config.warm && release && status === 'Running'
-                ? routing.standby(id + ':service:' + name, release._id)
-                : undefined;
-        return {
-            name,
-            ...config,
-            status,
-            run,
-            standby: copies?.node !== run?.workerNode ? copies : undefined
-        };
+        return { name, ...config, status, run };
     });
     return {
         ...report,
-        workers: routing
-            .candidates(id)
-            .map(({ node, capacity, free }) => ({ node, capacity, free })),
         media,
         services,
         stages,

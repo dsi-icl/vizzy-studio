@@ -120,16 +120,6 @@ export function runtimeSlots() {
     return { capacity, free: Math.max(0, capacity - running) };
 }
 let previewCount = 0;
-export function localUsage(project: string) {
-    const slots = runtimeSlots();
-    return {
-        ...slots,
-        previewCapacity: previewCapacity(slots.capacity, availableParallelism(), totalmem()),
-        previewCount,
-        projectPreview: pool.used(project + ':preview', 'backend'),
-        projectProduction: pool.used(project, 'backend')
-    };
-}
 export function hasRuntimeCapacity(project?: string, kind: 'backend' | 'request' = 'request') {
     if (project && !pool.available(project, kind)) return false;
     // Keep a slot for short calls and build jobs even if the backend budget is higher.
