@@ -47,6 +47,7 @@ export function SlideList() {
         void navigate({
             to: '/quarry/editor/$projectId/$commitId/$slideId',
             params: { projectId, commitId, slideId },
+            search: true,
             replace: true
         });
     }, [projectId, activeSlideId, slides, switchSlide, navigate]);
@@ -62,6 +63,7 @@ export function SlideList() {
                 navigate({
                     to: '/quarry/editor/$projectId/$commitId/$slideId',
                     params: { projectId, commitId, slideId: next.id },
+                    search: true,
                     replace: true
                 });
             }
@@ -77,6 +79,7 @@ export function SlideList() {
                 navigate({
                     to: '/quarry/editor/$projectId/$commitId/$slideId',
                     params: { projectId, commitId, slideId: id },
+                    search: true,
                     replace: true
                 });
             }

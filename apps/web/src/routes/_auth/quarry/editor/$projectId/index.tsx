@@ -1,10 +1,12 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
 
+import { lastSlide } from '~/components/StudioShell';
 import { $ensureMutableHead, $getCommit, $openBranchHead } from '~/server/projects.fns';
 
 /**
  * Opens a format's working copy on a branch: main's, or the branch's own. Either is made on
- * first use; a branch with only code so far starts from main's slides.
+ * first use; a branch with only code so far starts from main's slides. It opens on the slide last
+ * edited in that format in this tab, or on the first slide.
  */
 export const Route = createFileRoute('/_auth/quarry/editor/$projectId/')({
     beforeLoad: async ({ params, search }) => {
@@ -19,11 +21,13 @@ export const Route = createFileRoute('/_auth/quarry/editor/$projectId/')({
               })
             : await $ensureMutableHead({ data: { projectId, stageId: search.format } });
         const commit = await $getCommit({ data: { id: headCommitId } });
-        const firstSlideId = commit?.content?.slides?.[0]?.id ?? 'default';
+        const slides = commit?.content?.slides ?? [];
+        const last = commit ? lastSlide(projectId, commit.stageId) : null;
+        const slideId = slides.find((s) => s.id === last)?.id ?? slides[0]?.id ?? 'default';
 
         throw redirect({
             to: '/quarry/editor/$projectId/$commitId/$slideId',
-            params: { projectId, commitId: headCommitId, slideId: firstSlideId },
+            params: { projectId, commitId: headCommitId, slideId },
             search: { mode: search.mode }
         });
     }

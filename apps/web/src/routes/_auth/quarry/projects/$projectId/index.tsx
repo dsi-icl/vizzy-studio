@@ -11,9 +11,10 @@ import { toast } from 'sonner';
 
 import { ProjectForm } from '~/components/ProjectForm';
 import { PublishDialog, useMayPublish } from '~/components/PublishDialog';
-import { editLink, lastEditMode, STUDIO_PAGE, useStudioFormat } from '~/components/StudioShell';
+import { lastEditMode, STUDIO_PAGE, useStudioFormat } from '~/components/StudioShell';
 import { canViewProjectAudits, isAdmin } from '~/lib/authz';
 import { canEditIn } from '~/lib/projectRole';
+import { editLink } from '~/lib/studioLinks';
 import { versionName, versionsOf } from '~/lib/versions';
 import { workspace } from '~/lib/workspaceClient';
 import { $updateProject } from '~/server/projects.fns';

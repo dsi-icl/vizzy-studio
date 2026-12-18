@@ -37,10 +37,11 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { PublishDialog, useMayPublish } from '~/components/PublishDialog';
-import { editLink, STUDIO_PAGE } from '~/components/StudioShell';
+import { STUDIO_PAGE } from '~/components/StudioShell';
 import { WallPresetPicker } from '~/components/WallPresetPicker';
 import { isAdmin } from '~/lib/authz';
 import { canEditIn, formatLabel, projectRoleOf } from '~/lib/projectRole';
+import { editLink } from '~/lib/studioLinks';
 import { $archiveProject, $createStage, $updateProject, $updateStage } from '~/server/projects.fns';
 import { projectQueryOptions } from '~/server/projects.queries';
 

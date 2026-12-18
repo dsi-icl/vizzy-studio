@@ -12,8 +12,8 @@ import { useEditorStore } from '~/lib/editorStore';
 import type { LayerWithEditorState } from '~/lib/types';
 
 import { Row } from './editor/AppearanceFields';
+import { useEditorLink } from './editor/editorLink';
 import { ElementSettings } from './ElementSettings';
-import { editLink } from './StudioShell';
 
 interface WebLayerPanelProps {
     activeLayer: Extract<LayerWithEditorState, { type: 'web' }>;
@@ -23,8 +23,7 @@ interface WebLayerPanelProps {
 export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
     const [webUrl, setWebUrl] = useState(activeLayer.url);
     const [isCapturing, setIsCapturing] = useState(false);
-    const branch = useEditorStore((s) => s.workspaceBranch);
-    const format = useEditorStore((s) => s.stageId ?? undefined);
+    const split = useEditorLink(projectId, 'split');
 
     // Keep local webUrl in sync when selection changes to a different web layer
     if (webUrl !== activeLayer.url && !isCapturing) {
@@ -123,11 +122,7 @@ export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
                         layer={activeLayer}
                         project={projectId}
                     />
-                    <Button
-                        variant="outline"
-                        nativeButton={false}
-                        render={<Link {...editLink(projectId, 'split', { branch, format })} />}
-                    >
+                    <Button variant="outline" nativeButton={false} render={<Link {...split} />}>
                         <CodeIcon /> Edit source
                     </Button>
                 </div>
@@ -135,11 +130,7 @@ export function WebLayerPanel({ activeLayer, projectId }: WebLayerPanelProps) {
         );
     if (activeLayer.url.startsWith('vizzy:'))
         return (
-            <Button
-                variant="outline"
-                nativeButton={false}
-                render={<Link {...editLink(projectId, 'split', { branch, format })} />}
-            >
+            <Button variant="outline" nativeButton={false} render={<Link {...split} />}>
                 <CodeIcon /> {activeLayer.url.slice(6)} · Edit source
             </Button>
         );

@@ -45,6 +45,7 @@ import { toast } from 'sonner';
 
 import { isAdmin } from '~/lib/authz';
 import { formatLabel, projectRoleOf } from '~/lib/projectRole';
+import { editLink, type EditPlace, type StudioMode } from '~/lib/studioLinks';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions } from '~/server/projects.queries';
 
@@ -59,12 +60,11 @@ import { PublishDialog } from './PublishDialog';
  * Slides / Split / Source switch (⌘E toggles code and slides) and collapses the menu to icons
  * (decisions 58, 67, 71). Pages put their own bar controls in with `<StudioBarActions>`.
  */
-export type StudioMode = 'slides' | 'split' | 'source';
 export type StudioPage = 'overview' | 'edit' | 'media' | 'versions' | 'run' | 'settings';
 
-type Search = { format?: string; branch?: string };
-
 const formatKey = (projectId: string) => 'studio-format:' + projectId;
+const slideKey = (projectId: string, stageId: string) =>
+    'studio-slide:' + projectId + ':' + stageId;
 const editKey = (projectId: string) => 'studio-edit:' + projectId;
 const listeners = new Set<() => void>();
 function notify() {
@@ -95,30 +95,21 @@ export function chooseFormat(projectId: string, stageId: string) {
     notify();
 }
 
+/** The slide last edited in a format in this tab, which the editor opens on. */
+export function lastSlide(projectId: string, stageId: string) {
+    return typeof window === 'undefined' ? null : tabState.getItem(slideKey(projectId, stageId));
+}
+/** Records the format and slide on screen in the editor, for links back from other pages. */
+export function rememberSlide(projectId: string, stageId: string, slideId: string) {
+    if (tabState.getItem(slideKey(projectId, stageId)) !== slideId)
+        tabState.setItem(slideKey(projectId, stageId), slideId);
+    if (tabState.getItem(formatKey(projectId)) !== stageId) chooseFormat(projectId, stageId);
+}
+
 /** Where the project menu's Edit returns: the last editing mode used in this tab (decision 67). */
 export function lastEditMode(projectId: string): StudioMode {
     const mode = typeof window === 'undefined' ? null : tabState.getItem(editKey(projectId));
     return mode === 'split' || mode === 'source' ? mode : 'slides';
-}
-
-/** Link props for an editing mode. Slides and Split are the slide editor; Source is its own page. */
-export function editLink(projectId: string, mode: StudioMode, search: Search = {}) {
-    const branch = search.branch || undefined;
-    if (mode === 'source')
-        return {
-            to: '/quarry/projects/$projectId/source',
-            params: { projectId },
-            search: { branch }
-        } as const;
-    return {
-        to: '/quarry/editor/$projectId',
-        params: { projectId },
-        search: {
-            branch,
-            format: search.format,
-            mode: mode === 'split' ? ('split' as const) : ('slides' as const)
-        }
-    } as const;
 }
 
 /**
@@ -205,6 +196,7 @@ export function StudioShell({
     onFormat,
     branch = '',
     onBranch,
+    editing,
     children
 }: {
     projectId: string;
@@ -219,6 +211,8 @@ export function StudioShell({
     branch?: string;
     /** Switch branch. Defaults to adding `?branch=` to project pages. */
     onBranch?: (key: string) => void;
+    /** In the slide editor: the working copy and slide on screen, which Slides and Split keep. */
+    editing?: { commit: string; slide: string };
     children: ReactNode;
 }) {
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
@@ -233,7 +227,8 @@ export function StudioShell({
     const role = projectRoleOf(project, user);
     const admin = isAdmin(user?.role);
     const editor = admin || role === 'owner' || role === 'editor';
-    const search: Search = { branch: branch || undefined };
+    const search = { branch: branch || undefined };
+    const place: EditPlace = { branch, format: stageId, ...editing };
 
     useEffect(() => {
         if (mode) tabState.setItem(editKey(projectId), mode);
@@ -245,7 +240,7 @@ export function StudioShell({
             if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'e') return;
             event.preventDefault();
             const next = mode === 'source' ? 'slides' : mode === 'split' ? 'slides' : 'source';
-            void navigate(editLink(projectId, next, { ...search, format: stageId }));
+            void navigate(editLink(projectId, next, place));
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
@@ -272,12 +267,7 @@ export function StudioShell({
                     label="Edit"
                     aria-current={current === 'edit' ? 'page' : undefined}
                     render={
-                        <Link
-                            {...editLink(projectId, mode ?? lastEditMode(projectId), {
-                                ...search,
-                                format: stageId
-                            })}
-                        />
+                        <Link {...editLink(projectId, mode ?? lastEditMode(projectId), place)} />
                     }
                 />
             )}
@@ -285,7 +275,13 @@ export function StudioShell({
                 icon={FolderIcon}
                 label="Media"
                 aria-current={current === 'media' ? 'page' : undefined}
-                render={<Link to="/quarry/projects/$projectId/media" params={{ projectId }} />}
+                render={
+                    <Link
+                        to="/quarry/projects/$projectId/media"
+                        params={{ projectId }}
+                        search={search}
+                    />
+                }
             />
             <SideRailItem
                 icon={GitBranchIcon}
@@ -319,7 +315,11 @@ export function StudioShell({
                     label="Settings"
                     aria-current={current === 'settings' ? 'page' : undefined}
                     render={
-                        <Link to="/quarry/projects/$projectId/settings" params={{ projectId }} />
+                        <Link
+                            to="/quarry/projects/$projectId/settings"
+                            params={{ projectId }}
+                            search={search}
+                        />
                     }
                 />
             )}
@@ -349,6 +349,7 @@ export function StudioShell({
                         </Link>
                         <FormatSwitch
                             projectId={projectId}
+                            branch={branch}
                             current={stageId}
                             canAdd={editor}
                             onChoose={(id) =>
@@ -382,14 +383,7 @@ export function StudioShell({
                                 <SegmentedControlItem
                                     key={m}
                                     value={m}
-                                    render={
-                                        <Link
-                                            {...editLink(projectId, m, {
-                                                ...search,
-                                                format: stageId
-                                            })}
-                                        />
-                                    }
+                                    render={<Link {...editLink(projectId, m, place)} />}
                                 >
                                     {m === 'slides' ? 'Slides' : m === 'split' ? 'Split' : 'Source'}
                                 </SegmentedControlItem>
@@ -461,11 +455,13 @@ export function StudioShell({
 
 function FormatSwitch({
     projectId,
+    branch,
     current,
     canAdd,
     onChoose
 }: {
     projectId: string;
+    branch: string;
     current: string;
     canAdd: boolean;
     onChoose: (stageId: string) => void;
@@ -516,6 +512,7 @@ function FormatSwitch({
                                 <Link
                                     to="/quarry/projects/$projectId/settings"
                                     params={{ projectId }}
+                                    search={{ branch: branch || undefined }}
                                     hash="formats"
                                 />
                             }

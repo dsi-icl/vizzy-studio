@@ -46,8 +46,8 @@ import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 
-import { editLink } from '../StudioShell';
 import { useFilesPanel } from '../StudioWorkspace';
+import { useEditorLink } from './editorLink';
 import { EditorShortcuts } from './EditorShortcuts';
 import { useInspectorPanel } from './inspectorPanel';
 import { isTypingTarget } from './keys';
@@ -369,6 +369,7 @@ function LiveElementMenu({
     const [items, setItems] = useState<Tree['entries'] | null>(null);
     const [open, setOpen] = useState(false);
     const add = useEditorStore((s) => s.addWebLayer);
+    const split = useEditorLink(projectId, 'split');
     const source = branch ? projectId + ':' + branch : projectId;
 
     useEffect(() => {
@@ -447,10 +448,7 @@ function LiveElementMenu({
                     </>
                 )}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                    render={<Link {...editLink(projectId, 'split', { branch })} />}
-                    className={cn('text-text-2')}
-                >
+                <DropdownMenuItem render={<Link {...split} />} className={cn('text-text-2')}>
                     <CodeIcon /> Write a new element in Split…
                 </DropdownMenuItem>
             </DropdownMenuContent>

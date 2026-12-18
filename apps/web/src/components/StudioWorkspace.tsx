@@ -8,7 +8,7 @@ import { preferences } from '@repo/ui/lib/browser-storage';
 import { createContext, use, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import type { StudioMode } from './StudioShell';
+import type { StudioMode } from '~/lib/studioLinks';
 
 /**
  * The work area under the Studio bar in Slides, Split and Source (decision 72): one left panel,

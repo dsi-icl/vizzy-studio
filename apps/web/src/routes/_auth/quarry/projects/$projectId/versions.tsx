@@ -42,7 +42,6 @@ import { toast } from 'sonner';
 import { NewTabLink } from '~/components/NewTabLink';
 import { PublishDialog, UnpublishDialog, useMayPublish } from '~/components/PublishDialog';
 import {
-    editLink,
     STUDIO_PAGE,
     useBranches,
     useCreateBranch,
@@ -51,6 +50,7 @@ import {
 import { WorkspaceActivity } from '~/components/WorkspaceActivity';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
+import { editLink } from '~/lib/studioLinks';
 import { versionName, versionsOf, type Version } from '~/lib/versions';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { $createBranchHead } from '~/server/projects.fns';
