@@ -20,6 +20,10 @@ export function isEditorArrowKey(key: string): key is EditorArrowKey {
     return key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown';
 }
 
+/**
+ * Arrow keys move the selection by `movementStep`; Shift+arrow resizes it by the same step,
+ * keeping its top-left corner in place (decision 75): Right and Down grow, Left and Up shrink.
+ */
 export function applyKeyboardArrowTransform(
     layer: LayerWithEditorState,
     key: EditorArrowKey,
@@ -27,17 +31,23 @@ export function applyKeyboardArrowTransform(
     movementStep: number
 ): LayerWithEditorState {
     const config = { ...layer.config };
+    const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+    const sign = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
 
-    if (key === 'ArrowLeft') {
-        if (shiftKey) config.rotation = Math.round(config.rotation - 1);
-        else config.cx -= movementStep;
-    } else if (key === 'ArrowRight') {
-        if (shiftKey) config.rotation = Math.round(config.rotation + 1);
-        else config.cx += movementStep;
-    } else if (key === 'ArrowUp') {
-        config.cy -= movementStep;
+    if (shiftKey) {
+        if (horizontal) {
+            const width = Math.max(1, config.width + sign * movementStep);
+            config.cx += (width - config.width) / 2;
+            config.width = width;
+        } else {
+            const height = Math.max(1, config.height + sign * movementStep);
+            config.cy += (height - config.height) / 2;
+            config.height = height;
+        }
+    } else if (horizontal) {
+        config.cx += sign * movementStep;
     } else {
-        config.cy += movementStep;
+        config.cy += sign * movementStep;
     }
 
     return { ...layer, config };

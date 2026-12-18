@@ -37,15 +37,29 @@ describe('keyboard layer movement', () => {
         expect(isEditorArrowKey('Escape')).toBe(false);
     });
 
-    test('moves and rotates without mutating the source layer', () => {
+    test('moves without mutating the source layer', () => {
         const moved = applyKeyboardArrowTransform(layer, 'ArrowRight', false, 120);
-        const rotated = applyKeyboardArrowTransform(layer, 'ArrowLeft', true, 120);
 
         expect(moved.config.cx).toBe(220);
         expect(moved.config.cy).toBe(200);
-        expect(rotated.config.rotation).toBe(4);
         expect(layer.config.cx).toBe(100);
-        expect(layer.config.rotation).toBe(5);
+    });
+
+    test('Shift+arrow resizes and keeps the top-left corner in place', () => {
+        const wider = applyKeyboardArrowTransform(layer, 'ArrowRight', true, 10);
+        const shorter = applyKeyboardArrowTransform(layer, 'ArrowUp', true, 10);
+
+        expect(wider.config.width).toBe(310);
+        expect(wider.config.cx - wider.config.width / 2).toBe(-50);
+        expect(wider.config.rotation).toBe(5);
+        expect(shorter.config.height).toBe(140);
+        expect(shorter.config.cy - shorter.config.height / 2).toBe(125);
+        expect(layer.config.width).toBe(300);
+    });
+
+    test('Shift+arrow never shrinks below one pixel', () => {
+        const tiny = applyKeyboardArrowTransform(layer, 'ArrowLeft', true, 1000);
+        expect(tiny.config.width).toBe(1);
     });
 
     test('broadcasts the same authoritative transform over binary and JSON', () => {
