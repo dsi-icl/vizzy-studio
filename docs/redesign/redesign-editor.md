@@ -41,6 +41,12 @@ the slide.
 The media panel's upload sheet passes the folder manager, so its Folder choice can make a folder
 in place (same `FolderPick` as Media and shared media).
 
+## Studio bar at 1024 px (18 Dec 2026)
+
+_Show on wall_ keeps its icon and caret below 1280 px; its name stays for screen readers and as a
+tooltip, so the Studio bar fits on one line. The editor's _Slides panel_ toggle stays in place when
+it hides the panel (within 0.01 px from the panes' fractional widths).
+
 ## Parity rows
 
 | Row       | Outcome  | Notes                                                                                                                                                                                                                                                                     |

@@ -197,8 +197,9 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                 layout={target?.layout}
                 onSelect={handleWallSelect}
                 trigger={
-                    <Button variant="outline">
-                        <MonitorIcon /> Show on wall
+                    <Button variant="outline" title="Show on wall">
+                        <MonitorIcon />
+                        <span className="max-xl:sr-only">Show on wall</span>
                         <CaretDownIcon />
                     </Button>
                 }
