@@ -457,11 +457,7 @@ function People({ project, owner, self }: { project: Project; owner: boolean; se
                     );
                 })}
             </ul>
-            <p className="mt-3 text-text-2">
-                Viewers look. Editors edit, save versions and manage branches. Owners also manage
-                people and archive the project.
-                {!owner && ' Only an owner changes who is here.'}
-            </p>
+            {!owner && <p className="mt-3 text-text-2">Only an owner changes who is here.</p>}
             <ConfirmDialog
                 open={!!promoting}
                 onOpenChange={(open) => !open && setPromoting(undefined)}

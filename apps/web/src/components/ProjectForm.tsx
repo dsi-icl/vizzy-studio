@@ -339,7 +339,7 @@ export function ProjectForm({
                             id="project-tags"
                             label="Tags"
                             optional
-                            help="Enter adds a tag. The Gallery shows the first three on each card."
+                            help="The Gallery shows the first three on each card."
                         >
                             <TagInput
                                 value={field.state.value}
@@ -363,10 +363,6 @@ export function ProjectForm({
                                     value={field.state.value}
                                     onChange={(layout) => field.handleChange(layout)}
                                 />
-                                <p className="text-text-2">
-                                    The wall the slides are laid out for. Other formats can be added
-                                    later in Settings.
-                                </p>
                             </div>
                         )}
                     </form.Field>

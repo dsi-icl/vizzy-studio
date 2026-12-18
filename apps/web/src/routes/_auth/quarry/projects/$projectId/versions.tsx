@@ -82,10 +82,7 @@ function Versions() {
     const tab = hash === 'git' ? 'git' : 'history';
     return (
         <div className={cn(STUDIO_PAGE, 'flex flex-col gap-8')}>
-            <PageHead
-                title="Versions"
-                description="Releases are what the Gallery and walls show. Branches exist in Vizzy and in Git."
-            />
+            <PageHead title="Versions" />
             <Tabs
                 value={tab}
                 onValueChange={(value) =>
@@ -243,7 +240,7 @@ function Releases({ projectId, versions }: { projectId: string; versions: Versio
     const stages = project.stages.filter((s) => !s.archivedAt).sort((a, b) => a.order - b.order);
     return (
         <section aria-labelledby="releases">
-            <SectionHead id="releases" title="Releases" aside="Each format has its own release" />
+            <SectionHead id="releases" title="Releases" />
             <ul className="divide-y divide-line rounded-box border border-line">
                 {stages.map((stage) => {
                     const published = stage.publishedCommitId;

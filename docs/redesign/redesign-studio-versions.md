@@ -204,6 +204,19 @@ branches…_), Slides / Split / Source, breadcrumbs, _Open in Edit_, _Open Sourc
 _Edit in Studio_ inside Source (all within Studio). The local preview window opened by _Connect_
 in Source stays a script-opened window: Studio talks to it, so it is not a link.
 
+## Noise text (decision 84, 18 Dec 2026)
+
+Removed: the intros of Versions ("Releases are what the Gallery and walls show…"), the audit log
+and New project; the asides "You can view this project" (Details) and "Each format has its own
+release" (Releases); the people list's role summary (it keeps "Only an owner changes who is
+here." for people who are not owners); "The wall the slides are laid out for…" under Wall format;
+"Enter adds a tag." (the tag field now offers _Create ‘tag’_); "Read-only data approved by
+operators." above feeds; Run's log line is now "Kept for an hour. Don’t log personal data."
+Kept: "The Gallery does not list this format." and other release states, the controller page's
+description (what setting it does), Run's descriptions, branch and archive consequences,
+"Only people who may publish can change the release…" (says whom to ask), the phone upload
+instructions, and every confirmation's consequences.
+
 ## Questions and backend needed
 
 - Question: STU-P-11, title-only creation has no decision.

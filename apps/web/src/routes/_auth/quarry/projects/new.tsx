@@ -44,10 +44,7 @@ function NewProject() {
                 </span>
                 <span>New project</span>
             </nav>
-            <PageHead
-                title="New project"
-                description="Name it, say who made it and what it shows. You can change everything later."
-            />
+            <PageHead title="New project" />
             <ProjectForm
                 onSubmit={(data) => mutation.mutate(data)}
                 isSubmitting={mutation.isPending}

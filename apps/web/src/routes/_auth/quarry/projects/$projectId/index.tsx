@@ -222,7 +222,7 @@ function ReadOnlyDetails({
 }) {
     return (
         <section aria-labelledby="project-details" className="flex flex-col gap-4">
-            <SectionHead id="project-details" title="Details" aside="You can view this project" />
+            <SectionHead id="project-details" title="Details" />
             <dl className="grid gap-4 md:grid-cols-2">
                 <div>
                     <dt className="text-text-2">Organisation</dt>

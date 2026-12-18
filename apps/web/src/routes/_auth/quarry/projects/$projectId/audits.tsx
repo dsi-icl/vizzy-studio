@@ -217,10 +217,7 @@ function AuditsTab() {
 
     return (
         <div className={cn(STUDIO_PAGE, 'flex flex-col gap-4')}>
-            <PageHead
-                title="Audit log"
-                description="Every action on this project, newest first. Problems are shown first."
-            />
+            <PageHead title="Audit log" />
             <div className="sticky top-2 z-10 rounded-box border bg-panel p-3 backdrop-blur">
                 <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-text">Filters</span>

@@ -96,8 +96,7 @@ export function ProjectFeeds({ project }: { project: string }) {
     return (
         <div className="flex flex-col gap-3">
             <p className="text-text-2">
-                Read-only data approved by operators. A feed you turn on reaches this project’s
-                services at their next run.
+                A feed you turn on reaches this project’s services at their next run.
             </p>
             <ul className="divide-y divide-line rounded-box border border-line">
                 {feeds.data.inputs.map((input) => (

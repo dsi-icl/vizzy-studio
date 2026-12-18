@@ -622,10 +622,7 @@ function Logs({
                             Copy
                         </Button>
                     </div>
-                    <p className="text-text-2">
-                        The last calls with output, kept for an hour and shared with the project’s
-                        editors. Don’t log personal data.
-                    </p>
+                    <p className="text-text-2">Kept for an hour. Don’t log personal data.</p>
                     {!shown.length ? (
                         <p className="text-text-2">No output in the last hour.</p>
                     ) : (
