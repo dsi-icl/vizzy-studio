@@ -36,7 +36,8 @@ export function ControllerSideBar({
     pendingSlideId,
     onSelect,
     locked = false,
-    gallery
+    gallery,
+    orientation = 'vertical'
 }: {
     slides: Array<{ id: string; name: string }> | null;
     activeSlideId?: string | null;
@@ -46,12 +47,20 @@ export function ControllerSideBar({
     /** Studio holds the wall: the slides follow Studio. */
     locked?: boolean;
     gallery: boolean;
+    /** A column beside the wall view, or a strip below it on tablets and phones. */
+    orientation?: 'vertical' | 'horizontal';
 }) {
+    const strip = orientation === 'horizontal';
     return (
-        <div className="flex h-full min-h-0 w-full flex-col bg-panel">
+        <div className={cn('flex min-h-0 w-full flex-col bg-panel', !strip && 'h-full')}>
             {slides ? (
                 <>
-                    <div className="flex h-11 shrink-0 items-center gap-2 px-4 text-ui text-text-2">
+                    <div
+                        className={cn(
+                            'flex h-11 shrink-0 items-center gap-2 px-4 text-ui text-text-2',
+                            strip && 'sr-only'
+                        )}
+                    >
                         <MonitorIcon className="size-4" aria-hidden />
                         <h2 className="flex-1 font-medium">Slides</h2>
                         <span className="tabular-nums">{slides.length}</span>
@@ -62,7 +71,14 @@ export function ControllerSideBar({
                             Studio controls the slides
                         </p>
                     ) : null}
-                    <ol className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-2">
+                    <ol
+                        className={cn(
+                            'min-h-0 px-2 pb-2',
+                            strip
+                                ? 'flex snap-x gap-2 overflow-x-auto pt-2 [&>li]:w-44 [&>li]:shrink-0 [&>li]:snap-start'
+                                : 'flex-1 space-y-1 overflow-y-auto'
+                        )}
+                    >
                         {slides.map((slide, index) => {
                             const current =
                                 activeSlideId === slide.id || requestedSlideId === slide.id;

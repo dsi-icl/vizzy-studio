@@ -16,6 +16,7 @@ import {
     ResizablePanel,
     ResizablePanelGroup
 } from '@repo/ui/components/resizable';
+import { useMediaQuery } from '@repo/ui/hooks/use-media-query';
 import { cn } from '@repo/ui/lib/utils';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import type { KonvaEventObject } from 'konva/lib/Node';
@@ -184,6 +185,8 @@ function Controller() {
     const showHideHeadAndFoot = mountLocation === 'gallery';
     // Inside the Gallery: a dark room (decision 51) and the side bar's actions (decision 54).
     const gallery = showHideHeadAndFoot;
+    // Side bar beside the wall view from 1024 px; a strip below it on tablets and phones.
+    const wide = useMediaQuery('(min-width: 1024px)');
     useDarkRoom(gallery);
     useGalleryEscape(gallery);
 
@@ -1081,6 +1084,267 @@ function Controller() {
 
     if (binding.bound && slides.length === 0) return notice(busy('Loading slides…'));
 
+    const sideBar = (
+        <ControllerSideBar
+            slides={slideList}
+            activeSlideId={activeSlideId}
+            requestedSlideId={requestedSlideId}
+            pendingSlideId={pendingSlideId}
+            onSelect={handleSlideSelect}
+            gallery={gallery}
+            orientation={wide ? 'vertical' : 'horizontal'}
+        />
+    );
+    const wallView = (
+        <div className="flex h-full min-h-0 flex-col gap-2 p-3">
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-box bg-stage">
+                <ViewerSlatePreview
+                    stageSlot={stageSlot}
+                    stageScaleFactor={stageScaleFactor}
+                    background={builtIn}
+                    layers={sortedLayers}
+                    layout={stageLayout}
+                />
+                <div ref={stageSlot} className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
+                    <Stage
+                        width={columns * screenWidth * stageScaleFactor}
+                        height={rows * screenHeight * stageScaleFactor}
+                        onMouseDown={handleDrawStart}
+                        onMouseMove={handleDrawMove}
+                        onMouseUp={handleDrawEnd}
+                        onMouseLeave={handleDrawEnd}
+                        onWheel={handleStageWheel}
+                        onTouchStart={handleTouchStart}
+                        onTouchMove={handleTouchMove}
+                        onTouchEnd={handleTouchEnd}
+                        scaleX={stageScaleFactor}
+                        scaleY={stageScaleFactor}
+                    >
+                        <KonvaLayer>
+                            {builtIn ? (
+                                <BuiltInStill
+                                    background={builtIn}
+                                    previewScale={1}
+                                    layout={stageLayout}
+                                />
+                            ) : null}
+                            {sortedLayers
+                                .filter((layer) => layer.config.visible)
+                                .map((layer) => {
+                                    if (layer.type === 'image') {
+                                        return (
+                                            <ReadOnlyMediaLayer
+                                                key={`img_${layer.numericId}`}
+                                                layer={layer}
+                                            />
+                                        );
+                                    }
+                                    if (layer.type === 'video') {
+                                        return (
+                                            <ReadOnlyMediaLayer
+                                                key={`vid_${layer.numericId}`}
+                                                layer={layer}
+                                            />
+                                        );
+                                    }
+                                    if (layer.type === 'web') {
+                                        return (
+                                            <ReadOnlyMediaLayer
+                                                key={`web_${layer.numericId}`}
+                                                layer={layer}
+                                            />
+                                        );
+                                    }
+                                    if (layer.type === 'text') {
+                                        return (
+                                            <ReadOnlyTextLayer
+                                                key={`txt_${layer.numericId}`}
+                                                layer={layer}
+                                            />
+                                        );
+                                    }
+                                    if (layer.type === 'shape') {
+                                        const common = {
+                                            x: layer.config.cx,
+                                            y: layer.config.cy,
+                                            rotation: layer.config.rotation,
+                                            scaleX: layer.config.scaleX,
+                                            scaleY: layer.config.scaleY,
+                                            fill: layer.fill,
+                                            stroke: layer.strokeColor,
+                                            strokeWidth: layer.strokeWidth,
+                                            lineCap: 'round' as const,
+                                            lineJoin: 'round' as const,
+                                            listening: false as const
+                                        };
+                                        if (layer.shape === 'rectangle') {
+                                            return (
+                                                <Rect
+                                                    key={`shape_${layer.numericId}`}
+                                                    {...common}
+                                                    width={layer.config.width}
+                                                    height={layer.config.height}
+                                                    offsetX={layer.config.width / 2}
+                                                    offsetY={layer.config.height / 2}
+                                                    cornerRadius={layer.cornerRadius}
+                                                    dash={layer.strokeDash}
+                                                />
+                                            );
+                                        }
+                                        if (layer.shape === 'oval') {
+                                            return (
+                                                <Ellipse
+                                                    key={`shape_${layer.numericId}`}
+                                                    {...common}
+                                                    radiusX={layer.config.width / 2}
+                                                    radiusY={layer.config.height / 2}
+                                                    dash={layer.strokeDash}
+                                                />
+                                            );
+                                        }
+                                    }
+                                    if (layer.type === 'line') {
+                                        return (
+                                            <KonvaLineSegments
+                                                key={`lin_${layer.numericId}`}
+                                                layer={layer}
+                                                listening={false}
+                                            />
+                                        );
+                                    }
+                                    if (layer.type === 'map') {
+                                        return (
+                                            <Rect
+                                                key={`map_${layer.numericId}`}
+                                                x={layer.config.cx}
+                                                y={layer.config.cy}
+                                                width={layer.config.width}
+                                                height={layer.config.height}
+                                                scaleX={layer.config.scaleX}
+                                                scaleY={layer.config.scaleY}
+                                                offsetX={layer.config.width / 2}
+                                                offsetY={layer.config.height / 2}
+                                                rotation={layer.config.rotation}
+                                                fill="#1f2937"
+                                                stroke="#334155"
+                                                strokeWidth={2}
+                                                listening={false}
+                                            />
+                                        );
+                                    }
+                                    // Fallback placeholder
+                                    return (
+                                        <Rect
+                                            key={`fallback_${layer.numericId}`}
+                                            x={layer.config.cx}
+                                            y={layer.config.cy}
+                                            width={layer.config.width}
+                                            height={layer.config.height}
+                                            offsetX={layer.config.width / 2}
+                                            offsetY={layer.config.height / 2}
+                                            rotation={layer.config.rotation}
+                                            fill="#555"
+                                            listening={false}
+                                        />
+                                    );
+                                })}
+                            {isDrawing && currentLine.length > 3 && (
+                                <Line
+                                    key="new-line"
+                                    points={currentLine}
+                                    stroke={strokeColor}
+                                    strokeWidth={strokeWidth}
+                                    dash={strokeDash}
+                                    dashEnabled={true}
+                                    tension={0.5}
+                                    lineCap="round"
+                                    lineJoin="round"
+                                    listening={false}
+                                />
+                            )}
+                            {isErasing && currentLine.length > 2 ? (
+                                <Line
+                                    points={currentLine}
+                                    stroke="rgba(148, 163, 184, 0.4)"
+                                    strokeWidth={eraserWidth}
+                                    lineCap="round"
+                                    lineJoin="round"
+                                    listening={false}
+                                />
+                            ) : null}
+                            {isErasing && currentLine.length >= 2 ? (
+                                <Circle
+                                    x={currentLine[currentLine.length - 2]}
+                                    y={currentLine[currentLine.length - 1]}
+                                    radius={eraserWidth / 2}
+                                    fill="rgba(255, 255, 255, 0.08)"
+                                    stroke="rgba(255, 255, 255, 0.7)"
+                                    strokeWidth={2 / stageScaleFactor}
+                                    listening={false}
+                                />
+                            ) : null}
+                        </KonvaLayer>
+                    </Stage>
+                </div>
+                <ControllerToolbar
+                    isDrawing={isDrawing}
+                    isErasing={isErasing}
+                    canDraw={canDraw}
+                    onToggleDrawing={toggleDrawing}
+                    onToggleErasing={() => setErasing(!isErasing)}
+                    eraserWidth={eraserWidth}
+                    setEraserWidth={setEraserWidth}
+                    strokeColor={strokeColor}
+                    setStrokeColor={setStrokeColor}
+                    strokeWidth={strokeWidth}
+                    setStrokeWidth={setStrokeWidth}
+                    strokeDash={strokeDash}
+                    setStrokeDash={setStrokeDash}
+                    hasVideoLayers={videoLayers.length > 0}
+                    onVideoCommand={handleVideoCommand}
+                />
+                {pendingSlideId && (
+                    <div className="absolute inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-sm">
+                        <p className="flex items-center gap-3 rounded-box bg-raised px-5 py-3 text-ui text-text-2 shadow-pop">
+                            <CircleNotchIcon className="size-5 animate-spin" />
+                            {refreshingSlide ? 'Refreshing slide…' : 'Switching slide…'}
+                        </p>
+                    </div>
+                )}
+            </div>
+            <nav aria-label="Slides" className="flex shrink-0 items-center justify-center gap-4">
+                <Button
+                    variant="outline"
+                    size="icon-touch"
+                    className="rounded-full"
+                    aria-label="Previous slide"
+                    disabled={activeIndex <= 0 || pendingSlideId !== null}
+                    onClick={() => handleSlideSelect(sortedSlides[activeIndex - 1].id)}
+                >
+                    <CaretLeftIcon />
+                </Button>
+                <span className="min-w-16 text-center text-body tabular-nums">
+                    {activeIndex >= 0 ? activeIndex + 1 : '–'}
+                    <span className="text-text-3"> / {sortedSlides.length}</span>
+                </span>
+                <Button
+                    variant="outline"
+                    size="icon-touch"
+                    className="rounded-full"
+                    aria-label="Next slide"
+                    disabled={
+                        activeIndex < 0 ||
+                        activeIndex >= sortedSlides.length - 1 ||
+                        pendingSlideId !== null
+                    }
+                    onClick={() => handleSlideSelect(sortedSlides[activeIndex + 1].id)}
+                >
+                    <CaretRightIcon />
+                </Button>
+            </nav>
+        </div>
+    );
+
     return (
         <div
             className={cn(
@@ -1141,279 +1405,27 @@ function Controller() {
                     </Button>
                 </div>
             )}
-            <ResizablePanelGroup
-                orientation="horizontal"
-                className="min-h-0 w-full flex-1 overflow-hidden"
-            >
-                <ResizablePanel className="min-h-0 overflow-hidden">
-                    <div className="flex h-full min-h-0 flex-col gap-2 p-3">
-                        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-box bg-stage">
-                            <ViewerSlatePreview
-                                stageSlot={stageSlot}
-                                stageScaleFactor={stageScaleFactor}
-                                background={builtIn}
-                                layers={sortedLayers}
-                                layout={stageLayout}
-                            />
-                            <div
-                                ref={stageSlot}
-                                className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden"
-                            >
-                                <Stage
-                                    width={columns * screenWidth * stageScaleFactor}
-                                    height={rows * screenHeight * stageScaleFactor}
-                                    onMouseDown={handleDrawStart}
-                                    onMouseMove={handleDrawMove}
-                                    onMouseUp={handleDrawEnd}
-                                    onMouseLeave={handleDrawEnd}
-                                    onWheel={handleStageWheel}
-                                    onTouchStart={handleTouchStart}
-                                    onTouchMove={handleTouchMove}
-                                    onTouchEnd={handleTouchEnd}
-                                    scaleX={stageScaleFactor}
-                                    scaleY={stageScaleFactor}
-                                >
-                                    <KonvaLayer>
-                                        {builtIn ? (
-                                            <BuiltInStill
-                                                background={builtIn}
-                                                previewScale={1}
-                                                layout={stageLayout}
-                                            />
-                                        ) : null}
-                                        {sortedLayers
-                                            .filter((layer) => layer.config.visible)
-                                            .map((layer) => {
-                                                if (layer.type === 'image') {
-                                                    return (
-                                                        <ReadOnlyMediaLayer
-                                                            key={`img_${layer.numericId}`}
-                                                            layer={layer}
-                                                        />
-                                                    );
-                                                }
-                                                if (layer.type === 'video') {
-                                                    return (
-                                                        <ReadOnlyMediaLayer
-                                                            key={`vid_${layer.numericId}`}
-                                                            layer={layer}
-                                                        />
-                                                    );
-                                                }
-                                                if (layer.type === 'web') {
-                                                    return (
-                                                        <ReadOnlyMediaLayer
-                                                            key={`web_${layer.numericId}`}
-                                                            layer={layer}
-                                                        />
-                                                    );
-                                                }
-                                                if (layer.type === 'text') {
-                                                    return (
-                                                        <ReadOnlyTextLayer
-                                                            key={`txt_${layer.numericId}`}
-                                                            layer={layer}
-                                                        />
-                                                    );
-                                                }
-                                                if (layer.type === 'shape') {
-                                                    const common = {
-                                                        x: layer.config.cx,
-                                                        y: layer.config.cy,
-                                                        rotation: layer.config.rotation,
-                                                        scaleX: layer.config.scaleX,
-                                                        scaleY: layer.config.scaleY,
-                                                        fill: layer.fill,
-                                                        stroke: layer.strokeColor,
-                                                        strokeWidth: layer.strokeWidth,
-                                                        lineCap: 'round' as const,
-                                                        lineJoin: 'round' as const,
-                                                        listening: false as const
-                                                    };
-                                                    if (layer.shape === 'rectangle') {
-                                                        return (
-                                                            <Rect
-                                                                key={`shape_${layer.numericId}`}
-                                                                {...common}
-                                                                width={layer.config.width}
-                                                                height={layer.config.height}
-                                                                offsetX={layer.config.width / 2}
-                                                                offsetY={layer.config.height / 2}
-                                                                cornerRadius={layer.cornerRadius}
-                                                                dash={layer.strokeDash}
-                                                            />
-                                                        );
-                                                    }
-                                                    if (layer.shape === 'oval') {
-                                                        return (
-                                                            <Ellipse
-                                                                key={`shape_${layer.numericId}`}
-                                                                {...common}
-                                                                radiusX={layer.config.width / 2}
-                                                                radiusY={layer.config.height / 2}
-                                                                dash={layer.strokeDash}
-                                                            />
-                                                        );
-                                                    }
-                                                }
-                                                if (layer.type === 'line') {
-                                                    return (
-                                                        <KonvaLineSegments
-                                                            key={`lin_${layer.numericId}`}
-                                                            layer={layer}
-                                                            listening={false}
-                                                        />
-                                                    );
-                                                }
-                                                if (layer.type === 'map') {
-                                                    return (
-                                                        <Rect
-                                                            key={`map_${layer.numericId}`}
-                                                            x={layer.config.cx}
-                                                            y={layer.config.cy}
-                                                            width={layer.config.width}
-                                                            height={layer.config.height}
-                                                            scaleX={layer.config.scaleX}
-                                                            scaleY={layer.config.scaleY}
-                                                            offsetX={layer.config.width / 2}
-                                                            offsetY={layer.config.height / 2}
-                                                            rotation={layer.config.rotation}
-                                                            fill="#1f2937"
-                                                            stroke="#334155"
-                                                            strokeWidth={2}
-                                                            listening={false}
-                                                        />
-                                                    );
-                                                }
-                                                // Fallback placeholder
-                                                return (
-                                                    <Rect
-                                                        key={`fallback_${layer.numericId}`}
-                                                        x={layer.config.cx}
-                                                        y={layer.config.cy}
-                                                        width={layer.config.width}
-                                                        height={layer.config.height}
-                                                        offsetX={layer.config.width / 2}
-                                                        offsetY={layer.config.height / 2}
-                                                        rotation={layer.config.rotation}
-                                                        fill="#555"
-                                                        listening={false}
-                                                    />
-                                                );
-                                            })}
-                                        {isDrawing && currentLine.length > 3 && (
-                                            <Line
-                                                key="new-line"
-                                                points={currentLine}
-                                                stroke={strokeColor}
-                                                strokeWidth={strokeWidth}
-                                                dash={strokeDash}
-                                                dashEnabled={true}
-                                                tension={0.5}
-                                                lineCap="round"
-                                                lineJoin="round"
-                                                listening={false}
-                                            />
-                                        )}
-                                        {isErasing && currentLine.length > 2 ? (
-                                            <Line
-                                                points={currentLine}
-                                                stroke="rgba(148, 163, 184, 0.4)"
-                                                strokeWidth={eraserWidth}
-                                                lineCap="round"
-                                                lineJoin="round"
-                                                listening={false}
-                                            />
-                                        ) : null}
-                                        {isErasing && currentLine.length >= 2 ? (
-                                            <Circle
-                                                x={currentLine[currentLine.length - 2]}
-                                                y={currentLine[currentLine.length - 1]}
-                                                radius={eraserWidth / 2}
-                                                fill="rgba(255, 255, 255, 0.08)"
-                                                stroke="rgba(255, 255, 255, 0.7)"
-                                                strokeWidth={2 / stageScaleFactor}
-                                                listening={false}
-                                            />
-                                        ) : null}
-                                    </KonvaLayer>
-                                </Stage>
-                            </div>
-                            <ControllerToolbar
-                                isDrawing={isDrawing}
-                                isErasing={isErasing}
-                                canDraw={canDraw}
-                                onToggleDrawing={toggleDrawing}
-                                onToggleErasing={() => setErasing(!isErasing)}
-                                eraserWidth={eraserWidth}
-                                setEraserWidth={setEraserWidth}
-                                strokeColor={strokeColor}
-                                setStrokeColor={setStrokeColor}
-                                strokeWidth={strokeWidth}
-                                setStrokeWidth={setStrokeWidth}
-                                strokeDash={strokeDash}
-                                setStrokeDash={setStrokeDash}
-                                hasVideoLayers={videoLayers.length > 0}
-                                onVideoCommand={handleVideoCommand}
-                            />
-                            {pendingSlideId && (
-                                <div className="absolute inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-sm">
-                                    <p className="flex items-center gap-3 rounded-box bg-raised px-5 py-3 text-ui text-text-2 shadow-pop">
-                                        <CircleNotchIcon className="size-5 animate-spin" />
-                                        {refreshingSlide ? 'Refreshing slide…' : 'Switching slide…'}
-                                    </p>
-                                </div>
-                            )}
-                        </div>
-                        <nav
-                            aria-label="Slides"
-                            className="flex shrink-0 items-center justify-center gap-4"
-                        >
-                            <Button
-                                variant="outline"
-                                size="icon-touch"
-                                className="rounded-full"
-                                aria-label="Previous slide"
-                                disabled={activeIndex <= 0 || pendingSlideId !== null}
-                                onClick={() => handleSlideSelect(sortedSlides[activeIndex - 1].id)}
-                            >
-                                <CaretLeftIcon />
-                            </Button>
-                            <span className="min-w-16 text-center text-body tabular-nums">
-                                {activeIndex >= 0 ? activeIndex + 1 : '–'}
-                                <span className="text-text-3"> / {sortedSlides.length}</span>
-                            </span>
-                            <Button
-                                variant="outline"
-                                size="icon-touch"
-                                className="rounded-full"
-                                aria-label="Next slide"
-                                disabled={
-                                    activeIndex < 0 ||
-                                    activeIndex >= sortedSlides.length - 1 ||
-                                    pendingSlideId !== null
-                                }
-                                onClick={() => handleSlideSelect(sortedSlides[activeIndex + 1].id)}
-                            >
-                                <CaretRightIcon />
-                            </Button>
-                        </nav>
-                    </div>
-                </ResizablePanel>
-                <ResizableHandle />
-                <ResizablePanel defaultSize={300} minSize={200} className="min-h-0 overflow-hidden">
-                    <aside className="h-full border-l border-line">
-                        <ControllerSideBar
-                            slides={slideList}
-                            activeSlideId={activeSlideId}
-                            requestedSlideId={requestedSlideId}
-                            pendingSlideId={pendingSlideId}
-                            onSelect={handleSlideSelect}
-                            gallery={gallery}
-                        />
-                    </aside>
-                </ResizablePanel>
-            </ResizablePanelGroup>
+            {wide ? (
+                <ResizablePanelGroup
+                    orientation="horizontal"
+                    className="min-h-0 w-full flex-1 overflow-hidden"
+                >
+                    <ResizablePanel className="min-h-0 overflow-hidden">{wallView}</ResizablePanel>
+                    <ResizableHandle />
+                    <ResizablePanel
+                        defaultSize={300}
+                        minSize={200}
+                        className="min-h-0 overflow-hidden"
+                    >
+                        <aside className="h-full border-l border-line">{sideBar}</aside>
+                    </ResizablePanel>
+                </ResizablePanelGroup>
+            ) : (
+                <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden">
+                    <div className="min-h-0 flex-1">{wallView}</div>
+                    <aside className="shrink-0 border-t border-line">{sideBar}</aside>
+                </div>
+            )}
         </div>
     );
 }
