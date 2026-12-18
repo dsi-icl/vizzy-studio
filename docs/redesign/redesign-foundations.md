@@ -53,6 +53,27 @@ Leaving out `onCreate` hides Create for people who may not make one. Callers mak
 the same server function as the side panel, so a refusal arrives as a toast. `TagInput` keeps
 its chip field but offers _Create ‘tag’_ as the last suggestion the same way, on kit tokens.
 
+## New tabs (decision 83, 18 Dec 2026)
+
+Rule: a link opens a new tab when someone leaves an area to look at something elsewhere while
+keeping their place: from Operations into Studio (_Open project_, _Open slide_, _Preview slide_,
+_Edit in Studio_), Gallery, wall, controller and dev pages opened from Studio or Operations,
+release previews, external pages (documentation, Git host, notices, mail) and files the browser
+shows. Moving within an area (project menu, Studio bar, Slides / Split / Source, breadcrumbs, the
+Operations side menu) stays in the same tab, and room devices (Gallery device, controller page,
+wall screens) never open tabs. Each such link is `NewTabLink` (a route, built with the router's
+`createLink` so the router leaves the click to the browser) or `NewTabAnchor` (a plain `href`)
+from `apps/web/src/components/NewTabLink.tsx`: a real link with `target="_blank"`,
+`rel="noopener noreferrer"`, a small ↗ and "(opens in a new tab)" in its accessible name, so
+⌘-click and the browser's menu work. Each slice lists its own places.
+
+Changed here: footer _Privacy notice_, _Third-party notices_ and the mail link; the privacy
+page's contact address; the notices page's _API version_ and each package's repository and home
+page.
+Left: _Download full notice file_ (a download, not a page); the area tabs in the global bar
+(moving between areas, not looking elsewhere); the Gallery device's _About this screen_ mail link
+(room device).
+
 ## Prototype references checked
 
 - F01 identity-and-tokens (palette, type, sizes, logo and glyph): tokens and `Logo`, `WallGlyph` (`boxed` fits it in the fixed list box, decision 70).

@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 
 import { LegalPage } from '~/components/LegalPage';
+import { NewTabAnchor } from '~/components/NewTabLink';
 import { buildInfo } from '~/lib/buildInfo';
 
 type ThirdPartyPackage = {
@@ -95,14 +96,12 @@ function LegalNoticesPage() {
                 <span>
                     Built <DateDisplay value={buildInfo.builtAt} fallback={buildInfo.builtAt} />
                 </span>
-                <a
+                <NewTabAnchor
                     className="text-accent-text underline underline-offset-2"
                     href="/api/version"
-                    target="_blank"
-                    rel="noreferrer"
                 >
                     API version
-                </a>
+                </NewTabAnchor>
             </div>
 
             {error ? (
@@ -196,13 +195,8 @@ function LegalNoticesPage() {
 function OptionalLink({ href }: { href: string | null }) {
     if (!href) return <>N/A</>;
     return (
-        <a
-            className="text-accent-text underline underline-offset-2"
-            href={href}
-            target="_blank"
-            rel="noreferrer"
-        >
+        <NewTabAnchor className="text-accent-text underline underline-offset-2" href={href}>
             {href}
-        </a>
+        </NewTabAnchor>
     );
 }

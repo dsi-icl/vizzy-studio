@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 
 import { LegalPage } from '~/components/LegalPage';
+import { NewTabAnchor } from '~/components/NewTabLink';
 
 export const Route = createFileRoute('/legal/privacy')({
     head: () => ({
@@ -53,13 +54,12 @@ function PrivacyNoticePage() {
                     <h2 className="text-body font-semibold">Contact</h2>
                     <p className="mt-1.5 text-text-2">
                         For questions about privacy or data handling, contact{' '}
-                        <a
+                        <NewTabAnchor
                             className="text-accent-text underline underline-offset-2"
                             href="mailto:f.guitton@imperial.ac.uk"
                         >
-                            {' '}
-                            f.guitton@imperial.ac.uk{' '}
-                        </a>{' '}
+                            f.guitton@imperial.ac.uk
+                        </NewTabAnchor>
                         .
                     </p>
                 </section>

@@ -1,7 +1,7 @@
 import { HeartIcon } from '@phosphor-icons/react';
 import { Clock } from '@repo/ui/components/clock';
-import { Link } from '@tanstack/react-router';
 
+import { NewTabAnchor, NewTabLink } from '~/components/NewTabLink';
 import { buildInfo } from '~/lib/buildInfo';
 
 /**
@@ -14,21 +14,21 @@ export function Footer() {
         <footer className="flex h-8 shrink-0 scrollbar-none items-center gap-3 overflow-x-auto border-t border-line px-4 text-xs whitespace-nowrap text-text-2">
             <span className="flex-[1_0_auto]" title="By Florian Guitton">
                 © 2026 Data Science Imperial · Built with{' '}
-                <a
+                <NewTabAnchor
                     href="mailto:f.guitton@imperial.ac.uk"
                     aria-label="Email Florian Guitton"
-                    className="rounded-sm"
+                    className="gap-0.5 rounded-sm align-[-1px]"
                 >
-                    <HeartIcon weight="bold" className="inline size-3 align-[-1px]" />
-                </a>{' '}
+                    <HeartIcon weight="bold" className="size-3" />
+                </NewTabAnchor>{' '}
                 at DSI · All rights reserved · Build <code>{buildInfo.commitSha}</code> ·{' '}
-                <Link className="underline" to="/legal/privacy">
+                <NewTabLink className="underline" to="/legal/privacy">
                     Privacy notice
-                </Link>{' '}
+                </NewTabLink>{' '}
                 ·{' '}
-                <Link className="underline" to="/legal/notices">
+                <NewTabLink className="underline" to="/legal/notices">
                     Third-party notices
-                </Link>
+                </NewTabLink>
             </span>
             <Clock />
         </footer>
