@@ -147,7 +147,11 @@ test.describe('project library pilot', () => {
         try {
             const project = b('Harness Public Project');
             await project.dragTo(b(name));
-            await expect(dialog.locator('select option:checked')).toHaveText(name);
+            await expect(
+                dialog
+                    .getByRole('list', { name: 'Matches' })
+                    .getByRole('button', { name, exact: true, pressed: true })
+            ).toBeVisible();
             await b('Check changes').click();
             await b('Apply to 1 project').click();
             await b('Undo changes').click();
@@ -179,7 +183,11 @@ test.describe('project library pilot', () => {
             await expect(page.locator('tbody tr')).toHaveCount(1);
             await page.getByLabel('Select this page').check();
             await button('Collections').click();
-            await dialog.locator('select').selectOption({ label: name });
+            const collection = dialog
+                .getByRole('list', { name: 'Matches' })
+                .getByRole('button', { name, exact: true });
+            await collection.click();
+            await expect(collection).toHaveAttribute('aria-pressed', 'true');
             await button('Check changes').click();
             await dialog.getByRole('button', { name: /Apply to 1 project/ }).click();
             await expect(dialog).toContainText('1 updated');
@@ -218,7 +226,14 @@ test.describe('project library pilot', () => {
         await b('Close labels').click();
         await page.getByLabel('Select Harness Public Project', { exact: true }).check();
         await b('Labels').click();
-        for (const name of names) await dialog.getByLabel(name).check();
+        const matches = dialog.getByRole('list', { name: 'Matches' });
+        for (const name of names) {
+            await matches.getByRole('button', { name, exact: true }).click();
+            await expect(matches.getByRole('button', { name, exact: true })).toHaveAttribute(
+                'aria-pressed',
+                'true'
+            );
+        }
         await b('Check changes').click();
         await b('Apply to 1 project').click();
         await expect(dialog).toContainText('1 updated');
@@ -341,6 +356,9 @@ test.describe('admin navigation', () => {
         await expect.poll(() => panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     });
     test('moves between operational views and retains the job filter', async ({ page }) => {
+        // Section links (Processing under Content) show only on the open rail, from 1024 px up;
+        // the compact tablet rail has the groups alone (prototype siderail).
+        await page.setViewportSize({ width: 1280, height: 850 });
         await page.goto('/admin/processing');
         await page.getByLabel('Job type').selectOption('process_image_tiles');
         const rail = page.getByRole('navigation', { name: 'Operations' });

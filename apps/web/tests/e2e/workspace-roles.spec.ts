@@ -88,11 +88,12 @@ test('a role change propagates across gateways while editing and enrolled displa
         await projects.bringToFront();
         closed.length = 0;
         for (const grant of [true, false]) {
+            // The search filters as it is typed; act on the matching person's row only.
             await page
+                .getByRole('row', { name: /editor@test\.local/ })
                 .getByRole('button', { name: /^Actions for / })
-                .first()
                 .click();
-            await page.getByRole('menuitem', { name: 'Change role' }).click();
+            await page.getByRole('menuitem', { name: 'Change role' }).press('ArrowRight'); // opens the role submenu
             await page
                 .getByRole('menuitemradio', { name: grant ? 'Operator' : 'Editor', exact: true })
                 .click();
