@@ -90,6 +90,7 @@ import {
     pendingHelloAuthByPeer,
     verifyDeviceSignature
 } from './bus.crypto';
+import { refreshGalleryWall } from './bus.galleryScope';
 import {
     completeHelloRegistration,
     handleEditorScopeVacated,
@@ -639,7 +640,13 @@ handlers.set('update_slides', ({ entry, data }) => {
     });
 });
 
-handlers.set('reboot', ({ scopeId, rawText }) => {
+handlers.set('reboot', ({ entry, data, scopeId, rawText }) => {
+    // The Gallery's *Refresh* reloads every screen of its own wall on every gateway, whatever the
+    // wall shows (decision 94); authorisation has already checked the wall is the Gallery's.
+    if (entry.meta.specimen === 'gallery') {
+        void refreshGalleryWall(entry.meta, data.wallId);
+        return;
+    }
     if (scopeId !== null) {
         broadcastToWallsRaw(scopeId, rawText);
         relayScope(scopeId, rawText);

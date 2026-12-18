@@ -87,14 +87,15 @@ export function GalleryProjectCard({
     );
 
     const handleRefreshWall = useCallback(() => {
+        if (!wallId) return false;
         try {
-            GalleryEngine.getInstance().sendJSON({ type: 'reboot' });
+            GalleryEngine.getInstance().refreshScreens(wallId);
             return true;
         } catch (e: unknown) {
             toast.error(e instanceof Error ? e.message : 'Could not refresh the screens');
             return false;
         }
-    }, []);
+    }, [wallId]);
 
     // Hold to end: the wall goes dark at once (decision 28). Undo brings the presentation back at
     // the same slide with a short reload (decision 39); after that, Show again starts afresh.

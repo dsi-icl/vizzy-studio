@@ -525,7 +525,12 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('clear_stage') }),
     z.object({ type: z.literal('ping') }),
     z.object({ type: z.literal('pong'), t0: z.number(), t1: z.number(), t2: z.number() }),
-    z.object({ type: z.literal('reboot'), immediate: z.boolean().optional() }),
+    z.object({
+        type: z.literal('reboot'),
+        immediate: z.boolean().optional(),
+        /** The Gallery's own wall, for its *Refresh* (decision 94). */
+        wallId: z.string().optional()
+    }),
     z.object({
         type: z.literal('stage_save'),
         requestId: z.string().optional(),

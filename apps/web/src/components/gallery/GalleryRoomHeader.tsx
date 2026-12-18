@@ -1,5 +1,6 @@
 import {
     ArrowClockwiseIcon,
+    ArrowsCounterClockwiseIcon,
     ArrowsInIcon,
     ArrowsOutSimpleIcon,
     InfoIcon,
@@ -24,9 +25,11 @@ import { Switch } from '@repo/ui/components/switch';
 import { WallGlyph, type WallGeometry } from '@repo/ui/components/wall-glyph';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
+import { toast } from 'sonner';
 
 import { initials } from '~/components/GlobalBar';
 import { refreshPage, useFullscreen, useOnScreenKeyboard } from '~/components/KioskTools';
+import { GalleryEngine } from '~/lib/galleryEngine';
 import { useGalleryStore } from '~/lib/galleryStore';
 import { useSignOut } from '~/lib/signOut';
 
@@ -35,7 +38,8 @@ import { useLongPress } from './useLongPress';
 /**
  * The Gallery's room header (decision 81): the logo, the wall's name and, when someone is signed
  * in, their avatar. Long-pressing the wall name opens the device menu with the kiosk tools
- * (decision 75), About this screen, and sign-in or sign-out (which asks first, decision 74).
+ * (decision 75), *Refresh screens* for this Gallery's own wall (decision 94), About this screen,
+ * and sign-in or sign-out (which asks first, decision 74).
  */
 export function GalleryRoomHeader({
     wallName,
@@ -49,6 +53,18 @@ export function GalleryRoomHeader({
     const { user } = useAuth();
     const navigate = useNavigate();
     const isEnrolledDevice = useGalleryStore((s) => s.isEnrolledDevice);
+    const wallId = useGalleryStore((s) => s.wallId);
+    // The server reloads only the wall this Gallery is bound to; a wall-less Gallery has none.
+    const mayRefresh = Boolean(wallId) && (isEnrolledDevice || user?.role === 'admin');
+    const refreshScreens = () => {
+        if (!wallId) return;
+        try {
+            GalleryEngine.getInstance().refreshScreens(wallId);
+            toast.message('Refreshing the screens of ' + (wallName ?? 'this wall'));
+        } catch {
+            toast.error('Could not refresh the screens');
+        }
+    };
     const [menuOpen, setMenuOpen] = useState(false);
     const [confirmingSignOut, setConfirmingSignOut] = useState(false);
     const [isFullscreen, toggleFullscreen] = useFullscreen();
@@ -121,6 +137,17 @@ export function GalleryRoomHeader({
                         <ArrowClockwiseIcon />
                         Refresh page
                     </DropdownMenuItem>
+                    {mayRefresh ? (
+                        <DropdownMenuItem className="h-touch" onClick={refreshScreens}>
+                            <ArrowsCounterClockwiseIcon />
+                            <span className="flex flex-1 flex-col">
+                                <span>Refresh screens</span>
+                                <span className="text-xs text-text-3">
+                                    Reloads every screen of {wallName ?? 'this wall'}
+                                </span>
+                            </span>
+                        </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuItem
                         className="h-touch"
                         closeOnClick={false}

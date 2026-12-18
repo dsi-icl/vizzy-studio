@@ -9,7 +9,7 @@ import {
     getClientIpFromHeaders
 } from '~/server/rateLimit';
 
-import { galleryMayActOnWall } from './bus.galleryScope';
+import { galleryMayActOnWall, galleryMayRefreshWall } from './bus.galleryScope';
 
 export const editorProjectPermissions = new Map<
     string,
@@ -210,7 +210,9 @@ export function isWsMessageAuthorized(
             return isControllerDevice(entry) || isAdminUser(entry);
         }
         if (entry.meta.specimen === 'gallery')
-            return galleryMayActOnWall(entry.meta.authContext, type, data.wallId);
+            return type === 'reboot'
+                ? galleryMayRefreshWall(entry.meta, data.wallId)
+                : galleryMayActOnWall(entry.meta.authContext, type, data.wallId);
         if (
             type === 'unbind_wall' &&
             entry.meta.specimen === 'editor' &&

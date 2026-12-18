@@ -116,7 +116,7 @@ Authorization is centralized in `isWsMessageAuthorized(...)`:
 - viewer actions require `canView` or device/portal actor depending on role
 - `bind_override_decision` requires gallery admin user or enrolled gallery device
 - `withdraw_bind_request` requires an editor peer, and only withdraws that connection's own request
-- `bind_wall`/`unbind_wall`/`reboot` are role-gated (controller/gallery/admin policy)
+- `bind_wall`/`unbind_wall`/`reboot` are role-gated (controller/gallery/admin policy); a Gallery's `reboot` (_Refresh screens_) must name the wall the Gallery is bound to and reloads every screen of that wall across gateways, never another wall (decision 94)
 
 Rate limiting:
 

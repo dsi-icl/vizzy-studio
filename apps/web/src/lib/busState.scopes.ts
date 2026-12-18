@@ -178,7 +178,8 @@ export function getWallHydratePayload(scopeId: ScopeId, wallId: string): string 
     });
 }
 
-// Resolve the ScopeId for a peer (editors directly, walls/controllers via binding)
+// Resolve the ScopeId for a peer (editors directly; walls, controllers and Galleries via the binding
+// of their wall)
 export function resolveScopeId(meta: {
     specimen: string;
     scope?: { scopeId: ScopeId };
@@ -190,6 +191,8 @@ export function resolveScopeId(meta: {
         case 'wall':
         case 'controller':
             return wallBindings.get(meta.wallId!) ?? null;
+        case 'gallery':
+            return meta.wallId ? (wallBindings.get(meta.wallId) ?? null) : null;
         default:
             return null;
     }

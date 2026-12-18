@@ -151,6 +151,14 @@ export class GalleryEngine {
         });
     }
 
+    /**
+     * *Refresh*: reload the screens of this Gallery's own wall. The server refuses any other wall,
+     * and a Gallery with no wall (decision 94).
+     */
+    public refreshScreens(wallId: string) {
+        return this.sendJSON({ type: 'reboot', wallId });
+    }
+
     public unbindWall(wallId: string) {
         this.sendJSON({
             type: 'unbind_wall',
