@@ -133,6 +133,17 @@ export function FilterSelect({
     );
 }
 
+/**
+ * Renders a column's header or cell inside one stable component. Hosts rebuild their column
+ * definitions on every render, and `flexRender` would mount each new function as a new component
+ * type, replacing the cell's DOM (and losing keyboard focus) whenever the host re-renders.
+ */
+function Rendered<P extends object>({ render, props }: { render: unknown; props: P }): ReactNode {
+    return typeof render === 'function'
+        ? (render as (props: P) => ReactNode)(props)
+        : flexRender(render as ReactNode, props);
+}
+
 export function ResourceTable<T extends RowData>({
     data,
     columns,
@@ -195,7 +206,10 @@ export function ResourceTable<T extends RowData>({
                                           : 'text-text-2'
                                 }
                             >
-                                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                <Rendered
+                                    render={cell.column.columnDef.cell}
+                                    props={cell.getContext()}
+                                />
                             </div>
                         ))}
                     </article>
@@ -227,10 +241,10 @@ export function ResourceTable<T extends RowData>({
                                     style={display ? { width: header.getSize() } : undefined}
                                     key={header.id}
                                 >
-                                    {flexRender(
-                                        header.column.columnDef.header,
-                                        header.getContext()
-                                    )}
+                                    <Rendered
+                                        render={header.column.columnDef.header}
+                                        props={header.getContext()}
+                                    />
                                     {display && header.column.getCanResize() && (
                                         <button
                                             type="button"
@@ -280,7 +294,10 @@ export function ResourceTable<T extends RowData>({
                         >
                             {row.getVisibleCells().map((cell) => (
                                 <td className={display ? 'wrap-anywhere' : undefined} key={cell.id}>
-                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                    <Rendered
+                                        render={cell.column.columnDef.cell}
+                                        props={cell.getContext()}
+                                    />
                                 </td>
                             ))}
                         </tr>
