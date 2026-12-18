@@ -295,7 +295,12 @@ function Editor({
                     const submitted = doc.getText('source').toString();
                     const tree = await link.save(path, version, Y.mergeUpdates(updates));
                     updates.splice(0, count);
-                    if (disposed) return;
+                    if (disposed) {
+                        // Closed while saving: edits that reached the server leave no local copy.
+                        if (scope && vault && local === batch)
+                            void clearDraft(draftKey).catch(storageFailure);
+                        return;
+                    }
                     before = submitted;
                     pristine = false;
                     saved = batch;
@@ -357,6 +362,26 @@ const SYNC_WORDS: Record<Sync, string> = {
     Conflict: 'Unsent edits'
 };
 type Panel = 'commit' | 'assets' | 'test';
+/**
+ * A copy whose text the shared draft already holds was sent after all (a tab closed while saving);
+ * it is removed instead of offered as unsent (decision 84).
+ */
+async function unsentOnly(vault: DraftVault, rows: StoredDraft[]) {
+    const kept: StoredDraft[] = [];
+    for (const row of rows) {
+        const shared = await snapshot(vault.id, row.target ?? row.path).catch(() => undefined);
+        if (shared && !shared.unavailable && shared.text === (row.result ?? row.local)) {
+            try {
+                await claimCopy(vault, row);
+                continue;
+            } catch {
+                // Changed or claimed elsewhere meanwhile: still offer it.
+            }
+        }
+        kept.push(row);
+    }
+    return kept;
+}
 function storageFailure() {
     toast.warning('Local recovery unavailable. Download unsent edits before leaving.', {
         id: 'draft-storage'
@@ -440,7 +465,8 @@ function CodeWorkspace({
             try {
                 await vault.refresh();
                 if (active && vault.available && vault.generation !== loaded) {
-                    const { copies: rows, locked } = await localCopies(vault);
+                    const { copies: found, locked } = await localCopies(vault);
+                    const rows = await unsentOnly(vault, found);
                     if (active && vault.available) {
                         loaded = vault.generation;
                         setCopies(rows);

@@ -40,7 +40,7 @@ export class DraftVault {
     private readonly abort = new AbortController();
     generation = 0;
     constructor(
-        private readonly id: string,
+        readonly id: string,
         readonly scope: string,
         private readonly lock: () => void,
         private readonly request: (url: string, options: RequestInit) => Promise<Response> = (
