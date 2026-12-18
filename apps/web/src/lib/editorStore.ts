@@ -150,6 +150,7 @@ export const useEditorStore =
                   stageId: null,
                   stageName: null,
                   stageLayout: { ...DEFAULT_STAGE_LAYOUT },
+                  stageSnapGrid: undefined,
                   parentSaveMessage: null,
                   layers: new Map(),
                   selectedLayerIds: [],

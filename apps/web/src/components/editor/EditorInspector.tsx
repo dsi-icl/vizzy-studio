@@ -41,6 +41,7 @@ import { WebLayerPanel } from '../WebLayerPanel';
 import { AppearanceFields, Row } from './AppearanceFields';
 import { ReplaceMedia } from './ReplaceMedia';
 import { SelectionTagButton, useSelectionTag } from './SelectionTag';
+import { SnapGridFields } from './SnapGridFields';
 
 const TABS: [InspectorTab, string][] = [
     ['element', 'Element'],
@@ -378,6 +379,7 @@ function SlidePane({ projectId }: { projectId: string }) {
                     <BackgroundPicker project={projectId} id={slide.id} action="edit" />
                 </div>
             </section>
+            <SnapGridFields projectId={projectId} />
         </div>
     );
 }

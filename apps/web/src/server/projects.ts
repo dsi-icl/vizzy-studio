@@ -11,7 +11,8 @@ import {
     stageLayoutsEqual,
     type Collaborator,
     type CollaboratorRole,
-    type ProjectVisibility
+    type ProjectVisibility,
+    type SnapGrid
 } from '@repo/db/schema';
 import '@tanstack/react-start/server-only';
 
@@ -89,6 +90,7 @@ import {
     updateRuntimeStageLayout
 } from '~/lib/busState';
 import { KeyedSerialQueue } from '~/lib/scopePersistence';
+import { isSnapGridFor } from '~/lib/snapGrid';
 import { revokeUploadToken, uploadOwnerForRevocation } from '~/lib/uploadTokens';
 import { logAuditSuccess } from '~/server/audit';
 import { dbCol, collections } from '~/server/collections';
@@ -466,7 +468,7 @@ async function createStageSerialized(
 async function updateStageSerialized(
     projectId: string,
     stageId: string,
-    input: { name?: string; layout?: StageLayout },
+    input: { name?: string; layout?: StageLayout; snapGrid?: SnapGrid },
     userEmail: string,
     auditContext?: ProjectAuditContext
 ) {
@@ -486,9 +488,17 @@ async function updateStageSerialized(
 
     const name = input.name === undefined ? existingStage.name : input.name.trim();
     if (!name) throw new Error('Stage name is required');
-    const stages = project.stages.map((stage) =>
-        stage.id === stageId ? { ...stage, name, layout } : stage
-    );
+    if (input.snapGrid && !isSnapGridFor(layout, input.snapGrid))
+        throw new Error('The snap grid must divide each screen into whole pixels.');
+    // Decision 87: the grid is kept with the format. One that no longer fits a changed layout
+    // is dropped, so the stage snaps to the default again.
+    const grid = input.snapGrid ?? existingStage.snapGrid;
+    const snapGrid = grid && isSnapGridFor(layout, grid) ? grid : undefined;
+    const stages = project.stages.map((stage) => {
+        if (stage.id !== stageId) return stage;
+        const { snapGrid: _old, ...rest } = stage;
+        return { ...rest, name, layout, ...(snapGrid ? { snapGrid } : {}) };
+    });
     const updated = await dbCol.projects.replaceStages(
         projectId,
         stages,
@@ -507,7 +517,7 @@ async function updateStageSerialized(
         projectId,
         resourceType: 'project',
         resourceId: projectId,
-        changes: { stageId, name, layout },
+        changes: { stageId, name, layout, snapGrid: snapGrid ?? null },
         ...withProjectAuditContext(auditContext)
     });
     process.__BROADCAST_PROJECTS_CHANGED__?.(projectId);

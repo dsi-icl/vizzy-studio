@@ -1,5 +1,5 @@
 import { authMiddleware, freshAuthMiddleware } from '@repo/auth/tanstack/middleware';
-import { Collaborator, ProjectVisibility, StageLayout } from '@repo/db/schema';
+import { Collaborator, ProjectVisibility, SnapGrid, StageLayout } from '@repo/db/schema';
 import { env } from '@repo/env';
 import { createServerFn } from '@tanstack/react-start';
 import { getRequest } from '@tanstack/react-start/server';
@@ -450,7 +450,8 @@ export const $updateStage = createServerFn({ method: 'POST' })
             projectId: z.string(),
             stageId: z.string(),
             name: z.string().min(1).optional(),
-            layout: StageLayout.optional()
+            layout: StageLayout.optional(),
+            snapGrid: SnapGrid.optional()
         })
     )
     .middleware([authMiddleware])
@@ -459,7 +460,7 @@ export const $updateStage = createServerFn({ method: 'POST' })
         return updateStage(
             data.projectId,
             data.stageId,
-            { name: data.name, layout: data.layout },
+            { name: data.name, layout: data.layout, snapGrid: data.snapGrid },
             context.user.email,
             buildProjectFnAuditContext(context, '$updateStage')
         );

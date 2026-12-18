@@ -38,7 +38,7 @@ describe('keyboard layer movement', () => {
     });
 
     test('moves without mutating the source layer', () => {
-        const moved = applyKeyboardArrowTransform(layer, 'ArrowRight', false, 120);
+        const moved = applyKeyboardArrowTransform(layer, 'ArrowRight', false, { x: 120, y: 120 });
 
         expect(moved.config.cx).toBe(220);
         expect(moved.config.cy).toBe(200);
@@ -46,8 +46,8 @@ describe('keyboard layer movement', () => {
     });
 
     test('Shift+arrow resizes and keeps the top-left corner in place', () => {
-        const wider = applyKeyboardArrowTransform(layer, 'ArrowRight', true, 10);
-        const shorter = applyKeyboardArrowTransform(layer, 'ArrowUp', true, 10);
+        const wider = applyKeyboardArrowTransform(layer, 'ArrowRight', true, { x: 10, y: 10 });
+        const shorter = applyKeyboardArrowTransform(layer, 'ArrowUp', true, { x: 10, y: 10 });
 
         expect(wider.config.width).toBe(310);
         expect(wider.config.cx - wider.config.width / 2).toBe(-50);
@@ -58,7 +58,7 @@ describe('keyboard layer movement', () => {
     });
 
     test('Shift+arrow never shrinks below one pixel', () => {
-        const tiny = applyKeyboardArrowTransform(layer, 'ArrowLeft', true, 1000);
+        const tiny = applyKeyboardArrowTransform(layer, 'ArrowLeft', true, { x: 1000, y: 1000 });
         expect(tiny.config.width).toBe(1);
     });
 
@@ -69,7 +69,7 @@ describe('keyboard layer movement', () => {
             broadcastBinaryMove: (...args) => binaryCalls.push(args),
             sendJSON: (message) => jsonCalls.push(message)
         };
-        const moved = applyKeyboardArrowTransform(layer, 'ArrowUp', false, 10);
+        const moved = applyKeyboardArrowTransform(layer, 'ArrowUp', false, { x: 10, y: 10 });
 
         broadcastKeyboardLayerTransform(broadcaster, moved);
 

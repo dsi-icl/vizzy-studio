@@ -328,3 +328,80 @@ test('pointer-down selects an unselected layer and Backspace deletes it safely',
         )
         .toBe(false);
 });
+
+/** Page coordinates of a stage point, or of a Transformer anchor when `anchor` is given. */
+async function stagePoint(page: Page, x: number, y: number, anchor?: string) {
+    return page.evaluate(
+        ({ x, y, anchor }) => {
+            type Node = { getAbsolutePosition: () => { x: number; y: number } };
+            type Stage = {
+                container: () => HTMLElement;
+                scaleX: () => number;
+                findOne: (selector: string) => Node | undefined;
+            };
+            const stages = (window as unknown as { Konva: { stages: Stage[] } }).Konva.stages;
+            const stage = stages.find((s) => s.container().closest('#slate'))!;
+            const box = stage.container().getBoundingClientRect();
+            if (anchor) {
+                const point = stage.findOne('.' + anchor)!.getAbsolutePosition();
+                return { x: box.left + point.x, y: box.top + point.y };
+            }
+            return { x: box.left + x * stage.scaleX(), y: box.top + y * stage.scaleX() };
+        },
+        { x, y, anchor }
+    );
+}
+
+test('the snap grid shows only while dragging with Snap on (decision 87)', async ({ page }) => {
+    await openInteractionEditor(page);
+    const layer = { ...SHAPE_LAYER, numericId: 5, config: { ...SHAPE_LAYER.config, cx: 370 } };
+    await page.evaluate((layer) => {
+        const harnessWindow = window as unknown as {
+            __EDITOR_STORE__: {
+                getState: () => { upsertLayer: (layer: unknown) => void };
+                setState: (state: { selectedLayerIds: string[] }) => void;
+            };
+            __EDITOR_ENGINE__: { sendJSON: (message: Record<string, unknown>) => void };
+        };
+        harnessWindow.__EDITOR_STORE__.getState().upsertLayer(layer);
+        harnessWindow.__EDITOR_ENGINE__.sendJSON({
+            type: 'upsert_layer',
+            origin: 'test:snap_grid',
+            layer
+        });
+        harnessWindow.__EDITOR_STORE__.setState({ selectedLayerIds: [String(layer.numericId)] });
+    }, layer);
+    const snapLines = () =>
+        page.evaluate(() => {
+            type Stage = { container: () => HTMLElement; find: (s: string) => unknown[] };
+            const stages = (window as unknown as { Konva: { stages: Stage[] } }).Konva.stages;
+            return stages.find((s) => s.container().closest('#slate'))!.find('.snap-grid').length;
+        });
+    const left = () =>
+        page.evaluate(() => {
+            const { config } = (
+                window as unknown as {
+                    __EDITOR_ENGINE__: {
+                        projected: Map<number, { config: { cx: number; width: number } }>;
+                    };
+                }
+            ).__EDITOR_ENGINE__.projected.get(5)!;
+            return config.cx - config.width / 2;
+        });
+    await expect.poll(left).toBe(220);
+
+    const snap = page.getByRole('button', { name: 'Snap', exact: true });
+    if ((await snap.getAttribute('aria-pressed')) !== 'true') await snap.click();
+    expect(await snapLines()).toBe(0);
+
+    const start = await stagePoint(page, 370, 360);
+    const end = await stagePoint(page, 470, 380);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 6 });
+    await expect.poll(snapLines).toBeGreaterThan(0);
+    await page.mouse.up();
+    await expect.poll(snapLines).toBe(0);
+    // The default grid is 16 across a 1920 px screen: 120 px steps.
+    await expect.poll(async () => (await left()) % 120).toBe(0);
+});

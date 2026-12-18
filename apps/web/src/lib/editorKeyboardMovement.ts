@@ -29,10 +29,12 @@ export function applyKeyboardArrowTransform(
     layer: LayerWithEditorState,
     key: EditorArrowKey,
     shiftKey: boolean,
-    movementStep: number
+    /** Step per axis: the snap grid's steps with Snap on (decision 87), else a fixed nudge. */
+    steps: { x: number; y: number }
 ): LayerWithEditorState {
     const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
     const sign = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
+    const movementStep = horizontal ? steps.x : steps.y;
 
     if (!shiftKey)
         return horizontal

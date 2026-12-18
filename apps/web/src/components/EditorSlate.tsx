@@ -76,7 +76,7 @@ import {
 } from '~/lib/mapViewGestures';
 import { makeUniqueMediaLayerName } from '~/lib/mediaUtils';
 import { isTouchEvent } from '~/lib/pointerEvents';
-import { getSnapGridSize } from '~/lib/stageConstants';
+import { snapGridOf, snapSteps } from '~/lib/snapGrid';
 import {
     getAngle,
     getAngleDelta,
@@ -92,6 +92,7 @@ import { $createUploadToken } from '~/server/projects.fns';
 
 import { DraftStills, type Capture } from './DraftStills';
 import { SelectionTag } from './editor/SelectionTag';
+import { SnapGridLines } from './editor/SnapGridLines';
 import { SlatePreview } from './SlatePreview';
 import { useImagePinch } from './useImagePinch';
 
@@ -107,6 +108,8 @@ const applyCenterOrigin = (node: Konva.Node, width: number, height: number) => {
 };
 
 const DEFAULT_STAGE_SCALE_FACTOR = 0.15;
+/** Arrow-key step without Snap, in stage pixels. */
+const KEYBOARD_NUDGE = { x: 10, y: 10 };
 const EDGE_SCROLL_ZONE_PX = 96;
 const EDGE_SCROLL_MAX_STEP_PX = 24;
 
@@ -120,7 +123,12 @@ export function EditorSlate() {
     const layers = useEditorStore((s) => s.layers);
     const stageLayout = useEditorStore((s) => s.stageLayout);
     const { columns, rows, screenWidth, screenHeight } = stageLayout;
-    const snapGrid = getSnapGridSize(stageLayout);
+    const stageSnapGrid = useEditorStore((s) => s.stageSnapGrid);
+    const snapGrid = useMemo(
+        () => snapGridOf(stageLayout, stageSnapGrid),
+        [stageLayout, stageSnapGrid]
+    );
+    const snapStep = useMemo(() => snapSteps(stageLayout, snapGrid), [stageLayout, snapGrid]);
     // TODO This probably requires some attention: The Konva Stage only selects one item at a time, but we use the multi-select layer sorter here.
     const selectedLayerIds = useEditorStore((s) => s.selectedLayerIds);
     const toggleLayerSelection = useEditorStore((s) => s.toggleLayerSelection);
@@ -627,7 +635,7 @@ export function EditorSlate() {
                     layer,
                     e.key,
                     e.shiftKey,
-                    isSnapping ? snapGrid : 10
+                    isSnapping ? snapStep : KEYBOARD_NUDGE
                 );
                 store.updateLayerConfig(layer.numericId, updated.config);
                 pending.set(layer.numericId, updated);
@@ -644,7 +652,7 @@ export function EditorSlate() {
             window.removeEventListener('blur', flush);
             flush();
         };
-    }, [editingTextLayerId, engine, isSnapping, snapGrid]);
+    }, [editingTextLayerId, engine, isSnapping, snapStep]);
 
     const imagePlacementSessions = useRef(new Set<EditorPlacementSession>());
     useEffect(
@@ -1216,7 +1224,8 @@ export function EditorSlate() {
 
     const gesture = useRef<string | undefined>(undefined);
 
-    // The selection's name tag steps aside while something is dragged or resized.
+    // The selection's name tag steps aside, and the snap grid shows (decision 87), while
+    // something is dragged or resized.
     const [manipulating, setManipulating] = useState(false);
     useEffect(() => {
         const stage = stageInstance.current;
@@ -1408,8 +1417,8 @@ export function EditorSlate() {
                 if (e.type === 'dragend') {
                     const left = node.x() - node.width() / 2;
                     const top = node.y() - node.height() / 2;
-                    const snappedLeft = snapToGrid(left, snapGrid);
-                    const snappedTop = snapToGrid(top, snapGrid);
+                    const snappedLeft = snapToGrid(left, snapStep.x);
+                    const snappedTop = snapToGrid(top, snapStep.y);
                     node.position({
                         x: snappedLeft + node.width() / 2,
                         y: snappedTop + node.height() / 2
@@ -1431,13 +1440,13 @@ export function EditorSlate() {
 
                     if (anchor?.includes('left')) {
                         // Moving the left edge -> keep right edge pinned
-                        nextLeft = snapToGrid(left, snapGrid);
+                        nextLeft = snapToGrid(left, snapStep.x);
                     } else if (anchor?.includes('right')) {
                         // Moving the right edge -> keep left edge pinned
-                        nextRight = snapToGrid(right, snapGrid);
+                        nextRight = snapToGrid(right, snapStep.x);
                     } else {
                         // No horizontal handle (e.g. top-center/bottom-center): snap by position
-                        const snappedLeft = snapToGrid(left, snapGrid);
+                        const snappedLeft = snapToGrid(left, snapStep.x);
                         const deltaX = snappedLeft - left;
                         nextLeft += deltaX;
                         nextRight += deltaX;
@@ -1445,13 +1454,13 @@ export function EditorSlate() {
 
                     if (anchor?.includes('top')) {
                         // Moving the top edge -> keep bottom edge pinned
-                        nextTop = snapToGrid(top, snapGrid);
+                        nextTop = snapToGrid(top, snapStep.y);
                     } else if (anchor?.includes('bottom')) {
                         // Moving the bottom edge -> keep top edge pinned
-                        nextBottom = snapToGrid(bottom, snapGrid);
+                        nextBottom = snapToGrid(bottom, snapStep.y);
                     } else {
                         // No vertical handle (e.g. middle-left/middle-right): snap by position
-                        const snappedTop = snapToGrid(top, snapGrid);
+                        const snappedTop = snapToGrid(top, snapStep.y);
                         const deltaY = snappedTop - top;
                         nextTop += deltaY;
                         nextBottom += deltaY;
@@ -1552,7 +1561,7 @@ export function EditorSlate() {
                 );
             else groupDrag.current = null;
         },
-        [engine, isSnapping, snapGrid, commitDragCompanions]
+        [engine, isSnapping, snapStep, commitDragCompanions]
     );
 
     useImagePinch({
@@ -2659,6 +2668,13 @@ export function EditorSlate() {
                                       ))
                                     : null}
                                 {showGrid && getStageGridLines(stageLayout, 2)}
+                                {isSnapping && manipulating ? (
+                                    <SnapGridLines
+                                        layout={stageLayout}
+                                        grid={snapGrid}
+                                        scale={stageScaleFactor}
+                                    />
+                                ) : null}
                                 <Transformer
                                     ref={trRef}
                                     flipEnabled={false}

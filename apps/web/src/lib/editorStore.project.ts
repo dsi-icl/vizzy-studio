@@ -45,6 +45,7 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
                 stageId: stage.id,
                 stageName: stage.name,
                 stageLayout: stage.layout,
+                stageSnapGrid: stage.snapGrid,
                 headCommitId: stage.headCommitId
             });
 

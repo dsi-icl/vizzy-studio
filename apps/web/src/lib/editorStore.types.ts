@@ -1,4 +1,4 @@
-import type { StageLayout } from '@repo/db/schema';
+import type { SnapGrid, StageLayout } from '@repo/db/schema';
 
 import type { ConnectionStatus } from './reconnectingWs';
 import type { Layer, LayerWithEditorState, Slide } from './types';
@@ -22,6 +22,8 @@ export interface EditorState {
     stageId: string | null;
     stageName: string | null;
     stageLayout: StageLayout;
+    /** The stage's own snap divisions (decision 87); resolve with `snapGridOf`. */
+    stageSnapGrid: SnapGrid | undefined;
     parentSaveMessage: string | null;
     layers: Map<number, LayerWithEditorState>;
     selectedLayerIds: string[];
