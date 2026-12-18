@@ -1,6 +1,5 @@
 'use client';
 
-import { MapboxOverlay, type MapboxOverlayProps } from '@deck.gl/mapbox';
 import type { StyleSpecification } from 'maplibre-gl';
 import {
     useCallback,
@@ -12,7 +11,7 @@ import {
     type HTMLAttributes,
     type RefAttributes
 } from 'react';
-import Map, { type MapProps, type MapRef, useControl } from 'react-map-gl/maplibre';
+import Map, { type MapProps, type MapRef } from 'react-map-gl/maplibre';
 
 import { MapLibreMap } from '~/lib/mapRuntime';
 import { setRefs } from '~/lib/setRefs';
@@ -48,12 +47,6 @@ type MapWrapperProps = {
     wall?: WallMapViewport;
 } & RefAttributes<HTMLDivElement> &
     Partial<HTMLAttributes<HTMLDivElement>>;
-
-function DeckGLOverlay(props: MapboxOverlayProps) {
-    const overlay = useControl<MapboxOverlay>(() => new MapboxOverlay(props));
-    overlay.setProps(props);
-    return null;
-}
 
 export const MapWrapper: FC<MapWrapperProps> = ({
     ref,
@@ -122,7 +115,6 @@ export const MapWrapper: FC<MapWrapperProps> = ({
             })
         } as StyleSpecification;
     }, [styleId, tileUrl, showBuildings]);
-    const deckLayers = useMemo<MapboxOverlayProps['layers']>(() => [], []);
     const transformRequest = useCallback((url: string) => {
         if (url.includes('/api/projects/') && url.includes('/tiles/')) {
             return { url, credentials: 'include' as const };
@@ -183,9 +175,7 @@ export const MapWrapper: FC<MapWrapperProps> = ({
                         transform: `scale(${1 / viewportScale})`,
                         transformOrigin: 'top left'
                     }}
-                >
-                    <DeckGLOverlay layers={deckLayers} interleaved />
-                </Map>
+                />
             )}
         </div>
     );
