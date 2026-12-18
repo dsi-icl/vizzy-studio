@@ -34,10 +34,10 @@ import {
 import { Textarea } from '@repo/ui/components/textarea';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { NewTabLink } from '~/components/NewTabLink';
 import {
     reviewLabels,
     selectedLabels,
@@ -575,10 +575,8 @@ export function ProjectDrawer({
                                     <p className="text-text-2">{hit.snippet}</p>
                                     <div className="flex gap-4 text-ui">
                                         {!row.archived && (
-                                            <Link
+                                            <NewTabLink
                                                 className="underline"
-                                                target="_blank"
-                                                rel="noopener noreferrer"
                                                 to="/quarry/view/$projectId/$commitId"
                                                 params={{
                                                     projectId: row.id,
@@ -586,14 +584,12 @@ export function ProjectDrawer({
                                                 }}
                                                 hash={'slide=' + encodeURIComponent(hit.slideId)}
                                             >
-                                                Preview slide ↗
-                                            </Link>
+                                                Preview slide
+                                            </NewTabLink>
                                         )}
                                         {hit.editable && (
-                                            <Link
+                                            <NewTabLink
                                                 className="underline"
-                                                target="_blank"
-                                                rel="noopener noreferrer"
                                                 to="/quarry/editor/$projectId/$commitId/$slideId"
                                                 params={{
                                                     projectId: row.id,
@@ -601,8 +597,8 @@ export function ProjectDrawer({
                                                     slideId: hit.slideId
                                                 }}
                                             >
-                                                Open slide ↗
-                                            </Link>
+                                                Open slide
+                                            </NewTabLink>
                                         )}
                                     </div>
                                 </div>
@@ -665,13 +661,13 @@ export function ProjectDrawer({
                                         <Button
                                             nativeButton={false}
                                             render={
-                                                <Link
+                                                <NewTabLink
                                                     to="/quarry/projects/$projectId"
                                                     params={{ projectId: row.id }}
                                                 />
                                             }
                                         >
-                                            Open project ↗
+                                            Open project
                                         </Button>
                                     )}
                             </div>

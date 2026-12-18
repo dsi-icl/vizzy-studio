@@ -24,6 +24,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { field } from '~/components/library/ProjectLibrary';
+import { NewTabLink } from '~/components/NewTabLink';
 import { SignageEntryList } from '~/components/SignageEntryList';
 import { WallPresetPicker } from '~/components/WallPresetPicker';
 import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
@@ -186,7 +187,7 @@ function SignageEditor({
                         <Button
                             variant="outline"
                             render={
-                                <Link
+                                <NewTabLink
                                     to="/quarry/signage/$slideshowId"
                                     params={{ slideshowId: initial.id }}
                                 />

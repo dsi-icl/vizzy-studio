@@ -76,6 +76,16 @@ eye button did. The grid opens it from the thumbnail. Checkbox and menu keep the
   chosen in the side panel itself, and slides are added to a loop from inside the loop (Studio
   S16), so there is no "choose a loop" list.
 
+## New tabs (decision 83, 18 Dec 2026)
+
+Changed: the project drawer's _Open project_, and _Preview slide_ and _Open slide_ in its search
+hits (they already opened a tab, now with `NewTabLink`, so the ↗ is the shared mark rather than
+text); a loop's _Edit in Studio_.
+Left in the same tab: the Operations side menu and every link between Operations pages (walls,
+devices, reports, people); _New loop_, which goes on to build the new loop in Studio after it is
+made (a navigation after an action, not a link; opening a tab there would be blocked as a
+pop-up).
+
 ## Parity rows
 
 | Row       | Outcome      | Notes                                                                                                                                                                                                                                                                                                                              |
