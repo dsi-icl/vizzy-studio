@@ -5,7 +5,8 @@ import {
     actorStorageState,
     readHarnessManifest,
     waitForCanvasReady,
-    waitForFonts
+    waitForFonts,
+    saveVersion
 } from '../support/harness';
 
 test.use({ storageState: actorStorageState('user_editor') });
@@ -139,7 +140,7 @@ test('captures an iframe-blocked external page and renders the saved still image
     // Request a manual save only while the editor is still dirty; the fresh viewer below
     // remains the persistence gate in either case.
     if (await unsavedIndicator.isVisible()) {
-        await page.keyboard.press('ControlOrMeta+s');
+        await saveVersion(page);
         await expect(unsavedIndicator).toBeHidden({ timeout: 15_000 });
     }
 

@@ -3,7 +3,9 @@ import { expect, test, type BrowserContext, type Locator, type Page } from 'play
 import {
     actorStorageState,
     forceRuntimeReconnect,
+    layerRow,
     readHarnessManifest,
+    selectLayer,
     waitForCanvasReady,
     waitForFonts
 } from '../support/harness';
@@ -11,7 +13,7 @@ import {
 async function prepareEditor(page: Page, path: string) {
     await page.goto(path);
     await expect(page.getByText('Loading slide...')).toBeHidden();
-    await expect(page.getByText('Editable harness layer', { exact: true })).toBeVisible();
+    await expect(await layerRow(page, 'Editable harness layer')).toBeVisible();
     await waitForFonts(page);
     await waitForCanvasReady(page, '#slate canvas');
     await expect
@@ -29,14 +31,7 @@ async function prepareEditor(page: Page, path: string) {
         )
         .toBe('connected');
 
-    await page
-        .getByRole('button', { name: 'Editable harness layer', exact: true })
-        .getByText('Editable harness layer', { exact: true })
-        .click();
-    await page.getByRole('button', { name: 'Parameters' }).click();
-    const x = page.getByRole('textbox', { name: 'X' });
-    const y = page.getByRole('textbox', { name: 'Y' });
-    return { x, y };
+    return selectLayer(page, 'Editable harness layer');
 }
 
 async function setNumberField(locator: Locator, value: string) {
@@ -90,13 +85,13 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await expect(first.x).toHaveValue('550');
         await expect(first.y).toHaveValue('270');
 
-        await firstPage.getByRole('button', { name: 'Parameters' }).focus();
+        await firstPage.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         // The default unsnapped editor moves ten pixels per keydown.
         await firstPage.keyboard.press('ArrowRight');
         await expect(first.x).toHaveValue('560');
         await expect(second.x).toHaveValue('560', { timeout: 15_000 });
 
-        await secondPage.getByRole('button', { name: 'Parameters' }).focus();
+        await secondPage.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         await secondPage.keyboard.press('ArrowDown');
         await expect(second.y).toHaveValue('280');
         await expect(first.y).toHaveValue('280', { timeout: 15_000 });
@@ -158,7 +153,7 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await secondPage.getByRole('button', { name: 'Undo', exact: true }).click();
         await expect(first.y).toHaveValue('270');
         await expect(first.x).toHaveValue('760');
-        await secondPage.getByRole('button', { name: 'Parameters' }).focus();
+        await secondPage.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         await secondPage.keyboard.press('ArrowRight');
         await expect(first.x).toHaveValue('770');
         const saved = await firstPage.evaluate(
@@ -220,10 +215,11 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await setNumberField(second.x, '550');
         await expect(first.x).toHaveValue('550');
 
-        await secondPage.getByRole('button', { name: 'Parameters' }).focus();
+        await secondPage.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
         await setNumberField(first.x, '600');
         await expect(second.x).toHaveValue('600');
-        await secondPage.getByRole('button', { name: 'Toggle slides' }).click();
+        const slidesPanel = secondPage.getByRole('button', { name: 'Slides panel' });
+        if ((await slidesPanel.getAttribute('aria-pressed')) === 'false') await slidesPanel.click();
         await firstPage.getByRole('button', { name: 'Add slide', exact: true }).click();
         await expect(secondPage.getByText('New Slide', { exact: true })).toBeVisible();
         // A load balancer preserves origin. The local harness uses different ports, so carry
@@ -361,15 +357,15 @@ test('slide copy and deletion can be replayed from another connection', async ({
             fixtures.convergenceSlideId;
         await prepareEditor(page, path);
         const expand = async () => {
-            const button = page.getByRole('button', { name: 'Toggle slides' });
-            if ((await button.getAttribute('aria-expanded')) === 'false') await button.click();
+            const button = page.getByRole('button', { name: 'Slides panel' });
+            if ((await button.getAttribute('aria-pressed')) === 'false') await button.click();
         };
         await expand();
         const source = page.getByText('Convergence workflow', { exact: true });
         const duplicate = page.getByText('Convergence workflow (Copy)', { exact: true });
         const undo = page.getByRole('button', { name: 'Undo slide change' });
         const redo = page.getByRole('button', { name: 'Redo slide change' });
-        // Row controls are rename, copy, then delete when the slide can be removed.
+        // Each row's actions menu has Duplicate and, when the slide can be removed, Delete.
         // Hold just the HTTP acknowledgement so the bus can deliver the
         // committed copy first. Verify the same row survives both paths.
         let acknowledge!: () => void;
@@ -390,12 +386,17 @@ test('slide copy and deletion can be replayed from another connection', async ({
             await route.fulfill({ response });
             acknowledge();
         });
-        await source.hover();
-        await source.locator('..').getByRole('button').nth(1).click();
+        await expect(source).toBeVisible();
+        await page
+            .getByRole('button', { name: 'Actions for Convergence workflow', exact: true })
+            .click();
+        await page.getByRole('menuitem', { name: 'Duplicate' }).click();
         await acknowledged;
         await expect(duplicate).toHaveCount(1);
-        await duplicate.hover();
-        await duplicate.locator('..').getByRole('button').nth(2).click();
+        await page
+            .getByRole('button', { name: 'Actions for Convergence workflow (Copy)', exact: true })
+            .click();
+        await page.getByRole('menuitem', { name: 'Delete' }).click();
         await expect(duplicate).toHaveCount(0);
         await prepareEditor(page, path);
         await expand();

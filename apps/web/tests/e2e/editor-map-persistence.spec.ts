@@ -4,7 +4,12 @@ import type { StoreApi } from 'zustand';
 import type { EditorEngine } from '../../src/lib/editorEngine';
 import type { EditorState } from '../../src/lib/editorStore.types';
 import type { GSMessage, Layer } from '../../src/lib/types';
-import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
+import {
+    actorStorageState,
+    readHarnessManifest,
+    waitForCanvasReady,
+    saveVersion
+} from '../support/harness';
 
 type EditorRuntimeWindow = Window & {
     __EDITOR_STORE__?: StoreApi<EditorState>;
@@ -200,7 +205,7 @@ for (const { gesture, saveBeforeReload } of scenarios) {
             .toBe(1);
         await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
         if (saveBeforeReload) {
-            await page.keyboard.press('ControlOrMeta+s');
+            await saveVersion(page);
             await expect.poll(() => ownSaves().length).toBe(1);
         }
 

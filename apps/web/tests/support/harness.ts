@@ -112,6 +112,44 @@ export async function waitForGalleryReady(page: Page): Promise<void> {
     );
 }
 
+/**
+ * A layer's row in the inspector's Layers tab, which lists layers by name. The editor draws text
+ * on its canvas, so the Layers tab is where a layer's name can be read and picked.
+ */
+export async function layerRow(page: Page, name: string) {
+    await page.getByRole('tab', { name: 'Layers' }).click();
+    return page.getByRole('tabpanel', { name: 'Layers' }).getByRole('button', {
+        name: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' Hide ')
+    });
+}
+
+/** Selects a layer from the Layers tab and shows it in the Element tab, positioned in pixels. */
+/** Selects a layer from the inspector's Layers list and shows its Element settings. */
+export async function openLayer(page: Page, name: string): Promise<void> {
+    await (await layerRow(page, name)).getByText(name, { exact: true }).click();
+    await page.getByRole('tab', { name: 'Element' }).click();
+}
+export async function selectLayer(page: Page, name: string) {
+    await openLayer(page, name);
+    await page
+        .getByRole('group', { name: 'Units' })
+        .getByRole('button', { name: 'Pixels' })
+        .click();
+    return {
+        x: page.getByRole('textbox', { name: 'X, pixels' }),
+        y: page.getByRole('textbox', { name: 'Y, pixels' })
+    };
+}
+
+/** ⌘S opens *Save version* (STU-P-46); saving with its default note makes the version. */
+export async function saveVersion(page: Page): Promise<void> {
+    await page.keyboard.press('ControlOrMeta+s');
+    await page
+        .getByRole('dialog', { name: 'Save version' })
+        .getByRole('button', { name: 'Save version' })
+        .click();
+}
+
 export async function waitForFonts(page: Page): Promise<void> {
     await page.evaluate(async () => {
         await document.fonts.ready;

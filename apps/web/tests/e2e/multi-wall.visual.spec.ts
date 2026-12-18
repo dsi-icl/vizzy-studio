@@ -5,6 +5,7 @@ import { expect, test, type BrowserContext, type Locator, type Page } from 'play
 import {
     actorStorageState,
     installDeviceIdentity,
+    layerRow,
     readHarnessManifest,
     waitForCanvasReady,
     waitForFonts,
@@ -99,7 +100,7 @@ test('four wall units crop one world consistently across seams and overlaps @vis
             `/quarry/editor/${manifest.fixtures.multiWallProjectId}/${manifest.fixtures.multiWallCommitId}/${manifest.fixtures.multiWallSlideId}`
         );
         await expect(editorPage.getByText('Loading slide...')).toBeHidden();
-        await expect(editorPage.getByText('VERTICAL SEAM', { exact: true })).toBeVisible();
+        await expect(await layerRow(editorPage, 'VERTICAL SEAM')).toBeVisible();
         await waitForFonts(editorPage);
         await waitForCanvasReady(editorPage, '#slate canvas');
         await expect

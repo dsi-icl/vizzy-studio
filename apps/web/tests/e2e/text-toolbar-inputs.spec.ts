@@ -2,7 +2,13 @@ import { resolve } from 'node:path';
 
 import { expect, type Locator, type Page, test } from 'playwright/test';
 
-import { actorStorageState, readHarnessManifest, waitForFonts } from '../support/harness';
+import {
+    actorStorageState,
+    layerRow,
+    openLayer,
+    readHarnessManifest,
+    waitForFonts
+} from '../support/harness';
 
 const TOOLBAR_SELECTION_HIGHLIGHT = 'lexical-toolbar-selection';
 const screenshotStyle = resolve(process.cwd(), 'apps/web/tests/visual.css');
@@ -73,8 +79,8 @@ test('colour and size inputs keep focus until an explicit valid commit @visual',
     await page.goto(`/quarry/editor/${toolbarProjectId}/${toolbarCommitId}/${toolbarSlideId}`);
 
     await expect(page.getByText('Loading slide...')).toBeHidden();
-    await expect(page.getByText('Harness focus text', { exact: true })).toBeVisible();
-    await page.getByText('Harness focus text', { exact: true }).click();
+    await expect(await layerRow(page, 'Harness focus text')).toBeVisible();
+    await openLayer(page, 'Harness focus text');
     await page.getByRole('button', { name: 'Edit text' }).click();
 
     const dialog = page.getByRole('dialog', { name: 'Edit Text Layer' });

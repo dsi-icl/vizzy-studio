@@ -1,7 +1,12 @@
 import { expect, test, type Page } from 'playwright/test';
 import sharp from 'sharp';
 
-import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
+import {
+    actorStorageState,
+    readHarnessManifest,
+    waitForCanvasReady,
+    saveVersion
+} from '../support/harness';
 
 const SHAPE_LAYER = {
     numericId: 2,
@@ -125,7 +130,7 @@ async function resetInteractionLayers(page: Page) {
         { shapeLayer: SHAPE_LAYER, textLayer: TEXT_LAYER }
     );
     await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
-    await page.keyboard.press('ControlOrMeta+s');
+    await saveVersion(page);
     await expect(page.getByText('Unsaved', { exact: false })).toBeHidden({ timeout: 15_000 });
 }
 
@@ -300,7 +305,7 @@ test('pointer-down selects an unselected layer and Backspace deletes it safely',
     ).toBe(true);
     await expect(page).toHaveURL(/\/quarry\/editor\//);
     await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
-    await page.keyboard.press('ControlOrMeta+s');
+    await saveVersion(page);
     await expect(page.getByText('Unsaved', { exact: false })).toBeHidden({ timeout: 15_000 });
 
     await page.reload();

@@ -2,7 +2,9 @@ import { expect, test } from 'playwright/test';
 
 import {
     actorStorageState,
+    layerRow,
     readHarnessManifest,
+    selectLayer,
     waitForCanvasReady,
     waitForFonts
 } from '../support/harness';
@@ -17,17 +19,11 @@ test.describe('editor workflow', () => {
         );
 
         await expect(page.getByText('Loading slide...')).toBeHidden();
-        await expect(page.getByText('Editable harness layer', { exact: true })).toBeVisible();
+        await expect(await layerRow(page, 'Editable harness layer')).toBeVisible();
         await waitForFonts(page);
         await waitForCanvasReady(page, '#slate canvas');
 
-        await page
-            .getByRole('button', { name: 'Editable harness layer', exact: true })
-            .getByText('Editable harness layer', { exact: true })
-            .click();
-        await page.getByRole('button', { name: 'Parameters' }).click();
-        const xPosition = page.getByRole('textbox', { name: 'X' });
-        const yPosition = page.getByRole('textbox', { name: 'Y' });
+        const { x: xPosition, y: yPosition } = await selectLayer(page, 'Editable harness layer');
         const readNumericValue = async (field: typeof xPosition) =>
             Number((await field.inputValue()).replaceAll(',', ''));
         const replaceNumericValue = async (field: typeof xPosition, value: number) => {

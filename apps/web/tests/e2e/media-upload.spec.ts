@@ -11,7 +11,8 @@ import {
     waitForCanvasReady,
     waitForWallBusReady,
     waitForWallCleared,
-    waitForWallHydrated
+    waitForWallHydrated,
+    saveVersion
 } from '../support/harness';
 
 const VIDEO_FIXTURE_BASE64 =
@@ -99,7 +100,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
         });
         const dirtyIndicator = editorPage.getByText('Unsaved', { exact: false });
         if (await dirtyIndicator.isVisible()) {
-            await editorPage.keyboard.press('ControlOrMeta+s');
+            await saveVersion(editorPage);
             await expect(dirtyIndicator).toBeHidden({ timeout: 15_000 });
         }
 
@@ -274,7 +275,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
             .toBe('paused');
 
         if (await dirtyIndicator.isVisible()) {
-            await editorPage.keyboard.press('ControlOrMeta+s');
+            await saveVersion(editorPage);
             await expect(dirtyIndicator).toBeHidden({ timeout: 15_000 });
         }
 
@@ -329,7 +330,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
             const state = store.getState();
             for (const layer of state.layers.values()) state.removeLayer(layer.numericId);
         });
-        await editorPage.keyboard.press('ControlOrMeta+s');
+        await saveVersion(editorPage);
         await expect(dirtyIndicator).toBeHidden({ timeout: 15_000 });
 
         await editorPage.goto(`/quarry/projects/${manifest.fixtures.mediaProjectId}/media`);

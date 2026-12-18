@@ -5,7 +5,8 @@ import {
     installDeviceIdentity,
     readHarnessManifest,
     waitForWallBusReady,
-    waitForWallHydrated
+    waitForWallHydrated,
+    saveVersion
 } from '../support/harness';
 
 type EditorWindow = Window & {
@@ -35,7 +36,7 @@ const LINE_PATHS = [
 test.use({ storageState: actorStorageState('user_editor') });
 
 async function save(page: Page) {
-    await page.keyboard.press('ControlOrMeta+s');
+    await saveVersion(page);
     await expect(page.getByText('Unsaved', { exact: false })).toBeHidden({ timeout: 15_000 });
 }
 
