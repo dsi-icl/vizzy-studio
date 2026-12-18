@@ -70,6 +70,11 @@ test('a pending wall remains in the enrollment posture', async ({ context, page 
     await waitForWallBusReady(page);
 
     await expect(page.getByText('Scan to enrol this screen')).toBeVisible();
+    // The code is drawn in muted text, straight on the stage (decision 96).
+    const code = page.getByAltText('Enrolment code');
+    await expect(code).toBeVisible();
+    await expect(code).toHaveAttribute('src', /^data:image\/png;base64,/);
+    await expect(code).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(page.getByText('Visual harness', { exact: false })).toBeHidden();
 });
 

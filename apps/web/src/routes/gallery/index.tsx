@@ -10,7 +10,6 @@ import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import { AnimatePresence, motion } from 'motion/react';
-import QRCode from 'qrcode';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -21,6 +20,7 @@ import { TakeoverRequest } from '~/components/gallery/TakeoverRequest';
 import { useDarkRoom } from '~/components/gallery/useDarkRoom';
 import { GalleryProjectCard } from '~/components/GalleryProjectCard';
 import { LiveGalleryController } from '~/components/LiveGalleryController';
+import { QrCode } from '~/components/QrCode';
 import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { initGalleryStore, useGalleryStore } from '~/lib/galleryStore';
@@ -75,7 +75,7 @@ function HomePage() {
     const { user } = useAuth();
     const [activeTag, setActiveTag] = useState<string | null>(null);
     const [activeBucket, setActiveBucket] = useState<TagBucketKey | null>(null);
-    const [enrollmentQrDataUrl, setEnrollmentQrDataUrl] = useState<string | null>(null);
+    const [enrollmentPayload, setEnrollmentPayload] = useState<string | null>(null);
     const [autoOpenRevision, setAutoOpenRevision] = useState(0);
     const [liveSessionRevision, setLiveSessionRevision] = useState(0);
     const [syncedCloseRevision, setSyncedCloseRevision] = useState(0);
@@ -410,21 +410,13 @@ function HomePage() {
                     did: deviceId,
                     sig: signature
                 });
-                return QRCode.toDataURL(payload, {
-                    margin: 0,
-                    width: 240,
-                    errorCorrectionLevel: 'L',
-                    color: {
-                        dark: '#000000FF',
-                        light: '#00000000'
-                    }
-                });
+                return payload;
             })
-            .then((url) => {
-                if (!cancelled) setEnrollmentQrDataUrl(url);
+            .then((payload) => {
+                if (!cancelled) setEnrollmentPayload(payload);
             })
             .catch(() => {
-                if (!cancelled) setEnrollmentQrDataUrl(null);
+                if (!cancelled) setEnrollmentPayload(null);
             });
         return () => {
             cancelled = true;
@@ -637,21 +629,13 @@ function HomePage() {
     if (galleryEnrollmentGateActive) {
         return (
             <div className="flex h-full flex-col items-center justify-center gap-8 bg-background px-6 text-center">
-                <div className="rounded-box bg-white p-5">
-                    {enrollmentQrDataUrl ? (
-                        <img
-                            src={enrollmentQrDataUrl}
-                            alt="Enrolment code"
-                            loading="eager"
-                            fetchPriority="high"
-                            decoding="async"
-                            width={240}
-                            height={240}
-                        />
-                    ) : (
-                        <div className="size-60" />
-                    )}
-                </div>
+                <QrCode
+                    value={enrollmentPayload}
+                    alt="Enrolment code"
+                    width={240}
+                    height={240}
+                    className="size-60"
+                />
                 <div className="flex flex-col gap-2">
                     <p className="text-display font-medium text-text">Scan to enrol this Gallery</p>
                     <p className="font-mono text-ui text-text-3">

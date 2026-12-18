@@ -3,10 +3,10 @@
 import { GridFourIcon } from '@phosphor-icons/react';
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
 import { createFileRoute } from '@tanstack/react-router';
-import QRCode from 'qrcode';
 import { useEffect, useState, useMemo, useRef, type CSSProperties } from 'react';
 
 import { MapWrapper, type WallMapRenderer } from '~/components/MapWrapper';
+import { QrCode } from '~/components/QrCode';
 import { SpatialLayer } from '~/components/SpatialLayer';
 import { TiledImage } from '~/components/TiledImage';
 import { TimedImage } from '~/components/TimedImage';
@@ -105,7 +105,7 @@ function WallApp() {
         Record<string, { ok: boolean; reason?: string; fallback?: string }>
     >({});
     const [deviceEnrollmentId, setDeviceEnrollmentId] = useState<string | null>(null);
-    const [enrollmentQrDataUrl, setEnrollmentQrDataUrl] = useState<string | null>(null);
+    const [enrollmentPayload, setEnrollmentPayload] = useState<string | null>(null);
     const isClient = typeof window !== 'undefined';
     const searchParams = useMemo(() => {
         if (!isClient) return null;
@@ -500,21 +500,13 @@ function WallApp() {
                     did: deviceId,
                     sig: signature
                 });
-                return QRCode.toDataURL(payload, {
-                    margin: 0,
-                    width: 240,
-                    errorCorrectionLevel: 'L',
-                    color: {
-                        dark: '#000000FF',
-                        light: '#FFFFFFFF'
-                    }
-                });
+                return payload;
             })
-            .then((url) => {
-                if (!cancelled) setEnrollmentQrDataUrl(url);
+            .then((payload) => {
+                if (!cancelled) setEnrollmentPayload(payload);
             })
             .catch(() => {
-                if (!cancelled) setEnrollmentQrDataUrl(null);
+                if (!cancelled) setEnrollmentPayload(null);
             });
         return () => {
             cancelled = true;
@@ -594,20 +586,13 @@ function WallApp() {
         return (
             <WallNotice
                 icon={
-                    enrollmentQrDataUrl ? (
-                        <img
-                            src={enrollmentQrDataUrl}
-                            alt="Enrolment code"
-                            loading="eager"
-                            fetchPriority="high"
-                            decoding="async"
-                            width={240}
-                            height={240}
-                            className="size-[37vmin] rounded-[2.2vmin] bg-white p-[1.9vmin]"
-                        />
-                    ) : (
-                        <div className="size-[37vmin]" />
-                    )
+                    <QrCode
+                        value={enrollmentPayload}
+                        alt="Enrolment code"
+                        width={240}
+                        height={240}
+                        className="size-[37vmin]"
+                    />
                 }
                 message="Scan to enrol this screen"
                 detail={

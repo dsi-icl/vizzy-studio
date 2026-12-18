@@ -22,7 +22,8 @@ export function WallNotice({
     return (
         <div
             className={cn(
-                'relative flex h-screen w-screen cursor-none flex-col items-center justify-center overflow-hidden bg-stage text-on-stage-2',
+                // The stage is dark in both themes, so every token read on it is the dark one.
+                'dark relative flex h-screen w-screen cursor-none flex-col items-center justify-center overflow-hidden bg-stage text-on-stage-2',
                 className
             )}
         >

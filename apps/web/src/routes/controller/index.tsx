@@ -20,7 +20,6 @@ import { useMediaQuery } from '@repo/ui/hooks/use-media-query';
 import { cn } from '@repo/ui/lib/utils';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import type { KonvaEventObject } from 'konva/lib/Node';
-import QRCode from 'qrcode';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Stage, Layer as KonvaLayer, Rect, Ellipse, Line, Circle } from 'react-konva';
 import { useShallow } from 'zustand/react/shallow';
@@ -30,6 +29,7 @@ import { ControllerSideBar, useGalleryEscape } from '~/components/controller/Con
 import { ControllerToolbar } from '~/components/ControllerToolbar';
 import { useDarkRoom } from '~/components/gallery/useDarkRoom';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
+import { QrCode } from '~/components/QrCode';
 import { ReadOnlyMediaLayer, ReadOnlyTextLayer } from '~/components/ReadOnlyLayers';
 import { ViewerSlatePreview } from '~/components/ViewerSlatePreview';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
@@ -223,7 +223,7 @@ function Controller() {
     const [expanded, setExpanded] = useState(false);
     const [binding, setBinding] = useState<BindingStatus>({ bound: false });
     const [deviceEnrollmentId, setDeviceEnrollmentId] = useState<string | null>(null);
-    const [enrollmentQrDataUrl, setEnrollmentQrDataUrl] = useState<string | null>(null);
+    const [enrollmentPayload, setEnrollmentPayload] = useState<string | null>(null);
     const [renderState, setRenderState] = useState<RenderState>({ hydrationReady: false });
     const [hasBindingSignal, setHasBindingSignal] = useState(false);
     const [slides, setSlides] = useState<SlideEntry[]>([]);
@@ -302,21 +302,13 @@ function Controller() {
                     did: deviceId,
                     sig: signature
                 });
-                return QRCode.toDataURL(payload, {
-                    margin: 0,
-                    width: 240,
-                    errorCorrectionLevel: 'L',
-                    color: {
-                        dark: '#000000FF',
-                        light: '#00000000'
-                    }
-                });
+                return payload;
             })
-            .then((url) => {
-                if (!cancelled) setEnrollmentQrDataUrl(url);
+            .then((payload) => {
+                if (!cancelled) setEnrollmentPayload(payload);
             })
             .catch(() => {
-                if (!cancelled) setEnrollmentQrDataUrl(null);
+                if (!cancelled) setEnrollmentPayload(null);
             });
         return () => {
             cancelled = true;
@@ -1006,21 +998,13 @@ function Controller() {
     if (deviceEnrollmentId)
         return notice(
             <>
-                <div className="rounded-box bg-white p-5">
-                    {enrollmentQrDataUrl ? (
-                        <img
-                            src={enrollmentQrDataUrl}
-                            alt="Enrolment code"
-                            loading="eager"
-                            fetchPriority="high"
-                            decoding="async"
-                            width={200}
-                            height={200}
-                        />
-                    ) : (
-                        <div className="size-50" />
-                    )}
-                </div>
+                <QrCode
+                    value={enrollmentPayload}
+                    alt="Enrolment code"
+                    width={200}
+                    height={200}
+                    className="size-50"
+                />
                 <p className="text-title font-medium">Scan to enrol this controller</p>
                 <p className="font-mono text-ui text-text-3">{deviceEnrollmentId.slice(0, 8)}</p>
             </>
