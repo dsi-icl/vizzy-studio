@@ -23,10 +23,14 @@ export const builtins = {
             'project.audit.view',
             'signage.manage',
             'media.public',
-            'processing.view'
+            'processing.view',
+            'processing.manage',
+            'walls.manage',
+            'devices.manage',
+            'cluster.view'
         ]
     },
-    user: { name: 'User', permissions: [] },
+    user: { name: 'Editor', permissions: [] },
     publisher: { name: 'Publisher', permissions: ['project.publish'] },
     signage: { name: 'Signage Manager', permissions: ['signage.manage'] }
 } satisfies Record<string, { name: string; permissions: Permission[] }>;
@@ -46,21 +50,13 @@ export function accountRoles(user: Account) {
         ...(user.canManageSignage === true ? ['signage'] : [])
     ];
 }
-export type RoleDefinition = {
-    id: string;
-    name: string;
-    description: string;
-    permissions: Permission[];
-    revision: number;
-    system: boolean;
-};
-export function effective(ids: readonly string[], custom: readonly RoleDefinition[] = []) {
+export function effective(ids: readonly string[]) {
     const values = new Set<Permission>();
     for (const id of ids) {
         const list = Object.hasOwn(builtins, id)
             ? builtins[id as keyof typeof builtins].permissions
-            : custom.find((r) => r.id === id)?.permissions;
-        for (const key of list ?? []) if (Object.hasOwn(catalogue, key)) values.add(key);
+            : [];
+        for (const key of list) if (Object.hasOwn(catalogue, key)) values.add(key);
     }
     if (values.has('processing.manage')) values.add('processing.view');
     return permissions.filter((p) => values.has(p));

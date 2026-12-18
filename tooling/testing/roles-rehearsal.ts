@@ -18,23 +18,25 @@ const source = new MongoClient(from),
     target = new MongoClient(to);
 const database = target.db('vizzy_roles_' + crypto.randomUUID().replaceAll('-', ''));
 const repo = new RolesCollection(database);
-// Frozen policy for the pre-RBAC branch, independent of the resolver.
+// The fixed role ladder (decision 33), independent of the resolver. Operators run the facility,
+// content and execution (decision 7); administrators also manage people, settings and the audit log.
 function baseline(row: Account) {
     const result: Permission[] = [];
     const admin = row.role === 'admin';
     const staff = admin || row.role === 'operator';
     if (staff || row.trustedPublisher) result.push('project.publish');
     if (staff || row.canManageSignage) result.push('signage.manage');
-    if (staff) result.push('project.audit.view', 'media.public', 'processing.view');
-    if (admin)
+    if (staff)
         result.push(
+            'project.audit.view',
+            'media.public',
+            'processing.view',
             'processing.manage',
             'walls.manage',
             'devices.manage',
-            'cluster.view',
-            'audit.view',
-            'inputs.manage'
+            'cluster.view'
         );
+    if (admin) result.push('audit.view', 'inputs.manage');
     return result.sort();
 }
 try {
@@ -64,46 +66,10 @@ try {
         assert.deepEqual(effective(row.roleIds!).sort(), baseline(row));
         assert.deepEqual((await repo.resolve(row)).permissions.sort(), baseline(row));
     }
-    const first = migrated.find(
-        (u) => u.role === 'user' && !u.trustedPublisher && !u.canManageSignage
-    )!;
-    const operator = 'fixture-admin@example.invalid';
-    const id = await repo.change(operator, 0, {
-        kind: 'role',
-        name: 'Media team',
-        description: '',
-        permissions: ['processing.manage'],
-        revision: 0
-    });
-    await repo.change(operator, 1, { kind: 'assign', user: String(first._id), roles: [id] });
-    await assert.rejects(
-        repo.change(operator, 1, { kind: 'assign', user: String(first._id), roles: [] }),
-        /Refresh/
-    );
-    const before = await repo.resolve(first);
-    assert(before.permissions.includes('processing.view'));
-    await repo.change(operator, 2, {
-        kind: 'role',
-        name: 'Media team renamed',
-        description: '',
-        permissions: ['cluster.view'],
-        revision: 1,
-        id
-    });
-    const after = await new RolesCollection(database).resolve(first);
-    assert(after.permissions.includes('cluster.view'));
-    assert.deepEqual(
-        after.permissions.sort(),
-        [...new Set([...baseline(first), 'cluster.view'])].sort()
-    );
-    assert.equal(await repo.migrate(), 0);
-    await repo.change(operator, 3, { kind: 'assign', user: String(first._id), roles: [] });
-    assert.deepEqual((await repo.resolve(first)).permissions.sort(), baseline(first));
-    assert.equal((await repo.snapshot()).events.length, 4);
     console.log(
         'PASS',
         real,
-        'development accounts, 16 fixtures, two migrators, replay, role lifecycle and second reader. Zero permission differences.'
+        'development accounts, 16 fixtures, two migrators and replay. Zero permission differences.'
     );
 } finally {
     try {
