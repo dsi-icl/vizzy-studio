@@ -4,43 +4,15 @@ import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
 import { useEditorStore } from '~/lib/editorStore';
-import { assetForUrl, useMediaReveal } from '~/lib/mediaReveal';
-import { sourceEntryOf, sourceFileOf } from '~/lib/sourceRequest';
+import { useMediaReveal } from '~/lib/mediaReveal';
+import { selectionTagOf, type SelectionTagContent } from '~/lib/selectionTag';
+import { sourceEntryOf } from '~/lib/sourceRequest';
 import type { LayerWithEditorState } from '~/lib/types';
 import { projectAssetsQueryOptions } from '~/server/projects.queries';
 
 import { draftTreeQueryOptions } from '../DraftStills';
-import { layerName } from '../LayerItem';
 import { useSourceLink } from './editorLink';
 import { useInspectorPanel } from './inspectorPanel';
-
-/** What the selection's name tag says and does (decision 85). */
-export type SelectionTagContent =
-    | { kind: 'source'; label: string; entry: string }
-    | { kind: 'media'; label: string; url: string; name?: string }
-    | { kind: 'name'; label: string };
-
-export function selectionTagOf(
-    layer: LayerWithEditorState,
-    files: { entries: readonly { kind: string; name: string; path: string }[] } | undefined,
-    assets: readonly { url: string; name: string }[] | undefined
-): SelectionTagContent {
-    const entry = sourceEntryOf(layer);
-    if (entry) {
-        const path = files ? sourceFileOf(files.entries, entry) : null;
-        return { kind: 'source', label: path?.split('/').pop() ?? layerName(layer), entry };
-    }
-    if (layer.type === 'image' || layer.type === 'video') {
-        const asset = assets ? assetForUrl(assets, layer.url, layer.name) : undefined;
-        return {
-            kind: 'media',
-            label: asset?.name ?? layerName(layer),
-            url: layer.url,
-            name: layer.name ?? undefined
-        };
-    }
-    return { kind: 'name', label: layerName(layer) };
-}
 
 /** Clear of the Transformer's handles (20 px), below its rotation handle (50 px above). */
 const GAP = 14;

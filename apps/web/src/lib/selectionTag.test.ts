@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import { assetForUrl } from '~/lib/mediaReveal';
-import type { LayerWithEditorState } from '~/lib/types';
-
-import { selectionTagOf } from './SelectionTag';
+import { assetForUrl } from './mediaReveal';
+import { selectionTagOf } from './selectionTag';
+import type { LayerWithEditorState } from './types';
 
 const config = {
     cx: 0,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { stripSize, visibleSpan } from './SlatePreview';
+import { stripSize, visibleSpan } from './wallStrip';
 
 const wall = { width: 16 * 1920, height: 4 * 1080 };
 

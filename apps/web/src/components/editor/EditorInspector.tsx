@@ -25,13 +25,14 @@ import { useShallow } from 'zustand/react/shallow';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import type { InspectorTab } from '~/lib/editorStore.types';
+import { layerKind, layerName } from '~/lib/layerNames';
 import type { LayerWithEditorState } from '~/lib/types';
 
 import { AssetLibraryPanel } from '../AssetLibraryPanel';
 import { BackgroundLayerPanel } from '../BackgroundLayerPanel';
 import { BackgroundPicker } from '../BackgroundPicker';
 import { FilterPanel } from '../FilterPanel';
-import { LayerIcon, layerKind, layerName } from '../LayerItem';
+import { LayerIcon } from '../LayerItem';
 import { LayerList } from '../LayerList';
 import { ParametersPanel } from '../ParametersPanel';
 import { PlaybackControls } from '../PlaybackControls';
