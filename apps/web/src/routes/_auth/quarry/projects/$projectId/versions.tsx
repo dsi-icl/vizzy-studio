@@ -173,10 +173,12 @@ function History({ projectId }: { projectId: string }) {
                                                 {b.name}
                                             </span>
                                             {!b.key ? (
-                                                <LockSimpleIcon
-                                                    className="size-3.5 text-text-2"
-                                                    aria-label="Protected: changes arrive by Merge into main"
-                                                />
+                                                <span
+                                                    className="text-text-2"
+                                                    title="Editors save on main, and direct Git pushes to main are accepted."
+                                                >
+                                                    Editors save here
+                                                </span>
                                             ) : b.archived ? (
                                                 <span className="text-text-2">Archived</span>
                                             ) : null}
