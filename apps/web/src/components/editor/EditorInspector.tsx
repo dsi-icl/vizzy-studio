@@ -38,6 +38,7 @@ import { PlaybackControls } from '../PlaybackControls';
 import { VideoScrubber } from '../VideoScrubber';
 import { WebLayerPanel } from '../WebLayerPanel';
 import { AppearanceFields, Row } from './AppearanceFields';
+import { ReplaceMedia } from './ReplaceMedia';
 import { SelectionTagButton, useSelectionTag } from './SelectionTag';
 
 const TABS: [InspectorTab, string][] = [
@@ -202,6 +203,14 @@ function ElementPane({ projectId }: { projectId: string }) {
             </div>
             <InspectorTag layer={layer} projectId={projectId} />
             {isLocked && <p className="text-text-2">Locked. Unlock it in Layers to change it.</p>}
+            {(layer.type === 'image' || layer.type === 'video') && !layer.isUploading && (
+                <ReplaceMedia
+                    projectId={projectId}
+                    numericId={layer.numericId}
+                    kind={layer.type}
+                    disabled={isLocked}
+                />
+            )}
             {layer.type === 'text' && (
                 <Button
                     variant="outline"

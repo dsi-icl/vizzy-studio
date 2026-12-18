@@ -45,7 +45,9 @@ import { UploadDialog } from './UploadDialog';
 interface AssetLibraryProps {
     projectId: string;
     mode?: 'editor' | 'picker';
-    pickerFilter?: 'image' | 'media';
+    pickerFilter?: 'image' | 'video' | 'media';
+    /** In the picker: offer Upload too, as Replace… does (decision 86). */
+    pickerUpload?: boolean;
     selectedAssetUrls?: string[];
     includeSelectedSoftDeletedInPicker?: boolean;
     onSelectAsset?: (asset: AssetLibraryAsset) => void;
@@ -64,6 +66,7 @@ export function AssetLibrary({
     projectId,
     mode = 'editor',
     pickerFilter = 'media',
+    pickerUpload = false,
     selectedAssetUrls = [],
     includeSelectedSoftDeletedInPicker = false,
     onSelectAsset,
@@ -138,13 +141,15 @@ export function AssetLibrary({
         const sorted = [...media, ...fonts].map(toLibraryAsset);
         if (!isPicker) return sorted;
         const filteredSorted =
-            pickerFilter === 'image'
-                ? sorted.filter(
+            pickerFilter === 'media'
+                ? sorted.filter((asset) => !isFontAsset(asset))
+                : sorted.filter(
                       (asset) =>
                           !isFontAsset(asset) &&
-                          !isVideoAsset(asset as { name: string; mimeType?: string })
-                  )
-                : sorted.filter((asset) => !isFontAsset(asset));
+                          asset.mimeType !== 'application/octet-stream' &&
+                          isVideoAsset(asset as { name: string; mimeType?: string }) ===
+                              (pickerFilter === 'video')
+                  );
 
         if (!includeSelectedSoftDeletedInPicker || normalizedSelectedUrls.length === 0) {
             return filteredSorted;
@@ -312,7 +317,7 @@ export function AssetLibrary({
                                 gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))'
                             }}
                         >
-                            {!isPicker ? (
+                            {!isPicker || pickerUpload ? (
                                 <UploadDialog
                                     key={'upload-dialog'}
                                     projectId={projectId}
