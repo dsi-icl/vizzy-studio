@@ -29,7 +29,7 @@ const shape = (numericId: number, cx: number, cy: number) => ({
 type Projected = {
     type: string;
     fill?: string;
-    config: { cx: number; cy: number; width: number; zIndex: number };
+    config: { cx: number; cy: number; width: number; height: number; zIndex: number };
 };
 
 /** The layers the live connection holds, by id. */
@@ -236,4 +236,23 @@ test('Rename in a slide row menu keeps the title field focused (decision 89)', a
     await title.press('Escape');
     await expect(title).toHaveCount(0);
     await expect(page.getByRole('button', { name: `Actions for ${name}` })).toBeAttached();
+});
+
+test('pasted long text gets a box tall enough to show it (decision 89)', async ({ page }) => {
+    await openInteractionEditor(page);
+    const before = Object.keys(await projected(page));
+    await page.evaluate(() => {
+        const data = new DataTransfer();
+        data.setData('text/plain', 'Spring tide 6.2 m at the harbour mouth, neap tide 3.1 m');
+        document.body.dispatchEvent(
+            new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+        );
+    });
+    await expect
+        .poll(async () => {
+            const layers = await projected(page);
+            const added = Object.keys(layers).filter((id) => !before.includes(id));
+            return added.map((id) => [layers[id].type, layers[id].config.height > 600]);
+        })
+        .toEqual([['text', true]]);
 });

@@ -54,6 +54,7 @@ import type { EditorState } from './editorStore.types';
 import { useMediaReveal } from './mediaReveal';
 import { sourceEntryOf } from './sourceRequest';
 import { editLink } from './studioLinks';
+import { fitTextLayerToContent } from './textLayerFit';
 import type { LayerWithEditorState } from './types';
 
 /**
@@ -126,6 +127,11 @@ export function pasteInto(clip: SystemClipboard | null, at?: Point) {
             return s.pasteLayers(at).length > 0;
         case 'text':
             placeAt(s, at, () => s.addTextLayer(clip!.text.trim()));
+            // Long text wraps past the default box; grow it now, as the text editor would.
+            fitTextLayerToContent(
+                Number(useEditorStore.getState().selectedLayerIds[0]),
+                'editor:paste_text'
+            );
             return true;
         default:
             return false;

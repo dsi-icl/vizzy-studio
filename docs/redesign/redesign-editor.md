@@ -149,7 +149,7 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
   Distribute, the Layers and Slides row menus and the shortcuts dialog all read it. New keys: ⌘X, ⌘D, ⌘A,
   ⌘] and ⌘[ (one step), ⇧⌘] and ⇧⌘[ (front, back), ⇧⌘L (lock), ⇧⌘H (hide).
 - Paste reads the system clipboard: images upload through the normal media upload and land at the
-  pointer; text becomes a text layer; the editor's own copied layers win while the clipboard still
+  pointer; text becomes a text layer, its box grown to fit as the text editor grows it; the editor's own copied layers win while the clipboard still
   holds the names that copy wrote. ⌘V uses the paste event, so it needs no clipboard permission.
 - _Rename…_ gives a layer its own name (`config.label`, up to 80 characters), shown in Layers, the
   inspector and the menus; an empty name goes back to the default.

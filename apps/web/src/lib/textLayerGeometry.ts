@@ -31,3 +31,19 @@ export function resizeHeightFromTopEdge<T extends LayerPositionState>(
         cy: Math.round(config.cy + Math.cos(radians) * travel)
     };
 }
+
+/**
+ * The config a text box takes to hold content this tall, or null when it already does. Auto-height
+ * only ever grows: a box shorter than its content clips it, but a box the author deliberately
+ * dragged taller is theirs to keep.
+ */
+export function grownTextConfig<T extends LayerPositionState>(
+    config: T,
+    contentHeight: number
+): T | null {
+    const nextHeight = Math.max(40, config.height, Math.round(contentHeight));
+    if (Math.abs(nextHeight - config.height) <= 1) return null;
+    // Resizing a centre-anchored box has to move the centre, or the text —
+    // which flows from the top — slides by half the growth.
+    return resizeHeightFromTopEdge(config, nextHeight);
+}
