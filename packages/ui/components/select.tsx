@@ -47,9 +47,12 @@ function SelectTrigger({
             {...props}
         >
             {children}
+            {/* Empty children: Base UI's default '▼' would land inside the caret as text. */}
             <SelectPrimitive.Icon
                 render={<CaretDownIcon className="pointer-events-none size-4 text-text-2" />}
-            />
+            >
+                {null}
+            </SelectPrimitive.Icon>
         </SelectPrimitive.Trigger>
     );
 }
