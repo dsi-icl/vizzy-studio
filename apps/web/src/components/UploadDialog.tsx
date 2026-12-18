@@ -17,11 +17,11 @@ import { Switch } from '@repo/ui/components/switch';
 import { cn } from '@repo/ui/lib/utils';
 import Uppy from '@uppy/core';
 import Tus from '@uppy/tus';
-import QRCode from 'qrcode';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { UploadFolderField, type MediaFolders } from '~/components/media/MediaFolders';
+import { QrCode } from '~/components/QrCode';
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
 import { transferLabel } from '~/lib/mediaUtils';
 import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
@@ -77,7 +77,7 @@ function ProjectUploadDialog({
     const [folder, setFolder] = useState(initialFolder);
     const [token, setToken] = useState<string | null>(null);
     const [tokenExpiresAt, setTokenExpiresAt] = useState<number>(0);
-    const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+    const [uploadUrl, setUploadUrl] = useState<string | null>(null);
     const [timeLeft, setTimeLeft] = useState('');
     const [files, setFiles] = useState<FileProgress[]>([]);
     const [keepOriginal, setKeepOriginal] = useState(false);
@@ -153,22 +153,16 @@ function ProjectUploadDialog({
                 setToken(result.token);
                 setTokenExpiresAt(result.expiresAt);
 
-                const url = `${window.location.origin}/upload/${projectId}?token=${result.token}`;
-                return QRCode.toDataURL(url, {
-                    width: 240,
-                    // Dark on light with a quiet zone, as phone cameras read best.
-                    margin: 2,
-                    errorCorrectionLevel: 'L'
-                });
+                return `${window.location.origin}/upload/${projectId}?token=${result.token}`;
             })
-            .then((dataUrl) => {
-                if (!cancelled) setQrDataUrl(dataUrl);
+            .then((url) => {
+                if (!cancelled) setUploadUrl(url);
             })
             .catch((error: any) => {
                 if (cancelled) return;
                 toast.error(error?.message ?? 'Failed to create upload token');
                 setToken(null);
-                setQrDataUrl(null);
+                setUploadUrl(null);
             });
         return () => {
             cancelled = true;
@@ -177,7 +171,7 @@ function ProjectUploadDialog({
             if (mountedRef.current) {
                 setToken(null);
                 setTokenExpiresAt(0);
-                setQrDataUrl(null);
+                setUploadUrl(null);
             }
         };
     }, [open, projectId, cleanupFinishedUploads, releaseToken]);
@@ -193,7 +187,7 @@ function ProjectUploadDialog({
 
             if (remaining <= 0) {
                 setToken(null);
-                setQrDataUrl(null);
+                setUploadUrl(null);
                 setTimeLeft('Expired');
             }
         };
@@ -427,19 +421,15 @@ function ProjectUploadDialog({
                         <p className="flex items-center gap-2 font-semibold">
                             <DeviceMobileIcon className="size-4" /> From your phone
                         </p>
-                        {qrDataUrl ? (
-                            <img
-                                src={qrDataUrl}
+                        {uploadUrl ? (
+                            <QrCode
+                                value={uploadUrl}
                                 alt="Code for uploading from a phone"
-                                loading="eager"
-                                fetchPriority="high"
-                                decoding="async"
-                                className="rounded-box border border-line"
                                 width={176}
                                 height={176}
                             />
                         ) : (
-                            <div className="flex size-44 items-center justify-center rounded-box border border-line">
+                            <div className="flex size-44 items-center justify-center">
                                 <CircleNotchIcon className="size-6 animate-spin text-text-2" />
                             </div>
                         )}
