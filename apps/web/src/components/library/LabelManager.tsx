@@ -14,7 +14,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
-import { labelColours, type Definition } from '~/lib/projectLibrary';
+import { defaultLabelColour, labelColours, type Definition } from '~/lib/projectLibrary';
 import { $editLibrary } from '~/server/projectLibrary.fns';
 
 import { ResourceTable } from '../ResourceTable';
@@ -38,32 +38,6 @@ export function LabelDot({ colour }: { colour: Colour }) {
         />
     );
 }
-export function LabelPicker({ items }: { items: Definition[] }) {
-    return (
-        <fieldset className="grid max-h-60 gap-1 overflow-auto">
-            <legend className="mb-2 font-medium">Choose one or more labels</legend>
-            {items.map(
-                (item) =>
-                    item.kind === 'label' && (
-                        <label
-                            key={item.id}
-                            className="flex min-h-10 items-center gap-2 rounded-ctl px-2 hover:bg-hover has-checked:bg-press"
-                        >
-                            <input
-                                name="labels"
-                                type="checkbox"
-                                value={item.id}
-                                className="accent-accent"
-                            />
-                            <LabelDot colour={item.colour} />
-                            {item.name}
-                        </label>
-                    )
-            )}
-        </fieldset>
-    );
-}
-
 export function LabelManager({
     items,
     initial,
@@ -79,12 +53,12 @@ export function LabelManager({
     const labels = items.filter((i): i is Label => i.kind === 'label');
     const [active, setActive] = useState(initial);
     const [name, setName] = useState(initial?.name ?? '');
-    const [colour, pick] = useState<Colour>(initial?.colour ?? 'green');
+    const [colour, pick] = useState<Colour>(initial?.colour ?? defaultLabelColour);
     const [confirm, ask] = useState(false);
     function choose(label?: Label) {
         setActive(label);
         setName(label?.name ?? '');
-        pick(label?.colour ?? 'green');
+        pick(label?.colour ?? defaultLabelColour);
         ask(false);
     }
     const save = useMutation({

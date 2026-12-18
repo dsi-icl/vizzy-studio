@@ -1,10 +1,10 @@
 import {
     ArrowElbowDownRightIcon,
+    CaretDownIcon,
     DotsThreeIcon,
     FileIcon,
     FolderIcon,
     FolderOpenIcon,
-    FolderPlusIcon,
     PencilSimpleIcon,
     PlusIcon,
     StackIcon,
@@ -40,6 +40,8 @@ import {
 } from '@repo/ui/components/dropdown-menu';
 import { Field } from '@repo/ui/components/field';
 import { Input } from '@repo/ui/components/input';
+import { PickOrCreate, type PickOption } from '@repo/ui/components/pick-or-create';
+import { Popover, PopoverContent, PopoverTrigger } from '@repo/ui/components/popover';
 import {
     Select,
     SelectContent,
@@ -49,7 +51,7 @@ import {
 } from '@repo/ui/components/select';
 import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type DragEvent, type ReactNode, type Ref } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -500,11 +502,72 @@ function FolderDialogs({
     );
 }
 
+/** Folder rows for `PickOrCreate`: Unfiled first, then each folder indented under its parent. */
+function folderOptions(folders: string[], current?: string): PickOption[] {
+    return ['', ...folders].map((f) => ({
+        value: f,
+        label: f ? folderName(f) : 'Unfiled',
+        keywords: label(f),
+        depth: f ? f.split('/').length - 1 : 0,
+        icon: f ? (
+            <FolderIcon className="size-4 shrink-0" aria-hidden />
+        ) : (
+            <FileIcon className="size-4 shrink-0" aria-hidden />
+        ),
+        hint: current === f ? 'Here now' : undefined
+    }));
+}
+
 /**
- * Move to folder for one file or a selection (decision 82): find a folder by typing, or type a
- * new name and choose *Create ‘name’* (Enter picks it), with a quiet Inside choice. Picking moves
- * at once.
+ * Find a folder or make one in place (decision 82): typing a new name offers *Create ‘name’*
+ * with a quiet Inside choice, top level by default. `onPick` gets the chosen or new folder's
+ * path; making the folder is up to the caller.
  */
+function FolderPick({
+    folders,
+    current,
+    onPick,
+    disabled,
+    inputRef
+}: {
+    folders: string[];
+    current?: string;
+    onPick: (path: string, created: boolean) => void;
+    disabled?: boolean;
+    inputRef?: Ref<HTMLInputElement>;
+}) {
+    const id = useId();
+    const [inside, setInside] = useState('');
+    return (
+        <PickOrCreate
+            label="Find or name a folder"
+            inputRef={inputRef}
+            options={folderOptions(folders, current)}
+            disabled={disabled}
+            onPick={(path) => onPick(path, false)}
+            canCreate={(name) => {
+                const path = joinFolder(inside, cleanFolderPath(name));
+                return !name.includes('/') && isFolderPath(path) && !folders.includes(path);
+            }}
+            onCreate={(name) => onPick(joinFolder(inside, cleanFolderPath(name)), true)}
+            createExtra={
+                folders.length ? (
+                    <Field id={id + '-inside'} label="Inside">
+                        <InsideSelect
+                            id={id + '-inside'}
+                            folders={folders}
+                            value={inside}
+                            onChange={setInside}
+                            disabled={disabled}
+                        />
+                    </Field>
+                ) : null
+            }
+        />
+    );
+}
+
+/** Move to folder for one file or a selection: picking or creating a folder moves at once. */
 export function MoveToFolderDialog({
     manager,
     ids,
@@ -518,26 +581,8 @@ export function MoveToFolderDialog({
     current?: string;
     onClose: () => void;
 }) {
-    const id = useId();
     const findField = useRef<HTMLInputElement>(null);
-    const [term, setTerm] = useState('');
-    const [inside, setInside] = useState('');
-    const [shown, setShown] = useState<string[] | null>(null);
-    if (ids !== shown) {
-        setShown(ids);
-        setTerm('');
-        setInside('');
-    }
     const { folders, moveItems } = manager;
-    const typed = cleanFolderPath(term);
-    const matches = ['', ...folders].filter(
-        (f) => !typed || label(f).toLowerCase().includes(typed.toLowerCase())
-    );
-    const created = typed && !typed.includes('/') ? joinFolder(inside, typed) : '';
-    const canCreate = !!created && isFolderPath(created) && !folders.includes(created);
-    const pick = (folder: string) =>
-        ids && moveItems.mutate({ ids, folder }, { onSuccess: onClose });
-
     return (
         <Dialog open={!!ids} onOpenChange={(open) => !open && !moveItems.isPending && onClose()}>
             <DialogContent size="sm" initialFocus={findField}>
@@ -546,84 +591,17 @@ export function MoveToFolderDialog({
                 </DialogHeader>
                 <DialogBody className="flex flex-col gap-3">
                     <p className="break-all text-text-2">{title}</p>
-                    <Input
-                        ref={findField}
-                        aria-label="Find or name a folder"
-                        placeholder="Find or name a folder"
-                        value={term}
-
-                        autoComplete="off"
-                        maxLength={120}
-                        disabled={moveItems.isPending}
-                        onChange={(e) => setTerm(e.target.value)}
-                        onKeyDown={(e) => {
-                            if (e.key !== 'Enter') return;
-                            e.preventDefault();
-                            // An existing folder with this name, or the only match, before Create.
-                            const named = matches.find(
-                                (f) => label(f).toLowerCase() === typed.toLowerCase()
-                            );
-                            if (named !== undefined) pick(named);
-                            else if (matches.length === 1) pick(matches[0]);
-                            else if (canCreate) pick(created);
-                        }}
-                    />
-                    <ul
-                        aria-label="Folders"
-                        className="flex max-h-64 flex-col gap-0.5 overflow-y-auto"
-                    >
-                        {matches.map((f) => (
-                            <li key={f || '*'}>
-                                <button
-                                    type="button"
-                                    disabled={moveItems.isPending}
-                                    aria-current={current === f || undefined}
-                                    onClick={() => pick(f)}
-                                    style={{
-                                        paddingLeft: 12 + (f ? f.split('/').length - 1 : 0) * 16
-                                    }}
-                                    className="flex h-control w-full items-center gap-2 rounded-ctl pr-3 text-left outline-accent hover:bg-hover focus-visible:outline-2 disabled:opacity-55 aria-current:font-medium touch-only:h-touch"
-                                >
-                                    {f ? (
-                                        <FolderIcon className="size-4 shrink-0" aria-hidden />
-                                    ) : (
-                                        <FileIcon className="size-4 shrink-0" aria-hidden />
-                                    )}
-                                    <span className="min-w-0 flex-1 truncate">
-                                        {f ? folderName(f) : 'Unfiled'}
-                                    </span>
-                                    {current === f ? (
-                                        <span className="text-text-3">Here now</span>
-                                    ) : null}
-                                </button>
-                            </li>
-                        ))}
-                        {canCreate ? (
-                            <li>
-                                <button
-                                    type="button"
-                                    disabled={moveItems.isPending}
-                                    onClick={() => pick(created)}
-                                    className="flex h-control w-full items-center gap-2 rounded-ctl px-3 text-left outline-accent hover:bg-hover focus-visible:outline-2 touch-only:h-touch"
-                                >
-                                    <FolderPlusIcon className="size-4 shrink-0" aria-hidden />
-                                    <span className="min-w-0 flex-1 truncate">
-                                        Create ‘{typed}’
-                                    </span>
-                                </button>
-                            </li>
-                        ) : null}
-                    </ul>
-                    {canCreate && folders.length ? (
-                        <Field id={id + '-inside'} label="Inside">
-                            <InsideSelect
-                                id={id + '-inside'}
-                                folders={folders}
-                                value={inside}
-                                onChange={setInside}
-                                disabled={moveItems.isPending}
-                            />
-                        </Field>
+                    {ids ? (
+                        <FolderPick
+                            key={ids.join()}
+                            inputRef={findField}
+                            folders={folders}
+                            current={current}
+                            disabled={moveItems.isPending}
+                            onPick={(folder) =>
+                                moveItems.mutate({ ids, folder }, { onSuccess: onClose })
+                            }
+                        />
                     ) : null}
                 </DialogBody>
                 <DialogFooter>
@@ -641,35 +619,66 @@ export function MoveToFolderDialog({
     );
 }
 
-/** The upload sheet's Folder choice: Unfiled or a folder of the library. */
+/** The upload sheet's Folder choice: Unfiled, a folder of the library, or a new one. */
 export function UploadFolderField({
-    folders,
+    manager,
     value,
     onChange
 }: {
-    folders: string[];
+    manager: MediaFolders;
     value: string;
     onChange: (folder: string) => void;
 }) {
     const id = useId();
-    const items = [
-        { value: '', label: 'Unfiled' },
-        ...folders.map((f) => ({ value: f, label: label(f) }))
-    ];
+    const find = useRef<HTMLInputElement>(null);
+    const [open, setOpen] = useState(false);
+    const choose = (path: string, created: boolean) => {
+        if (!created) {
+            onChange(path);
+            setOpen(false);
+            return;
+        }
+        manager.create.mutate(path, {
+            onSuccess: () => {
+                onChange(path);
+                setOpen(false);
+            }
+        });
+    };
     return (
         <Field id={id} label="Folder">
-            <Select items={items} value={value} onValueChange={(v) => onChange(String(v ?? ''))}>
-                <SelectTrigger id={id} className="w-full">
-                    <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                    {items.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                            {item.label}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
+            <Popover open={open} onOpenChange={setOpen}>
+                <PopoverTrigger
+                    render={
+                        <Button
+                            id={id}
+                            variant="outline"
+                            className="w-full justify-start font-normal"
+                        />
+                    }
+                >
+                    {value ? (
+                        <FolderIcon className="size-4 shrink-0" aria-hidden />
+                    ) : (
+                        <FileIcon className="size-4 shrink-0" aria-hidden />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-left">{label(value)}</span>
+                    <CaretDownIcon aria-hidden />
+                </PopoverTrigger>
+                <PopoverContent
+                    align="start"
+                    className="w-(--anchor-width) min-w-72 border border-line-2"
+                    initialFocus={find}
+                >
+                    <FolderPick
+                        inputRef={find}
+                        folders={manager.folders}
+                        current={value}
+                        disabled={manager.create.isPending}
+                        onPick={choose}
+                    />
+                </PopoverContent>
+            </Popover>
         </Field>
     );
 }

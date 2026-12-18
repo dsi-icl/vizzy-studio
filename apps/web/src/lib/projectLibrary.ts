@@ -87,6 +87,8 @@ export const libraryPage = z.object({
 });
 export type LibraryPage = z.infer<typeof libraryPage>;
 export const labelColours = ['green', 'amber', 'blue', 'purple', 'red', 'grey'] as const;
+/** A new label's colour, changed later in Manage labels. */
+export const defaultLabelColour = labelColours[0];
 const title = z.string().trim().min(1).max(80);
 export const saveDefinition = z.discriminatedUnion('kind', [
     z.object({

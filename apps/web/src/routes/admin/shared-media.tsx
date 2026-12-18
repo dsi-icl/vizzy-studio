@@ -169,7 +169,7 @@ function SharedMedia() {
             trigger={trigger}
             createTokenFn={() => $adminGetUploadToken()}
             onUploadComplete={uploaded}
-            folders={folders.folders}
+            folders={folders}
             folder={place ?? ''}
         />
     );

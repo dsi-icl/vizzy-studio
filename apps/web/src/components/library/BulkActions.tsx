@@ -21,7 +21,7 @@ import {
 } from '~/lib/projectLibrary';
 import { $libraryBatch, $libraryMatchingIds } from '~/server/projectLibrary.fns';
 
-import { LabelPicker } from './LabelManager';
+import { CollectionPicker, LabelPicker } from './LibraryPickers';
 import { field } from './ProjectLibrary';
 
 type Mode = Exclude<BulkAction['type'], 'undo'>;
@@ -58,6 +58,8 @@ export function BulkActions({
         initialCollection ? 'collection' : undefined
     );
     const [receipt, setReceipt] = useState<string>();
+    const [labels, setLabels] = useState<string[]>([]);
+    const [collection, setCollection] = useState(initialCollection);
 
     const [action, setAction] = useState<BulkAction>();
     const [results, setResults] = useState<BatchResult[]>([]);
@@ -129,6 +131,8 @@ export function BulkActions({
         if (complete) finish();
         setMode(undefined);
         setReceipt(undefined);
+        setLabels([]);
+        setCollection(initialCollection);
         setComplete(false);
         setResults([]);
         setAction(undefined);
@@ -213,9 +217,12 @@ export function BulkActions({
                                 onSubmit={(e) => {
                                     e.preventDefault();
                                     const data = new FormData(e.currentTarget);
-                                    const labels = data.getAll('labels') as string[];
                                     if (mode === 'label' && !labels.length) {
                                         toast.error('Choose at least one label');
+                                        return;
+                                    }
+                                    if (mode === 'collection' && !collection) {
+                                        toast.error('Choose a collection');
                                         return;
                                     }
                                     void run(
@@ -249,7 +256,7 @@ export function BulkActions({
                                                     }
                                                   : {
                                                         type: mode,
-                                                        id: data.get('id') as string,
+                                                        id: collection!,
                                                         remove: data.has('remove')
                                                     },
                                         true
@@ -260,31 +267,17 @@ export function BulkActions({
                                     {(mode === 'label' || mode === 'collection') && (
                                         <>
                                             {mode === 'label' ? (
-                                                <LabelPicker items={items} />
+                                                <LabelPicker
+                                                    items={items}
+                                                    chosen={labels}
+                                                    onChange={setLabels}
+                                                />
                                             ) : (
-                                                <label className="grid gap-1.5 text-ui font-medium">
-                                                    Collection
-                                                    <select
-                                                        required
-                                                        className={field}
-                                                        defaultValue={initialCollection}
-                                                        name="id"
-                                                    >
-                                                        <option value="">Select…</option>
-                                                        {items
-                                                            .filter((i) => i.kind === mode)
-                                                            .map((i) => (
-                                                                <option value={i.id} key={i.id}>
-                                                                    {i.name}
-                                                                </option>
-                                                            ))}
-                                                    </select>
-                                                </label>
-                                            )}
-                                            {!items.some((i) => i.kind === mode) && (
-                                                <p className="text-text-2">
-                                                    Create a {mode} from the side panel first.
-                                                </p>
+                                                <CollectionPicker
+                                                    items={items}
+                                                    chosen={collection}
+                                                    onChange={setCollection}
+                                                />
                                             )}
                                             <label className="flex items-center gap-3">
                                                 <Checkbox name="remove" /> Remove instead of adding

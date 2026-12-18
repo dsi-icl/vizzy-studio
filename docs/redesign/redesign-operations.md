@@ -59,6 +59,23 @@ Shift-click ranges and ⌘/Ctrl-click; the upload sheet's Folder choice. Clickin
 row, or Enter on a focused row, opens the full-size preview; at 68b610ec only the thumbnail and the
 eye button did. The grid opens it from the thumbnail. Checkbox and menu keep their own clicks.
 
+## Create in place (decision 82, 18 Dec 2026)
+
+- Bulk _Labels_: `LabelPicker` (`components/library/LibraryPickers.tsx`) on `PickOrCreate`; pick
+  several; a new name makes the label in the default colour (`defaultLabelColour`, changed later
+  in Manage labels) and ticks it. Then _Check changes_ and _Apply_ as before (dry run and undo
+  are kept, decision 63).
+- Bulk _Collections_: `CollectionPicker`, the collections in tree order; a new name makes the
+  collection, top level or _Inside_ another, and picks it.
+- "Create a label/collection from the side panel first" is removed; `LabelPicker` left
+  `LabelManager.tsx`.
+- Media folders: _Move to folder_ and the upload sheet's _Folder_ share `FolderPick` (in
+  `components/media/MediaFolders.tsx`) on `PickOrCreate`; the Folder field opens it in a popover
+  and makes a new folder before the upload, with _Inside_.
+- Saved views, smart collections and signage loops have no picker to change: views are saved and
+  chosen in the side panel itself, and slides are added to a loop from inside the loop (Studio
+  S16), so there is no "choose a loop" list.
+
 ## Parity rows
 
 | Row       | Outcome      | Notes                                                                                                                                                                                                                                                                                                                              |

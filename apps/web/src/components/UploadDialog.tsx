@@ -18,7 +18,7 @@ import QRCode from 'qrcode';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { UploadFolderField } from '~/components/media/MediaFolders';
+import { UploadFolderField, type MediaFolders } from '~/components/media/MediaFolders';
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
 import { transferLabel } from '~/lib/mediaUtils';
 import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
@@ -30,7 +30,7 @@ interface UploadDialogProps {
     onUploadComplete?: () => void;
     createTokenFn?: (projectId: string) => Promise<{ token: string; expiresAt: number }>;
     /** The library's folders, for the Folder choice; files go in `folder` unless changed. */
-    folders?: string[];
+    folders?: MediaFolders;
     folder?: string;
 }
 
@@ -489,7 +489,7 @@ function ProjectUploadDialog({
                         {folders && (
                             <div className="mb-3">
                                 <UploadFolderField
-                                    folders={folders}
+                                    manager={folders}
                                     value={folder}
                                     onChange={setFolder}
                                 />
