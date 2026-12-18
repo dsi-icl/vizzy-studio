@@ -394,6 +394,8 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await visual.close();
         await expect(page.getByText('Live · ' + wall)).toBeVisible();
         await page.getByRole('button', { name: 'Stop live' }).click();
+        // Stop live only clears the binding; nothing earlier comes back (AUT-47).
+        await expect(page.getByRole('dialog')).toContainText('The wall is cleared.');
         await page.getByRole('dialog').getByRole('button', { name: 'Stop live' }).click();
         await expect(second.getByText('Live · ' + wall)).toBeHidden({ timeout: 12000 });
     } finally {

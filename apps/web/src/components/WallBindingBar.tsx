@@ -158,7 +158,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                     open={stopping}
                     onOpenChange={setStopping}
                     title={`Stop live on ${wallName(boundWallId)}?`}
-                    description="The wall goes back to what it showed before. Your edits stay here."
+                    description="The wall is cleared. Your edits stay here."
                     confirmLabel="Stop live"
                     onConfirm={() => {
                         setStopping(false);
