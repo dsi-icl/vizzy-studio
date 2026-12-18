@@ -17,17 +17,11 @@ import {
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import type { AssetDocument } from '@repo/db/documents';
+import { inFolder } from '@repo/db/media-folders';
 import { Button } from '@repo/ui/components/button';
+import { Checkbox } from '@repo/ui/components/checkbox';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { DateDisplay } from '@repo/ui/components/date-display';
-import {
-    Dialog,
-    DialogBody,
-    DialogContent,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle
-} from '@repo/ui/components/dialog';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -36,8 +30,6 @@ import {
     DropdownMenuTrigger
 } from '@repo/ui/components/dropdown-menu';
 import { EmptyState } from '@repo/ui/components/feedback';
-import { Field } from '@repo/ui/components/field';
-import { Input } from '@repo/ui/components/input';
 import { PageHead } from '@repo/ui/components/page-head';
 import { ProjectImage } from '@repo/ui/components/project-image';
 import { SegmentedControl, SegmentedControlItem } from '@repo/ui/components/segmented-control';
@@ -54,11 +46,19 @@ import { useLocalStorageValue } from '@repo/ui/hooks/use-localstorage-value';
 import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, useHydrated } from '@tanstack/react-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type DragEvent } from 'react';
 import { toast } from 'sonner';
 
 import { AssetPreviewPortal, downloadAsset, isVideoAsset } from '~/components/AssetPreviewOverlay';
 import { FontPlaceholder } from '~/components/FontPlaceholder';
+import {
+    FolderList,
+    MoveToFolderDialog,
+    dragMediaItems,
+    folderLabel,
+    useMediaFolders
+} from '~/components/media/MediaFolders';
+import { mediaRow, useMediaSelection } from '~/components/media/mediaRows';
 import { STUDIO_PAGE } from '~/components/StudioShell';
 import { UploadDialog } from '~/components/UploadDialog';
 import { isAdmin } from '~/lib/authz';
@@ -68,7 +68,6 @@ import {
     sortAssetsFontsLast,
     toLibraryAsset
 } from '~/lib/mediaUtils';
-import { $moveMediaToFolder } from '~/server/mediaFolders.fns';
 import { $deleteAsset } from '~/server/projects.fns';
 import { projectAssetsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
@@ -155,8 +154,10 @@ function MediaPage() {
         sizes?: number[] | null;
     } | null>(null);
     const [deleting, setDeleting] = useState<Asset | null>(null);
-    const [moving, setMoving] = useState<Asset | null>(null);
-    const [destination, setDestination] = useState('');
+    const [moving, setMoving] = useState<{ ids: string[]; title: string; current?: string } | null>(
+        null
+    );
+    const manager = useMediaFolders(projectId, projectAssetsQueryOptions(projectId).queryKey);
 
     const canEdit =
         isAdmin(user?.role) ||
@@ -167,31 +168,22 @@ function MediaPage() {
         (asset: Asset) => !asset.public && asset.projectId === projectId,
         [projectId]
     );
-    const folders = useMemo(() => {
-        const paths = new Set<string>();
-        for (const asset of assets) {
-            if (!asset.folder || !own(asset)) continue;
-            const parts = asset.folder.split('/');
-            while (parts.length) {
-                paths.add(parts.join('/'));
-                parts.pop();
-            }
-        }
-        return [...paths].sort();
-    }, [assets, own]);
+    const folders = manager.folders;
+    const place = folder && !folders.includes(folder) ? null : folder;
+    const inPlace = useCallback(
+        (asset: Asset, f: string | null) =>
+            f === null || (own(asset) && (f ? inFolder(asset.folder, f) : !asset.folder)),
+        [own]
+    );
 
     const fonts = assets.filter((a) => isFontAsset(a));
     const shown = useMemo(() => {
-        const filtered = sortAssetsFontsLast(assets ?? []).filter((asset) => {
-            if ((kind === 'font') !== isFontAsset(asset)) return false;
-            if (folder === null) return true;
-            if (!own(asset)) return false;
-            return folder
-                ? asset.folder === folder || asset.folder?.startsWith(folder + '/')
-                : !asset.folder;
-        });
+        const filtered = sortAssetsFontsLast(assets ?? []).filter(
+            (asset) => (kind === 'font') === isFontAsset(asset) && inPlace(asset as Asset, place)
+        );
         return sorted(filtered as Asset[], sort);
-    }, [assets, kind, folder, own, sort]);
+    }, [assets, kind, place, inPlace, sort]);
+    const selection = useMediaSelection(shown.filter(own).map((a) => a.id));
     const attention = assets.filter(
         (a) => assetProcessingLabel(toLibraryAsset(a)) === 'Processing failed'
     ).length;
@@ -201,18 +193,6 @@ function MediaPage() {
             queryKey: projectAssetsQueryOptions(projectId).queryKey
         });
     }, [projectId, queryClient]);
-    const move = useMutation({
-        mutationFn: $moveMediaToFolder,
-        onSuccess: async () => {
-            await queryClient.invalidateQueries({
-                queryKey: projectAssetsQueryOptions(projectId).queryKey
-            });
-            setFolder(destination.trim());
-            setMoving(null);
-            toast.success('Moved to ' + (destination.trim() || 'Unfiled'));
-        },
-        onError: (e) => toast.error(e.message)
-    });
     const remove = useMutation({
         mutationFn: $deleteAsset,
         onSuccess: () => {
@@ -238,12 +218,13 @@ function MediaPage() {
         download: (asset: Asset) => downloadAsset(`/api/assets/${asset.url}`, asset.name),
         move:
             canEdit &&
-            ((asset: Asset) => {
-                setMoving(asset);
-                setDestination(asset.folder ?? '');
-            }),
+            ((asset: Asset) =>
+                setMoving({ ids: [asset.id], title: asset.name, current: asset.folder ?? '' })),
         remove: canEdit && ((asset: Asset) => setDeleting(asset)),
-        own
+        own,
+        select: canEdit ? selection : null,
+        drag: (e: DragEvent, asset: Asset) =>
+            dragMediaItems(e, selection.has(asset.id) ? selection.selected : [asset.id])
     };
 
     const upload = (
@@ -256,6 +237,8 @@ function MediaPage() {
                 </Button>
             }
             onUploadComplete={refresh}
+            folders={canEdit ? folders : undefined}
+            folder={place ?? ''}
         />
     );
     const media = assets.length - fonts.length;
@@ -302,8 +285,22 @@ function MediaPage() {
                 actions={upload}
             />
             <div className="mt-8 grid grid-cols-[13rem_minmax(0,1fr)] gap-8 max-md:grid-cols-1 max-md:gap-4">
-                <nav aria-label="Folders" className="max-md:hidden">
-                    <FolderList folders={folders} current={folder} onChange={setFolder} />
+                <nav aria-label="Folders" className="max-md:max-h-64 max-md:overflow-y-auto">
+                    <FolderList
+                        manager={manager}
+                        current={place}
+                        onChange={(f) => {
+                            setFolder(f);
+                            selection.clear();
+                        }}
+                        count={(f) =>
+                            assets.filter(
+                                (a) =>
+                                    (kind === 'font') === isFontAsset(a) && inPlace(a as Asset, f)
+                            ).length
+                        }
+                        manage={canEdit}
+                    />
                 </nav>
                 <div className="flex min-w-0 flex-col gap-4">
                     <div className="flex flex-wrap items-center gap-3">
@@ -319,30 +316,6 @@ function MediaPage() {
                                 <TextAaIcon aria-hidden /> Fonts
                             </SegmentedControlItem>
                         </SegmentedControl>
-                        <div className="md:hidden">
-                            <Select
-                                items={[
-                                    { value: '*', label: 'All folders' },
-                                    { value: '', label: 'Unfiled' },
-                                    ...folders.map((f) => ({ value: f, label: f }))
-                                ]}
-                                value={folder ?? '*'}
-                                onValueChange={(v) => setFolder(v === '*' ? null : String(v))}
-                            >
-                                <SelectTrigger aria-label="Folder" className="w-44">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="*">All folders</SelectItem>
-                                    <SelectItem value="">Unfiled</SelectItem>
-                                    {folders.map((f) => (
-                                        <SelectItem key={f} value={f}>
-                                            {f}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
                         <span className="grow" />
                         <Select
                             items={SORTS}
@@ -376,6 +349,35 @@ function MediaPage() {
                             </SegmentedControlItem>
                         </SegmentedControl>
                     </div>
+                    {selection.selected.length ? (
+                        <div
+                            role="toolbar"
+                            aria-label="Selected files"
+                            className="flex flex-wrap items-center gap-3 rounded-box border border-line bg-panel px-3 py-2"
+                        >
+                            <span className="font-medium">
+                                {selection.selected.length} selected
+                            </span>
+                            <Button
+                                variant="outline"
+                                onClick={() =>
+                                    setMoving({
+                                        ids: selection.selected,
+                                        title:
+                                            selection.selected.length === 1
+                                                ? '1 file'
+                                                : selection.selected.length + ' files'
+                                    })
+                                }
+                            >
+                                <FolderIcon aria-hidden /> Move to folder…
+                            </Button>
+                            <span className="grow" />
+                            <Button variant="ghost" onClick={selection.clear}>
+                                Clear selection
+                            </Button>
+                        </div>
+                    ) : null}
                     {!shown.length ? (
                         <EmptyState
                             icon={kind === 'font' ? TextAaIcon : FolderOpenIcon}
@@ -383,7 +385,9 @@ function MediaPage() {
                             body={
                                 kind === 'font'
                                     ? 'Upload WOFF2 files. They join the font list in the editor.'
-                                    : 'Move media here from another folder, or upload it.'
+                                    : canEdit
+                                      ? 'Drag media here from another folder, or upload into it.'
+                                      : 'Nothing has been put here yet.'
                             }
                             action={upload}
                         />
@@ -397,66 +401,16 @@ function MediaPage() {
                 </div>
             </div>
             <AssetPreviewPortal preview={preview} onClose={() => setPreview(null)} />
-            <Dialog
-                open={!!moving}
-                onOpenChange={(open) => !open && !move.isPending && setMoving(null)}
-            >
-                <DialogContent size="sm">
-                    <DialogHeader>
-                        <DialogTitle>Move to folder</DialogTitle>
-                    </DialogHeader>
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            if (moving)
-                                move.mutate({
-                                    data: {
-                                        library: projectId,
-                                        ids: [moving.id],
-                                        folder: destination.trim()
-                                    }
-                                });
-                        }}
-                    >
-                        <DialogBody className="flex flex-col gap-4">
-                            <p className="break-all text-text-2">{moving?.name}</p>
-                            <Field
-                                id="media-destination"
-                                label="Folder"
-                                help="Choose a folder or type a new path. Use / for subfolders. Leave it empty for Unfiled."
-                            >
-                                <Input
-                                    id="media-destination"
-                                    list="media-folders"
-                                    value={destination}
-                                    onChange={(e) => setDestination(e.target.value)}
-                                    maxLength={240}
-                                    disabled={move.isPending}
-                                    placeholder="Campaigns/Summer"
-                                />
-                            </Field>
-                            <datalist id="media-folders">
-                                {folders.map((f) => (
-                                    <option key={f} value={f} />
-                                ))}
-                            </datalist>
-                        </DialogBody>
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                disabled={move.isPending}
-                                onClick={() => setMoving(null)}
-                            >
-                                Cancel
-                            </Button>
-                            <Button type="submit" disabled={move.isPending}>
-                                {move.isPending ? 'Moving…' : 'Move'}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
+            <MoveToFolderDialog
+                manager={manager}
+                ids={moving?.ids ?? null}
+                title={moving?.title ?? ''}
+                current={moving?.current}
+                onClose={() => {
+                    if (moving && moving.ids.length > 1) selection.clear();
+                    setMoving(null);
+                }}
+            />
             <ConfirmDialog
                 open={!!deleting}
                 onOpenChange={(open) => !open && !remove.isPending && setDeleting(null)}
@@ -472,49 +426,60 @@ function MediaPage() {
     );
 }
 
-function FolderList({
-    folders,
-    current,
-    onChange
-}: {
-    folders: string[];
-    current: string | null;
-    onChange: (folder: string | null) => void;
-}) {
-    const item = (value: string | null, label: string, depth = 0) => (
-        <li key={value ?? '*'}>
-            <button
-                type="button"
-                aria-current={current === value || undefined}
-                onClick={() => onChange(value)}
-                style={{ paddingLeft: 12 + depth * 16 }}
-                className="flex h-control w-full items-center gap-2 rounded-ctl pr-3 text-left text-text-2 hover:bg-hover hover:text-text aria-current:bg-hover aria-current:font-medium aria-current:text-text"
-            >
-                {current === value ? (
-                    <FolderOpenIcon className="size-4 shrink-0" aria-hidden />
-                ) : (
-                    <FolderIcon className="size-4 shrink-0" aria-hidden />
-                )}
-                <span className="truncate">{label}</span>
-            </button>
-        </li>
-    );
-    return (
-        <ul className="flex flex-col gap-0.5">
-            {item(null, 'All media')}
-            {item('', 'Unfiled')}
-            {folders.map((f) => item(f, f.split('/').pop() ?? f, f.split('/').length))}
-        </ul>
-    );
-}
-
 type Actions = {
     preview: (asset: Asset) => void;
     download: (asset: Asset) => void;
     move: false | ((asset: Asset) => void);
     remove: false | ((asset: Asset) => void);
     own: (asset: Asset) => boolean;
+    select: ReturnType<typeof useMediaSelection> | null;
+    drag: (e: DragEvent, asset: Asset) => void;
 };
+
+/** A checkbox for the selection, on this project's own files when they can be moved. */
+function Pick({
+    asset,
+    actions,
+    className
+}: {
+    asset: Asset;
+    actions: Actions;
+    className?: string;
+}) {
+    const select = actions.select;
+    if (!select || !actions.own(asset)) return className ? null : <span className="size-4.5" />;
+    return (
+        <Checkbox
+            aria-label={'Select ' + asset.name}
+            checked={select.has(asset.id)}
+            onCheckedChange={() => select.toggle(asset.id)}
+            onClick={(e) => {
+                if (e.shiftKey) {
+                    e.preventDefault();
+                    select.toggle(asset.id, true);
+                }
+            }}
+            className={className}
+        />
+    );
+}
+
+/** Row behaviour: click or Enter shows it full size; Shift and ⌘/Ctrl-click select. */
+function rowOf(asset: Asset, actions: Actions) {
+    const viewable = !isFontAsset(asset) && !processing(asset);
+    const select = actions.select && actions.own(asset) ? actions.select : null;
+    return {
+        ...mediaRow({
+            name: asset.name,
+            open: viewable ? () => actions.preview(asset) : undefined,
+            select: select ? (range: boolean) => select.toggle(asset.id, range) : undefined
+        }),
+        ...(select
+            ? { draggable: true, onDragStart: (e: DragEvent) => actions.drag(e, asset) }
+            : {}),
+        'aria-selected': select ? select.has(asset.id) : undefined
+    };
+}
 
 function processing(asset: Asset) {
     return assetProcessingLabel(toLibraryAsset(asset));
@@ -609,17 +574,28 @@ function Grid({ assets, actions }: { assets: Asset[]; actions: Actions }) {
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-4 max-md:grid-cols-2 max-md:gap-3">
             {assets.map((asset) => {
                 const viewable = !isFontAsset(asset) && !processing(asset);
+                const picked = !!actions.select?.has(asset.id);
                 return (
-                    <li key={asset.id} className="flex min-w-0 flex-col gap-2">
-                        <button
-                            type="button"
-                            disabled={!viewable}
-                            onClick={() => actions.preview(asset)}
-                            aria-label={'Show ' + asset.name + ' full size'}
-                            className="aspect-[4/3] overflow-hidden rounded-box border border-line bg-raised enabled:cursor-zoom-in"
+                    <li key={asset.id} className="group/tile relative flex min-w-0 flex-col gap-2">
+                        <div
+                            {...rowOf(asset, actions)}
+                            className={cn(
+                                'aspect-[4/3] overflow-hidden rounded-box border border-line bg-raised outline-accent focus-visible:outline-2 focus-visible:outline-offset-2',
+                                viewable && 'cursor-zoom-in',
+                                picked && 'outline-2 outline-offset-2'
+                            )}
                         >
                             <Thumb asset={asset} />
-                        </button>
+                        </div>
+                        <Pick
+                            asset={asset}
+                            actions={actions}
+                            className={cn(
+                                'absolute top-2 left-2 bg-field',
+                                !actions.select?.selected.length &&
+                                    'opacity-0 group-focus-within/tile:opacity-100 group-hover/tile:opacity-100 touch-only:opacity-100'
+                            )}
+                        />
                         <div className="flex min-w-0 items-start gap-1">
                             <div className="flex min-w-0 flex-1 flex-col">
                                 <Name asset={asset} shared={!actions.own(asset)} />
@@ -646,16 +622,19 @@ function List({ assets, actions }: { assets: Asset[]; actions: Actions }) {
             {assets.map((asset) => {
                 const viewable = !isFontAsset(asset) && !processing(asset);
                 return (
-                    <li key={asset.id} className="flex items-center gap-4 px-3 py-2.5">
-                        <button
-                            type="button"
-                            disabled={!viewable}
-                            onClick={() => actions.preview(asset)}
-                            aria-label={'Show ' + asset.name + ' full size'}
-                            className="h-14 w-20 shrink-0 overflow-hidden rounded-ctl border border-line bg-raised enabled:cursor-zoom-in"
-                        >
+                    <li
+                        key={asset.id}
+                        {...rowOf(asset, actions)}
+                        className={cn(
+                            'flex items-center gap-4 px-3 py-2.5 outline-accent hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2',
+                            viewable && 'cursor-zoom-in',
+                            actions.select?.has(asset.id) && 'bg-accent-bg'
+                        )}
+                    >
+                        {actions.select ? <Pick asset={asset} actions={actions} /> : null}
+                        <div className="h-14 w-20 shrink-0 overflow-hidden rounded-ctl border border-line bg-raised">
                             <Thumb asset={asset} />
-                        </button>
+                        </div>
                         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <Name asset={asset} shared={!actions.own(asset)} />
                             <span className="flex flex-wrap items-center gap-x-3 text-text-2">
@@ -665,7 +644,10 @@ function List({ assets, actions }: { assets: Asset[]; actions: Actions }) {
                                 </span>
                                 <span>{bytes(asset.size)}</span>
                                 {asset.folder && (
-                                    <span className="max-md:hidden">{asset.folder}</span>
+                                    <span className="inline-flex items-center gap-1 max-md:hidden">
+                                        <FolderIcon className="size-3.5" aria-hidden />
+                                        {folderLabel(asset.folder)}
+                                    </span>
                                 )}
                                 <State asset={asset} />
                             </span>
@@ -683,11 +665,26 @@ function List({ assets, actions }: { assets: Asset[]; actions: Actions }) {
 }
 
 function Compact({ assets, actions }: { assets: Asset[]; actions: Actions }) {
+    const select = actions.select;
+    const all =
+        !!select &&
+        select.selected.length > 0 &&
+        select.selected.length === assets.filter(actions.own).length;
     return (
         <div className="overflow-x-auto rounded-box border border-line">
             <table className="w-full text-left">
                 <thead className="border-b border-line text-text-2">
                     <tr>
+                        {select ? (
+                            <th className="w-10 pl-4">
+                                <Checkbox
+                                    aria-label="Select all shown"
+                                    checked={all}
+                                    indeterminate={!all && select.selected.length > 0}
+                                    onCheckedChange={(on) => select.all(on)}
+                                />
+                            </th>
+                        ) : null}
                         <th className="px-4 py-2.5 font-medium">Name</th>
                         <th className="px-4 py-2.5 font-medium max-md:hidden">Kind</th>
                         <th className="px-4 py-2.5 text-right font-medium">Size</th>
@@ -696,26 +693,42 @@ function Compact({ assets, actions }: { assets: Asset[]; actions: Actions }) {
                     </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                    {assets.map((asset) => (
-                        <tr key={asset.id}>
-                            <td className="max-w-80 px-4 py-1.5">
-                                <Name asset={asset} shared={!actions.own(asset)} />
-                                <State asset={asset} />
-                            </td>
-                            <td className="px-4 py-1.5 whitespace-nowrap text-text-2 max-md:hidden">
-                                {typeOf(asset)}
-                            </td>
-                            <td className="px-4 py-1.5 text-right whitespace-nowrap text-text-2 tabular-nums">
-                                {bytes(asset.size)}
-                            </td>
-                            <td className="px-4 py-1.5 whitespace-nowrap text-text-2 max-md:hidden">
-                                <DateDisplay value={asset.createdAt} />
-                            </td>
-                            <td className="px-2 py-1">
-                                <More asset={asset} actions={actions} />
-                            </td>
-                        </tr>
-                    ))}
+                    {assets.map((asset) => {
+                        const viewable = !isFontAsset(asset) && !processing(asset);
+                        return (
+                            <tr
+                                key={asset.id}
+                                {...rowOf(asset, actions)}
+                                className={cn(
+                                    'outline-accent hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2',
+                                    viewable && 'cursor-zoom-in',
+                                    select?.has(asset.id) && 'bg-accent-bg'
+                                )}
+                            >
+                                {select ? (
+                                    <td className="pl-4">
+                                        <Pick asset={asset} actions={actions} />
+                                    </td>
+                                ) : null}
+                                <td className="max-w-80 px-4 py-1.5">
+                                    <Name asset={asset} shared={!actions.own(asset)} />
+                                    <State asset={asset} />
+                                </td>
+                                <td className="px-4 py-1.5 whitespace-nowrap text-text-2 max-md:hidden">
+                                    {typeOf(asset)}
+                                </td>
+                                <td className="px-4 py-1.5 text-right whitespace-nowrap text-text-2 tabular-nums">
+                                    {bytes(asset.size)}
+                                </td>
+                                <td className="px-4 py-1.5 whitespace-nowrap text-text-2 max-md:hidden">
+                                    <DateDisplay value={asset.createdAt} />
+                                </td>
+                                <td className="px-2 py-1">
+                                    <More asset={asset} actions={actions} />
+                                </td>
+                            </tr>
+                        );
+                    })}
                 </tbody>
             </table>
         </div>

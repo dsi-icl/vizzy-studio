@@ -28,146 +28,160 @@ Source is a code commit; version numbers are counted per format, oldest first, i
 
 ## Parity rows
 
-| Row       | Outcome | Notes                                                                                                                                                                   |
-| --------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| STU-P-01  | Met     | Cards by default, table view; view kept per person. S01 default/table checked at 1440 light and dark, 375 dark.                                                         |
-| STU-P-02  | Met     | Archived and Listed badges on cards and rows.                                                                                                                           |
-| STU-P-03  | Met     | First three tags and number of people.                                                                                                                                  |
-| STU-P-04  | Met     | Sort menu (Recent, Name, Format) and sortable headers.                                                                                                                  |
-| STU-P-05  | Met     | Search on name, organisation or tag.                                                                                                                                    |
-| STU-P-06  | Met     | _Show archived_ (checked: archive, show, restore).                                                                                                                      |
-| STU-P-07  | Met     | Card menu _Archive_ / _Restore_; Settings _Archive project…_ (owners).                                                                                                  |
-| STU-P-08  | Met     | Menu: Open, _Unpublish…_ (with impact) when published, disabled "Publish (save a version first)". _Open in the Gallery_ omitted: no Gallery page per project exists.    |
-| STU-P-09  | Met     | "Create your first project" empty state, plus "No projects match".                                                                                                      |
-| STU-P-10  | Met     | _New project_ in the page head.                                                                                                                                         |
-| STU-P-11  | Not met | Question: S02 asks for the title only, with no decision behind it (register-only, AUT-83). Name, organisation and description stay required; wall format added.         |
-| STU-P-12  | Not met | No duplicate-name check exists, so no "name taken · Open it". Backend needed: a name lookup at creation.                                                                |
-| STU-P-13  | Met     | Rail: Overview, Edit, Media, Versions, Run (administrators), Settings (not viewers). Audit log from Overview; controller page from Settings (administrators).           |
-| STU-P-14  | Met     | Breadcrumb "Projects / name".                                                                                                                                           |
-| STU-P-15  | Met     | Clone address and command under Versions › Local development.                                                                                                           |
-| STU-P-16  | Met     | Overview subtitle "Draft saved … · Version n is in the Gallery". Question: the prototype says "Release 7"; release numbers are not stored, so the version number shows. |
-| STU-P-17  | Met     | Custom-render projects publish from the bar _Publish…_ and unpublish from Versions, per format.                                                                         |
-| STU-P-18  | Met     | Overview _Needs attention_: walls showing it, services running n of m, walls on an earlier release (with _Publish…_), per-version problems (_Review_), Run link.        |
-| STU-P-19  | Met     | Name.                                                                                                                                                                   |
-| STU-P-20  | Met     | Organisation.                                                                                                                                                           |
-| STU-P-21  | Met     | Description.                                                                                                                                                            |
-| STU-P-22  | Met     | Tag input with suggestions and remove.                                                                                                                                  |
-| STU-P-23  | Met     | Listed / Not listed. Question: Unlisted and Hidden have no decision (AUT-95 open) and no backend.                                                                       |
-| STU-P-24  | Met     | Custom controller address with http(s) check and help.                                                                                                                  |
-| STU-P-25  | Met     | Custom wall address; proxy and compatibility switches once valid.                                                                                                       |
-| STU-P-26  | Met     | _Choose from media_: images only, click order, _Done_.                                                                                                                  |
-| STU-P-27  | Met     | Numbered grid with _Remove_.                                                                                                                                            |
-| STU-P-28  | Met     | Full-size preview with _Download original_.                                                                                                                             |
-| STU-P-29  | Met     | Autosave after 1.2 s with expected values, "Saving…" then "Saved just now"; no _Save changes_.                                                                          |
-| STU-P-30  | Met     | Settings People: email, role, _Add_ (owners); "Already in this project". Checked: added viewer@example.test.                                                            |
-| STU-P-31  | Met     | Role select, remove, last owner kept (disabled with tip). Question: PD 33 roles (Operator, Administrator) are platform roles; project roles stay Viewer/Editor/Owner.   |
-| STU-P-32  | Met     | _Make owner_ with confirmation (S04/make-owner wording; dialog opened and cancelled).                                                                                   |
-| STU-P-33  | Met     | Project audit page kept, restyled, linked from Overview _Audit log_ for audit viewers. Its move into Operations A08 is the Operations slice's.                          |
-| STU-P-101 | Removed | Decision 1: stages are formats; _Add format…_ replaces _Add stage_.                                                                                                     |
-| STU-P-102 | Met     | Settings Formats: _Change…_ (name, wall, warning when the wall changes), _Add format…_ with wall presets; clash with another format refused.                            |
-| STU-P-103 | Removed | Decision 1: _Make default_ and stage archive removed, with their server functions.                                                                                      |
-| STU-P-104 | Met     | _Unpublish…_ lists the Gallery, walls, services, tasks and checkpoints from the impact endpoint.                                                                        |
-| STU-P-105 | Met     | _Open in editor_ per format.                                                                                                                                            |
-| STU-P-106 | Met     | Versions: per-branch timeline, version numbers, pinned-code marker, working copy "not a version yet", code history. Expandable node detail not built.                   |
-| STU-P-107 | Met     | _View_ on each version (read-only viewer).                                                                                                                              |
-| STU-P-108 | Removed | Decision 15: _Promote_ removed (UI and `$promoteBranchHead`). _Merge into main_ not built: Backend needed (field-level slide merge, decision 15).                       |
-| STU-P-109 | Met     | _Publish…_: choose a version, impact confirmation; _Review and publish_ (ReleaseReview) for versions with code.                                                         |
-| STU-P-110 | Met     | Roll back by publishing an earlier version from the Publish dialog; _Edit from here_ on a release fixes it on a new branch.                                             |
-| STU-P-111 | Met     | ReleaseReview unchanged, opened from _Review and publish_.                                                                                                              |
-| STU-P-112 | Met     | Same; _Publish_ pins the version.                                                                                                                                       |
-| STU-P-113 | Met     | Same (try on a wall).                                                                                                                                                   |
-| STU-P-114 | Met     | Version viewer kept; header simplified, _Back_ goes to Versions.                                                                                                        |
-| STU-P-115 | Met     | _Edit from here_ / _Edit from this version_ open a new paired branch from the version's pinned code; link and fork options removed (decision 3).                        |
-| STU-P-120 | Met     | Collaborative editor kept in `SourceWorkspace`.                                                                                                                         |
-| STU-P-121 | Met     | Save state in the bar ("Draft saved · not a version yet").                                                                                                              |
-| STU-P-122 | Met     | Leave guard (`useBlocker`) while edits are unsent.                                                                                                                      |
-| STU-P-123 | Met     | _Review local copy_, _Delete copy_ (confirmed).                                                                                                                         |
-| STU-P-124 | Met     | WorkspaceChanges kept.                                                                                                                                                  |
-| STU-P-125 | Met     | Session lock with _Reopen Studio_.                                                                                                                                      |
-| STU-P-126 | Met     | _New file_ by kind in the explorer.                                                                                                                                     |
-| STU-P-127 | Met     | Per-folder new file.                                                                                                                                                    |
-| STU-P-128 | Met     | Path checks unchanged.                                                                                                                                                  |
-| STU-P-129 | Met     | Filter.                                                                                                                                                                 |
-| STU-P-130 | Met     | _Collapse folders_.                                                                                                                                                     |
-| STU-P-131 | Met     | Avatars per file.                                                                                                                                                       |
-| STU-P-132 | Met     | Files over 256 KB marked "Git only".                                                                                                                                    |
-| STU-P-133 | Met     | _Delete file_ with confirmation.                                                                                                                                        |
-| STU-P-134 | Met     | Left panel and preview resizable and remembered; _Files_ and _Preview_ toggles hide them.                                                                               |
-| STU-P-135 | Met     | Preview status, "Showing the last good build", _Retry preview_.                                                                                                         |
-| STU-P-136 | Met     | StudioPreview kept.                                                                                                                                                     |
-| STU-P-137 | Met     | PreviewRuntime kept.                                                                                                                                                    |
-| STU-P-138 | Met     | _Test {name}_ for server entries.                                                                                                                                       |
-| STU-P-139 | Met     | _Show on wall_ (StudioLive) in the bar.                                                                                                                                 |
-| STU-P-140 | Met     | Starter: _Edit in Studio_, _Develop locally_, _New file_ (checked at 390 dark).                                                                                         |
-| STU-P-141 | Met     | Branch switch in the bar, "draft" marker.                                                                                                                               |
-| STU-P-142 | Met     | _New branch_ (from main), _Edit from here_.                                                                                                                             |
-| STU-P-143 | Met     | _Rename…_ (Vizzy and Git).                                                                                                                                              |
-| STU-P-144 | Met     | _Archive…_ (removes the Git ref) and _Restore_.                                                                                                                         |
-| STU-P-145 | Met     | Versions: code history, pushes and resolved edits (WorkspaceActivity), last push by whom.                                                                               |
-| STU-P-146 | Met     | Local development tab (WorkspaceGit).                                                                                                                                   |
-| STU-P-147 | Met     | One-hour password, _Revoke my passwords_.                                                                                                                               |
-| STU-P-148 | Met     | Local preview with linked media.                                                                                                                                        |
-| STU-P-149 | Met     | _Save version_ dialog with a message (⌘S).                                                                                                                              |
-| STU-P-150 | Removed | Decision 2/15: _Test & release_ and build pinning removed from Source.                                                                                                  |
-| STU-P-151 | Met     | _Linked media_ in the explorer.                                                                                                                                         |
-| STU-P-152 | Met     | _Task settings_ link (administrators).                                                                                                                                  |
-| STU-P-153 | Met     | Bar note replaces the footer.                                                                                                                                           |
-| STU-P-154 | Met     | Run for administrators only (decision 60); others see "Run is for administrators".                                                                                      |
-| STU-P-155 | Met     | "Server code from the … release".                                                                                                                                       |
-| STU-P-156 | Removed | Decision 10: workers and slots removed (UI and `deployment.workers`).                                                                                                   |
-| STU-P-157 | Met     | Services: state, mode, last checkpoint, restarts.                                                                                                                       |
-| STU-P-158 | Met     | _Restart_, confirmed.                                                                                                                                                   |
-| STU-P-159 | Met     | _Pause_ / _Resume_ with consequence text.                                                                                                                               |
-| STU-P-160 | Met     | Modes sheet and schedule editor.                                                                                                                                        |
-| STU-P-161 | Met     | Feeds tab.                                                                                                                                                              |
-| STU-P-162 | Met     | Walls tab with "Earlier release".                                                                                                                                       |
-| STU-P-163 | Met     | Files tab reads archived source.                                                                                                                                        |
-| STU-P-164 | Met     | Tasks: _Cancel schedule_, _Restart_, per-minute activity. Question: the leases table is removed per OPS-P-177 while this row lists it; task runs table kept.            |
-| STU-P-165 | Met     | Logs sheet per service or task.                                                                                                                                         |
-| STU-P-166 | Met     | "Uploads not yet indexed" in Files.                                                                                                                                     |
-| STU-P-170 | Met     | Grid and list.                                                                                                                                                          |
-| STU-P-171 | Met     | Compact view; view kept per person.                                                                                                                                     |
-| STU-P-172 | Met     | Sort by size and date.                                                                                                                                                  |
-| STU-P-173 | Met     | Media / Fonts.                                                                                                                                                          |
-| STU-P-174 | Met     | Folder column (dropdown on phones), _Move to folder…_.                                                                                                                  |
-| STU-P-175 | Met     | Full-size preview and video.                                                                                                                                            |
-| STU-P-176 | Met     | _Download original_.                                                                                                                                                    |
-| STU-P-177 | Met     | _Delete…_ with confirmation. Backend needed: Trash (decisions 14, 31) does not exist, so delete stays permanent and says so.                                            |
-| STU-P-178 | Met     | Processing states, polling every 5 s.                                                                                                                                   |
-| STU-P-179 | Met     | Upload dialog unchanged.                                                                                                                                                |
-| STU-P-180 | Met     | _Keep video originals_ unchanged.                                                                                                                                       |
-| STU-P-181 | Met     | Data upload unchanged.                                                                                                                                                  |
-| STU-P-182 | Met     | Empty state with upload.                                                                                                                                                |
-| STU-P-183 | Met     | Shared assets marked "Shared", no Move or Delete.                                                                                                                       |
-| STU-P-195 | Met     | S19 for administrators: HTML, script-free preview, save failure, empty, not-administrator.                                                                              |
-| OPS-P-97  | Met     | Project audit page kept: outcome and resource filters, refresh, grouped repeats, payload, load on scroll; restyled with tokens, filters stay visible when empty.        |
-| OPS-P-98  | Met     | Reached from the project's own Overview (_Audit log_ beside _View all_), for people who may view audits.                                                                |
-| OPS-P-158 | Met     | Add by email with a role.                                                                                                                                               |
-| OPS-P-159 | Met     | People list.                                                                                                                                                            |
-| OPS-P-160 | Met     | Role select. Question: as STU-P-31.                                                                                                                                     |
-| OPS-P-161 | Met     | _Make owner_ (decision 78).                                                                                                                                             |
-| OPS-P-162 | Met     | Remove.                                                                                                                                                                 |
-| OPS-P-163 | Met     | Last owner protected (role and remove disabled, tip).                                                                                                                   |
-| OPS-P-164 | Removed | Decision 60: Run for administrators only.                                                                                                                               |
-| OPS-P-165 | Met     | Release line on Run.                                                                                                                                                    |
-| OPS-P-166 | Removed | Decision 10.                                                                                                                                                            |
-| OPS-P-167 | Met     | Services table.                                                                                                                                                         |
-| OPS-P-168 | Met     | _Pause_ / _Resume_.                                                                                                                                                     |
-| OPS-P-169 | Met     | _Restart_ (confirmed).                                                                                                                                                  |
-| OPS-P-170 | Removed | Decision 10: owner node, generation, recoveries, standby removed.                                                                                                       |
-| OPS-P-171 | Met     | Run history.                                                                                                                                                            |
-| OPS-P-172 | Met     | Walls tab.                                                                                                                                                              |
-| OPS-P-173 | Met     | Files tab.                                                                                                                                                              |
-| OPS-P-174 | Met     | Activity tab.                                                                                                                                                           |
-| OPS-P-175 | Met     | Logs sheet.                                                                                                                                                             |
-| OPS-P-176 | Met     | Unindexed uploads.                                                                                                                                                      |
-| OPS-P-177 | Removed | Decision 10: leases table.                                                                                                                                              |
-| OPS-P-178 | Met     | _Cancel schedule_ and _Restart_ for a task.                                                                                                                             |
-| OPS-P-179 | Met     | Feeds switches (administrators).                                                                                                                                        |
-| OPS-P-180 | Met     | Modes sheet.                                                                                                                                                            |
-| OPS-P-181 | Met     | Schedules editor, "Keep running while this release is on a wall".                                                                                                       |
+| Row       | Outcome | Notes                                                                                                                                                                           |
+| --------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| STU-P-01  | Met     | Cards by default, table view; view kept per person. S01 default/table checked at 1440 light and dark, 375 dark.                                                                 |
+| STU-P-02  | Met     | Archived and Listed badges on cards and rows.                                                                                                                                   |
+| STU-P-03  | Met     | First three tags and number of people.                                                                                                                                          |
+| STU-P-04  | Met     | Sort menu (Recent, Name, Format) and sortable headers.                                                                                                                          |
+| STU-P-05  | Met     | Search on name, organisation or tag.                                                                                                                                            |
+| STU-P-06  | Met     | _Show archived_ (checked: archive, show, restore).                                                                                                                              |
+| STU-P-07  | Met     | Card menu _Archive_ / _Restore_; Settings _Archive project…_ (owners).                                                                                                          |
+| STU-P-08  | Met     | Menu: Open, _Unpublish…_ (with impact) when published, disabled "Publish (save a version first)". _Open in the Gallery_ omitted: no Gallery page per project exists.            |
+| STU-P-09  | Met     | "Create your first project" empty state, plus "No projects match".                                                                                                              |
+| STU-P-10  | Met     | _New project_ in the page head.                                                                                                                                                 |
+| STU-P-11  | Not met | Question: S02 asks for the title only, with no decision behind it (register-only, AUT-83). Name, organisation and description stay required; wall format added.                 |
+| STU-P-12  | Not met | No duplicate-name check exists, so no "name taken · Open it". Backend needed: a name lookup at creation.                                                                        |
+| STU-P-13  | Met     | Rail: Overview, Edit, Media, Versions, Run (administrators), Settings (not viewers). Audit log from Overview; controller page from Settings (administrators).                   |
+| STU-P-14  | Met     | Breadcrumb "Projects / name".                                                                                                                                                   |
+| STU-P-15  | Met     | Clone address and command under Versions › Local development.                                                                                                                   |
+| STU-P-16  | Met     | Overview subtitle "Draft saved … · Version n is in the Gallery". Question: the prototype says "Release 7"; release numbers are not stored, so the version number shows.         |
+| STU-P-17  | Met     | Custom-render projects publish from the bar _Publish…_ and unpublish from Versions, per format.                                                                                 |
+| STU-P-18  | Met     | Overview _Needs attention_: walls showing it, services running n of m, walls on an earlier release (with _Publish…_), per-version problems (_Review_), Run link.                |
+| STU-P-19  | Met     | Name.                                                                                                                                                                           |
+| STU-P-20  | Met     | Organisation.                                                                                                                                                                   |
+| STU-P-21  | Met     | Description.                                                                                                                                                                    |
+| STU-P-22  | Met     | Tag input with suggestions and remove.                                                                                                                                          |
+| STU-P-23  | Met     | Listed / Not listed. Question: Unlisted and Hidden have no decision (AUT-95 open) and no backend.                                                                               |
+| STU-P-24  | Met     | Custom controller address with http(s) check and help.                                                                                                                          |
+| STU-P-25  | Met     | Custom wall address; proxy and compatibility switches once valid.                                                                                                               |
+| STU-P-26  | Met     | _Choose from media_: images only, click order, _Done_.                                                                                                                          |
+| STU-P-27  | Met     | Numbered grid with _Remove_.                                                                                                                                                    |
+| STU-P-28  | Met     | Full-size preview with _Download original_.                                                                                                                                     |
+| STU-P-29  | Met     | Autosave after 1.2 s with expected values, "Saving…" then "Saved just now"; no _Save changes_.                                                                                  |
+| STU-P-30  | Met     | Settings People: email, role, _Add_ (owners); "Already in this project". Checked: added viewer@example.test.                                                                    |
+| STU-P-31  | Met     | Role select, remove, last owner kept (disabled with tip). Question: PD 33 roles (Operator, Administrator) are platform roles; project roles stay Viewer/Editor/Owner.           |
+| STU-P-32  | Met     | _Make owner_ with confirmation (S04/make-owner wording; dialog opened and cancelled).                                                                                           |
+| STU-P-33  | Met     | Project audit page kept, restyled, linked from Overview _Audit log_ for audit viewers. Its move into Operations A08 is the Operations slice's.                                  |
+| STU-P-101 | Removed | Decision 1: stages are formats; _Add format…_ replaces _Add stage_.                                                                                                             |
+| STU-P-102 | Met     | Settings Formats: _Change…_ (name, wall, warning when the wall changes), _Add format…_ with wall presets; clash with another format refused.                                    |
+| STU-P-103 | Removed | Decision 1: _Make default_ and stage archive removed, with their server functions.                                                                                              |
+| STU-P-104 | Met     | _Unpublish…_ lists the Gallery, walls, services, tasks and checkpoints from the impact endpoint.                                                                                |
+| STU-P-105 | Met     | _Open in editor_ per format.                                                                                                                                                    |
+| STU-P-106 | Met     | Versions: per-branch timeline, version numbers, pinned-code marker, working copy "not a version yet", code history. Expandable node detail not built.                           |
+| STU-P-107 | Met     | _View_ on each version (read-only viewer).                                                                                                                                      |
+| STU-P-108 | Removed | Decision 15: _Promote_ removed (UI and `$promoteBranchHead`). _Merge into main_ not built: Backend needed (field-level slide merge, decision 15).                               |
+| STU-P-109 | Met     | _Publish…_: choose a version, impact confirmation; _Review and publish_ (ReleaseReview) for versions with code.                                                                 |
+| STU-P-110 | Met     | Roll back by publishing an earlier version from the Publish dialog; _Edit from here_ on a release fixes it on a new branch.                                                     |
+| STU-P-111 | Met     | ReleaseReview unchanged, opened from _Review and publish_.                                                                                                                      |
+| STU-P-112 | Met     | Same; _Publish_ pins the version.                                                                                                                                               |
+| STU-P-113 | Met     | Same (try on a wall).                                                                                                                                                           |
+| STU-P-114 | Met     | Version viewer kept; header simplified, _Back_ goes to Versions.                                                                                                                |
+| STU-P-115 | Met     | _Edit from here_ / _Edit from this version_ open a new paired branch from the version's pinned code; link and fork options removed (decision 3).                                |
+| STU-P-120 | Met     | Collaborative editor kept in `SourceWorkspace`.                                                                                                                                 |
+| STU-P-121 | Met     | Save state in the bar ("Draft saved · not a version yet").                                                                                                                      |
+| STU-P-122 | Met     | Leave guard (`useBlocker`) while edits are unsent.                                                                                                                              |
+| STU-P-123 | Met     | _Review local copy_, _Delete copy_ (confirmed).                                                                                                                                 |
+| STU-P-124 | Met     | WorkspaceChanges kept.                                                                                                                                                          |
+| STU-P-125 | Met     | Session lock with _Reopen Studio_.                                                                                                                                              |
+| STU-P-126 | Met     | _New file_ by kind in the explorer.                                                                                                                                             |
+| STU-P-127 | Met     | Per-folder new file.                                                                                                                                                            |
+| STU-P-128 | Met     | Path checks unchanged.                                                                                                                                                          |
+| STU-P-129 | Met     | Filter.                                                                                                                                                                         |
+| STU-P-130 | Met     | _Collapse folders_.                                                                                                                                                             |
+| STU-P-131 | Met     | Avatars per file.                                                                                                                                                               |
+| STU-P-132 | Met     | Files over 256 KB marked "Git only".                                                                                                                                            |
+| STU-P-133 | Met     | _Delete file_ with confirmation.                                                                                                                                                |
+| STU-P-134 | Met     | Left panel and preview resizable and remembered; _Files_ and _Preview_ toggles hide them.                                                                                       |
+| STU-P-135 | Met     | Preview status, "Showing the last good build", _Retry preview_.                                                                                                                 |
+| STU-P-136 | Met     | StudioPreview kept.                                                                                                                                                             |
+| STU-P-137 | Met     | PreviewRuntime kept.                                                                                                                                                            |
+| STU-P-138 | Met     | _Test {name}_ for server entries.                                                                                                                                               |
+| STU-P-139 | Met     | _Show on wall_ (StudioLive) in the bar.                                                                                                                                         |
+| STU-P-140 | Met     | Starter: _Edit in Studio_, _Develop locally_, _New file_ (checked at 390 dark).                                                                                                 |
+| STU-P-141 | Met     | Branch switch in the bar, "draft" marker.                                                                                                                                       |
+| STU-P-142 | Met     | _New branch_ (from main), _Edit from here_.                                                                                                                                     |
+| STU-P-143 | Met     | _Rename…_ (Vizzy and Git).                                                                                                                                                      |
+| STU-P-144 | Met     | _Archive…_ (removes the Git ref) and _Restore_.                                                                                                                                 |
+| STU-P-145 | Met     | Versions: code history, pushes and resolved edits (WorkspaceActivity), last push by whom.                                                                                       |
+| STU-P-146 | Met     | Local development tab (WorkspaceGit).                                                                                                                                           |
+| STU-P-147 | Met     | One-hour password, _Revoke my passwords_.                                                                                                                                       |
+| STU-P-148 | Met     | Local preview with linked media.                                                                                                                                                |
+| STU-P-149 | Met     | _Save version_ dialog with a message (⌘S).                                                                                                                                      |
+| STU-P-150 | Removed | Decision 2/15: _Test & release_ and build pinning removed from Source.                                                                                                          |
+| STU-P-151 | Met     | _Linked media_ in the explorer.                                                                                                                                                 |
+| STU-P-152 | Met     | _Task settings_ link (administrators).                                                                                                                                          |
+| STU-P-153 | Met     | Bar note replaces the footer.                                                                                                                                                   |
+| STU-P-154 | Met     | Run for administrators only (decision 60); others see "Run is for administrators".                                                                                              |
+| STU-P-155 | Met     | "Server code from the … release".                                                                                                                                               |
+| STU-P-156 | Removed | Decision 10: workers and slots removed (UI and `deployment.workers`).                                                                                                           |
+| STU-P-157 | Met     | Services: state, mode, last checkpoint, restarts.                                                                                                                               |
+| STU-P-158 | Met     | _Restart_, confirmed.                                                                                                                                                           |
+| STU-P-159 | Met     | _Pause_ / _Resume_ with consequence text.                                                                                                                                       |
+| STU-P-160 | Met     | Modes sheet and schedule editor.                                                                                                                                                |
+| STU-P-161 | Met     | Feeds tab.                                                                                                                                                                      |
+| STU-P-162 | Met     | Walls tab with "Earlier release".                                                                                                                                               |
+| STU-P-163 | Met     | Files tab reads archived source.                                                                                                                                                |
+| STU-P-164 | Met     | Tasks: _Cancel schedule_, _Restart_, per-minute activity. Question: the leases table is removed per OPS-P-177 while this row lists it; task runs table kept.                    |
+| STU-P-165 | Met     | Logs sheet per service or task.                                                                                                                                                 |
+| STU-P-166 | Met     | "Uploads not yet indexed" in Files.                                                                                                                                             |
+| STU-P-170 | Met     | Grid and list.                                                                                                                                                                  |
+| STU-P-171 | Met     | Compact view; view kept per person.                                                                                                                                             |
+| STU-P-172 | Met     | Sort by size and date.                                                                                                                                                          |
+| STU-P-173 | Met     | Media / Fonts.                                                                                                                                                                  |
+| STU-P-174 | Met     | Folder list with counts (also on phones), New folder, Rename, Move, Remove folder, drag files onto a folder, _Move to folder…_ for a file or a selection, upload into a folder. |
+| STU-P-175 | Met     | Full-size preview and video; click anywhere on a list or compact row (or Enter on it), or the grid thumbnail.                                                                   |
+| STU-P-176 | Met     | _Download original_.                                                                                                                                                            |
+| STU-P-177 | Met     | _Delete…_ with confirmation. Backend needed: Trash (decisions 14, 31) does not exist, so delete stays permanent and says so.                                                    |
+| STU-P-178 | Met     | Processing states, polling every 5 s.                                                                                                                                           |
+| STU-P-179 | Met     | Upload dialog unchanged.                                                                                                                                                        |
+| STU-P-180 | Met     | _Keep video originals_ unchanged.                                                                                                                                               |
+| STU-P-181 | Met     | Data upload unchanged.                                                                                                                                                          |
+| STU-P-182 | Met     | Empty state with upload.                                                                                                                                                        |
+| STU-P-183 | Met     | Shared assets marked "Shared", no Move or Delete.                                                                                                                               |
+| STU-P-195 | Met     | S19 for administrators: HTML, script-free preview, save failure, empty, not-administrator.                                                                                      |
+| OPS-P-97  | Met     | Project audit page kept: outcome and resource filters, refresh, grouped repeats, payload, load on scroll; restyled with tokens, filters stay visible when empty.                |
+| OPS-P-98  | Met     | Reached from the project's own Overview (_Audit log_ beside _View all_), for people who may view audits.                                                                        |
+| OPS-P-158 | Met     | Add by email with a role.                                                                                                                                                       |
+| OPS-P-159 | Met     | People list.                                                                                                                                                                    |
+| OPS-P-160 | Met     | Role select. Question: as STU-P-31.                                                                                                                                             |
+| OPS-P-161 | Met     | _Make owner_ (decision 78).                                                                                                                                                     |
+| OPS-P-162 | Met     | Remove.                                                                                                                                                                         |
+| OPS-P-163 | Met     | Last owner protected (role and remove disabled, tip).                                                                                                                           |
+| OPS-P-164 | Removed | Decision 60: Run for administrators only.                                                                                                                                       |
+| OPS-P-165 | Met     | Release line on Run.                                                                                                                                                            |
+| OPS-P-166 | Removed | Decision 10.                                                                                                                                                                    |
+| OPS-P-167 | Met     | Services table.                                                                                                                                                                 |
+| OPS-P-168 | Met     | _Pause_ / _Resume_.                                                                                                                                                             |
+| OPS-P-169 | Met     | _Restart_ (confirmed).                                                                                                                                                          |
+| OPS-P-170 | Removed | Decision 10: owner node, generation, recoveries, standby removed.                                                                                                               |
+| OPS-P-171 | Met     | Run history.                                                                                                                                                                    |
+| OPS-P-172 | Met     | Walls tab.                                                                                                                                                                      |
+| OPS-P-173 | Met     | Files tab.                                                                                                                                                                      |
+| OPS-P-174 | Met     | Activity tab.                                                                                                                                                                   |
+| OPS-P-175 | Met     | Logs sheet.                                                                                                                                                                     |
+| OPS-P-176 | Met     | Unindexed uploads.                                                                                                                                                              |
+| OPS-P-177 | Removed | Decision 10: leases table.                                                                                                                                                      |
+| OPS-P-178 | Met     | _Cancel schedule_ and _Restart_ for a task.                                                                                                                                     |
+| OPS-P-179 | Met     | Feeds switches (administrators).                                                                                                                                                |
+| OPS-P-180 | Met     | Modes sheet.                                                                                                                                                                    |
+| OPS-P-181 | Met     | Schedules editor, "Keep running while this release is on a wall".                                                                                                               |
 
 Editor (STU-P-40..99) and Phone upload (STU-P-190..194) rows belong to the Editor slice.
+
+## Media folders and row preview (18 Dec 2026)
+
+Project Media (S11) uses the folder model and parts from `redesign-operations` (see its notes:
+folder paths on uploads, `mediaFolders` records for empty folders, path rewriting in
+`@repo/db/media-folders`). Editors get New folder (Name, Inside), per folder Rename, Move and
+Remove folder (asks; files and folders go to the parent), drag files or the selection onto a
+folder, _Move to folder…_ in each file's menu and for a selection (find a folder or _Create
+‘name’_, with Inside), and the upload sheet's Folder choice (the open folder by default). The
+folder list replaces the phone dropdown, so phones can manage folders too. Viewers see folders
+without the actions. Rows in List and Compact open the full-size preview when clicked anywhere or
+with Enter; checkboxes, the menu and Shift or ⌘/Ctrl-click select instead (at 68b610ec only the
+thumbnail and the eye button opened it). Grid opens it from the thumbnail. Shared files appear
+under All media only, as before, and cannot be selected or moved here.
 
 ## Questions and backend needed
 
