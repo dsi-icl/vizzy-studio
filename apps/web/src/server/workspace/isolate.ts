@@ -206,12 +206,16 @@ let engine: ContainerEngine | undefined =
         : undefined;
 
 /**
- * Per program (a project, its `:preview`, the compiler or the availability check): at most one
- * container start awaiting `ready`, exponential retry after an engine failure, and a stop with a
- * reason after `failuresBeforeStop` consecutive failures. A healthy engine check clears them all.
+ * Engine state per program (a project, its `:preview`, the compiler, gateway calls or the
+ * availability check). A healthy program starts guests concurrently within the pool and slot
+ * limits. After an engine failure it is probing: one start at a time, after an exponential retry
+ * delay, until a start confirms `ready`. After `failuresBeforeStop` consecutive failures it stops
+ * with a reason until an engine health check succeeds. The availability check is always single
+ * flight: it is a probe by nature and was the main source of the 18 Dec 2026 pile-up.
  */
 type Breaker = {
-    starting: boolean;
+    /** Starts awaiting `ready`, or failed and awaiting the engine CLI's exit. */
+    pending: number;
     failures: number;
     retryAt: number;
     reason?: string;
@@ -243,12 +247,20 @@ function retryDelay(failures: number) {
 function programKey(project?: string, compiler = false) {
     return project ?? (compiler ? 'compiler' : 'gateway');
 }
+const singleFlight = new Set(['availability']);
+function settledBreaker(key: string, b: Breaker) {
+    if (!b.pending && !b.failures && !b.reason && breakers.get(key) === b) breakers.delete(key);
+}
 /** Why this program cannot start a container now, or undefined if it can. */
 function refusal(key: string) {
     const b = breakers.get(key);
     if (!b) return undefined;
     if (b.reason) return 'Server code stopped on this gateway: ' + b.reason;
-    if (b.starting) return 'Server code is still starting';
+    if (!b.failures && !singleFlight.has(key)) return undefined;
+    if (b.pending)
+        return b.failures
+            ? 'Container engine is not answering; one start is checking it'
+            : 'Server code is still starting';
     if (Date.now() < b.retryAt) return 'Container engine is not answering; retrying shortly';
     return undefined;
 }
@@ -259,6 +271,7 @@ function failed(key: string, b: Breaker, reason: string) {
     if (b.failures >= engineBounds.failuresBeforeStop && !b.reason) {
         b.reason = reason;
         b.since = Date.now();
+        console.warn('[Workspace] Stopped creating guests for ' + key + ': ' + reason);
     }
     scheduleHealth(retryDelay(b.failures));
 }
@@ -284,8 +297,9 @@ async function checkEngine() {
             ).code === 0;
         if (healthy && current === engine) {
             for (const [key, b] of breakers) {
-                if (b.starting) Object.assign(b, { failures: 0, retryAt: 0, reason: undefined });
-                else breakers.delete(key);
+                if (b.reason) console.warn('[Workspace] Container engine answers; resuming ' + key);
+                Object.assign(b, { failures: 0, retryAt: 0, reason: undefined });
+                settledBreaker(key, b);
             }
             for (const name of [...stranded]) {
                 if (current !== engine) break;
@@ -381,11 +395,12 @@ async function start(
     const name = container ? 'vizzy-dev-guest-' + randomUUID() : undefined;
     let breaker: Breaker | undefined;
     if (container && name) {
-        breaker = breakers.get(key) ?? { starting: false, failures: 0, retryAt: 0 };
-        breaker.starting = true;
+        breaker = breakers.get(key) ?? { pending: 0, failures: 0, retryAt: 0 };
+        breaker.pending++;
         breakers.set(key, breaker);
     }
     let ready = false;
+    let settled = false;
     let child: GuestProcess | null;
     try {
         child = remote
@@ -401,7 +416,10 @@ async function start(
                     stdio: ['pipe', 'pipe', 'ignore']
                 });
     } catch (error) {
-        if (breaker) breaker.starting = false;
+        if (breaker) {
+            breaker.pending--;
+            settledBreaker(key, breaker);
+        }
         throw error;
     }
     const release = project ? pool.reserve(project, kind) : undefined;
@@ -437,7 +455,11 @@ async function start(
     );
     // The start stays in flight until the engine CLI has exited, not only until it timed out.
     const exited = () => {
-        if (breaker && !ready) breaker.starting = false;
+        if (breaker && !ready && !settled) {
+            settled = true;
+            breaker.pending--;
+            settledBreaker(key, breaker);
+        }
     };
     child?.once('close', () => {
         exited();
@@ -470,8 +492,14 @@ async function start(
     }
     if (answer === 'ready') {
         ready = true;
-        if (breaker) {
-            breakers.delete(key);
+        if (breaker && !settled) {
+            settled = true;
+            breaker.pending--;
+            // A confirmed start returns the program to concurrent starts.
+            if (breaker.reason)
+                console.warn('[Workspace] Container engine answers; resuming ' + key);
+            Object.assign(breaker, { failures: 0, retryAt: 0, reason: undefined });
+            settledBreaker(key, breaker);
             if (stranded.size) scheduleHealth(0);
         }
         return { exchange, close: () => channel.close() };

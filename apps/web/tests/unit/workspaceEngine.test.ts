@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 
+import { limits } from '../../src/server/workspace/budget';
 import {
     engineBounds,
     engineStatus,
@@ -85,23 +86,62 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-test('a program never has more than one container start pending', async () => {
+test('a healthy program starts guests concurrently up to its pool limit', async () => {
+    fake.state.run = 'start';
+    const guests = await Promise.all(
+        Array.from({ length: limits.backend }, () => isolate('x', 'p1', 'backend'))
+    );
+    expect(fake.state.created).toHaveLength(limits.backend);
+    // The existing project pool, not the engine gate, refuses the next one.
+    await assert.rejects(isolate('x', 'p1', 'backend'), {
+        status: 503,
+        message: 'Project backend capacity reached'
+    });
+    for (const guest of guests) guest.close();
+    await settle();
+});
+
+test('after an engine failure a program has at most one start pending', async () => {
+    // Concurrent starts are allowed while the engine is presumed healthy.
     const first = isolate('x', 'p1').catch((error: Error) => error);
+    const second = isolate('x', 'p1').catch((error: Error) => error);
+    await settle();
+    expect(fake.state.created).toHaveLength(2);
+    await advance(engineBounds.readyMs.engine);
+    expect(await first).toMatchObject({ status: 504 });
+    expect(await second).toMatchObject({ status: 504 });
+    // Probing: after the retry delay one start goes out and every other request is refused.
+    await advance(engineBounds.retryCeilingMs);
+    const probe = isolate('x', 'p1').catch((error: Error) => error);
     await settle();
     expect(hasRuntimeCapacity('p1')).toBe(false);
     for (let i = 0; i < 5; i++)
         await assert.rejects(isolate('x', 'p1'), {
             status: 503,
-            message: 'Server code is still starting'
+            message: 'Container engine is not answering; one start is checking it'
         });
-    expect(fake.state.created).toHaveLength(1);
-    // Another program is not held back by the pending one.
+    expect(fake.state.created).toHaveLength(3);
+    // Another program is not held back by the probing one.
     const other = isolate('x', 'p2').catch((error: Error) => error);
     await settle();
-    expect(fake.state.created).toHaveLength(2);
+    expect(fake.state.created).toHaveLength(4);
     await advance(engineBounds.readyMs.engine);
-    expect(await first).toBeInstanceOf(Error);
+    expect(await probe).toBeInstanceOf(Error);
     expect(await other).toBeInstanceOf(Error);
+});
+
+test('a confirmed probe returns the program to concurrent starts', async () => {
+    fake.state.run = 'refuse';
+    await assert.rejects(isolate('x', 'p1'), { status: 503 });
+    await advance(engineBounds.retryMs);
+    fake.state.run = 'start';
+    // The probe counts as pending from the moment it is launched.
+    const probe = isolate('x', 'p1');
+    await assert.rejects(isolate('x', 'p1'), /one start is checking it/);
+    (await probe).close();
+    const guests = await Promise.all([isolate('x', 'p1'), isolate('x', 'p1')]);
+    for (const guest of guests) guest.close();
+    expect(fake.state.created).toHaveLength(4);
 });
 
 test('retries back off per program and engine checks stop growing at the ceiling', async () => {
@@ -173,9 +213,9 @@ test('a program stops after repeated engine failures and resumes after a healthy
     await advance(engineBounds.retryCeilingMs + engineBounds.commandMs);
     expect(engineStatus().stopped).toEqual([]);
     expect(programEngineState('p1')).toBeUndefined();
-    const guest = await isolate('x', 'p1');
-    guest.close();
-    expect(fake.state.created).toHaveLength(engineBounds.failuresBeforeStop + 1);
+    const guests = await Promise.all([isolate('x', 'p1'), isolate('x', 'p1')]);
+    for (const guest of guests) guest.close();
+    expect(fake.state.created).toHaveLength(engineBounds.failuresBeforeStop + 2);
 });
 
 test('containers that never started are removed once the engine answers, and only those', async () => {
