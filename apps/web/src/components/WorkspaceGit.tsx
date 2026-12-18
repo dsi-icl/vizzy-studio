@@ -1,4 +1,5 @@
 import { CopyIcon, GitBranchIcon, GitCommitIcon, KeyIcon } from '@phosphor-icons/react';
+import { useAuth } from '@repo/auth/tanstack/hooks';
 import { Button } from '@repo/ui/components/button';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -21,6 +22,8 @@ export function WorkspaceGit({
     action: (f: () => Promise<void>) => Promise<void>;
 }) {
     const [token, setToken] = useState('');
+    const { user } = useAuth();
+    const username = user?.email ?? '';
     const [command, setCommand] = useState(true);
     const branch = tree.refName ?? 'main';
     const url = window.location.origin + '/api/projects/' + projectId + '/git';
@@ -47,7 +50,9 @@ export function WorkspaceGit({
             await navigator.clipboard.writeText(text);
             toast.success(message);
         } catch {
-            toast.error('Select the text and copy it manually.');
+            // Some embedded browsers refuse the Clipboard API; copy through a selected field.
+            if (copyBySelection(text)) toast.success(message);
+            else toast.error('Select the text and copy it manually.');
         }
     }
     if (tree.gitHidden)
@@ -175,15 +180,25 @@ export function WorkspaceGit({
                             Revoke my passwords
                         </Button>
                     </div>
-                    {token && (
-                        <input
-                            type="password"
-                            className="w-full rounded border p-2"
-                            aria-label="Git password"
-                            readOnly
-                            value={token}
-                            onFocus={(e) => e.target.select()}
+                    {username && (
+                        <GitSecretRow
+                            label="Username"
+                            value={username}
+                            onCopy={() => copy(username, 'Username copied')}
                         />
+                    )}
+                    {token && (
+                        <div className="space-y-2 rounded-box border border-line-2 bg-raised p-3">
+                            <p className="font-medium">Shown once. Copy it now.</p>
+                            <GitSecretRow
+                                label="Password"
+                                value={token}
+                                onCopy={() => copy(token, 'Password copied')}
+                            />
+                            <p className="text-text-2">
+                                It works for one hour. Generate another when it expires.
+                            </p>
+                        </div>
                     )}
                 </div>
             </div>
@@ -229,4 +244,58 @@ export function WorkspaceGit({
             )}
         </section>
     );
+}
+
+/** One labelled value in readable, selectable text with a Copy button (Git username and password). */
+function GitSecretRow({
+    label,
+    value,
+    onCopy
+}: {
+    label: string;
+    value: string;
+    onCopy: () => void;
+}) {
+    return (
+        <div className="space-y-1">
+            <span className="text-text-2">{label}</span>
+            <div className="flex items-center gap-2">
+                <input
+                    type="text"
+                    readOnly
+                    aria-label={'Git ' + label.toLowerCase()}
+                    value={value}
+                    spellCheck={false}
+                    autoComplete="off"
+                    onFocus={(e) => e.target.select()}
+                    className="h-control min-w-0 flex-1 rounded-ctl border border-line-2 bg-field px-2 font-mono text-xs select-all"
+                />
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={onCopy}
+                    aria-label={'Copy Git ' + label.toLowerCase()}
+                >
+                    <CopyIcon /> Copy
+                </Button>
+            </div>
+        </div>
+    );
+}
+
+function copyBySelection(text: string) {
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.setAttribute('readonly', '');
+    field.style.position = 'fixed';
+    field.style.opacity = '0';
+    document.body.append(field);
+    field.select();
+    try {
+        return document.execCommand('copy');
+    } catch {
+        return false;
+    } finally {
+        field.remove();
+    }
 }
