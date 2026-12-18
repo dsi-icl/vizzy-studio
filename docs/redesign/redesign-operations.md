@@ -37,8 +37,9 @@ link) and `quarry/view/$projectId/$commitId.tsx` (its read-only slide drawing mo
 ## Media folders and row preview (18 Dec 2026)
 
 Folder model, shared by project media, the editor's media panel and shared media: a folder is a
-path (`photos/2026`, parts joined by one slash) in a library, which is a project or shared media
-(`PUBLIC_ASSET_PROJECT_ID`). An upload names its folder in `assets.folder` (already there at
+path (`photos/2026`, parts joined by one slash) in a library: a project's own uploads, or shared media,
+which is every public upload whichever project it came from (its folder records are keyed by
+`PUBLIC_ASSET_PROJECT_ID`). An upload names its folder in `assets.folder` (already there at
 68b610ec, project uploads only, moved one at a time). An empty folder is a record
 `{ library, path }` in the `mediaFolders` collection. A library's folders are both, with every
 ancestor. New folder adds a record; rename and move rewrite the paths of the folder, the folders
