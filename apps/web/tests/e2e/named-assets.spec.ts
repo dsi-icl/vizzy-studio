@@ -230,6 +230,8 @@ test.describe('media asset persistence', () => {
             .first()
             .click();
         const dialog = page.getByRole('dialog', { name: 'Upload media' });
+        // The phone code shows once the dialog has its upload link.
+        await expect(dialog.getByAltText('Code for uploading from a phone')).toBeVisible();
         await dialog.locator('input[type="file"]').setInputFiles({
             name: originalFilename,
             mimeType: 'image/png',

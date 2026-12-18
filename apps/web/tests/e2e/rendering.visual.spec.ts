@@ -24,7 +24,7 @@ test.describe('canonical rendering @visual', () => {
 
         await expect(page.getByText('Loading slide...')).toBeHidden();
         await expect(
-            await layerRow(page, 'Visual harness text · shape · image · lin')
+            await layerRow(page, 'Visual harness text · shape · image · li')
         ).toBeVisible();
         await expect(page.locator('#slate .editor-composition .konvajs-content')).toBeVisible();
         await waitForFonts(page);
@@ -68,7 +68,7 @@ test.describe('canonical rendering @visual', () => {
         );
         await expect(editorPage.getByText('Loading slide...')).toBeHidden();
         await expect(
-            await layerRow(editorPage, 'Visual harness text · shape · image · lin')
+            await layerRow(editorPage, 'Visual harness text · shape · image · li')
         ).toBeVisible();
         await editorPage.evaluate(
             ({ wallId, projectId, commitId, slideId }) => {

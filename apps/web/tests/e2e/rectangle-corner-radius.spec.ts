@@ -44,7 +44,8 @@ test('rectangle corner radius control updates the editor and bound wall', async 
             store.getState().toggleLayerSelection('2', false, false);
         });
 
-        await page.getByLabel('Rectangle corner radius').click();
+        // The selected shape's corner radius is in the inspector's Element tab.
+        await page.getByRole('tab', { name: 'Element' }).click();
         const radiusInput = page.getByRole('textbox', { name: 'Corner radius' });
         await expect(radiusInput).toHaveValue('0');
         await radiusInput.fill('48');

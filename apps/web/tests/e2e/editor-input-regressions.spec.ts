@@ -3,9 +3,10 @@ import sharp from 'sharp';
 
 import {
     actorStorageState,
+    layerRow,
     readHarnessManifest,
-    waitForCanvasReady,
-    saveVersion
+    saveVersion,
+    waitForCanvasReady
 } from '../support/harness';
 
 const SHAPE_LAYER = {
@@ -135,7 +136,9 @@ async function resetInteractionLayers(page: Page) {
 }
 
 async function countBrightTextPixels(page: Page) {
-    const screenshot = await page.locator('#slate .konvajs-content').screenshot();
+    const screenshot = await page
+        .locator('#slate .editor-composition .konvajs-content')
+        .screenshot();
     const { data, info } = await sharp(screenshot)
         .ensureAlpha()
         .raw()
@@ -163,10 +166,6 @@ async function countBrightTextPixels(page: Page) {
 }
 
 test('line-break text produces visible pixels on the editor canvas', async ({ page }) => {
-    test.fail(
-        true,
-        'Known main-branch gap: rich-text line breaks are not yet normalised for canvas XHTML rendering.'
-    );
     await openInteractionEditor(page);
     await expect.poll(() => countBrightTextPixels(page), { timeout: 15_000 }).toBeGreaterThan(50);
 });
@@ -181,7 +180,7 @@ test('pointer-down selects an unselected layer and Backspace deletes it safely',
     await openInteractionEditor(page);
     await resetInteractionLayers(page);
 
-    await page.getByRole('button', { name: 'Line oneLine two', exact: true }).click();
+    await (await layerRow(page, 'Line one Line two')).getByText('Line one Line two').click();
     await expect
         .poll(() =>
             page.evaluate(
@@ -197,7 +196,9 @@ test('pointer-down selects an unselected layer and Backspace deletes it safely',
         )
         .toEqual(['3']);
 
-    const stageBounds = await page.locator('#slate .konvajs-content').boundingBox();
+    const stageBounds = await page
+        .locator('#slate .editor-composition .konvajs-content')
+        .boundingBox();
     if (!stageBounds) throw new Error('Editor stage did not have bounds');
     const startX = stageBounds.x + (360 / 1280) * stageBounds.width;
     const startY = stageBounds.y + (360 / 720) * stageBounds.height;

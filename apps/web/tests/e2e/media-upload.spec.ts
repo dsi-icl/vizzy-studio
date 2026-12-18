@@ -113,6 +113,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
             .first()
             .click();
         const upload = editorPage.getByRole('dialog', { name: 'Upload media' });
+        await expect(upload.getByAltText('Code for uploading from a phone')).toBeVisible();
         await upload.locator('input[type="file"]').setInputFiles({
             name: imageName,
             mimeType: 'image/png',
