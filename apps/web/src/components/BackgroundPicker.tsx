@@ -2,6 +2,7 @@ import { Button } from '@repo/ui/components/button';
 import { Dialog, DialogTitle, DialogContent, DialogDescription } from '@repo/ui/components/dialog';
 import { useState } from 'react';
 
+import { NewTabAnchor } from '~/components/NewTabLink';
 import { useEditorStore } from '~/lib/editorStore';
 import { valuesFor, type Definitions } from '~/lib/programParameters';
 import type { SlideProgram } from '~/lib/types';
@@ -148,10 +149,8 @@ export function BackgroundPicker({ project, id }: { project: string; id: string 
                         <>
                             <div className="flex justify-between gap-3 text-xs text-muted-foreground">
                                 <span>Used on {used.join(', ') || 'no slides'}</span>
-                                <a
+                                <NewTabAnchor
                                     className="shrink-0 underline"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
                                     href={
                                         '/quarry/projects/' +
                                         project +
@@ -162,7 +161,7 @@ export function BackgroundPicker({ project, id }: { project: string; id: string 
                                     }
                                 >
                                     Open source
-                                </a>
+                                </NewTabAnchor>
                             </div>
                             <label>
                                 Slide cue

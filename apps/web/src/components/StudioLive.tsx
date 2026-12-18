@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useRef } from 'react';
 
+import { NewTabAnchor } from '~/components/NewTabLink';
 import { getDeterministicCursorColor } from '~/lib/cursorColor';
 import { StudioLink, type Collaborator, type Session } from '~/lib/studioLink';
 import { workspace } from '~/lib/workspaceClient';
@@ -165,14 +166,12 @@ export function StudioLive({
                     </option>
                 ))}
             </select>
-            <a
+            <NewTabAnchor
                 className="underline"
                 href={'/quarry/editor/' + project + '/' + key(active)}
-                target="_blank"
-                rel="noreferrer"
             >
-                Show in presentation ↗
-            </a>
+                Show in presentation
+            </NewTabAnchor>
             {active.walls.length > 1 ? (
                 <select
                     className="max-w-44 truncate rounded border bg-background p-1.5 text-emerald-700"

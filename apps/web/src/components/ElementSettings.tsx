@@ -2,6 +2,7 @@ import { Button } from '@repo/ui/components/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@repo/ui/components/dialog';
 import { useState } from 'react';
 
+import { NewTabAnchor } from '~/components/NewTabLink';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import { valuesFor, type Definitions, type Values } from '~/lib/programParameters';
@@ -122,14 +123,12 @@ export function ElementSettings({
                         );
                     })}
                     {(error || entry?.error) && <p role="alert">{error || entry?.error}</p>}
-                    <a
+                    <NewTabAnchor
                         className="text-sm underline"
-                        target="_blank"
-                        rel="noreferrer"
                         href={'/quarry/projects/' + project + '/source?' + query}
                     >
                         Edit source
-                    </a>
+                    </NewTabAnchor>
                     <div className="flex justify-end gap-2">
                         <Button
                             variant="outline"

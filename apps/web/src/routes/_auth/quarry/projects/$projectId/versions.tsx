@@ -39,6 +39,7 @@ import { createFileRoute, Link, useLocation, useNavigate } from '@tanstack/react
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { NewTabLink } from '~/components/NewTabLink';
 import { PublishDialog, UnpublishDialog, useMayPublish } from '~/components/PublishDialog';
 import {
     editLink,
@@ -293,7 +294,7 @@ function Releases({ projectId, versions }: { projectId: string; versions: Versio
                                         variant="ghost"
                                         nativeButton={false}
                                         render={
-                                            <Link
+                                            <NewTabLink
                                                 to="/quarry/view/$projectId/$commitId"
                                                 params={{ projectId, commitId: published }}
                                             />
@@ -547,7 +548,7 @@ function BranchHistory({
                                         size="sm"
                                         nativeButton={false}
                                         render={
-                                            <Link
+                                            <NewTabLink
                                                 to="/quarry/view/$projectId/$commitId"
                                                 params={{ projectId, commitId: v.id }}
                                             />

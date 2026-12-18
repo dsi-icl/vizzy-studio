@@ -193,6 +193,17 @@ under All media only, as before, and cannot be selected or moved here.
 - Project Media's upload sheet passes the folder manager so its Folder choice can make a folder
   in place.
 
+## New tabs (decision 83, 18 Dec 2026)
+
+Changed: Versions' release _Preview_ and each version's _View_ (release previews); the live
+element's _Show in presentation_; _Edit source_ in an element's settings and _Open source_ in
+the background picker (both open Source from a dialog in the editor, so leaving in the same tab
+would close the dialog and lose the editor's place; kept as new tabs, now with the shared link).
+Left in the same tab: the project menu, the Studio bar (format and branch choosers, _Manage
+branches…_), Slides / Split / Source, breadcrumbs, _Open in Edit_, _Open Source_, _Open Media_ and
+_Edit in Studio_ inside Source (all within Studio). The local preview window opened by _Connect_
+in Source stays a script-opened window: Studio talks to it, so it is not a link.
+
 ## Questions and backend needed
 
 - Question: STU-P-11, title-only creation has no decision.
