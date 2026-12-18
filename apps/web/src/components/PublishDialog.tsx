@@ -23,7 +23,7 @@ import { formatLabel } from '~/lib/projectRole';
 import { loadPublicationImpact } from '~/lib/publicationImpact';
 import { requiresPrograms } from '~/lib/releaseChecks';
 import { useActingAs } from '~/lib/signOut';
-import { versionName, versionsOf, type Version } from '~/lib/versions';
+import { releaseName, versionName, versionsOf, type Version } from '~/lib/versions';
 import { $publishCommit, $publishCustomRenderProject } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
@@ -104,7 +104,7 @@ export function PublishDialog({
                             <span>
                                 {stage.publishedCommitId
                                     ? 'In the Gallery: ' +
-                                      (custom || !published ? 'published' : versionName(published))
+                                      (custom || !published ? 'published' : releaseName(published))
                                     : 'Not in the Gallery yet'}
                             </span>
                             {stage.publishedCommitId && mayPublish && (

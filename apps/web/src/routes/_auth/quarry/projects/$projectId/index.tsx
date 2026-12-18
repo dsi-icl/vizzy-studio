@@ -15,7 +15,7 @@ import { lastEditMode, STUDIO_PAGE, useStudioFormat } from '~/components/StudioS
 import { canViewProjectAudits, isAdmin } from '~/lib/authz';
 import { canEditIn } from '~/lib/projectRole';
 import { editLink } from '~/lib/studioLinks';
-import { versionName, versionsOf } from '~/lib/versions';
+import { releaseName, versionName, versionsOf } from '~/lib/versions';
 import { workspace } from '~/lib/workspaceClient';
 import { $updateProject } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
@@ -67,7 +67,7 @@ function Overview() {
         ? 'No release yet'
         : project.customRenderUrl || !release
           ? 'In the Gallery'
-          : versionName(release) + ' is in the Gallery';
+          : releaseName(release) + ' is in the Gallery';
 
     return (
         <div className={cn(STUDIO_PAGE, 'flex flex-col gap-8')}>

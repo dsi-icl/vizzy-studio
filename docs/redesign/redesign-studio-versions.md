@@ -7,6 +7,8 @@ Media, Run and the controller page.
 Data model as built: a format is a project stage (its own release pointer, decisions 23 and 68);
 a paired branch is a workspace branch with one slide working copy per format; _Save version_ in
 Source is a code commit; version numbers are counted per format, oldest first, in the client.
+Release numbers are stored on the server (decision 92): a saved version gets its format's next
+number the first time it is published, from the `releaseSequences` counter, and keeps it.
 
 ## Shell API (for the Editor slice)
 
@@ -45,7 +47,7 @@ Source is a code commit; version numbers are counted per format, oldest first, i
 | STU-P-13  | Met     | Rail: Overview, Edit, Media, Versions, Run (administrators), Settings (not viewers). Audit log from Overview; controller page from Settings (administrators).                                                                                                                                    |
 | STU-P-14  | Met     | Breadcrumb "Projects / name".                                                                                                                                                                                                                                                                    |
 | STU-P-15  | Met     | Clone address and command under Versions › Local development.                                                                                                                                                                                                                                    |
-| STU-P-16  | Met     | Overview subtitle "Draft saved … · Version n is in the Gallery". Question: the prototype says "Release 7"; release numbers are not stored, so the version number shows.                                                                                                                          |
+| STU-P-16  | Met     | Overview subtitle "Draft saved … · Release n (Version m) is in the Gallery", from the stored release number (decision 92).                                                                                                                                                                       |
 | STU-P-17  | Met     | Custom-render projects publish from the bar _Publish…_ and unpublish from Versions, per format.                                                                                                                                                                                                  |
 | STU-P-18  | Met     | Overview _Needs attention_: walls showing it, services running n of m, walls on an earlier release (with _Publish…_), per-version problems (_Review_), Run link.                                                                                                                                 |
 | STU-P-19  | Met     | Name.                                                                                                                                                                                                                                                                                            |
@@ -251,7 +253,8 @@ review show no code differences.
 ## Questions and backend needed
 
 - Question: STU-P-11, title-only creation has no decision.
-- Question: STU-P-16, release numbers ("Release 7") are not stored; versions are numbered.
+- Settled by decision 92: release numbers are stored per format. Releases published before the
+  change are numbered by `apps/web/tools/number-releases.ts` (dry run; `--apply` to write).
 - Question: STU-P-23, Unlisted and Hidden.
 - Question: STU-P-31 / OPS-P-160, project roles Operator and Administrator (PD 33).
 - Question: STU-P-164 against OPS-P-177, the leases table.

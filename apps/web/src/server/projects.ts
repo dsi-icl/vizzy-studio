@@ -624,6 +624,7 @@ export async function publishCommit(
     }
 
     const isPublishing = commitId !== null;
+    let releaseNumber: number | undefined;
 
     if (commitId) {
         const saved = await dbCol.commits.findById(commitId);
@@ -641,6 +642,7 @@ export async function publishCommit(
                 await import('./workspace/review')
             ).validatePinned(projectId, saved.content, release);
         await dbCol.commits.sealRelease(commitId, release?.artifact ?? null);
+        releaseNumber = await dbCol.commits.numberRelease(commitId);
     }
     await dbCol.projects.setStagePublishedCommit(
         projectId,
@@ -656,7 +658,11 @@ export async function publishCommit(
         projectId,
         resourceType: 'project',
         resourceId: projectId,
-        changes: { stageId, publishedCommitId: commitId },
+        changes: {
+            stageId,
+            publishedCommitId: commitId,
+            ...(releaseNumber ? { releaseNumber } : {})
+        },
         ...withProjectAuditContext(auditContext)
     });
 

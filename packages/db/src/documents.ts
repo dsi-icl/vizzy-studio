@@ -118,6 +118,11 @@ export interface CommitDocument {
     };
     isAutoSave: boolean;
     isMutableHead: boolean;
+    /**
+     * The release number, given the first time this saved version is published: one sequence per
+     * format, stored in `releaseSequences` and never reused (decisions 41 and 92).
+     */
+    releaseNumber?: number;
     createdAt: number;
     updatedAt?: number;
 }

@@ -106,6 +106,16 @@ sudo vizzy doctor
 
 APT updates the installed package. Activation switches the running services to its pinned images. Verify the node before returning it to rotation and continuing on the next node.
 
+### Release numbers (decision 92)
+
+Release numbers are stored per format and given at publish. Releases published before that change have none until the one-off backfill numbers them in the order they were first published (from the audit log, else the version's save time). It is a dry run unless `--apply` is supplied, and repeating it changes nothing. It never reuses a number a publish has already given.
+
+```sh
+bun build apps/web/tools/number-releases.ts --target=node --outfile=apps/web/.output/number-releases.mjs
+SERVER_DATABASE_URL=... node apps/web/.output/number-releases.mjs
+SERVER_DATABASE_URL=... node apps/web/.output/number-releases.mjs --apply
+```
+
 ## Before reopening traffic
 
 - Sign in with an ordinary project account. Open an existing slide, verify its assets and check the expected Studio controls.

@@ -39,6 +39,19 @@ export function versionsOf(
         );
 }
 
+/**
+ * "Release 3 (Version 7)" for a published version: the release number is stored on the server
+ * when the version is first published, one sequence per format (decisions 41, 92). A version
+ * published before numbers were stored and not yet backfilled shows its version name only.
+ */
+export function releaseName(
+    v: Pick<Version, 'number' | 'working' | 'branchName' | 'releaseNumber'>
+) {
+    return v.releaseNumber
+        ? 'Release ' + v.releaseNumber + ' (' + versionName(v) + ')'
+        : versionName(v);
+}
+
 /** "Version 7", or "Latest edits" for a working copy. */
 export function versionName(v: Pick<Version, 'number' | 'working' | 'branchName'>) {
     if (v.number) return 'Version ' + v.number;

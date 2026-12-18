@@ -51,7 +51,7 @@ import { WorkspaceActivity } from '~/components/WorkspaceActivity';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { editLink } from '~/lib/studioLinks';
-import { versionName, versionsOf, type Version } from '~/lib/versions';
+import { releaseName, versionName, versionsOf, type Version } from '~/lib/versions';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { $createBranchHead } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
@@ -270,7 +270,7 @@ function Releases({ projectId, versions }: { projectId: string; versions: Versio
                                         ? 'No release published'
                                         : project.customRenderUrl || !version
                                           ? 'Published'
-                                          : versionName(version) + ' in the Gallery'}
+                                          : releaseName(version) + ' in the Gallery'}
                                 </span>
                                 <span className="text-text-2">
                                     {!published

@@ -1,5 +1,5 @@
 import '@tanstack/react-start/server-only';
-import type { Db, Document, FindOptions, ObjectId } from 'mongodb';
+import type { Collection, Db, Document, FindOptions, ObjectId } from 'mongodb';
 import { ObjectId as OID } from 'mongodb';
 
 import type { CommitDocument } from '../documents';
@@ -8,6 +8,11 @@ import { migrateCommitV2ToV3 } from './stageMigrations';
 
 export type CanvasCheckpoint = { slideId: string; fingerprint: string; update: string };
 type CommitInsertData = Omit<CommitDocument, '_id' | 'id' | 'createdAt' | 'updatedAt' | '_version'>;
+
+export const RELEASE_SEQUENCES = 'releaseSequences';
+export type ReleaseSequence = { _id: string; last: number };
+export const releaseSequenceKey = (projectId: string, stageId: string) => projectId + ':' + stageId;
+export const SAVED_VERSIONS_ONLY = 'Only saved versions are published. Save a version first (⌘S).';
 
 export class SlideRevisionConflict extends Error {
     constructor() {
@@ -29,8 +34,47 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         2: migrateCommitV2ToV3
     };
 
+    /** One release counter per format, keyed `project:stage` (decisions 41 and 92). */
+    private readonly releaseSequences: Collection<ReleaseSequence>;
+
     constructor(private readonly database: Db) {
         super(database.collection('commits'));
+        this.releaseSequences = database.collection<ReleaseSequence>(RELEASE_SEQUENCES);
+    }
+
+    /**
+     * The release number of a saved version, given the first time it is published (decision 92).
+     * Numbers come from the format's counter by an atomic increment, so concurrent publishes never
+     * share one and a number is never reused. Publishing the version again keeps its number. A
+     * working copy or an autosave is refused: only saved versions are published (decision 91).
+     */
+    async numberRelease(id: string): Promise<number> {
+        const saved = { _id: new OID(id), isMutableHead: { $ne: true }, isAutoSave: { $ne: true } };
+        const row = await this.raw.findOne<{
+            projectId: ObjectId;
+            stageId: string;
+            releaseNumber?: number;
+        }>(saved, { projection: { projectId: 1, stageId: 1, releaseNumber: 1 } });
+        if (!row) throw Error(SAVED_VERSIONS_ONLY);
+        if (row.releaseNumber) return row.releaseNumber;
+        const counter = await this.releaseSequences.findOneAndUpdate(
+            { _id: releaseSequenceKey(String(row.projectId), row.stageId) },
+            { $inc: { last: 1 } },
+            { upsert: true, returnDocument: 'after', writeConcern: { w: 'majority' } }
+        );
+        const next = counter!.last;
+        const set = await this.raw.updateOne(
+            { ...saved, releaseNumber: { $exists: false } },
+            { $set: { releaseNumber: next } },
+            { writeConcern: { w: 'majority' } }
+        );
+        if (set.matchedCount) return next;
+        // A concurrent publish of the same version numbered it first; this number stays unused.
+        const winner = await this.raw.findOne<{ releaseNumber?: number }>(saved, {
+            projection: { releaseNumber: 1 }
+        });
+        if (winner?.releaseNumber) return winner.releaseNumber;
+        throw Error(SAVED_VERSIONS_ONLY);
     }
 
     protected fromDB(doc: Document): CommitDocument {
