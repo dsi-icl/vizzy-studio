@@ -104,12 +104,23 @@ test('uploads image and video assets, persists metadata, and renders media on a 
             await expect(dirtyIndicator).toBeHidden({ timeout: 15_000 });
         }
 
-        const fileInput = editorPage.locator('#titlebar input[type="file"]');
-        await fileInput.setInputFiles({
+        // Images are uploaded in the inspector's Media tab and placed by clicking them; videos
+        // upload straight onto the slide through the Video tool's file chooser.
+        await editorPage.getByRole('tab', { name: 'Media' }).click();
+        const media = editorPage.getByRole('tabpanel', { name: 'Media' });
+        await media
+            .getByRole('button', { name: /^(Upload|Drop files or click to upload)$/ })
+            .first()
+            .click();
+        const upload = editorPage.getByRole('dialog', { name: 'Upload media' });
+        await upload.locator('input[type="file"]').setInputFiles({
             name: imageName,
             mimeType: 'image/png',
             buffer: readFileSync(resolve(process.cwd(), 'apps/web/public/favicon-96x96.png'))
         });
+        await expect(upload.getByText(/^(Ready|Transferred.*)$/)).toBeVisible({ timeout: 45_000 });
+        await editorPage.keyboard.press('Escape');
+        await media.getByTitle(imageName, { exact: true }).click();
         await expect
             .poll(() => readUploadedLayer(editorPage, 'image'))
             .toMatchObject({
@@ -122,7 +133,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
         expect(imageResponse.status()).toBe(200);
         expect(imageResponse.headers()['content-type']).toContain('image/png');
 
-        await fileInput.setInputFiles({
+        await editorPage.getByLabel('Choose a video').setInputFiles({
             name: videoName,
             mimeType: 'video/mp4',
             buffer: Buffer.from(VIDEO_FIXTURE_BASE64, 'base64')

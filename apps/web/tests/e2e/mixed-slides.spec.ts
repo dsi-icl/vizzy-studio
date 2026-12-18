@@ -5,7 +5,12 @@ import { MongoClient, ObjectId, type Document } from 'mongodb';
 import { test, expect, type Page } from 'playwright/test';
 
 import { createObjectStore } from '../../src/lib/assetStorage';
-import { actorStorageState, installDeviceIdentity, readHarnessManifest } from '../support/harness';
+import {
+    actorStorageState,
+    installDeviceIdentity,
+    layerRow,
+    readHarnessManifest
+} from '../support/harness';
 
 // Read raw persisted state from the isolated Playwright database, independently of gateway caches.
 function fixtureCollection<T extends Document = Document>(db: import('mongodb').Db, name: string) {
@@ -195,7 +200,7 @@ test('author a background, review a Linux build and publish a frozen stage', asy
     test.skip(built.status() === 503, 'Requires an isolated Linux build gateway');
     expect(built.ok(), await built.text()).toBe(true);
     await page.goto('/quarry/editor/' + project + '/' + commit + '/' + fixtures.convergenceSlideId);
-    await expect(page.getByText('Editable harness layer', { exact: true })).toBeVisible();
+    await expect(await layerRow(page, 'Editable harness layer')).toBeVisible();
     await page.getByRole('tab', { name: 'Slide', exact: true }).click();
     await page.getByRole('button', { name: 'Choose…', exact: true }).click();
     const dialog = page.getByRole('dialog');

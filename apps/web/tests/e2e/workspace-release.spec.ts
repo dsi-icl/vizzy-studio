@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { MongoClient, ObjectId } from 'mongodb';
 import { test, expect } from 'playwright/test';
 
-import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { actorStorageState, layerRow, readHarnessManifest } from '../support/harness';
 
 test.use({ storageState: actorStorageState('user_admin') });
 test('link an external Git branch, compare builds and restore a pin without moving source', async ({
@@ -264,12 +264,14 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             )?.stages[0];
         expect(String((await currentStage()).headCommitId)).toBe(f.commit);
 
-        await expect(page.getByText('Editable harness layer', { exact: true })).toBeVisible();
-        const insert = page.getByLabel('Insert programmable element');
-        await insert.focus();
-        await insert.selectOption('vizzy:element/Chart');
-        await page.getByRole('button', { name: 'Chart · Settings' }).click();
-        const dialog = page.getByRole('dialog');
+        await expect(await layerRow(page, 'Editable harness layer')).toBeVisible();
+        // Live element lists the project's elements; the placed element is selected, and its
+        // Settings… are in the inspector's Element tab.
+        await page.getByRole('button', { name: 'Live element' }).click();
+        await page.getByRole('menuitem', { name: 'Chart', exact: true }).click();
+        await page.getByRole('tab', { name: 'Element' }).click();
+        await page.getByRole('button', { name: 'Settings…' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Chart settings' });
         await dialog.getByLabel('Heading').fill('London tally');
         await dialog.getByLabel('Recent samples').fill('80');
         await dialog.getByRole('button', { name: 'Apply settings' }).click();

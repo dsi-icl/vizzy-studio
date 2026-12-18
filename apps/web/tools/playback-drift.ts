@@ -46,12 +46,19 @@ async function openEditors() {
                     '/' +
                     fixtures.convergenceSlideId
             );
+            // Select the layer in the inspector's Layers list; its position is in the Element tab.
+            await page.getByRole('tab', { name: 'Layers' }).click();
             await page
-                .getByRole('button', { name: 'Editable harness layer', exact: true })
+                .getByRole('tabpanel', { name: 'Layers' })
+                .getByRole('button', { name: /^Editable harness layer Hide / })
                 .getByText('Editable harness layer', { exact: true })
                 .click();
-            await page.getByRole('button', { name: 'Parameters' }).click();
-            const field = page.getByRole('textbox', { name: 'X', exact: true });
+            await page.getByRole('tab', { name: 'Element' }).click();
+            await page
+                .getByRole('group', { name: 'Units' })
+                .getByRole('button', { name: 'Pixels' })
+                .click();
+            const field = page.getByRole('textbox', { name: 'X, pixels' });
             await field.waitFor();
             return field;
         })

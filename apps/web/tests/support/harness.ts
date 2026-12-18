@@ -141,8 +141,12 @@ export async function selectLayer(page: Page, name: string) {
     };
 }
 
-/** ⌘S opens *Save version* (STU-P-46); saving with its default note makes the version. */
+/**
+ * ⌘S opens *Save version* (STU-P-46); saving with its default note makes the version. Like the
+ * bar's Save version button, the shortcut does nothing while an earlier save is still running.
+ */
 export async function saveVersion(page: Page): Promise<void> {
+    await expect(page.getByRole('button', { name: 'Save version', exact: true })).toBeEnabled();
     await page.keyboard.press('ControlOrMeta+s');
     await page
         .getByRole('dialog', { name: 'Save version' })

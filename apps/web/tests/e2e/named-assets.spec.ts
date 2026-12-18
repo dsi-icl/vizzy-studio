@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { expect, test } from 'playwright/test';
 
 import { makeUniqueMediaLayerName } from '../../src/lib/mediaUtils';
+import { layerRow, saveVersion } from '../support/harness';
 
 interface SeedManifest {
     fixtures: {
@@ -217,24 +218,37 @@ test.describe('media asset persistence', () => {
         const image = readFileSync(resolve(process.cwd(), 'apps/web/public/favicon-96x96.png'));
         await page.goto(`/quarry/editor/${privateProjectId}/${privateCommitId}/${privateSlideId}`);
         await expect(page.getByRole('tab', { name: 'Layers' })).toBeVisible();
-        await expect(page.locator('#titlebar')).toContainText('Harness Private Project');
+        await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(
+            'Harness Private Project'
+        );
 
-        await page.locator('#titlebar input[type="file"]').setInputFiles({
+        // Media files are uploaded in the inspector's Media tab, then placed by clicking them.
+        await page.getByRole('tab', { name: 'Media' }).click();
+        const media = page.getByRole('tabpanel', { name: 'Media' });
+        await media
+            .getByRole('button', { name: /^(Upload|Drop files or click to upload)$/ })
+            .first()
+            .click();
+        const dialog = page.getByRole('dialog', { name: 'Upload media' });
+        await dialog.locator('input[type="file"]').setInputFiles({
             name: originalFilename,
             mimeType: 'image/png',
             buffer: image
         });
-        await expect(page.getByText(layerLabel, { exact: true })).toBeVisible();
-        await expect(page.getByTitle(originalFilename, { exact: true })).toBeVisible({
-            timeout: 45_000
-        });
+        await expect(dialog.getByText(/^(Ready|Transferred.*)$/)).toBeVisible({ timeout: 45_000 });
+        await page.keyboard.press('Escape');
+        const tile = media.getByTitle(originalFilename, { exact: true });
+        await expect(tile).toBeVisible({ timeout: 45_000 });
+        await tile.click();
+        await expect(await layerRow(page, layerLabel)).toBeVisible();
 
-        await page.keyboard.press('Control+s');
-        await expect(page.locator('#titlebar svg.text-green-500')).toBeVisible();
+        await saveVersion(page);
+        await expect(page.getByRole('status').filter({ hasText: /^Saved/ })).toBeVisible();
 
         await page.reload();
-        await expect(page.getByText(layerLabel, { exact: true })).toBeVisible();
-        await expect(page.getByTitle(originalFilename, { exact: true })).toBeVisible();
+        await expect(await layerRow(page, layerLabel)).toBeVisible();
+        await page.getByRole('tab', { name: 'Media' }).click();
+        await expect(media.getByTitle(originalFilename, { exact: true })).toBeVisible();
     });
 
     test('closing the dialog keeps uploads running until one file is canceled', async ({
@@ -279,8 +293,9 @@ test.describe('media asset persistence', () => {
         });
 
         await page.goto(`/quarry/editor/${privateProjectId}/${privateCommitId}/${privateSlideId}`);
-        await expect(page.getByRole('tab', { name: 'Layers' })).toBeVisible();
+        await page.getByRole('tab', { name: 'Media' }).click();
         const uploadTrigger = page
+            .getByRole('tabpanel', { name: 'Media' })
             .getByRole('button', { name: 'Upload', exact: true })
             .or(page.getByRole('button', { name: 'Drop files or click to upload' }))
             .first();
@@ -303,7 +318,7 @@ test.describe('media asset persistence', () => {
                 { timeout: 15_000 }
             );
             await dialog.getByRole('button', { name: `Cancel upload of ${cancelName}` }).click();
-            await expect(dialog.getByText('Canceled', { exact: true })).toBeVisible();
+            await expect(dialog.getByText('Cancelled', { exact: true })).toBeVisible();
             expect((await termination).status()).toBe(204);
         } finally {
             releaseCancel();

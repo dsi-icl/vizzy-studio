@@ -1,6 +1,11 @@
 import { expect, test } from 'playwright/test';
 
-import { actorStorageState, installDeviceIdentity, readHarnessManifest } from '../support/harness';
+import {
+    actorStorageState,
+    installDeviceIdentity,
+    openLayer,
+    readHarnessManifest
+} from '../support/harness';
 
 test.use({ storageState: actorStorageState('user_admin') });
 test('a role change propagates across gateways while editing and enrolled displays stay connected', async ({
@@ -72,7 +77,7 @@ test('a role change propagates across gateways while editing and enrolled displa
         ).toBeVisible();
         await expect(remote.getByText('Nothing to control just yet')).toBeVisible();
         await expect(studio.locator('.konvajs-content canvas').first()).toBeAttached();
-        await studio.getByText('Editable harness layer', { exact: true }).click();
+        await openLayer(studio, 'Editable harness layer');
         await studio.getByRole('button', { name: 'Edit text' }).click();
         const dialog = studio.getByRole('dialog', { name: 'Edit Text Layer' });
         await expect(dialog).toBeVisible();
