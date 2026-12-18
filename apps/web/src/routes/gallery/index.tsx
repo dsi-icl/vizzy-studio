@@ -328,9 +328,9 @@ function HomePage() {
                 }
             }),
             galleryEngine.onProjectsChanged(() => {
-                void queryClient.invalidateQueries({
-                    queryKey: publishedProjectsQueryKey
-                });
+                void queryClient
+                    .invalidateQueries({ queryKey: publishedProjectsQueryKey })
+                    .then(() => toast('Gallery updated', { id: 'gallery-updated' }));
             }),
             galleryEngine.onWallBindingChanged((event) => {
                 setWallBinding({
