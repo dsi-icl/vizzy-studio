@@ -69,7 +69,7 @@ test.describe('@cross-browser public application posture', () => {
             .toBe(true);
         await waitForServerFunctionsToSettle();
 
-        const loginLink = page.getByRole('link', { name: 'Log in' });
+        const loginLink = page.getByRole('link', { name: 'Sign in' });
         await expect(loginLink).toHaveAttribute('href', '/login');
         if (browserName === 'webkit') await page.goto('/login');
         else await loginLink.click();

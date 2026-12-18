@@ -131,8 +131,11 @@ export async function checkRecovery(
         await expect(editor.getByLabel('Combined result')).toHaveValue('owner proposed result');
         const logout = await profile.newPage();
         await logout.goto('/quarry');
-        await logout.getByTitle('Log out (admin@test.local)').click();
-        await logout.getByRole('dialog').getByRole('button', { name: 'Log out' }).click();
+        await logout.getByRole('button', { name: /^Account: / }).click();
+        await logout.getByRole('menuitem', { name: 'Sign out' }).click();
+        const confirmSignOut = logout.getByRole('alertdialog', { name: 'Sign out?' });
+        await expect(confirmSignOut).toContainText('admin@test.local');
+        await confirmSignOut.getByRole('button', { name: 'Sign out', exact: true }).click();
         await expect(editor.getByText('Code editor locked')).toBeVisible();
         await expect(editor.getByLabel('Combined result')).toHaveCount(0);
         await logout.close();

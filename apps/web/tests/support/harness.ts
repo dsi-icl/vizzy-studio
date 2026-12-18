@@ -317,6 +317,9 @@ export async function installDeviceIdentity(
 
     await context.addInitScript(
         ({ storageKey, storageValue }) => {
+            // Init scripts also run in each new page's opaque-origin about:blank, where
+            // reading localStorage throws; only the application origin needs the identity.
+            if (window.origin === 'null') return;
             window.localStorage.setItem(storageKey, storageValue);
         },
         { storageKey: key, storageValue: value }

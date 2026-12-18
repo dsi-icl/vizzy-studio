@@ -266,21 +266,23 @@ test('logging out on an enrolled device replaces the document so the socket lose
 
         // Signing out destroys the session server side, so this test is not repeatable
         // against a used harness: re-run `bun run test:harness:prepare` first.
-        const signOutTrigger = page.getByRole('button', { name: 'Log out' }).first();
-        await expect(
-            signOutTrigger,
-            'user_signout session is spent; reseed the harness'
-        ).toBeVisible({ timeout: 20_000 });
+        const accountMenu = page.getByRole('button', { name: /^Account: / });
+        await expect(accountMenu, 'user_signout session is spent; reseed the harness').toBeVisible({
+            timeout: 20_000
+        });
 
-        const confirmSignOut = page.getByRole('button', { name: 'Log out', exact: true });
+        const confirmSignOut = page
+            .getByRole('alertdialog', { name: 'Sign out?' })
+            .getByRole('button', { name: 'Sign out', exact: true });
         await expect(async () => {
-            await signOutTrigger.click();
+            await accountMenu.click();
+            await page.getByRole('menuitem', { name: 'Sign out' }).click();
             await expect(confirmSignOut).toBeVisible({ timeout: 2_000 });
         }).toPass({ timeout: 30_000 });
-        await confirmSignOut.last().click();
+        await confirmSignOut.click();
 
         await page.waitForURL(/\/gallery\?.*w=test-wall-gallery/, { timeout: 20_000 });
-        await expect(page.getByLabel('Log in')).toBeVisible({ timeout: 20_000 });
+        await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible({ timeout: 20_000 });
 
         const markerSurvived = await page.evaluate(
             () =>

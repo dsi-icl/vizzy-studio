@@ -81,7 +81,9 @@ test('custom grants propagate across gateways while editing and enrolled display
         expect(opened.has('yjs')).toBe(true);
         const editor = code.locator('.cm-content');
         await expect(editor).toContainText('Before grant');
-        const admin = projects.getByTitle('Administration', { exact: true });
+        const admin = projects
+            .getByRole('navigation', { name: 'Product' })
+            .getByRole('link', { name: 'Operations', exact: true });
         await expect(admin).toHaveCount(0);
         const button = (name: string) => page.getByRole('button', { name, exact: true });
         await button('New role').click();
