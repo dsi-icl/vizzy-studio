@@ -7,48 +7,127 @@ import { tags } from '@lezer/highlight';
 
 import type { Hint, Reply } from './studioTypes.worker';
 
-const darkTheme = [
-    EditorView.theme(
+/**
+ * The code editor's look, from the Foundations tokens, so light and dark follow the page. Every
+ * CodeMirror surface is set here (gutters, tooltips, completion, search and lint panels): the
+ * shadcn variables the first theme used are gone, which left tooltips and menus without a
+ * background over the code.
+ */
+const look = {
+    '&': { backgroundColor: 'var(--bg)', color: 'var(--text)', height: '100%', fontSize: '14px' },
+    '&.cm-focused': { outline: 'none' },
+    '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--mono)', lineHeight: '1.55' },
+    '.cm-content': { caretColor: 'var(--text)', outline: 'none' },
+    '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text)' },
+    '.cm-gutters': {
+        backgroundColor: 'var(--bg)',
+        color: 'var(--text-3)',
+        borderRight: '1px solid var(--line)'
+    },
+    '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--hover)' },
+    '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
+        { backgroundColor: 'var(--accent-bg)' },
+    '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': {
+        backgroundColor: 'var(--accent-bg)',
+        outline: '1px solid var(--line-2)'
+    },
+    '.cm-foldPlaceholder': {
+        backgroundColor: 'var(--raised)',
+        color: 'var(--text-2)',
+        border: '1px solid var(--line-2)'
+    },
+    '.cm-tooltip': {
+        backgroundColor: 'var(--raised)',
+        color: 'var(--text)',
+        border: 'none',
+        borderRadius: 'var(--r-ctl)',
+        boxShadow: 'var(--shadow-pop)',
+        overflow: 'hidden'
+    },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--mono)', maxHeight: '16em' },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '2px 8px', lineHeight: '1.5' },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+        backgroundColor: 'var(--accent-bg)',
+        color: 'var(--text)'
+    },
+    '.cm-completionDetail': { color: 'var(--text-2)', fontStyle: 'normal' },
+    '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--accent-text)' },
+    '.cm-completionInfo': { padding: '6px 8px' },
+    '.cm-tooltip .cm-tooltip-arrow:before, .cm-tooltip .cm-tooltip-arrow:after': {
+        borderTopColor: 'var(--raised)',
+        borderBottomColor: 'var(--raised)'
+    },
+    '.cm-panels': { backgroundColor: 'var(--panel)', color: 'var(--text)' },
+    '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--line)' },
+    '.cm-panels.cm-panels-bottom': { borderTop: '1px solid var(--line)' },
+    '.cm-textfield': {
+        backgroundColor: 'var(--field)',
+        color: 'var(--text)',
+        border: '1px solid var(--line-2)',
+        borderRadius: 'var(--r-ctl)'
+    },
+    '.cm-button': {
+        backgroundColor: 'var(--raised)',
+        backgroundImage: 'none',
+        color: 'var(--text)',
+        border: '1px solid var(--line-2)',
+        borderRadius: 'var(--r-ctl)'
+    },
+    '.cm-searchMatch': { backgroundColor: 'var(--accent-bg)', outline: '1px solid var(--line-2)' },
+    '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'var(--press)' },
+    '.cm-selectionMatch': { backgroundColor: 'var(--hover)' },
+    '.cm-diagnostic': { padding: '4px 8px' },
+    '.cm-diagnostic-error': { borderLeftColor: 'var(--err)' },
+    '.cm-diagnostic-warning': { borderLeftColor: 'var(--warn)' },
+    '.cm-diagnostic-info': { borderLeftColor: 'var(--accent)' }
+};
+const highlight = syntaxHighlighting(
+    HighlightStyle.define([
+        { tag: [tags.keyword, tags.modifier, tags.operatorKeyword], color: 'var(--tk-k)' },
+        { tag: [tags.string, tags.regexp, tags.special(tags.string)], color: 'var(--tk-s)' },
+        { tag: [tags.comment], color: 'var(--tk-c)', fontStyle: 'italic' },
+        { tag: [tags.number, tags.bool, tags.null, tags.atom], color: 'var(--tk-n)' },
+        { tag: [tags.typeName, tags.className, tags.tagName], color: 'var(--tk-tag)' },
         {
-            '&': { backgroundColor: 'var(--background)', color: 'var(--foreground)' },
-            '.cm-content': { caretColor: 'var(--foreground)' },
-            '.cm-cursor,.cm-dropCursor': { borderLeftColor: 'var(--foreground)' },
-            '.cm-gutters,.cm-tooltip,.cm-panels': {
-                backgroundColor: 'var(--muted)',
-                color: 'var(--foreground)',
-                borderColor: 'var(--border)'
-            },
-            '.cm-activeLine,.cm-activeLineGutter': { backgroundColor: '#92b4ff14' },
-            '&.cm-focused .cm-selectionBackground,.cm-selectionBackground,.cm-content ::selection':
-                { backgroundColor: '#38507e' },
-            '.cm-tooltip-autocomplete ul li[aria-selected]': {
-                backgroundColor: '#36527e',
-                color: '#fff'
-            },
-            '.cm-matchingBracket': { backgroundColor: '#3c5267' }
+            tag: [
+                tags.propertyName,
+                tags.attributeName,
+                tags.function(tags.variableName),
+                tags.function(tags.propertyName)
+            ],
+            color: 'var(--tk-f)'
         },
-        { dark: true }
-    ),
-    syntaxHighlighting(
-        HighlightStyle.define([
-            { tag: [tags.keyword, tags.modifier], color: '#d6a4ff' },
-            { tag: [tags.string, tags.regexp], color: '#ace49d' },
-            { tag: [tags.comment], color: '#a1acbb', fontStyle: 'italic' },
-            { tag: [tags.number, tags.bool, tags.null], color: '#ffb784' },
-            { tag: [tags.typeName, tags.className, tags.tagName], color: '#ffd683' },
-            {
-                tag: [tags.propertyName, tags.attributeName, tags.function(tags.variableName)],
-                color: '#87c5ff'
-            },
-            { tag: [tags.operator, tags.special(tags.variableName)], color: '#78ded6' }
-        ])
-    )
-];
+        { tag: [tags.invalid], color: 'var(--err)' }
+    ])
+);
+const lightTheme = [EditorView.theme(look), highlight];
+const darkTheme = [EditorView.theme(look, { dark: true }), highlight];
+
+/** The editor's theme and highlighting; follows light and dark like the rest of the page. */
+export function studioTheme() {
+    const palette = new Compartment();
+    const theme = () =>
+        document.documentElement.classList.contains('dark') ? darkTheme : lightTheme;
+    let view: EditorView | undefined;
+    const observer = new MutationObserver(() =>
+        view?.dispatch({ effects: palette.reconfigure(theme()) })
+    );
+    return {
+        extension: palette.of(theme()),
+        attach(editor: EditorView) {
+            view = editor;
+            observer.observe(document.documentElement, {
+                attributes: true,
+                attributeFilter: ['class']
+            });
+        },
+        close: () => observer.disconnect()
+    };
+}
 
 export function studioEditor(path: string) {
-    const palette = new Compartment();
-    const theme = () => (document.documentElement.classList.contains('dark') ? darkTheme : []);
-    const extensions: Extension[] = [palette.of(theme())];
+    const look = studioTheme();
+    const extensions: Extension[] = [look.extension];
     let next = 0,
         closed = false;
     let worker: Worker | undefined;
@@ -102,7 +181,8 @@ export function studioEditor(path: string) {
                     above: true,
                     create() {
                         const dom = document.createElement('pre');
-                        dom.className = 'max-w-sm p-2 text-xs whitespace-pre-wrap wrap-anywhere';
+                        dom.className =
+                            'm-0 max-w-sm p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere';
                         dom.textContent = hint.text!;
                         return { dom };
                     }
@@ -110,21 +190,11 @@ export function studioEditor(path: string) {
             })
         );
     }
-    const observer = new MutationObserver(() =>
-        view?.dispatch({ effects: palette.reconfigure(theme()) })
-    );
-    let view: EditorView | undefined;
     return {
         extensions,
-        attach(editor: EditorView) {
-            view = editor;
-            observer.observe(document.documentElement, {
-                attributes: true,
-                attributeFilter: ['class']
-            });
-        },
+        attach: look.attach,
         close() {
-            observer.disconnect();
+            look.close();
             stop();
         }
     };
