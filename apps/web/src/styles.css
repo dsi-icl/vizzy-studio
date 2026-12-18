@@ -4,10 +4,6 @@
 
 @source './';
 
-@theme inline {
-    --font-sans: 'Inter Variable', sans-serif;
-}
-
 @property --wave-pos {
     syntax: '<percentage>';
     inherits: false;
