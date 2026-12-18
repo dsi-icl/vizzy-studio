@@ -86,6 +86,26 @@ devices, reports, people); _New loop_, which goes on to build the new loop in St
 made (a navigation after an action, not a link; opening a tab there would be blocked as a
 pop-up).
 
+## Noise text (decision 84, 18 Dec 2026)
+
+Removed:
+
+- Page intros on Projects ("Every project, whoever owns it… seen by staff only"), Capacity, Audit,
+  Media and storage, Shared media and Signage; the first half of Processing's (it keeps
+  "Updates every 5 s").
+- "Seen by staff only" at the foot of the library side panel and under Manage labels; the
+  project drawer's staff section is now headed _Internal_ with a lock icon whose tooltip says
+  "Only staff see this".
+- "Otherwise only you see this view." under _Share with staff_ (private views keep their lock).
+- A loop's "Changes apply when you save.", "Live from the server that runs the loop." and the
+  _Add slides_ caption; the Share loop dialog's role summary; most of New loop's owner help (it
+  keeps "Their email. Leave empty to own it yourself.").
+- A wall's "Changes to walls and devices are in the audit trail." (the Activity link is there).
+  Kept: "You can see this loop but not change it." (why nothing can be changed), "Drag to reorder.
+  Times are in seconds…" (units), the smart collection caption (what choosing it does), bulk
+  Metadata's replace warning and Add access's note, Capacity's sampling note, every confirmation's
+  consequences, empty states with an action, and errors.
+
 ## Parity rows
 
 | Row       | Outcome      | Notes                                                                                                                                                                                                                                                                                                                              |

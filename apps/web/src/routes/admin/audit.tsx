@@ -271,7 +271,6 @@ function AdminAudits() {
         <>
             <PageHead
                 title="Audit"
-                description="Every recorded action, newest first. Repeated successes are grouped."
                 actions={
                     <Button
                         variant="outline"

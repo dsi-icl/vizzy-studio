@@ -20,10 +20,7 @@ function MediaAndStorage() {
     const tile = 'rounded-box outline-accent hover:bg-hover focus-visible:outline-2';
     return (
         <>
-            <PageHead
-                title="Media and storage"
-                description="What projects keep on this server, by project, organisation or owner."
-            />
+            <PageHead title="Media and storage" />
             <div className="grid grid-cols-2 overflow-hidden rounded-box border border-line md:grid-cols-4 md:divide-x md:divide-line">
                 <Metric title="Active projects" value={summary?.projects ?? '…'}>
                     {summary ? summary.checked + ' checked' : ' '}

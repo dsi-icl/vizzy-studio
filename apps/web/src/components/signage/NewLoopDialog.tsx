@@ -91,7 +91,7 @@ export function NewLoopDialog({
                                 id="signage-owner"
                                 label="Owner"
                                 optional
-                                help="Their email. The owner builds the loop in Studio and shares it. Leave empty to own it yourself."
+                                help="Their email. Leave empty to own it yourself."
                             >
                                 <Input
                                     id="signage-owner"

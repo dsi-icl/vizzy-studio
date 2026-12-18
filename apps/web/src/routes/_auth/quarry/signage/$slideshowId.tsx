@@ -943,10 +943,6 @@ function ShareDialog({
                     <DialogTitle>Share loop</DialogTitle>
                 </DialogHeader>
                 <DialogBody className="flex flex-col gap-4">
-                    <p className="text-text-2">
-                        Editors change its slides and timing. Viewers only look. Operations sees
-                        every loop.
-                    </p>
                     <ul className="flex flex-col divide-y divide-line border-y border-line">
                         <li className="flex items-center gap-3 py-2">
                             <span className="min-w-0 flex-1 truncate">{owner}</span>

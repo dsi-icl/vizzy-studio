@@ -66,12 +66,7 @@ function JobList() {
     const head = (
         <PageHead
             title="Processing"
-            description={
-                <>
-                    Media jobs, workers and what the library search covers.{' '}
-                    <span className="text-text-3">Updates every 5s.</span>
-                </>
-            }
+            description={<span className="text-text-3">Updates every 5 s</span>}
             actions={
                 admin && (
                     <Button

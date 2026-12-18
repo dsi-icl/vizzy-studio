@@ -1,10 +1,9 @@
-import { CheckIcon, LockSimpleIcon, PlusIcon } from '@phosphor-icons/react';
+import { CheckIcon, PlusIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import {
     Dialog,
     DialogBody,
     DialogContent,
-    DialogDescription,
     DialogHeader,
     DialogTitle
 } from '@repo/ui/components/dialog';
@@ -91,9 +90,6 @@ export function LabelManager({
             <DialogContent size="lg">
                 <DialogHeader closeLabel="Close labels">
                     <DialogTitle>Manage labels</DialogTitle>
-                    <DialogDescription className="flex items-center gap-1.5 text-ui">
-                        <LockSimpleIcon /> Seen by staff only
-                    </DialogDescription>
                 </DialogHeader>
                 <DialogBody>
                     <div className="grid gap-6 md:grid-cols-2">

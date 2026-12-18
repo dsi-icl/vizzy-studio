@@ -300,7 +300,6 @@ function SharedMedia() {
         <>
             <PageHead
                 title="Shared media"
-                description="Images, video and fonts that every project can use."
                 actions={upload(
                     <Button>
                         <UploadSimpleIcon /> Upload

@@ -163,7 +163,6 @@ function StaffLibrary({
         <>
             <PageHead
                 title="Projects"
-                description="Every project, whoever owns it. Labels, notes and collections are seen by staff only."
                 actions={
                     <Button variant="outline" onClick={() => edit('label')}>
                         Manage labels

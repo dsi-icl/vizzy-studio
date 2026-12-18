@@ -176,10 +176,8 @@ function SignageEditor({
                 title={draft.name || 'Untitled loop'}
                 description={
                     <>
-                        Owned by {initial.createdBy}.{' '}
-                        {canEdit
-                            ? 'Changes apply when you save.'
-                            : 'You can see this loop but not change it.'}
+                        Owned by {initial.createdBy}.
+                        {canEdit ? null : ' You can see this loop but not change it.'}
                     </>
                 }
                 actions={
@@ -299,12 +297,7 @@ function SignageEditor({
 
             <section className="flex flex-col gap-3 rounded-box border border-line p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                        <h2 className="text-body font-semibold">Playback status</h2>
-                        <p className="text-ui text-text-2">
-                            Live from the server that runs the loop.
-                        </p>
-                    </div>
+                    <h2 className="text-body font-semibold">Playback status</h2>
                     <Status
                         tone={runtime?.state === 'waiting' ? 'warn' : 'neutral'}
                         icon={
@@ -373,12 +366,7 @@ function SignageEditor({
             </section>
 
             <section className="flex flex-col gap-3 rounded-box border border-line p-5">
-                <div>
-                    <h2 className="text-body font-semibold">Add slides</h2>
-                    <p className="text-ui text-text-2">
-                        Published slides made for this layout. Add a whole project or single slides.
-                    </p>
-                </div>
+                <h2 className="text-body font-semibold">Add slides</h2>
                 {sourcesQuery.isLoading ? (
                     <p className="text-ui text-text-2">Loading sources…</p>
                 ) : sourcesQuery.data?.length ? (

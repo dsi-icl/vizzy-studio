@@ -72,7 +72,6 @@ function SignageLoops() {
             <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 pt-8 pb-12 max-sm:px-4">
                 <PageHead
                     title="Signage loops"
-                    description="Loops of released slides from your projects. Operations chooses where and when they play."
                     actions={
                         <Button onClick={() => setCreating(true)}>
                             <PlusIcon /> New loop

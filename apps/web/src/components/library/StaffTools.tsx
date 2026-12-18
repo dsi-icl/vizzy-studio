@@ -32,6 +32,7 @@ import {
     SheetTitle
 } from '@repo/ui/components/sheet';
 import { Textarea } from '@repo/ui/components/textarea';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@repo/ui/components/tooltip';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -291,9 +292,6 @@ export function Sidebar({
                     )}
                 </div>
             ))}
-            <p className="flex items-center gap-2 px-2 pt-6 text-ui text-text-3">
-                <LockSimpleIcon /> Seen by staff only
-            </p>
         </nav>
     );
 }
@@ -427,12 +425,7 @@ export function DefinitionDialog({
                                 {!existing && kind === 'view' && (
                                     <label className="flex items-start gap-3">
                                         <Checkbox name="shared" className="mt-0.5" />
-                                        <span>
-                                            Share with staff
-                                            <span className="block text-ui text-text-2">
-                                                Otherwise only you see this view.
-                                            </span>
-                                        </span>
+                                        <span>Share with staff</span>
                                     </label>
                                 )}
                                 {!existing && kind === 'collection' && (
@@ -673,7 +666,16 @@ export function ProjectDrawer({
                             </div>
                             <section className="flex flex-col gap-3 rounded-box border border-line p-4">
                                 <h3 className={caption + ' flex items-center gap-2'}>
-                                    <LockSimpleIcon /> Seen by staff only
+                                    Internal
+                                    <Tooltip>
+                                        <TooltipTrigger
+                                            render={<span tabIndex={0} className="rounded-sm" />}
+                                            aria-label="Only staff see this"
+                                        >
+                                            <LockSimpleIcon aria-hidden />
+                                        </TooltipTrigger>
+                                        <TooltipContent>Only staff see this</TooltipContent>
+                                    </Tooltip>
                                 </h3>
                                 <p>
                                     <span className="text-text-2">Collections: </span>

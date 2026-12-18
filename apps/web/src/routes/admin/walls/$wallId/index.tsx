@@ -145,8 +145,7 @@ function WallPage() {
                                 }
                             />
                             <p className="text-text-2">
-                                Changes to walls and devices are in the audit trail. Screen
-                                heartbeats and hardware events need the facility connection.
+                                Screen heartbeats and hardware events need the facility connection.
                             </p>
                         </section>
                     ) : null}

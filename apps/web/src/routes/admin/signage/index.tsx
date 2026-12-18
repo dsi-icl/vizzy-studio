@@ -39,7 +39,6 @@ function SignageIndex() {
         <>
             <PageHead
                 title="Signage"
-                description="Loops of published slides that play on walls when nothing else is shown."
                 actions={
                     <Button onClick={() => setCreating(true)}>
                         <PlusIcon /> New loop

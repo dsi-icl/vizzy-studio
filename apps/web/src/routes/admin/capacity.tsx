@@ -123,10 +123,7 @@ function Capacity() {
     const h = health.data;
     return (
         <>
-            <PageHead
-                title="Capacity"
-                description="How busy this server and its gateways are. Updates every 2 seconds."
-            />
+            <PageHead title="Capacity" />
             {isRefetchError && (
                 <Notice state="delayed" retry={() => void refetch()}>
                     Showing the last successful sample.
