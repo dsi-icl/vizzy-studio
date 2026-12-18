@@ -90,6 +90,15 @@ at 1440 and at 1024 px wide; row left edges (12) and heights (36) match too. The
 has the same x (24) open at 1440 and 1024 and compact below 1024; rows below the open group move
 up there because its sub-items (which have no icon) are hidden when compact.
 
+## Clear global bar on the desk Gallery (18 Dec 2026)
+
+`GlobalBar` takes `variant` (`solid` by default, `clear`); `AppShell` passes `clear` on the desk
+`/gallery` only (the Gallery device, `?l=gallery`, has its own header and no global bar). Clear
+drops the panel fill and the bottom border; logo, tabs, theme and account keep their tokens, so
+they read on the page background in light and dark (checked at 1440 px in both). The Gallery
+scrolls inside its own list below the bar, so nothing passes under it and no backdrop is needed.
+Every other page keeps the solid bar.
+
 ## Prototype references checked
 
 - F01 identity-and-tokens (palette, type, sizes, logo and glyph): tokens and `Logo`, `WallGlyph` (`boxed` fits it in the fixed list box, decision 70).
