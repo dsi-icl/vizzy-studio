@@ -89,44 +89,40 @@ export function StudioWorkspace({
     return (
         <FilesSlot value={files}>
             <FilesPanel value={mode === 'source' && !phone ? panel : null}>
-                {hidden ? (
-                    <div className="h-full min-h-0 min-w-0">{children}</div>
-                ) : phone ? (
-                    <div className="flex h-full min-h-0 flex-col overflow-y-auto">
-                        <aside
-                            aria-label={mode === 'source' ? 'Files' : 'Slides'}
-                            className="h-60 shrink-0 border-b border-line bg-panel"
-                        >
-                            {left}
-                        </aside>
-                        <div className="min-h-120 flex-1">{children}</div>
-                    </div>
-                ) : (
-                    <ResizablePanelGroup
-                        orientation="horizontal"
-                        remember="studio-left"
-                        panelIds={['studio-left', 'studio-work']}
-                    >
-                        <ResizablePanel
-                            id="studio-left"
-                            defaultSize={256}
-                            minSize={188}
-                            maxSize="45%"
-                            groupResizeBehavior="preserve-pixel-size"
-                        >
-                            <aside
-                                aria-label={mode === 'source' ? 'Files' : 'Slides'}
-                                className="h-full min-h-0 border-r border-line bg-panel"
+                {/* One structure for every state, so hiding the files or crossing the phone
+                    breakpoint never remounts the page's work (its open file and editor). */}
+                <ResizablePanelGroup
+                    orientation="horizontal"
+                    remember="studio-left"
+                    panelIds={hidden ? ['studio-work'] : ['studio-left', 'studio-work']}
+                    className="max-md:flex-col! max-md:overflow-y-auto! max-md:[&>[data-panel]]:flex-none!"
+                >
+                    {!hidden && (
+                        <>
+                            <ResizablePanel
+                                id="studio-left"
+                                defaultSize={256}
+                                minSize={188}
+                                maxSize="45%"
+                                groupResizeBehavior="preserve-pixel-size"
                             >
-                                {left}
-                            </aside>
-                        </ResizablePanel>
-                        <ResizableHandle aria-label="Resize left panel" />
-                        <ResizablePanel id="studio-work" minSize={320}>
-                            <div className="h-full min-h-0 min-w-0">{children}</div>
-                        </ResizablePanel>
-                    </ResizablePanelGroup>
-                )}
+                                <aside
+                                    aria-label={mode === 'source' ? 'Files' : 'Slides'}
+                                    className="h-full min-h-0 border-r border-line bg-panel max-md:h-60 max-md:border-r-0 max-md:border-b"
+                                >
+                                    {left}
+                                </aside>
+                            </ResizablePanel>
+                            <ResizableHandle
+                                aria-label="Resize left panel"
+                                className="max-md:hidden"
+                            />
+                        </>
+                    )}
+                    <ResizablePanel id="studio-work" minSize={320}>
+                        <div className="h-full min-h-0 min-w-0 max-md:min-h-120">{children}</div>
+                    </ResizablePanel>
+                </ResizablePanelGroup>
             </FilesPanel>
         </FilesSlot>
     );
