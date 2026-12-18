@@ -194,6 +194,8 @@ function ProjectCardDialogBody({
     const [activeWallId, setActiveWallId] = useState<string | null>(null);
     const [controllerPortalToken, setControllerPortalToken] = useState<string | null>(null);
     const [grantFailed, setGrantFailed] = useState(false);
+    // Bumped by Try again to request the controller's grant afresh after it failed.
+    const [grantAttempt, setGrantAttempt] = useState(0);
     const [aboutOpen, setAboutOpen] = useState(false);
 
     const hasController = Boolean(activeWallId);
@@ -262,7 +264,7 @@ function ProjectCardDialogBody({
             detach?.();
             clearTimeout(timer);
         };
-    }, [activeWallId, onControllerTokenRequest, customController]);
+    }, [activeWallId, grantAttempt, onControllerTokenRequest, customController]);
 
     const handleShowOnWall = async () => {
         if (!onShowOnWall || !wallId || showInFlightRef.current) return;
@@ -366,9 +368,17 @@ function ProjectCardDialogBody({
                                             The controller couldn’t connect
                                         </p>
                                         <p className="text-ui text-text-2">
-                                            The presentation is still on the wall. You can end it
-                                            from the side bar.
+                                            The presentation is still on the wall. Try again, or end
+                                            it from the side bar.
                                         </p>
+                                        <Button
+                                            variant="outline"
+                                            size="touch"
+                                            className="mt-2"
+                                            onClick={() => setGrantAttempt((n) => n + 1)}
+                                        >
+                                            Try again
+                                        </Button>
                                     </div>
                                 ) : (
                                     <p className="flex items-center gap-3 text-ui text-text-2">
