@@ -671,7 +671,7 @@ test('an administrator can re-encode a retained original once without replacing 
         await page.goto('/quarry/projects/' + project + '/media');
         await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
         await expect(page.getByAltText('Code for uploading from a phone')).toBeVisible();
-        await page.getByLabel(/Keep video originals/).check();
+        await page.getByRole('switch', { name: /Keep video originals/ }).check();
         await page
             .getByRole('dialog')
             .locator('input[type=file]')

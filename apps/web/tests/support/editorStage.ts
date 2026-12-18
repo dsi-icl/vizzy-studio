@@ -28,7 +28,7 @@ export async function openInteractionEditor(page: Page, search = '') {
         .toBe('connected');
 }
 
-/** Adds layers through the editor as a peer would, and selects them. */
+/** Adds new layers through the editor's own creation path, and selects them. */
 export async function placeLayers(page: Page, layers: readonly Record<string, unknown>[]) {
     await page.evaluate((layers) => {
         const harnessWindow = window as unknown as {
@@ -36,15 +36,11 @@ export async function placeLayers(page: Page, layers: readonly Record<string, un
                 getState: () => { upsertLayer: (layer: unknown) => void };
                 setState: (state: { selectedLayerIds: string[] }) => void;
             };
-            __EDITOR_ENGINE__: { sendJSON: (message: Record<string, unknown>) => void };
+            __EDITOR_ENGINE__: { createLayer: (origin: string, layer: unknown) => void };
         };
         for (const layer of layers) {
             harnessWindow.__EDITOR_STORE__.getState().upsertLayer(layer);
-            harnessWindow.__EDITOR_ENGINE__.sendJSON({
-                type: 'upsert_layer',
-                origin: 'test:editor_stage',
-                layer
-            });
+            harnessWindow.__EDITOR_ENGINE__.createLayer('test:editor_stage', layer);
         }
         harnessWindow.__EDITOR_STORE__.setState({
             selectedLayerIds: layers.map((layer) => String(layer.numericId))
@@ -56,17 +52,24 @@ export async function placeLayers(page: Page, layers: readonly Record<string, un
 export async function stagePoint(page: Page, x: number, y: number, anchor?: string) {
     return page.evaluate(
         ({ x, y, anchor }) => {
-            type Node = { getAbsolutePosition: () => { x: number; y: number } };
+            type Node = {
+                getAbsolutePosition: () => { x: number; y: number };
+                isVisible: () => boolean;
+            };
             type Stage = {
                 container: () => HTMLElement;
                 scaleX: () => number;
-                findOne: (selector: string) => Node | undefined;
+                find: (selector: string) => Node[];
             };
             const stages = (window as unknown as { Konva: { stages: Stage[] } }).Konva.stages;
             const stage = stages.find((s) => s.container().closest('#slate'))!;
             const box = stage.container().getBoundingClientRect();
             if (anchor) {
-                const point = stage.findOne('.' + anchor)!.getAbsolutePosition();
+                // The stage keeps an idle Transformer too; use the one that is showing.
+                const point = stage
+                    .find('.' + anchor)
+                    .find((node) => node.isVisible())!
+                    .getAbsolutePosition();
                 return { x: box.left + point.x, y: box.top + point.y };
             }
             return { x: box.left + x * stage.scaleX(), y: box.top + y * stage.scaleX() };

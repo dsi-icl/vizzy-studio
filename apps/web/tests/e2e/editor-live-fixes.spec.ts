@@ -51,23 +51,39 @@ const LINE_LAYER = {
 async function stagePoint(page: Page, x: number, y: number, anchor?: string) {
     return page.evaluate(
         ({ x, y, anchor }) => {
-            type Node = { getAbsolutePosition: () => { x: number; y: number } };
+            type Node = {
+                getAbsolutePosition: () => { x: number; y: number };
+                isVisible: () => boolean;
+            };
             type Stage = {
                 container: () => HTMLElement;
                 scaleX: () => number;
-                findOne: (selector: string) => Node | undefined;
+                find: (selector: string) => Node[];
             };
             const stages = (window as unknown as { Konva: { stages: Stage[] } }).Konva.stages;
             const stage = stages.find((s) => s.container().closest('#slate'))!;
             const box = stage.container().getBoundingClientRect();
             if (anchor) {
-                const point = stage.findOne('.' + anchor)!.getAbsolutePosition();
+                // The stage keeps an idle Transformer too; use the one that is showing.
+                const point = stage
+                    .find('.' + anchor)
+                    .find((node) => node.isVisible())!
+                    .getAbsolutePosition();
                 return { x: box.left + point.x, y: box.top + point.y };
             }
             return { x: box.left + x * stage.scaleX(), y: box.top + y * stage.scaleX() };
         },
         { x, y, anchor }
     );
+}
+
+/** The editor stage's zoom: screen pixels per wall pixel. */
+function stageScale(page: Page) {
+    return page.evaluate(() => {
+        type Stage = { container: () => HTMLElement; scaleX: () => number };
+        const stages = (window as unknown as { Konva: { stages: Stage[] } }).Konva.stages;
+        return stages.find((s) => s.container().closest('#slate'))!.scaleX();
+    });
 }
 
 test('a drawn line moves and resizes like other layers', async ({ page }) => {
@@ -78,14 +94,10 @@ test('a drawn line moves and resizes like other layers', async ({ page }) => {
                 getState: () => { upsertLayer: (layer: unknown) => void };
                 setState: (state: { selectedLayerIds: string[] }) => void;
             };
-            __EDITOR_ENGINE__: { sendJSON: (message: Record<string, unknown>) => void };
+            __EDITOR_ENGINE__: { createLayer: (origin: string, layer: unknown) => void };
         };
         harnessWindow.__EDITOR_STORE__.getState().upsertLayer(layer);
-        harnessWindow.__EDITOR_ENGINE__.sendJSON({
-            type: 'upsert_layer',
-            origin: 'test:line_layer',
-            layer
-        });
+        harnessWindow.__EDITOR_ENGINE__.createLayer('test:line_layer', layer);
         harnessWindow.__EDITOR_STORE__.setState({ selectedLayerIds: [String(layer.numericId)] });
     }, LINE_LAYER);
     const line = () =>
@@ -101,17 +113,23 @@ test('a drawn line moves and resizes like other layers', async ({ page }) => {
         });
     await expect.poll(async () => (await line()).points).toEqual(LINE_LAYER.line);
 
-    // Drag the stroke by its middle.
-    const start = await stagePoint(page, 400, 500);
-    const end = await stagePoint(page, 500, 550);
+    // Drag the stroke by its middle. The pointer lands on whole screen pixels, so the line
+    // must follow the pointer's actual move, converted to wall pixels.
+    const pixel = (p: { x: number; y: number }) => ({ x: Math.round(p.x), y: Math.round(p.y) });
+    const start = pixel(await stagePoint(page, 400, 500));
+    const end = pixel(await stagePoint(page, 500, 550));
+    const scale = await stageScale(page);
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    await page.mouse.move((start.x + end.x) / 2, (start.y + end.y) / 2, { steps: 4 });
+    await page.mouse.move(Math.round((start.x + end.x) / 2), Math.round((start.y + end.y) / 2), {
+        steps: 4
+    });
     await page.mouse.move(end.x, end.y, { steps: 4 });
     await page.mouse.up();
+    const [dx, dy] = [(end.x - start.x) / scale, (end.y - start.y) / scale];
     await expect
-        .poll(async () => (await line()).points.map((v, i) => Math.round(v - LINE_LAYER.line[i])))
-        .toEqual([100, 50, 100, 50].map((v) => expect.closeTo(v, -1)));
+        .poll(async () => (await line()).points.map((v, i) => v - LINE_LAYER.line[i]))
+        .toEqual([dx, dy, dx, dy].map((v) => expect.closeTo(v, 0)));
 
     // Resize it with the Transformer's right handle.
     const handle = await stagePoint(page, 0, 0, 'middle-right');
@@ -153,7 +171,7 @@ async function placeElement(page: Page, numericId: number, name: string) {
                     };
                     setState: (state: { selectedLayerIds: string[] }) => void;
                 };
-                __EDITOR_ENGINE__: { sendJSON: (message: Record<string, unknown>) => void };
+                __EDITOR_ENGINE__: { createLayer: (origin: string, layer: unknown) => void };
             };
             const layer = {
                 numericId,
@@ -174,11 +192,7 @@ async function placeElement(page: Page, numericId: number, name: string) {
                 }
             };
             harness.__EDITOR_STORE__.getState().upsertLayer(layer);
-            harness.__EDITOR_ENGINE__.sendJSON({
-                type: 'upsert_layer',
-                origin: 'test:live_element',
-                layer
-            });
+            harness.__EDITOR_ENGINE__.createLayer('test:live_element', layer);
             harness.__EDITOR_STORE__.setState({ selectedLayerIds: [String(numericId)] });
             harness.__EDITOR_STORE__.getState().setInspectorTab('element');
         },
@@ -245,6 +259,8 @@ test('open files keep their tabs, cursor and edits across Source, Split, Slides 
     await page.keyboard.type(' // unsaved-edit');
     const head = await cursor();
     await expect(tabs.getByRole('img', { name: 'Unsaved edits' })).toHaveCount(1);
+    // Leaving asks first while an edit has not reached Studio; switch once it has.
+    await expect(page.getByText('Draft saved · not a version yet')).toBeVisible();
 
     const check = async () => {
         await expect(tabs.getByRole('tab')).toHaveText([
@@ -329,6 +345,8 @@ for (const scheme of ['light', 'dark'] as const)
         // The menu sits below the line, not over the code being typed.
         const caret = (await page.locator('.cm-activeLine').boundingBox())!;
         await page.keyboard.press('Control+Space');
-        const placed = (await menu.boundingBox())!;
-        expect(placed.y).toBeGreaterThanOrEqual(caret.y + caret.height - 1);
+        // CodeMirror parks a new menu off screen until its next measure, then places it.
+        await expect
+            .poll(async () => (await menu.boundingBox())?.y)
+            .toBeGreaterThanOrEqual(caret.y + caret.height - 1);
     });

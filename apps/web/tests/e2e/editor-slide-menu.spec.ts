@@ -144,7 +144,8 @@ test('Paste on empty stage puts the copy at the pointer (decision 89)', async ({
             const added = Object.keys(layers).filter((id) => !before.includes(id));
             return added.map((id) => [layers[id].type, layers[id].config.cx, layers[id].config.cy]);
         })
-        .toEqual([['shape', 2400, 800]]);
+        // The pointer lands on whole screen pixels, a few wall pixels apart at this zoom.
+        .toEqual([['shape', expect.closeTo(2400, -1), expect.closeTo(800, -1)]]);
 });
 
 test('Edit code opens a live element’s file in Split (decision 89)', async ({ page }) => {
@@ -227,15 +228,18 @@ test('Rename in a slide row menu keeps the title field focused (decision 89)', a
         ).__EDITOR_STORE__.getState();
         return s.slides.find((slide) => slide.id === s.activeSlideId)!.name;
     });
-    await page.getByRole('button', { name: `Actions for ${name}` }).click();
+    await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
     await page.getByRole('menuitem', { name: 'Rename' }).click();
-    const title = page.getByRole('textbox', { name: 'Slide title' });
+    // The inspector's Slide tab has its own title field; this is the row's inline one.
+    const title = page.getByTestId('studio-left').getByRole('textbox', { name: 'Slide title' });
     await expect(title).toBeFocused();
     await expect(title).toHaveValue(name);
     // Escape leaves the shared fixture's title as it was.
     await title.press('Escape');
     await expect(title).toHaveCount(0);
-    await expect(page.getByRole('button', { name: `Actions for ${name}` })).toBeAttached();
+    await expect(
+        page.getByRole('button', { name: `Actions for ${name}`, exact: true })
+    ).toBeAttached();
 });
 
 test('pasted long text gets a box tall enough to show it (decision 89)', async ({ page }) => {
