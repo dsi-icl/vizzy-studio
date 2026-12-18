@@ -1,3 +1,5 @@
+import { builtins, type Permission } from '@repo/db/permissions';
+
 /**
  * The fixed role ladder (decision 33): Editor, Operator, Administrator. Each role adds to the one
  * below. "Editor" is today's base account role (`user`); the pack's Viewer has no account role yet.
@@ -31,6 +33,19 @@ export function roleName(role: unknown) {
     return ROLE_LADDER.find((r) => r.id === roleOf(role))!.name;
 }
 
+const grants = (id: keyof typeof builtins, permission: Permission) =>
+    (builtins[id].permissions as readonly Permission[]).includes(permission);
+
+/**
+ * Who publishes, read from the `project.publish` grant that `canPublishProject` checks
+ * (`lib/authz.ts`). Every publish route also requires owner or editor access to the project.
+ */
+const PUBLISH_FROM = [...ROLE_LADDER].reverse().find((r) => grants(r.id, 'project.publish'))!.id;
+export const PUBLISHERS = new Intl.ListFormat('en-GB').format([
+    ...ROLE_LADDER.filter((r) => grants(r.id, 'project.publish')).map((r) => `${r.name}s`),
+    ...(grants('publisher', 'project.publish') ? ['trusted publishers'] : [])
+]);
+
 /** What each role can do (A04/role-matrix), lowest role first. */
 export const ROLE_MATRIX: { area: string; rows: [string, PlatformRole][] }[] = [
     {
@@ -46,6 +61,7 @@ export const ROLE_MATRIX: { area: string; rows: [string, PlatformRole][] }[] = [
             ['Create projects', 'user'],
             ['Edit slides and source', 'user'],
             ['Show drafts on walls that allow them', 'user'],
+            ['Publish projects they own or edit', PUBLISH_FROM],
             ['Build signage loops from projects they own', 'user']
         ]
     },

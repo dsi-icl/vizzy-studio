@@ -280,7 +280,8 @@ Removed:
   baselines.
 - Product owner question: OPS-P-84 (who may retry processing).
 - `trustedPublisher` stays: it is still the only way an Editor publishes. It goes when owner
-  publishing (decision 40) lands in Studio.
+  publishing (decision 40) lands in Studio. Roles reads its "Publish projects they own or edit"
+  row and note from the `project.publish` grant, so they follow that change (PLT-10/11).
 - Identify, Mark as reported and gateway restarts do not exist in today's app (68b610ec); a
   gateway restart is only the host's `vizzy-agent restart` command. They are new features that need
   the facility API, not parity rows. Reload screen does exist (the `reboot` bus message) and is now

@@ -5,7 +5,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { Fragment } from 'react';
 
 import { PeopleTabs } from '~/components/operations/PeopleTabs';
-import { ROLE_LADDER, ROLE_MATRIX, roleOf } from '~/components/operations/roles';
+import { PUBLISHERS, ROLE_LADDER, ROLE_MATRIX, roleOf } from '~/components/operations/roles';
 import { adminUsersQueryOptions } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/roles')({
@@ -85,9 +85,9 @@ function Roles() {
                 </table>
             </div>
             <p className="max-w-160 text-text-2">
-                Only a project’s owner publishes it, whatever their role. Project access (owner,
-                editor, viewer) is set on each project. Acting on wall hardware happens in the
-                hardware manager with the person’s own account.
+                Only {PUBLISHERS} publish, and only projects they own or edit. Project access
+                (owner, editor, viewer) is set on each project. Acting on wall hardware happens in
+                the hardware manager with the person’s own account.
             </p>
         </>
     );
