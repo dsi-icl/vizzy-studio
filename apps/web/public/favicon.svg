@@ -1,23 +1,10 @@
-<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" version="1.1" width="1000" height="1000"><metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:Description><dc:creator>RealFaviconGenerator</dc:creator><dc:source>https://realfavicongenerator.net</dc:source></rdf:Description></rdf:RDF></metadata><style>
-    #light-icon {
-      display: inline;
-    }
-    #dark-icon {
-      display: none;
-    }
-
-    @media (prefers-color-scheme: dark) {
-      #light-icon {
-        display: none;
-      }
-      #dark-icon {
-        display: inline;
-      }
-    }
-  </style><g id="light-icon"><svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" version="1.1" width="1000" height="1000"><g><g transform="matrix(27.77777777777778,0,0,27.77777777777778,0,0)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" role="img" aria-label="Vizzy Studio symbol"><title>Vizzy Studio symbol</title><g id="observatory" fill="none" stroke="#171920" stroke-width="2.4">
-    <ellipse cx="18" cy="11" rx="15" ry="5.7"></ellipse>
-    <path d="M3 11v13c0 2.8 5.1 5.1 11.7 5.6V16.7M33 11v13c0 2.8-5.1 5.1-11.7 5.6V16.7M3 17.5c0 2.5 5 5.1 11.7 5.6M33 17.5c0 2.5-5 5.1-11.7 5.6"></path>
-  </g></svg></g></g></svg></g><g id="dark-icon"><svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" version="1.1" width="1000" height="1000"><g><g transform="matrix(27.77777777777778,0,0,27.77777777777778,0,0)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" role="img" aria-label="Vizzy Studio symbol"><title>Vizzy Studio symbol</title><g id="observatory" fill="none" stroke="#F6F7FA" stroke-width="2.4">
-    <ellipse cx="18" cy="11" rx="15" ry="5.7"></ellipse>
-    <path d="M3 11v13c0 2.8 5.1 5.1 11.7 5.6V16.7M33 11v13c0 2.8-5.1 5.1-11.7 5.6V16.7M3 17.5c0 2.5 5 5.1 11.7 5.6M33 17.5c0 2.5-5 5.1-11.7 5.6"></path>
-  </g></svg></g></g></svg></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36">
+  <style>
+    g { stroke: #171920; }
+    @media (prefers-color-scheme: dark) { g { stroke: #F6F7FA; } }
+  </style>
+  <g fill="none" stroke-width="2.4">
+    <ellipse cx="18" cy="11" rx="15" ry="5.7"/>
+    <path d="M3 11v13c0 2.8 5.1 5.1 11.7 5.6V16.7M33 11v13c0 2.8-5.1 5.1-11.7 5.6V16.7M3 17.5c0 2.5 5 5.1 11.7 5.6M33 17.5c0 2.5-5 5.1-11.7 5.6"/>
+  </g>
+</svg>
