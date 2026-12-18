@@ -1,4 +1,5 @@
 import { MonitorIcon, QrCodeIcon, StackIcon, TimerIcon } from '@phosphor-icons/react';
+import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Button } from '@repo/ui/components/button';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import { EmptyState } from '@repo/ui/components/feedback';
@@ -54,6 +55,7 @@ type WallDetail = Awaited<ReturnType<typeof $adminGetWall>>;
 function WallPage() {
     const { wallId } = Route.useParams();
     const { data: wall } = useSuspenseQuery(adminWallQueryOptions(wallId));
+    const { data: user } = useSuspenseQuery(authQueryOptions());
     const { data: walls = [] } = useQuery(adminWallsQueryOptions());
     const [enrolling, setEnrolling] = useState(false);
     const geometry = wallGeometry(wall);
@@ -125,25 +127,27 @@ function WallPage() {
                         waiting={wall.intendedConnectedNodes}
                         enrol={() => setEnrolling(true)}
                     />
-                    <section aria-labelledby="h-recent">
-                        <SectionHead
-                            id="h-recent"
-                            title="Recent"
-                            aside={
-                                <Link
-                                    to="/admin/audit"
-                                    search={{ resource: 'wall' }}
-                                    className="text-accent-text hover:underline"
-                                >
-                                    Activity
-                                </Link>
-                            }
-                        />
-                        <p className="text-text-2">
-                            Changes to walls and devices are in the audit trail. Screen heartbeats
-                            and hardware events need the facility connection.
-                        </p>
-                    </section>
+                    {user?.role === 'admin' ? (
+                        <section aria-labelledby="h-recent">
+                            <SectionHead
+                                id="h-recent"
+                                title="Recent"
+                                aside={
+                                    <Link
+                                        to="/admin/audit"
+                                        search={{ resource: 'wall' }}
+                                        className="text-accent-text hover:underline"
+                                    >
+                                        Activity
+                                    </Link>
+                                }
+                            />
+                            <p className="text-text-2">
+                                Changes to walls and devices are in the audit trail. Screen
+                                heartbeats and hardware events need the facility connection.
+                            </p>
+                        </section>
+                    ) : null}
                 </div>
             </div>
             <EnrolDevicesDialog

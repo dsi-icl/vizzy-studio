@@ -1,4 +1,5 @@
 import { ArrowClockwiseIcon, CheckIcon, PlusIcon } from '@phosphor-icons/react';
+import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Button } from '@repo/ui/components/button';
 import { EmptyState } from '@repo/ui/components/feedback';
 import { PageHead, SectionHead } from '@repo/ui/components/page-head';
@@ -154,6 +155,7 @@ function Facility() {
 
 function AttentionSection() {
     const attention = useFacilityAttention();
+    const { data: user } = useSuspenseQuery(authQueryOptions());
     return (
         <section aria-labelledby="h-attention">
             <SectionHead
@@ -167,9 +169,11 @@ function AttentionSection() {
                     </>
                 }
                 aside={
-                    <Link to="/admin/audit" className="text-accent-text hover:underline">
-                        View activity
-                    </Link>
+                    user?.role === 'admin' ? (
+                        <Link to="/admin/audit" className="text-accent-text hover:underline">
+                            View activity
+                        </Link>
+                    ) : null
                 }
             />
             <ul className="flex flex-col divide-y divide-line border-y border-line">
