@@ -376,14 +376,12 @@ function FormatSwitch({
                 {formatLabel(stage.layout)}
                 <CaretDownIcon />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-72">
+            <DropdownMenuContent align="start" className="min-w-80">
                 <DropdownMenuGroup>
                     <DropdownMenuLabel>Formats</DropdownMenuLabel>
                     {stages.map((s) => (
                         <DropdownMenuItem key={s.id} onClick={() => onChoose(s.id)}>
-                            <span className="flex w-12 shrink-0 justify-center">
-                                <WallGlyph wall={s.layout} size={3} />
-                            </span>
+                            <WallGlyph wall={s.layout} boxed />
                             <span className="min-w-0 flex-1">
                                 <span className="block truncate">{s.name}</span>
                                 <span className="block text-text-2">

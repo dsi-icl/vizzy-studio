@@ -405,7 +405,7 @@ function ProjectList() {
                                         )}
                                         {stage && (
                                             <span className="absolute bottom-2 left-2 inline-flex items-center gap-1.5 rounded-ctl bg-scrim px-1.5 py-0.5 font-mono text-on-stage">
-                                                <WallGlyph wall={stage.layout} size={3} />
+                                                <WallGlyph wall={stage.layout} boxed />
                                                 {formatLabel(stage.layout)}
                                             </span>
                                         )}
@@ -487,7 +487,14 @@ function ProjectList() {
                                             </span>
                                         </TableCell>
                                         <TableCell className="font-mono text-text-2">
-                                            {stage ? formatLabel(stage.layout) : '—'}
+                                            {stage ? (
+                                                <span className="flex items-center gap-2">
+                                                    <WallGlyph wall={stage.layout} boxed />
+                                                    {formatLabel(stage.layout)}
+                                                </span>
+                                            ) : (
+                                                '—'
+                                            )}
                                         </TableCell>
                                         <TableCell>
                                             <span className="flex flex-wrap gap-1">

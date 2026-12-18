@@ -248,13 +248,11 @@ function Releases({ projectId, versions }: { projectId: string; versions: Versio
                             key={stage.id}
                             className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3"
                         >
-                            <span className="flex w-14 shrink-0 justify-center">
-                                <WallGlyph
-                                    wall={stage.layout}
-                                    size={3}
-                                    label={`${formatLabel(stage.layout)} screens`}
-                                />
-                            </span>
+                            <WallGlyph
+                                wall={stage.layout}
+                                boxed
+                                label={`${formatLabel(stage.layout)} screens`}
+                            />
                             <span className="flex min-w-40 flex-col">
                                 <span className="font-medium">{stage.name}</span>
                                 <span className="font-mono text-text-2">

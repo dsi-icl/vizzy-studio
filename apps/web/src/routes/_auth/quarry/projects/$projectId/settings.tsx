@@ -113,13 +113,11 @@ function Formats({ project, editor }: { project: Project; editor: boolean }) {
             <ul className="divide-y divide-line border-y border-line">
                 {stages.map((stage) => (
                     <li key={stage.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
-                        <span className="flex w-16 shrink-0 justify-center">
-                            <WallGlyph
-                                wall={stage.layout}
-                                size={3}
-                                label={`${formatLabel(stage.layout)} screens`}
-                            />
-                        </span>
+                        <WallGlyph
+                            wall={stage.layout}
+                            boxed
+                            label={`${formatLabel(stage.layout)} screens`}
+                        />
                         <span className="flex min-w-36 flex-col">
                             <span className="font-medium">{stage.name}</span>
                             <span className="font-mono text-text-2">
