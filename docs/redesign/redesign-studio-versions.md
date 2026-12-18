@@ -280,3 +280,9 @@ review show no code differences.
   `workspace-debug` ("Runtime activity"), `named-assets`, `project-admin-regressions`,
   `workspace-release` ("Upload assets"). e2e was not run.
 - The test project and its viewer@example.test membership remain.
+
+## Run counts (decision 95, 18 Dec 2026)
+
+The Run page's walls table counts connected screens and controllers on every server of the
+cluster (`clusterWallPresence`, carried in the peer ping), in its _Screens_ and _Controllers_
+columns. It no longer reads the wall record's unpersisted `connectedNodes`.

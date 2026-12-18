@@ -12,7 +12,6 @@ import {
     galleriesByWallId,
     getOrCreateScope,
     getWallHydratePayload,
-    getWallNodeCount,
     hydrateWallNodes,
     internScope,
     notifyControllers,
@@ -33,6 +32,7 @@ import {
 } from '~/lib/busState.state';
 import { makeScopeLabel, type GSMessage, type SlideProgram } from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
+import { clusterWallPresence } from '~/server/cluster/presence';
 import { dbCol } from '~/server/collections';
 
 import {
@@ -44,11 +44,7 @@ import {
 const wallBindQueues = new Map<string, Promise<unknown>>();
 
 export function clusterWallCount(wallId: string) {
-    const remotes = getCluster()?.remotePresence();
-    return (
-        getWallNodeCount(wallId) +
-        (remotes?.reduce((n, p) => n + (p.walls.get(wallId) ?? 0), 0) ?? 0)
-    );
+    return clusterWallPresence(wallId).screens.length;
 }
 
 export function broadcastWallNodeCountToEditors(wallId: string) {

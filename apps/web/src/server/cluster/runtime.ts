@@ -4,6 +4,7 @@ import { buildInfo } from '~/lib/buildInfo';
 import { createTileCache } from '~/lib/tileCache';
 
 import { openMesh } from './mesh';
+import type { WallPresence } from './presence';
 import type { BusHooks } from './protocol';
 import { clusterRegistry, type Member, type ClusterCollections } from './registry';
 
@@ -14,7 +15,8 @@ export async function startCluster(options: {
     host: string;
     advertise: string;
     port: number;
-    walls: () => Map<string, number>;
+    /** This gateway's walls: screens by position and device, and controllers (decision 95). */
+    walls: () => Map<string, WallPresence>;
     changed: (projectId?: string) => void;
     interval?: number;
     bus?: BusHooks;
@@ -44,7 +46,8 @@ export async function startCluster(options: {
     const identity = {
         _id: boot,
         node: options.node,
-        protocol: 5,
+        // 6: the ping reports each wall's screens and controllers, not a screen count.
+        protocol: 6,
         build: buildInfo.commitSha,
         draining: false,
         endpoint: 'ws://' + options.advertise + ':' + mesh.port + '/'
@@ -73,7 +76,7 @@ export async function startCluster(options: {
                 cpuMs: Math.round(
                     process.cpuUsage().user / 1000 + process.cpuUsage().system / 1000
                 ),
-                screens: [...options.walls().values()].reduce((sum, n) => sum + n, 0)
+                screens: [...options.walls().values()].reduce((sum, w) => sum + w.screens.length, 0)
             }
         });
         if (stopped) return;
@@ -82,10 +85,10 @@ export async function startCluster(options: {
             members.filter((m) => m.protocol === identity.protocol),
             walls
         );
-        const counts = new Map(walls);
+        const counts = new Map([...walls].map(([wall, w]) => [wall, w.screens.length]));
         for (const link of mesh.peers.values()) {
-            for (const [wall, count] of link.walls)
-                counts.set(wall, (counts.get(wall) ?? 0) + count);
+            for (const [wall, w] of link.walls)
+                counts.set(wall, (counts.get(wall) ?? 0) + w.screens.length);
         }
         const current = await registry.active();
         const owners = new Map(current.map((m) => [m._id, m]));

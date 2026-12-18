@@ -664,7 +664,7 @@ function Walls({ data }: { data: Report }) {
             />
         );
     return (
-        <Table head={['Wall', 'Shows', 'Screens', 'Wall code']}>
+        <Table head={['Wall', 'Shows', 'Screens', 'Controllers', 'Wall code']}>
             {data.walls.map((w) => {
                 const run = data.current.find((r) => r.id === w.commit + ':backend:' + w.id);
                 const backend = data.pins.some((p) => p.commit === w.commit && p.backend);
@@ -681,7 +681,9 @@ function Walls({ data }: { data: Report }) {
                                 </Status>
                             )}
                         </td>
-                        <td className="px-4 py-3 text-text-2 tabular-nums">{w.connected ?? 0}</td>
+                        {/* Connected on every server of the cluster (decision 95). */}
+                        <td className="px-4 py-3 text-text-2 tabular-nums">{w.screens}</td>
+                        <td className="px-4 py-3 text-text-2 tabular-nums">{w.controllers}</td>
                         <td className="px-4 py-3 whitespace-nowrap">
                             {!backend ? (
                                 <span className="text-text-3">None</span>

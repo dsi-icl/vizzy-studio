@@ -66,6 +66,7 @@ async function gateway() {
     const { handlers } = await import('../src/server/bus/bus.handlers');
     const { startCluster } = await import('../src/server/cluster/runtime');
     const { singleton } = await import('../src/server/cluster/access');
+    const { localWallPresence } = await import('../src/server/cluster/presence');
     const { wallRevisions } = await import('../src/lib/busState.state');
     const bus = await import('../src/lib/busState');
     // Force the same presentation to have different internal scope IDs.
@@ -118,7 +119,7 @@ async function gateway() {
         port: 0,
         interval: 300,
         bus: busHooks,
-        walls: () => new Map([...bus.wallsByWallId].map(([id, p]) => [id, p.size])),
+        walls: () => localWallPresence(bus.wallsByWallId, bus.controllersByWallId),
         changed: () => {}
     });
     singleton.__vizzyCluster = { current: cluster };

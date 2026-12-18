@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { ClientSession, Collection } from 'mongodb';
 
+import { clusterWallPresence } from '~/server/cluster/presence';
 import { collections, dbCol } from '~/server/collections';
 
 import { diagnostics } from './diagnostics';
@@ -28,13 +29,18 @@ export async function deployment(id: string, canControl: boolean) {
             commit: s.publishedCommitId ?? null,
             primary: s.id === project.defaultStageId
         }));
-    const walls = bindings.map((w) => ({
-        id: w.wallId,
-        name: w.name,
-        commit: w.boundCommitId!,
-        source: w.boundSource,
-        connected: w.connectedNodes
-    }));
+    // Screens and controllers on every gateway of the cluster, not only this one (decision 95).
+    const walls = bindings.map((w) => {
+        const presence = clusterWallPresence(w.wallId);
+        return {
+            id: w.wallId,
+            name: w.name,
+            commit: w.boundCommitId!,
+            source: w.boundSource,
+            screens: presence.screens.length,
+            controllers: presence.controllers
+        };
+    });
     const ids = [
         ...new Set(
             [...stages.map((s) => s.commit), ...walls.map((w) => w.commit)].filter(

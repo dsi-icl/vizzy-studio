@@ -4,11 +4,12 @@ import { db } from '@repo/db';
 import { RolesCollection } from '@repo/db/roles';
 import { env } from '@repo/env';
 
-import { allGalleries, wallsByWallId } from '~/lib/busState.state';
+import { allGalleries, controllersByWallId, wallsByWallId } from '~/lib/busState.state';
 import type { GSMessage } from '~/lib/types';
 import { collections, dbCol } from '~/server/collections';
 
 import { singleton } from './access';
+import { localWallPresence } from './presence';
 import { startCluster } from './runtime';
 export { getCluster } from './access';
 
@@ -64,7 +65,7 @@ export function startGatewayCluster() {
                 host: process.env.VIZZY_CLUSTER_BIND || '0.0.0.0',
                 port: Number(process.env.VIZZY_CLUSTER_PORT || 0),
                 secret: process.env.VIZZY_CLUSTER_SECRET || env.SERVER_AUTH_SECRET,
-                walls: () => new Map([...wallsByWallId].map(([wall, peers]) => [wall, peers.size])),
+                walls: () => localWallPresence(wallsByWallId, controllersByWallId),
                 changed(projectId) {
                     const payload = JSON.stringify({
                         type: 'projects_changed',

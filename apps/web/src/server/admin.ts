@@ -26,6 +26,7 @@ import { logAuditSuccess } from '~/server/audit';
 import { broadcastGalleryStateSnapshot, releaseBinding } from '~/server/bus/bus.binding';
 import { rebootAcrossGateways } from '~/server/bus/bus.control';
 import { getCluster } from '~/server/cluster';
+import { clusterWallPresence } from '~/server/cluster/presence';
 import { dbCol, collections } from '~/server/collections';
 import { adminEnrollDeviceBySignature, adminListDevices } from '~/server/devices';
 import { getStageLayoutLimits } from '~/server/projects';
@@ -361,18 +362,8 @@ export async function adminGetWall(wallId: string) {
     if (!targetWallId) throw new Error('Wall ID is required');
     const wall = await findWallById(targetWallId);
     if (!wall) throw new Error('Wall not found');
-    const connectedPeers = Array.from(wallsByWallId.get(String(wall.wallId)) ?? []).flatMap(
-        (entry) =>
-            entry.meta.specimen === 'wall'
-                ? [
-                      {
-                          col: entry.meta.col,
-                          row: entry.meta.row,
-                          deviceId: entry.meta.authContext?.device?.id ?? null
-                      }
-                  ]
-                : []
-    );
+    // Every screen of the wall, whichever gateway it is connected to (decision 95).
+    const connectedPeers = clusterWallPresence(String(wall.wallId)).screens;
     const observedColumns =
         connectedPeers.length > 0
             ? Math.max(...connectedPeers.map((entry) => entry.col)) + 1

@@ -33,11 +33,25 @@ async function child(node: string) {
         port: 0,
         interval: 250,
         walls: () =>
-            new Map([
-                ['north', 14],
-                ['south', 18],
-                ['signage', 3]
-            ]),
+            new Map(
+                (
+                    [
+                        ['north', 14],
+                        ['south', 18],
+                        ['signage', 3]
+                    ] as const
+                ).map(([wall, n]) => [
+                    wall,
+                    {
+                        screens: Array.from({ length: n }, (_, col) => ({
+                            col,
+                            row: 0,
+                            deviceId: null
+                        })),
+                        controllers: 0
+                    }
+                ])
+            ),
         changed: (project) => received.push(project!)
     });
     process.on('message', (message: string) => {

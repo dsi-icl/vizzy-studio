@@ -4,6 +4,7 @@ import type { Peer } from 'crossws';
 
 import { z } from '~/lib/zod';
 
+import { wallPresence, type WallPresence } from './presence';
 import { relaySchema, type Relay, type Presence, type BusHooks } from './protocol';
 import type { Member } from './registry';
 import { createPeerTiles } from './tiles';
@@ -25,7 +26,7 @@ const frame = z.discriminatedUnion('type', [
         stamp: z.number(),
         editors: z.array(z.string()),
         galleries: z.array(z.string()),
-        walls: z.array(z.tuple([z.string().max(256), z.number().int().nonnegative()])).max(1024)
+        walls: z.array(z.tuple([z.string().max(256), wallPresence])).max(1024)
     }),
     z.object({ type: z.literal('pong'), stamp: z.number() }),
     z.object({ type: z.literal('projects_changed'), projectId: z.string().max(256).optional() })
@@ -41,7 +42,7 @@ type Link = {
     lastSeen: number;
     rtt?: number;
     presence?: Presence;
-    walls: Map<string, number>;
+    walls: Map<string, WallPresence>;
 };
 
 export async function openMesh(options: {
@@ -231,7 +232,7 @@ export async function openMesh(options: {
         port: Number(new URL(server.url!).port),
         peers,
         tiles,
-        sync(active: Member[], walls: Map<string, number>) {
+        sync(active: Member[], walls: Map<string, WallPresence>) {
             if (stopped) return;
             members = new Set(active.map((m) => m._id));
             endpoints.clear();
