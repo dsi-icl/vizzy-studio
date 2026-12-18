@@ -101,7 +101,12 @@ export const Route = createFileRoute('/api/portal/v1/slides')({
                     projectId: scope.projectId,
                     commitId: scope.commitId,
                     slideId: scope.slideId,
-                    slidesMetadata
+                    // The portal lists slides by id, order and name; backgrounds stay internal.
+                    slidesMetadata: slidesMetadata.map(({ id, order, name }) => ({
+                        id,
+                        order,
+                        name
+                    }))
                 });
             }
         }

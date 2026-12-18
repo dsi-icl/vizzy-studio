@@ -31,7 +31,7 @@ import {
     editorsByScope,
     scopeLabel
 } from '~/lib/busState.state';
-import { makeScopeLabel, type GSMessage } from '~/lib/types';
+import { makeScopeLabel, type GSMessage, type SlideProgram } from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
 import { dbCol } from '~/server/collections';
 
@@ -122,9 +122,10 @@ export async function resolveBoundSlideId(
     return slides[0]?.id ?? null;
 }
 
+/** Each slide's id, order, name and its one background (decision 88), for controllers. */
 export async function getSlidesMetadata(
     commitId: string
-): Promise<Array<{ id: string; order: number; name: string }>> {
+): Promise<Array<{ id: string; order: number; name: string; program?: SlideProgram }>> {
     try {
         const commit = await dbCol.commits.findById(commitId);
         const slides =
@@ -132,10 +133,13 @@ export async function getSlidesMetadata(
                 id?: string;
                 order?: number;
                 name?: string;
+                program?: SlideProgram;
             }>) ?? [];
         return slides
             .filter(
-                (slide): slide is { id: string; order?: number; name?: string } =>
+                (
+                    slide
+                ): slide is { id: string; order?: number; name?: string; program?: SlideProgram } =>
                     typeof slide?.id === 'string'
             )
             .map((slide, index) => ({
@@ -144,7 +148,8 @@ export async function getSlidesMetadata(
                 name:
                     typeof slide.name === 'string' && slide.name.length > 0
                         ? slide.name
-                        : String(index + 1)
+                        : String(index + 1),
+                ...(slide.program && { program: slide.program })
             }));
     } catch (error) {
         console.warn(`[WS] Failed to read slides metadata for commit ${commitId}:`, error);
