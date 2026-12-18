@@ -31,7 +31,7 @@ export function EditorToolOptions() {
         <div
             role="toolbar"
             aria-label={s.isDrawing ? 'Draw options' : 'Eraser options'}
-            className="absolute top-3 left-1/2 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center gap-x-4 gap-y-1 rounded-box border border-line bg-raised px-3 py-1 shadow-pop"
+            className="absolute top-3 left-1/2 z-20 flex w-max max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center gap-x-4 gap-y-1 rounded-box border border-line bg-raised px-3 py-1 shadow-pop"
         >
             {s.isDrawing ? (
                 <>

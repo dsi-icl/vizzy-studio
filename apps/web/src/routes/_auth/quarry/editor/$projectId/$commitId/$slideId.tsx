@@ -178,7 +178,16 @@ function SlideEditorInner({
                 live && 'outline-2 -outline-offset-2 outline-signal-frame'
             )}
         >
-            {inspector.hidden ? (
+            {inspector.narrow ? (
+                <div className="relative h-full min-h-0">
+                    <MainBoard />
+                    {!inspector.hidden && (
+                        <div className="absolute inset-y-0 right-0 z-30 w-80 max-w-full border-l border-line shadow-pop">
+                            <EditorInspector projectId={projectId} onClose={inspector.toggle} />
+                        </div>
+                    )}
+                </div>
+            ) : inspector.hidden ? (
                 <MainBoard />
             ) : (
                 <ResizablePanelGroup

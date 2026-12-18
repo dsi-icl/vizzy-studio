@@ -10,7 +10,8 @@ import {
     CodeIcon,
     PencilSimpleIcon,
     PlusIcon,
-    TrashIcon
+    TrashIcon,
+    XIcon
 } from '@phosphor-icons/react';
 import { useAuth } from '@repo/auth/tanstack/hooks';
 import { Button } from '@repo/ui/components/button';
@@ -50,7 +51,14 @@ const TABS: [InspectorTab, string][] = [
  * (title, background style, live background), Layers and Media. Selecting something opens
  * Element; clearing the selection goes back to Slide.
  */
-export function EditorInspector({ projectId }: { projectId: string }) {
+export function EditorInspector({
+    projectId,
+    onClose
+}: {
+    projectId: string;
+    /** Given when the inspector floats over the canvas on narrow screens. */
+    onClose?: () => void;
+}) {
     const tab = useEditorStore((s) => s.inspectorTab);
     const selected = useEditorStore((s) => s.selectedLayerIds.length > 0);
 
@@ -70,13 +78,20 @@ export function EditorInspector({ projectId }: { projectId: string }) {
                     }
                     className="flex min-h-0 flex-1 flex-col gap-0"
                 >
-                    <TabsList className="w-full shrink-0 gap-5 border-b border-line px-4">
-                        {TABS.map(([value, label]) => (
-                            <TabsTrigger key={value} value={value}>
-                                {label}
-                            </TabsTrigger>
-                        ))}
-                    </TabsList>
+                    <div className="flex shrink-0 items-center border-b border-line pr-2">
+                        <TabsList className="min-w-0 flex-1 gap-5 px-4">
+                            {TABS.map(([value, label]) => (
+                                <TabsTrigger key={value} value={value}>
+                                    {label}
+                                </TabsTrigger>
+                            ))}
+                        </TabsList>
+                        {onClose && (
+                            <TipButton tip="Close inspector" onClick={onClose}>
+                                <XIcon />
+                            </TipButton>
+                        )}
+                    </div>
                     <TabsContent value="element" className="min-h-0 overflow-y-auto p-4">
                         <ElementPane projectId={projectId} />
                     </TabsContent>

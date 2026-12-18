@@ -11,7 +11,7 @@ import {
 } from '@repo/ui/components/dialog';
 import { Field } from '@repo/ui/components/field';
 import { Input } from '@repo/ui/components/input';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { EditorEngine } from '~/lib/editorEngine';
@@ -71,7 +71,7 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
         <StudioBarActions>
             <output
                 aria-live="polite"
-                className="flex items-center gap-1.5 text-text-2 max-lg:hidden"
+                className="flex items-center gap-1.5 text-text-2 max-xl:hidden"
             >
                 {note}
             </output>
@@ -101,18 +101,18 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
 function SaveVersionDialog({ onClose }: { onClose: () => void }) {
     const saveStatus = useEditorStore((s) => s.saveStatus);
     const [note, setNote] = useState('');
-    const asked = useRef(false);
+    const [asked, setAsked] = useState(false);
 
     useEffect(() => {
-        if (!asked.current) return;
+        if (!asked) return;
         if (saveStatus === 'saved' || saveStatus === 'idle') onClose();
-    }, [saveStatus, onClose]);
+    }, [asked, saveStatus, onClose]);
 
     const save = () => {
-        asked.current = true;
+        setAsked(true);
         useEditorStore.getState().saveProject(note.trim() || 'Saved from the editor');
     };
-    const failed = asked.current && saveStatus === 'error';
+    const failed = asked && saveStatus === 'error';
     const saving = saveStatus === 'saving';
 
     return (

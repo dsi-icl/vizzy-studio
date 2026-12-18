@@ -133,7 +133,7 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
             <div
                 role="toolbar"
                 aria-label="Tools"
-                className="flex h-12 min-w-0 shrink-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto border-b border-line bg-panel px-2"
+                className="flex h-12 min-w-0 shrink-0 [scrollbar-width:thin] items-center gap-1 overflow-x-auto border-b border-line bg-panel px-2"
             >
                 <TipButton
                     size="icon"
@@ -252,7 +252,7 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
                         onMap={() => store().addMapLayer()}
                     />
                 )}
-                <div className="ml-auto flex shrink-0 items-center gap-1 pl-2">
+                <div className="sticky right-0 ml-auto flex shrink-0 items-center gap-1 bg-panel pl-2">
                     <TipButton
                         size="icon"
                         variant={tool(isSnapping)}
