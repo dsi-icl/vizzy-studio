@@ -273,7 +273,7 @@ export function AssetLibrary({
                             projectId={projectId}
                             trigger={emptyTrigger}
                             onUploadComplete={handleUploadComplete}
-                            folders={manager.folders}
+                            folders={manager}
                             folder={place ?? ''}
                         />
                     ))}
@@ -292,7 +292,7 @@ export function AssetLibrary({
                                     projectId={projectId}
                                     trigger={uploadTrigger}
                                     onUploadComplete={handleUploadComplete}
-                                    folders={manager.folders}
+                                    folders={manager}
                                     folder={place ?? ''}
                                 />
                             ) : null}

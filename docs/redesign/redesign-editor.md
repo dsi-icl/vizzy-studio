@@ -36,6 +36,11 @@ list view); the eye button opens the full-size preview, as at 68b610ec, and the 
 show on keyboard focus and carry names. Drag onto a folder is not offered here: tiles drag onto
 the slide.
 
+## Create in place (decision 82, 18 Dec 2026)
+
+The media panel's upload sheet passes the folder manager, so its Folder choice can make a folder
+in place (same `FolderPick` as Media and shared media).
+
 ## Parity rows
 
 | Row       | Outcome  | Notes                                                                                                                                                                                                                                                                     |
