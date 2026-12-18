@@ -2,7 +2,7 @@ import { WarningCircleIcon } from '@phosphor-icons/react';
 import { PageHead, SectionHead } from '@repo/ui/components/page-head';
 import { Status } from '@repo/ui/components/status';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 
 import { Notice } from '~/components/library/AdminFeedback';
@@ -129,7 +129,7 @@ function Capacity() {
                     Showing the last successful sample.
                 </Notice>
             )}
-            <section aria-labelledby="cap-programs">
+            <section aria-labelledby="cap-programs" className="flex flex-col gap-2">
                 <SectionHead id="cap-programs" title="Programmable services" />
                 {health.isError || h?.state === 'unavailable' ? (
                     <Status tone="err" icon={WarningCircleIcon}>
@@ -142,6 +142,51 @@ function Capacity() {
                         {h
                             ? `${h.mode} · ${h.state} · ${h.free} free ${h.free === 1 ? 'slot' : 'slots'}`
                             : 'Checking…'}
+                    </p>
+                )}
+                {!!h?.stopped.length && (
+                    <ul
+                        aria-label="Stopped server code"
+                        className="flex flex-col divide-y divide-line rounded-box border border-line"
+                    >
+                        {h.stopped.map((p) => (
+                            <li
+                                key={(p.projectId ?? p.name) + (p.preview ? ':preview' : '')}
+                                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+                            >
+                                <span className="min-w-0">
+                                    {p.projectId ? (
+                                        <Link
+                                            to="/quarry/projects/$projectId/run"
+                                            params={{ projectId: p.projectId }}
+                                            className="font-medium underline-offset-2 hover:underline"
+                                        >
+                                            {p.name}
+                                        </Link>
+                                    ) : (
+                                        <span className="font-medium">{p.name}</span>
+                                    )}
+                                    {p.preview && <span className="text-text-2"> · preview</span>}
+                                    <span className="block text-ui text-text-2">
+                                        {p.reason[0]!.toUpperCase() + p.reason.slice(1)}. Resumes
+                                        once the container engine answers.
+                                    </span>
+                                </span>
+                                <Status tone="err" icon={WarningCircleIcon}>
+                                    Stopped since{' '}
+                                    {new Date(p.since).toLocaleTimeString([], {
+                                        hour: '2-digit',
+                                        minute: '2-digit'
+                                    })}
+                                </Status>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {!!h?.stranded && (
+                    <p className="text-ui text-text-2">
+                        {h.stranded} unstarted {h.stranded === 1 ? 'guest' : 'guests'} waiting for
+                        removal when the engine answers.
                     </p>
                 )}
             </section>

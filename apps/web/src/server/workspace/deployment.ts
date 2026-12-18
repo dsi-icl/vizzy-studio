@@ -6,6 +6,7 @@ import { clusterWallPresence } from '~/server/cluster/presence';
 import { collections, dbCol } from '~/server/collections';
 
 import { diagnostics } from './diagnostics';
+import { programEngineState } from './isolate';
 import type { Run } from './runs';
 import { conflict } from './store';
 
@@ -99,6 +100,8 @@ export async function deployment(id: string, canControl: boolean) {
         walls,
         canControl,
         revisions,
+        /** Container starts for this project's server code on the answering gateway. */
+        engine: programEngineState(id) ?? null,
         pins: pins.map((p) => ({
             commit: p._id,
             source: p.source,

@@ -144,6 +144,25 @@ function Runtime() {
                     onRetry={() => void tree.refetch()}
                 />
             )}
+            {data.engine?.state === 'stopped' && (
+                <ErrorNotice
+                    className="mt-6"
+                    title="Server code stopped on this server"
+                    body={
+                        data.engine.reason[0]!.toUpperCase() +
+                        data.engine.reason.slice(1) +
+                        '. No new guests start until the container engine answers again; Vizzy checks it and resumes on its own.'
+                    }
+                />
+            )}
+            {data.engine?.state === 'retrying' && (
+                <ErrorNotice
+                    className="mt-6"
+                    tone="warn"
+                    title="Container engine not answering"
+                    body="The last guest did not start. Server code tries again shortly, waiting longer after each failure."
+                />
+            )}
             {problems.map((p) => (
                 <ErrorNotice
                     key={p.commit}

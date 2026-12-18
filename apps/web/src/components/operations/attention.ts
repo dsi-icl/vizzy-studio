@@ -62,6 +62,19 @@ export function useFacilityAttention() {
             to: { to: '/admin/capacity' },
             action: 'Investigate'
         });
+    const stopped = health.data?.stopped ?? [];
+    if (stopped.length)
+        items.push({
+            id: 'program-engine',
+            level: 'error',
+            title:
+                stopped.length === 1
+                    ? `${stopped[0]!.name}: server code stopped`
+                    : `Server code stopped for ${stopped.length} programs`,
+            body: `${stopped[0]!.reason[0]!.toUpperCase() + stopped[0]!.reason.slice(1)}. This server creates no more guests for ${stopped.length === 1 ? 'it' : 'them'} and resumes once the container engine answers.`,
+            to: { to: '/admin/capacity' },
+            action: 'Investigate'
+        });
     for (const wall of walls.data ?? []) {
         const total = wall.assignedScreenCount ?? 0;
         const online = wall.assignedConnectedNodes ?? 0;

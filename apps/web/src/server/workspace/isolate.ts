@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import type { EventEmitter } from 'node:events';
 import { createConnection } from 'node:net';
 import { availableParallelism, totalmem } from 'node:os';
+import type { Readable, Writable } from 'node:stream';
 
 import {
     exchangeChannel,
@@ -111,56 +113,42 @@ function command() {
 const pool = projectPool();
 // Defined only by the managed loopback Vite plugin. Never read from guest input or host environment.
 declare const __VIZZY_DEV_GUEST_IMAGE__: string;
-const developmentImage =
-    typeof __VIZZY_DEV_GUEST_IMAGE__ === 'string' ? __VIZZY_DEV_GUEST_IMAGE__ : undefined;
-let running = 0;
-let supervisor: { path: string; capacity: number } | undefined;
-export function runtimeSlots() {
-    const capacity = supervisor?.capacity ?? 16;
-    return { capacity, free: Math.max(0, capacity - running) };
-}
-let previewCount = 0;
-export function hasRuntimeCapacity(project?: string, kind: 'backend' | 'request' = 'request') {
-    if (project && !pool.available(project, kind)) return false;
-    // Keep a slot for short calls and build jobs even if the backend budget is higher.
-    if (kind === 'backend' && runtimeSlots().capacity > 1 && runtimeSlots().free <= 1) return false;
-    if (project?.endsWith(':preview')) {
-        const slots = runtimeSlots();
-        if (
-            slots.free <= limits.reserve ||
-            previewCount >= previewCapacity(slots.capacity, availableParallelism(), totalmem())
-        )
-            return false;
-    }
-    return (
-        running <
-        (supervisor && supervisor.path === process.env.VIZZY_SUPERVISOR_SOCKET
-            ? supervisor.capacity
-            : 16)
-    );
-}
-export function executionMode() {
-    if (process.env.VIZZY_SUPERVISOR_SOCKET) return 'Supervisor';
-    if (developmentImage) return 'Development Docker';
-    return 'Linux Bubblewrap';
-}
-async function start(
-    maxOutput = 256000,
-    project?: string,
-    kind: 'backend' | 'request' = 'request'
-) {
-    if (project && !pool.available(project, kind))
-        throw new WorkspaceError('Project ' + kind + ' capacity reached', 503);
-    if (!hasRuntimeCapacity(project, kind))
-        throw new WorkspaceError('Local runtime capacity reached', 503);
-    const socket = process.env.VIZZY_SUPERVISOR_SOCKET;
-    const remote = socket ? createConnection(socket) : null;
-    const local = executionMode() === 'Development Docker';
-    const name = local ? 'vizzy-dev-guest-' + randomUUID() : undefined;
-    const child = remote
-        ? null
-        : name
-          ? spawn(
+
+/**
+ * Bounds of the container launcher. A container engine that stops answering must not collect
+ * one created-but-never-started container per request (18 Dec 2026, docs/DEVELOPMENT.md).
+ */
+export const engineBounds = {
+    /** Wait for `ready` from a container or supervisor guest, and from a local Bubblewrap guest. */
+    readyMs: { engine: 20_000, local: 5_000 },
+    /** Wait after the first consecutive engine failure; doubles per failure up to the ceiling. */
+    retryMs: 1_000,
+    retryCeilingMs: 60_000,
+    /** Consecutive engine failures after which a program stops creating containers. */
+    failuresBeforeStop: 3,
+    /** Deadline of one engine command: the health check and each `rm -f` of a stranded guest. */
+    commandMs: 5_000
+} as const;
+
+/** A guest whose standard input and output carry the runner protocol. */
+export type GuestProcess = EventEmitter & {
+    stdin: Writable;
+    stdout: Readable;
+    exitCode: number | null;
+    kill(signal: NodeJS.Signals): boolean;
+};
+/** The container engine CLI, behind a seam so that tests need no Docker. */
+export type ContainerEngine = {
+    /** `docker run` of the guest image under `name`. */
+    run(name: string): GuestProcess;
+    /** A short engine command under a deadline; `code` is null on timeout or spawn failure. */
+    call(args: string[], timeoutMs: number): Promise<{ code: number | null; output: string }>;
+};
+
+function dockerEngine(image: string): ContainerEngine {
+    return {
+        run: (name) =>
+            spawn(
                 'docker',
                 [
                     'run',
@@ -181,19 +169,241 @@ async function start(
                     '--tmpfs=/tmp:rw,noexec,nosuid,size=8m',
                     '--workdir=/tmp',
                     '--entrypoint=bun',
-                    developmentImage!,
+                    image,
                     '--no-env-file',
                     '--no-macros',
                     '-e',
                     guest
                 ],
                 { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }
-            )
-          : spawn('/usr/bin/systemd-run', command(), {
-                cwd: '/',
-                env: { PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: '/run/user/' + process.getuid!() },
-                stdio: ['pipe', 'pipe', 'ignore']
-            });
+            ),
+        call: (args, timeoutMs) =>
+            new Promise((resolve) => {
+                const child = spawn('docker', args, {
+                    stdio: ['ignore', 'ignore', 'pipe'],
+                    windowsHide: true
+                });
+                let output = '';
+                child.stderr.setEncoding('utf8').on('data', (text: string) => {
+                    if (output.length < 4096) output += text;
+                });
+                const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+                child.once('error', () => {
+                    clearTimeout(timer);
+                    resolve({ code: null, output });
+                });
+                child.once('close', (code) => {
+                    clearTimeout(timer);
+                    resolve({ code, output });
+                });
+            })
+    };
+}
+
+let engine: ContainerEngine | undefined =
+    typeof __VIZZY_DEV_GUEST_IMAGE__ === 'string'
+        ? dockerEngine(__VIZZY_DEV_GUEST_IMAGE__)
+        : undefined;
+
+/**
+ * Per program (a project, its `:preview`, the compiler or the availability check): at most one
+ * container start awaiting `ready`, exponential retry after an engine failure, and a stop with a
+ * reason after `failuresBeforeStop` consecutive failures. A healthy engine check clears them all.
+ */
+type Breaker = {
+    starting: boolean;
+    failures: number;
+    retryAt: number;
+    reason?: string;
+    since?: number;
+};
+const breakers = new Map<string, Breaker>();
+/** Containers this gateway created that never confirmed `ready`, or whose removal failed. */
+const stranded = new Set<string>();
+const health = {
+    timer: undefined as ReturnType<typeof setTimeout> | undefined,
+    running: false,
+    failures: 0
+};
+
+/** Replace the container engine (tests use a fake). Clears all engine state. */
+export function setContainerEngine(next: ContainerEngine | undefined) {
+    clearTimeout(health.timer);
+    Object.assign(health, { timer: undefined, running: false, failures: 0 });
+    breakers.clear();
+    stranded.clear();
+    engine = next;
+}
+function retryDelay(failures: number) {
+    return Math.min(
+        engineBounds.retryCeilingMs,
+        engineBounds.retryMs * 2 ** Math.max(0, failures - 1)
+    );
+}
+function programKey(project?: string, compiler = false) {
+    return project ?? (compiler ? 'compiler' : 'gateway');
+}
+/** Why this program cannot start a container now, or undefined if it can. */
+function refusal(key: string) {
+    const b = breakers.get(key);
+    if (!b) return undefined;
+    if (b.reason) return 'Server code stopped on this gateway: ' + b.reason;
+    if (b.starting) return 'Server code is still starting';
+    if (Date.now() < b.retryAt) return 'Container engine is not answering; retrying shortly';
+    return undefined;
+}
+function failed(key: string, b: Breaker, reason: string) {
+    breakers.set(key, b);
+    b.failures++;
+    b.retryAt = Date.now() + retryDelay(b.failures);
+    if (b.failures >= engineBounds.failuresBeforeStop && !b.reason) {
+        b.reason = reason;
+        b.since = Date.now();
+    }
+    scheduleHealth(retryDelay(b.failures));
+}
+function scheduleHealth(delay: number) {
+    if (health.timer || health.running) return;
+    health.timer = setTimeout(() => void checkEngine(), delay);
+    health.timer.unref?.();
+}
+/** Ask the engine whether it answers. If so, resume every program and remove stranded guests. */
+async function checkEngine() {
+    health.timer = undefined;
+    const current = engine;
+    if (!current) return;
+    health.running = true;
+    let healthy = false;
+    try {
+        healthy =
+            (
+                await current.call(
+                    ['version', '--format', '{{.Server.Version}}'],
+                    engineBounds.commandMs
+                )
+            ).code === 0;
+        if (healthy && current === engine) {
+            for (const [key, b] of breakers) {
+                if (b.starting) Object.assign(b, { failures: 0, retryAt: 0, reason: undefined });
+                else breakers.delete(key);
+            }
+            for (const name of [...stranded]) {
+                if (current !== engine) break;
+                const { code, output } = await current.call(
+                    ['rm', '-f', name],
+                    engineBounds.commandMs
+                );
+                if (code === 0 || /no such container/i.test(output)) stranded.delete(name);
+                else healthy = false;
+            }
+        }
+    } finally {
+        if (current === engine) {
+            health.running = false;
+            health.failures = healthy ? 0 : health.failures + 1;
+            if (stranded.size || [...breakers.values()].some((b) => b.reason || b.failures))
+                scheduleHealth(retryDelay(health.failures + 1));
+        }
+    }
+}
+/** Programs that stopped creating containers, and the engine work still outstanding. */
+export function engineStatus() {
+    const now = Date.now();
+    const entries = [...breakers];
+    return {
+        stopped: entries
+            .filter(([, b]) => b.reason)
+            .map(([program, b]) => ({ program, reason: b.reason!, since: b.since! })),
+        retrying: entries.filter(([, b]) => !b.reason && b.retryAt > now).length,
+        stranded: stranded.size
+    };
+}
+/** The engine state of a project's server code and preview on this gateway, for its Run page. */
+export function programEngineState(project: string) {
+    for (const key of [project, project + ':preview']) {
+        const b = breakers.get(key);
+        if (b?.reason) return { state: 'stopped' as const, reason: b.reason, since: b.since! };
+    }
+    const retryAt = Math.max(
+        0,
+        ...[project, project + ':preview'].map((key) => breakers.get(key)?.retryAt ?? 0)
+    );
+    return retryAt > Date.now() ? { state: 'retrying' as const, retryAt } : undefined;
+}
+
+let running = 0;
+let supervisor: { path: string; capacity: number } | undefined;
+export function runtimeSlots() {
+    const capacity = supervisor?.capacity ?? 16;
+    return { capacity, free: Math.max(0, capacity - running) };
+}
+let previewCount = 0;
+export function hasRuntimeCapacity(project?: string, kind: 'backend' | 'request' = 'request') {
+    if (project && !pool.available(project, kind)) return false;
+    if (project && executionMode() === 'Development Docker' && refusal(project)) return false;
+    // Keep a slot for short calls and build jobs even if the backend budget is higher.
+    if (kind === 'backend' && runtimeSlots().capacity > 1 && runtimeSlots().free <= 1) return false;
+    if (project?.endsWith(':preview')) {
+        const slots = runtimeSlots();
+        if (
+            slots.free <= limits.reserve ||
+            previewCount >= previewCapacity(slots.capacity, availableParallelism(), totalmem())
+        )
+            return false;
+    }
+    return (
+        running <
+        (supervisor && supervisor.path === process.env.VIZZY_SUPERVISOR_SOCKET
+            ? supervisor.capacity
+            : 16)
+    );
+}
+export function executionMode() {
+    if (process.env.VIZZY_SUPERVISOR_SOCKET) return 'Supervisor';
+    if (engine) return 'Development Docker';
+    return 'Linux Bubblewrap';
+}
+async function start(
+    maxOutput = 256000,
+    project?: string,
+    kind: 'backend' | 'request' = 'request',
+    key = programKey(project)
+) {
+    if (project && !pool.available(project, kind))
+        throw new WorkspaceError('Project ' + kind + ' capacity reached', 503);
+    const socket = process.env.VIZZY_SUPERVISOR_SOCKET;
+    const container = executionMode() === 'Development Docker' ? engine! : undefined;
+    const refused = container && refusal(key);
+    if (refused) throw new WorkspaceError(refused, 503);
+    if (!hasRuntimeCapacity(project, kind))
+        throw new WorkspaceError('Local runtime capacity reached', 503);
+    const remote = socket ? createConnection(socket) : null;
+    const name = container ? 'vizzy-dev-guest-' + randomUUID() : undefined;
+    let breaker: Breaker | undefined;
+    if (container && name) {
+        breaker = breakers.get(key) ?? { starting: false, failures: 0, retryAt: 0 };
+        breaker.starting = true;
+        breakers.set(key, breaker);
+    }
+    let ready = false;
+    let child: GuestProcess | null;
+    try {
+        child = remote
+            ? null
+            : container && name
+              ? container.run(name)
+              : spawn('/usr/bin/systemd-run', command(), {
+                    cwd: '/',
+                    env: {
+                        PATH: '/usr/bin:/bin',
+                        XDG_RUNTIME_DIR: '/run/user/' + process.getuid!()
+                    },
+                    stdio: ['pipe', 'pipe', 'ignore']
+                });
+    } catch (error) {
+        if (breaker) breaker.starting = false;
+        throw error;
+    }
     const release = project ? pool.reserve(project, kind) : undefined;
     running++;
     if (project?.endsWith(':preview')) previewCount++;
@@ -209,20 +419,34 @@ async function start(
             remote?.destroy();
             child?.stdin.destroy();
             child?.stdout.destroy();
-            if (child?.pid && child.exitCode === null) {
-                if (name) {
-                    // Killing only the Docker CLI would leave a busy guest behind.
-                    spawn('docker', ['rm', '-f', name], { windowsHide: true, stdio: 'ignore' }).on(
-                        'error',
-                        () => {}
-                    );
-                }
+            if (child && child.exitCode === null) {
+                // Killing only the Docker CLI would leave a busy guest behind. A guest that never
+                // confirmed `ready` waits in `stranded` until the engine answers a health check.
+                if (name && ready)
+                    void container!
+                        .call(['rm', '-f', name], engineBounds.commandMs)
+                        .then(({ code, output }) => {
+                            if (code === 0 || /no such container/i.test(output)) return;
+                            stranded.add(name);
+                            scheduleHealth(retryDelay(1));
+                        });
                 child.kill('SIGKILL');
             }
         },
         maxOutput
     );
-    child?.once('close', () => channel.close()).on('error', () => channel.close());
+    // The start stays in flight until the engine CLI has exited, not only until it timed out.
+    const exited = () => {
+        if (breaker && !ready) breaker.starting = false;
+    };
+    child?.once('close', () => {
+        exited();
+        channel.close();
+    });
+    child?.on('error', () => {
+        exited();
+        channel.close();
+    });
     async function exchange(packet?: string, timeout?: number) {
         clearTimeout(timer);
         try {
@@ -236,11 +460,38 @@ async function start(
             throw unavailable();
         }
     }
-    if ((await exchange(remote ? hello : undefined, remote || local ? 20000 : 5000)) !== 'ready') {
-        channel.close();
-        throw unavailable();
+    const readyMs = remote || container ? engineBounds.readyMs.engine : engineBounds.readyMs.local;
+    let answer: string | undefined;
+    let failure: unknown;
+    try {
+        answer = await exchange(remote ? hello : undefined, readyMs);
+    } catch (error) {
+        failure = error;
     }
-    return { exchange, close: () => channel.close() };
+    if (answer === 'ready') {
+        ready = true;
+        if (breaker) {
+            breakers.delete(key);
+            if (stranded.size) scheduleHealth(0);
+        }
+        return { exchange, close: () => channel.close() };
+    }
+    channel.close();
+    if (breaker && name) {
+        stranded.add(name);
+        failed(
+            key,
+            breaker,
+            failure instanceof WorkspaceError && failure.status === 504
+                ? 'the container engine did not start a guest within ' + readyMs / 1000 + ' seconds'
+                : child?.exitCode
+                  ? 'the container engine refused to start a guest (exit code ' +
+                    child.exitCode +
+                    ')'
+                  : 'the container engine stopped before the guest was ready'
+        );
+    }
+    throw failure ?? unavailable();
 }
 
 export async function executionAvailable() {
@@ -258,7 +509,7 @@ export async function executionAvailable() {
                 client.close();
             }
         }
-        const child = await start();
+        const child = await start(undefined, undefined, 'request', 'availability');
         child.close();
         return true;
     } catch {
@@ -273,7 +524,12 @@ async function launch(
     kind: 'backend' | 'request' = 'request',
     observe?: Observer
 ) {
-    const child = await start(compiler ? maxPacket : limits.input, project, kind);
+    const child = await start(
+        compiler ? maxPacket : limits.input,
+        project,
+        kind,
+        programKey(project, compiler)
+    );
     try {
         const loaded = await child.exchange(
             JSON.stringify({ code, trace: !!observe } satisfies GuestRequest)
