@@ -42,6 +42,17 @@ the footer, sign-in and first-run setup, the legal pages and the shared resizabl
 | GAL-P112 | Met                   | Notices: download link, build, build date, _API version_, licence groups with details and text; loading, error (with _Retry_) and empty states.                                   |
 | GAL-P113 | Not owned             | Gallery footer line belongs to the Gallery slice. The desk `/gallery` page still has the footer.                                                                                  |
 
+## Create in place (decision 82, 18 Dec 2026)
+
+`PickOrCreate` (`packages/ui/components/pick-or-create.tsx`) is the one picker for things people
+can also make: a search field over the list; a name that does not exist adds _Create ‘name’_ as
+the last row; Enter picks an exact match, the only match, or Create; arrow keys move through the
+rows; `createExtra` holds the quiet _Inside_ choice for nested things and shows only while Create
+is offered; `isSelected` marks picked rows (several for labels, one for collections and folders).
+Leaving out `onCreate` hides Create for people who may not make one. Callers make the item with
+the same server function as the side panel, so a refusal arrives as a toast. `TagInput` keeps
+its chip field but offers _Create ‘tag’_ as the last suggestion the same way, on kit tokens.
+
 ## Prototype references checked
 
 - F01 identity-and-tokens (palette, type, sizes, logo and glyph): tokens and `Logo`, `WallGlyph` (`boxed` fits it in the fixed list box, decision 70).

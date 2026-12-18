@@ -1,4 +1,4 @@
-import { XIcon } from '@phosphor-icons/react';
+import { PlusIcon, XIcon } from '@phosphor-icons/react';
 import * as React from 'react';
 
 import { preferences } from '../lib/browser-storage';
@@ -83,9 +83,14 @@ export function TagInput({
             .slice(0, 8);
     }, [allSuggestions, inputValue, value]);
 
+    // A typed tag that is new offers *Create ‘tag’* as the last row (decision 82).
+    const typed = normalizeTag(inputValue);
+    const offerCreate = !!typed && !value.includes(typed) && !filteredSuggestions.includes(typed);
+    const rows = offerCreate ? [...filteredSuggestions, typed] : filteredSuggestions;
+
     React.useEffect(() => {
-        setActiveIndex(filteredSuggestions.length > 0 ? 0 : -1);
-    }, [inputValue, filteredSuggestions.length]);
+        setActiveIndex(-1);
+    }, [inputValue]);
 
     const addTag = React.useCallback(
         (raw: string) => {
@@ -111,27 +116,24 @@ export function TagInput({
             return;
         }
 
-        if (e.key === 'ArrowDown' && filteredSuggestions.length > 0) {
+        if (e.key === 'ArrowDown' && rows.length > 0) {
             e.preventDefault();
-            setActiveIndex((idx) => (idx + 1) % filteredSuggestions.length);
+            setActiveIndex((idx) => (idx + 1) % rows.length);
             return;
         }
 
-        if (e.key === 'ArrowUp' && filteredSuggestions.length > 0) {
+        if (e.key === 'ArrowUp' && rows.length > 0) {
             e.preventDefault();
-            setActiveIndex((idx) =>
-                idx <= 0 ? filteredSuggestions.length - 1 : (idx - 1) % filteredSuggestions.length
-            );
+            setActiveIndex((idx) => (idx <= 0 ? rows.length - 1 : idx - 1));
             return;
         }
 
         if (e.key === 'Enter' || TAG_DELIMITER_KEYS.has(e.key)) {
             e.preventDefault();
-            if (activeIndex >= 0 && activeIndex < filteredSuggestions.length) {
-                addTag(filteredSuggestions[activeIndex]);
-            } else {
-                addTag(inputValue);
-            }
+            // A highlighted row, then an exact or only match, then the typed tag itself.
+            if (activeIndex >= 0 && activeIndex < rows.length) addTag(rows[activeIndex]);
+            else if (!offerCreate || filteredSuggestions.length !== 1) addTag(inputValue);
+            else addTag(filteredSuggestions[0]);
         }
     };
 
@@ -179,24 +181,29 @@ export function TagInput({
                 />
             </div>
 
-            {isFocused && filteredSuggestions.length > 0 ? (
-                <div className="absolute top-[calc(100%+6px)] left-0 z-50 w-full overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-2xl ring-1 ring-foreground/5">
-                    {filteredSuggestions.map((tag, index) => (
+            {isFocused && rows.length > 0 ? (
+                <div className="absolute top-[calc(100%+6px)] left-0 z-50 w-full overflow-hidden rounded-box bg-raised p-1 shadow-pop">
+                    {rows.map((tag, index) => (
                         <button
                             key={tag}
                             type="button"
                             className={cn(
-                                'block w-full cursor-pointer rounded-lg px-2 py-1.5 text-left text-sm',
-                                index === activeIndex
-                                    ? 'bg-hover text-foreground'
-                                    : 'hover:bg-hover'
+                                'flex h-control w-full cursor-pointer items-center gap-2 rounded-ctl px-2 text-left text-ui text-text touch-only:h-touch',
+                                index === activeIndex ? 'bg-hover' : 'hover:bg-hover'
                             )}
                             onMouseDown={(e) => {
                                 e.preventDefault();
                                 addTag(tag);
                             }}
                         >
-                            {tag}
+                            {offerCreate && index === rows.length - 1 ? (
+                                <>
+                                    <PlusIcon className="size-4 shrink-0" aria-hidden />
+                                    <span className="min-w-0 truncate">Create ‘{tag}’</span>
+                                </>
+                            ) : (
+                                tag
+                            )}
                         </button>
                     ))}
                 </div>
