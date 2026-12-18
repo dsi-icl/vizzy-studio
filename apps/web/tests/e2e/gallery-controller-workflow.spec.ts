@@ -108,6 +108,9 @@ test('gallery binding converges across the wall and enrolled controller while po
             'iframe[title="Controller for Harness Public Project"]'
         );
         await expect(embeddedController).toBeVisible({ timeout: 20_000 });
+        // A Gallery presentation is marked Presenting; magenta LIVE is Studio's (GAL-15).
+        await expect(galleryPage.getByText('Presenting', { exact: true }).first()).toBeVisible();
+        await expect(galleryPage.getByText('LIVE', { exact: true })).toHaveCount(0);
         const nativeController = embeddedController.contentFrame();
         await expect(
             nativeController.getByRole('button', { name: 'Rendering baseline' })

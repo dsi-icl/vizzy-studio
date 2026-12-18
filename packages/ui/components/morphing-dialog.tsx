@@ -553,9 +553,8 @@ function MorphingDialogContent({
                             </div>
                         </div>
                     </div>
-                    <span className="pointer-events-none absolute -bottom-3 left-1/2 z-[3] inline-flex h-6 -translate-x-1/2 items-center gap-1.5 rounded-full border border-signal-frame bg-signal-bg px-2 text-xs font-semibold tracking-wide text-signal">
-                        <span aria-hidden className="size-1.5 rounded-full bg-signal-fill" />
-                        LIVE
+                    <span className="pointer-events-none absolute -bottom-3 left-1/2 z-[3] inline-flex h-6 -translate-x-1/2 items-center rounded-full border border-line bg-raised px-2.5 text-xs font-medium text-text-2">
+                        Presenting
                     </span>
                 </button>
             ) : null}

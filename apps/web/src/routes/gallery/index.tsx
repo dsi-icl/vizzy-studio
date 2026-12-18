@@ -632,7 +632,7 @@ function HomePage() {
         const bound = walls.find((wall) => wall.wallId === wallId)?.boundProjectId;
         return bound ? (publishedProjects.find((p) => p.id === bound)?.name ?? null) : null;
     }, [walls, wallId, publishedProjects]);
-    const liveProjectId =
+    const presentingProjectId =
         walls.find((wall) => wall.wallId === wallId && wall.boundSource === 'gallery')
             ?.boundProjectId ?? null;
 
@@ -814,7 +814,7 @@ function HomePage() {
                                                 project={project}
                                                 wallName={wallName}
                                                 layout={assignedWallLayout}
-                                                live={liveProjectId === project.id}
+                                                presenting={presentingProjectId === project.id}
                                                 autoOpenSignal={
                                                     autoOpenProjectId === project.id
                                                         ? autoOpenSignal

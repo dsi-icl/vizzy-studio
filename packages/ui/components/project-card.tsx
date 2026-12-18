@@ -59,8 +59,8 @@ interface ProjectCardProps {
     wallName?: string | null;
     /** The wall's format, shown on the details image. */
     format?: WallGeometry | null;
-    /** This project is showing on the wall now. */
-    live?: boolean;
+    /** This project is presenting on the wall now. */
+    presenting?: boolean;
     autoOpenSignal?: string | number | null;
     forceDemoteFullscreenSignal?: string | number | null;
     forceCloseMinimizedSignal?: string | number | null;
@@ -119,17 +119,18 @@ function buildControllerUrl(
     }
 }
 
-/** The magenta LIVE chip (signal colour is for LIVE only). */
-function LiveChip({ className }: { className?: string }) {
+/** The neutral Presenting chip: magenta LIVE stays Studio's (GAL-15). */
+function PresentingChip({ overImage = false }: { overImage?: boolean }) {
     return (
         <span
             className={cn(
-                'inline-flex h-6 items-center gap-1.5 rounded-full border border-signal-frame bg-signal-bg px-2 text-xs font-semibold tracking-wide text-signal',
-                className
+                'inline-flex h-6 items-center rounded-full px-2.5 text-xs font-medium',
+                overImage
+                    ? 'absolute top-3 left-3 z-10 bg-scrim text-on-stage backdrop-blur-sm'
+                    : 'border border-line text-text-2'
             )}
         >
-            <span aria-hidden className="size-1.5 rounded-full bg-signal-fill" />
-            LIVE
+            Presenting
         </span>
     );
 }
@@ -178,7 +179,7 @@ function ProjectCardDialogBody({
     wallId,
     wallName,
     format,
-    live,
+    presenting,
     autoOpenSignal,
     onShowOnWall,
     onRefreshWall,
@@ -375,7 +376,7 @@ function ProjectCardDialogBody({
                         <InfoIcon className="size-5" />
                     </Button>
                     <span className="flex-1" />
-                    {live ? <LiveChip /> : null}
+                    {presenting ? <PresentingChip /> : null}
                 </header>
                 <div className="flex min-h-0 flex-1">
                     {aboutOpen ? (
@@ -452,7 +453,7 @@ function ProjectCardDialogBody({
                     className="aspect-[2.15/1] h-auto w-full object-cover"
                 />
                 {format ? <FormatChip format={format} /> : null}
-                {live ? <LiveChip className="absolute top-3 left-3 z-10" /> : null}
+                {presenting ? <PresentingChip overImage /> : null}
                 <button
                     type="button"
                     aria-label="Close"
@@ -558,7 +559,7 @@ export function ProjectCard({
     forceCloseMinimizedSignal,
     forceCloseSignal,
     onEnd,
-    live,
+    presenting,
     ...rest
 }: ProjectCardProps) {
     const activeWallIdRef = useRef<string | null>(null);
@@ -657,7 +658,7 @@ export function ProjectCard({
                         state="closed"
                         className="aspect-video h-auto w-full rounded-box object-cover"
                     />
-                    {live ? <LiveChip className="absolute top-3 left-3 z-10" /> : null}
+                    {presenting ? <PresentingChip overImage /> : null}
                 </div>
                 <div className="flex w-full flex-col gap-1 px-0.5">
                     <MorphingDialogTitle className="text-body font-semibold text-text">
@@ -698,7 +699,7 @@ export function ProjectCard({
                 >
                     <ProjectCardDialogBody
                         project={project}
-                        live={live}
+                        presenting={presenting}
                         autoOpenSignal={autoOpenSignal}
                         onActiveWallIdChange={handleActiveWallIdChange}
                         {...rest}

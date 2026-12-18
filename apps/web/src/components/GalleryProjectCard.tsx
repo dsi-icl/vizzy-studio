@@ -29,7 +29,7 @@ interface GalleryProjectCardProps {
     }>;
     wallName: string | null;
     layout: WallGeometry | null;
-    live: boolean;
+    presenting: boolean;
     autoOpenSignal?: string | number | null;
     forceDemoteFullscreenSignal?: string | number | null;
     forceCloseMinimizedSignal?: string | number | null;
@@ -42,7 +42,7 @@ export function GalleryProjectCard({
     bindings,
     wallName,
     layout,
-    live,
+    presenting,
     autoOpenSignal,
     forceDemoteFullscreenSignal,
     forceCloseMinimizedSignal,
@@ -201,7 +201,7 @@ export function GalleryProjectCard({
             wallId={wallId}
             wallName={wallName}
             format={layout}
-            live={live}
+            presenting={presenting}
             showUnavailableMessage={
                 canBindWall
                     ? undefined
