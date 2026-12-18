@@ -422,16 +422,20 @@ export function EditorSlate() {
             });
         };
 
+        // New elements land in the centre of the visible stage. The slate is the only owner of that
+        // point: measure it on load and slide change, on scroll, and whenever the visible area
+        // changes size (window, panels, inspector), not only after the first scroll.
         scheduleSync();
         slot.addEventListener('scroll', scheduleSync, { passive: true });
-        window.addEventListener('resize', scheduleSync);
+        const observer = new ResizeObserver(scheduleSync);
+        observer.observe(slot);
 
         return () => {
             slot.removeEventListener('scroll', scheduleSync);
-            window.removeEventListener('resize', scheduleSync);
+            observer.disconnect();
             if (rafId !== null) cancelAnimationFrame(rafId);
         };
-    }, [syncInsertionCenter]);
+    }, [syncInsertionCenter, loading, slideScopeKey]);
 
     // Shadow ref — keeps binary-updated positions for the fast-path.
     // Binary updates mutate this directly (no React re-render).

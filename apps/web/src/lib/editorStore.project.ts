@@ -44,15 +44,7 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
                 stageId: stage.id,
                 stageName: stage.name,
                 stageLayout: stage.layout,
-                headCommitId: stage.headCommitId,
-                insertionCenter: {
-                    x: (stage.layout.columns * stage.layout.screenWidth) / 2,
-                    y: (stage.layout.rows * stage.layout.screenHeight) / 2
-                },
-                insertionViewport: {
-                    width: stage.layout.screenWidth,
-                    height: stage.layout.screenHeight
-                }
+                headCommitId: stage.headCommitId
             });
 
             const engine = EditorEngine.getInstance();
