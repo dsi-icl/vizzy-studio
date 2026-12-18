@@ -27,22 +27,24 @@ test('create, publish, rename, and archive transitions update the public gallery
         const galleryPage = await guestContext.newPage();
 
         await adminPage.goto('/quarry');
-        const projectSearch = adminPage.getByLabel('Search projects');
+        // Hydration gate: the scope filter responds only once the list is interactive. The admin
+        // owns no project, so the list shows its empty state whatever the search.
+        const mine = adminPage.getByRole('button', { name: 'Mine', exact: true });
         await expect(async () => {
-            await projectSearch.fill('__harness_hydration_gate__');
-            await expect(adminPage.getByText('No projects match')).toBeVisible({ timeout: 1_000 });
+            await mine.click();
+            await expect(mine).toHaveAttribute('aria-pressed', 'true', { timeout: 1_000 });
         }).toPass({ timeout: 10_000, intervals: [50, 100, 250] });
-        await adminPage.getByRole('button', { name: 'New project' }).click();
+        await adminPage.getByRole('button', { name: 'New project' }).first().click();
         await expect(adminPage).toHaveURL('/quarry/projects/new');
 
         const createButton = adminPage.getByRole('button', { name: 'Create project' });
-        const createNameInput = adminPage.getByLabel('Name / Full Title *');
-        const createAuthorInput = adminPage.getByLabel('Author / Organisation *');
-        const createDescriptionInput = adminPage.getByLabel('Description *');
+        const createNameInput = adminPage.getByLabel('Name', { exact: true });
+        const createAuthorInput = adminPage.getByLabel('Organisation', { exact: true });
+        const createDescriptionInput = adminPage.getByLabel('Description', { exact: true });
         await createNameInput.fill(originalName);
         await createAuthorInput.fill('Harness Lifecycle Org');
         await createDescriptionInput.fill('Project created by the lifecycle browser test.');
-        await adminPage.getByLabel('Visibility').selectOption('public');
+        await adminPage.getByRole('radio', { name: /^Listed/ }).check();
         await expect(createNameInput).toHaveValue(originalName);
         await expect(createAuthorInput).toHaveValue('Harness Lifecycle Org');
         await expect(createDescriptionInput).toHaveValue(
@@ -57,59 +59,60 @@ test('create, publish, rename, and archive transitions update the public gallery
         await galleryPage.goto('/gallery');
         await expect(galleryPage.getByText(originalName, { exact: true })).toBeHidden();
 
-        await adminPage.getByRole('tab', { name: 'Stages' }).click();
-        await adminPage.getByRole('button', { name: 'Edit stage' }).first().click();
+        // Edit opens the default format's first slide.
+        const project = adminPage.getByRole('navigation', { name: 'Project' });
+        await project.getByRole('link', { name: 'Edit', exact: true }).click();
         await expect(adminPage).toHaveURL(
-            new RegExp(`/quarry/editor/${projectId}/[0-9a-f]{24}/[^/]+$`)
+            new RegExp(`/quarry/editor/${projectId}/[0-9a-f]{24}/[^/?]+(\\?.*)?$`)
         );
         await expect(adminPage.getByText('Loading slide...')).toBeHidden();
 
-        await adminPage.goBack();
-        await expect(adminPage).toHaveURL(`/quarry/projects/${projectId}/versions`);
-        const head = adminPage.getByRole('cell', { name: 'HEAD', exact: true });
-        await expect(head).toHaveCount(1);
-        await expect(head).toBeVisible();
-        await adminPage.getByRole('button', { name: 'Save and publish', exact: true }).click();
-        await expect(
-            adminPage
-                .getByRole('row')
-                .filter({ hasText: 'Published snapshot' })
-                .getByRole('button', { name: 'Unpublish', exact: true })
-        ).toBeVisible();
-        await expect(
-            adminPage.getByRole('button', { name: 'Unpublish', exact: true })
-        ).toBeVisible();
+        // Releases are published and unpublished per format from Versions (decision 61).
+        await adminPage.goto(`/quarry/projects/${projectId}/versions`);
+        const releases = adminPage.getByRole('region', { name: 'Releases' });
+        const publish = async () => {
+            await releases.getByRole('button', { name: 'Publish…' }).click();
+            const dialog = adminPage.getByRole('dialog', { name: /^Publish / });
+            await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+            await expect(dialog).toHaveCount(0);
+            await expect(releases.getByRole('button', { name: 'Unpublish…' })).toBeVisible({
+                timeout: 15_000
+            });
+        };
+        await expect(releases).toContainText('No release published');
+        await publish();
+        await expect(releases).toContainText('in the Gallery');
         await galleryPage.reload();
         await expect(galleryPage.getByText(originalName, { exact: true }).first()).toBeVisible({
             timeout: 20_000
         });
 
-        await adminPage.getByRole('button', { name: 'Unpublish', exact: true }).click();
-        await expect(adminPage.getByRole('button', { name: 'Publish', exact: true })).toBeVisible({
-            timeout: 15_000
-        });
+        await releases.getByRole('button', { name: 'Unpublish…' }).click();
+        await adminPage
+            .getByRole('alertdialog')
+            .getByRole('button', { name: 'Unpublish', exact: true })
+            .click();
+        await expect(releases).toContainText('No release published', { timeout: 15_000 });
         await galleryPage.reload();
         await expect(galleryPage.getByText(originalName, { exact: true })).toBeHidden({
             timeout: 20_000
         });
 
-        await adminPage.getByRole('button', { name: 'Publish', exact: true }).click();
-        await expect(adminPage.getByRole('button', { name: 'Unpublish', exact: true })).toBeVisible(
-            { timeout: 15_000 }
-        );
+        await publish();
         await galleryPage.reload();
         await expect(galleryPage.getByText(originalName, { exact: true }).first()).toBeVisible({
             timeout: 20_000
         });
 
+        // Overview saves its details as they are typed.
         await adminPage.goto(`/quarry/projects/${projectId}`);
-        const nameInput = adminPage.getByLabel('Name / Full Title *');
+        const nameInput = adminPage.getByLabel('Name', { exact: true });
         await expect(nameInput).toHaveValue(originalName);
         await nameInput.fill(renamedName);
-        await adminPage.getByRole('button', { name: 'Save changes' }).click();
-        await expect(adminPage.getByRole('heading', { name: renamedName })).toBeVisible({
+        await expect(adminPage.getByRole('heading', { name: renamedName, level: 1 })).toBeVisible({
             timeout: 15_000
         });
+        await expect(adminPage.getByText('Saved just now')).toBeVisible({ timeout: 15_000 });
         await galleryPage.reload();
         await expect(galleryPage.getByText(renamedName, { exact: true }).first()).toBeVisible({
             timeout: 20_000
@@ -117,12 +120,12 @@ test('create, publish, rename, and archive transitions update the public gallery
         await expect(galleryPage.getByText(originalName, { exact: true })).toBeHidden();
 
         await adminPage.goto('/quarry');
-        const projectRow = adminPage.getByRole('row').filter({ hasText: renamedName });
-        await expect(projectRow).toBeVisible();
-        await projectRow.getByRole('button').last().click();
+        const more = adminPage.getByRole('button', { name: 'More for ' + renamedName });
+        await expect(more).toBeVisible();
+        await more.click();
         await adminPage.getByRole('menuitem', { name: 'Archive' }).click();
         await expect(adminPage.getByText('Project archived').last()).toBeVisible();
-        await expect(projectRow).toBeHidden();
+        await expect(more).toBeHidden();
         await galleryPage.reload();
         await expect(galleryPage.getByText(renamedName, { exact: true })).toBeHidden({
             timeout: 20_000

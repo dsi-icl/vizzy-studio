@@ -40,21 +40,29 @@ test.describe('Project management', () => {
         page
     }) => {
         await page.goto('/quarry');
+        // Hydration gate: the scope filter responds only once the list is interactive. The admin
+        // owns no project, so the list shows its empty state whatever the search.
+        const mine = page.getByRole('button', { name: 'Mine', exact: true });
         await expect(async () => {
-            await page.getByLabel('Search projects').fill('__visual_ready__');
-            await expect(page.getByText('No projects match')).toBeVisible({ timeout: 1000 });
+            await mine.click();
+            await expect(mine).toHaveAttribute('aria-pressed', 'true', { timeout: 1000 });
         }).toPass({ timeout: 10000 });
-        await page.getByRole('button', { name: 'New project' }).click();
+        await page.getByRole('button', { name: 'New project' }).first().click();
         await expect(page).toHaveURL('/quarry/projects/new');
         page.setDefaultTimeout(12000);
         const title = 'Ocean currents';
-        await page.getByLabel('Name / Full Title *').fill(title);
-        await page.getByLabel('Author / Organisation *').fill('Ocean Research Group');
-        await page.getByLabel('Description *').fill('A local preview of the project workspace.');
+        await page.getByLabel('Name', { exact: true }).fill(title);
+        await page.getByLabel('Organisation', { exact: true }).fill('Ocean Research Group');
+        await page
+            .getByLabel('Description', { exact: true })
+            .fill('A local preview of the project workspace.');
         await page.getByRole('button', { name: 'Create project' }).click();
         await expect(page).toHaveURL(/\/quarry\/projects\/[0-9a-f]{24}$/);
         const project = new URL(page.url()).pathname.split('/').at(-1);
-        await page.getByRole('button', { name: 'Clone repository' }).click();
+        // Code lives in Source; its starter links to Local development in Versions for Git.
+        await page.goto('/quarry/projects/' + project + '/source');
+        await page.getByRole('button', { name: 'Develop locally' }).click();
+        await expect(page).toHaveURL(/\/versions#git$/);
         const base = '/api/projects/' + project + '/workspace/';
         const panel = page.getByRole('region', { name: 'Git repository' });
         await expect(panel).toContainText('git clone ');
@@ -69,7 +77,7 @@ test.describe('Project management', () => {
         await waitForFonts(page);
         await expect(panel).toHaveScreenshot('studio-clone.png', { stylePath });
         const initial = await (await page.request.get(base + 'tree')).json();
-        await page.keyboard.press('Escape');
+        await page.goBack();
         await expect(page.getByRole('button', { name: 'Develop locally' })).toBeVisible();
         await expect(page).toHaveScreenshot('studio-empty.png', { stylePath });
         await page.getByRole('button', { name: 'New file', exact: true }).click();
@@ -80,11 +88,13 @@ test.describe('Project management', () => {
         await page.keyboard.press('Escape');
         await expect(page.getByLabel('File path')).toHaveCount(0);
         await page.getByRole('button', { name: 'Edit in Studio' }).click();
-        await expect(panel).toHaveCount(0);
+        await expect(
+            page.getByRole('heading', { name: 'Add code to your presentation' })
+        ).toHaveCount(0);
         const editor = page.locator('.cm-content');
         await expect(editor).toContainText(title);
         await expect(editor).toContainText('Ocean Research Group');
-        await expect(page.getByText('Saved draft', { exact: true })).toBeVisible();
+        await expect(page.getByText('Saved as a version', { exact: true })).toBeVisible();
         const tree = await (await page.request.get(base + 'tree')).json();
         expect(tree.commit).toMatch(/^[0-9a-f]{40}$/);
         expect(tree.dirty).toBe(false);
@@ -101,7 +111,8 @@ test.describe('Project management', () => {
         }
         expect((await (await page.request.get(base + 'tree')).json()).commit).toBe(tree.commit);
         await waitForFonts(page);
-        await expect(page.getByText(tree.commit.slice(0, 8), { exact: true })).toBeVisible();
+        // Source no longer prints the commit; its status names the saved version instead.
+        await expect(page.getByText('Saved as a version', { exact: true })).toBeVisible();
         const preview = page.locator('#code-preview');
         const ready = preview.getByText('Preview ready', { exact: true });
         const unavailable = page.getByText('Preview compiler unavailable. You can keep editing.');
@@ -119,7 +130,7 @@ test.describe('Project management', () => {
             ).toBeVisible();
             await expect(page).toHaveScreenshot('studio-code.png', { stylePath });
         }
-        const explorer = page.getByRole('complementary', { name: 'File explorer', exact: true });
+        const explorer = page.getByRole('complementary', { name: 'Files', exact: true });
         const widthOf = (target: typeof explorer) => target.evaluate((node) => node.clientWidth);
         const drag = async (name: string, dx: number) => {
             const handle = page.getByRole('separator', { name });
@@ -135,16 +146,20 @@ test.describe('Project management', () => {
         const beforeFiles = await widthOf(explorer);
         const beforePreview = await widthOf(preview);
         const originalEditor = await editor.elementHandle();
-        await drag('Resize file explorer', 70);
-        await expect.poll(() => widthOf(explorer)).toBeGreaterThan(beforeFiles + 50);
+        // Widen the preview first: the wider left panel leaves the editor at its minimum width.
         await drag('Resize preview', -80);
         await expect.poll(() => widthOf(preview)).toBeGreaterThan(beforePreview + 60);
+        await drag('Resize left panel', 70);
+        await expect.poll(() => widthOf(explorer)).toBeGreaterThan(beforeFiles + 50);
         expect(await originalEditor!.evaluate((node) => node.isConnected)).toBe(true);
+        // Hiding and showing the preview restores both resized widths.
+        const [resizedPreview, resizedFiles] = [await widthOf(preview), await widthOf(explorer)];
+        expect(resizedPreview).toBeGreaterThan(beforePreview);
         await preview.getByRole('button', { name: 'Hide preview', exact: true }).click();
         await expect(preview).toHaveCount(0);
-        await page.getByRole('button', { name: 'Show preview', exact: true }).click();
-        await expect.poll(() => widthOf(preview)).toBeGreaterThan(beforePreview + 60);
-        await expect.poll(() => widthOf(explorer)).toBeGreaterThan(beforeFiles + 50);
+        await page.getByRole('button', { name: 'Preview', exact: true }).click();
+        await expect.poll(() => widthOf(preview)).toBeGreaterThanOrEqual(resizedPreview - 1);
+        await expect.poll(() => widthOf(explorer)).toBeGreaterThanOrEqual(resizedFiles - 1);
         for (const width of [1280, 390]) {
             await page.setViewportSize({ width, height: width === 1280 ? 720 : 844 });
             await expect(page.getByRole('separator', { name: /Resize/ })).toHaveCount(
@@ -154,21 +169,21 @@ test.describe('Project management', () => {
             await expect
                 .poll(() => content.evaluate((e) => e.scrollWidth - e.clientWidth))
                 .toBeLessThanOrEqual(1);
-            await page.getByRole('button', { name: 'Hide files' }).click();
+            // Files toggles the left panel beside the editor; a phone stacks them instead.
+            if (width === 390) {
+                await expect(explorer).toBeVisible();
+                await expect(editor).toBeVisible();
+                continue;
+            }
+            const files = page.getByRole('button', { name: 'Files', exact: true });
+            await files.click();
             await expect(explorer).toBeHidden();
             await expect(editor).toBeVisible();
-            await page.getByRole('button', { name: 'Show files' }).click();
+            await files.click();
         }
         await page.setViewportSize({ width: 1440, height: 900 });
-        await page.getByRole('button', { name: 'History' }).click();
-        await expect(page.getByRole('dialog')).toContainText('Recent commits on main');
-        await page.keyboard.press('Escape');
         await page.getByRole('button', { name: 'vite.config.ts' }).click();
         await expect(editor).toContainText('@dsi-icl/vizzy-sdk/vite');
-        await page.getByRole('button', { name: 'Develop locally', exact: true }).click();
-        await expect(commands).toContainText('bun run dev');
-        await expect(panel.getByRole('button', { name: 'Edit in Studio' })).toHaveCount(0);
-        await page.keyboard.press('Escape');
         await page.getByRole('button', { name: 'New file', exact: true }).click();
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await expect(page.getByLabel('File path')).toBeFocused();
@@ -201,10 +216,13 @@ test.describe('Project management', () => {
         await page.getByLabel('Entry name').fill('OceanTemperatureAcrossTheContinentalShelf');
         await page.getByRole('button', { name: 'Create file' }).click();
         await expect(editor).toContainText('OceanTemperatureAcrossTheContinentalShelf');
-        await expect(page.getByRole('button', { name: 'Commit changes' })).toBeEnabled();
+        await expect(page.getByRole('button', { name: 'Save version', exact: true })).toBeEnabled();
         await page.setViewportSize({ width: 390, height: 844 });
-        page.once('dialog', (dialog) => void dialog.accept());
         await page.getByRole('button', { name: 'Delete file' }).click();
+        await page
+            .getByRole('alertdialog')
+            .getByRole('button', { name: 'Delete', exact: true })
+            .click();
         await expect(editor).toHaveCount(0);
     });
 });

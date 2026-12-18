@@ -139,7 +139,12 @@ test.describe('media asset persistence', () => {
         });
         await page.keyboard.press('Escape');
         await page.goto(project + '/source');
-        await page.getByRole('button', { name: 'Linked media' }).click();
+        // Linked media needs the project's code: a starter project makes its first version first.
+        const linked = page.getByRole('button', { name: 'Linked media' });
+        const start = page.getByRole('button', { name: 'Edit in Studio' });
+        await expect(linked.or(start)).toBeVisible();
+        if (await start.isVisible()) await start.click();
+        await linked.click();
         const field = page.getByLabel('Project upload');
         const path = 'test/' + randomUUID();
         await page.getByLabel('Library path').fill(path);

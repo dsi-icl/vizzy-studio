@@ -293,16 +293,29 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         });
         async function publish() {
             await page.goto(stages);
-            const openReview = page
-                .getByRole('row')
-                .filter({ hasText: 'Code · feat/chart' })
-                .getByRole('button', { name: 'Review and publish' })
-                .first();
+            // Publish… lists every saved version; a feat/chart version with code opens the
+            // release review, which pins it.
+            const chooser = page.getByRole('dialog', { name: /^Publish / });
+            const reviewing = page.getByRole('dialog', { name: /^Review and publish/ });
             // The server-rendered button can precede hydration. Retry only
-            // opening the read-only dialog, never the publication itself.
+            // opening the read-only dialogs, never the publication itself.
             await expect(async () => {
-                if (!(await dialog.isVisible())) await openReview.click({ timeout: 1500 });
-                await expect(dialog).toBeVisible({ timeout: 1500 });
+                if (!(await reviewing.isVisible())) {
+                    if (!(await chooser.isVisible()))
+                        await page
+                            .getByRole('region', { name: 'Releases' })
+                            .getByRole('button', { name: 'Publish…' })
+                            .first()
+                            .click({ timeout: 1500 });
+                    await chooser
+                        .getByRole('radio', { name: /feat\/chart/ })
+                        .first()
+                        .check({ timeout: 1500 });
+                    await chooser
+                        .getByRole('button', { name: 'Review and publish…' })
+                        .click({ timeout: 1500 });
+                }
+                await expect(reviewing).toBeVisible({ timeout: 1500 });
             }).toPass({ timeout: 12000 });
             await expect(
                 page.frameLocator('iframe[title="element/Chart"]').locator('body')
@@ -312,13 +325,13 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                     .frameLocator('iframe[title="controller/Project"]')
                     .getByRole('button', { name: 'Pause' })
             ).toBeVisible();
-            await expect(dialog.getByRole('region', { name: 'Linked media' })).toContainText(
+            await expect(reviewing.getByRole('region', { name: 'Linked media' })).toContainText(
                 'library/charts/logo'
             );
-            await dialog.locator('summary').filter({ hasText: 'element/Chart' }).click();
-            await expect(dialog).toContainText('elements/Chart.tsx');
-            await dialog.getByRole('button', { name: 'Pin and publish' }).click();
-            await expect(dialog).toBeHidden({ timeout: 20000 });
+            await reviewing.locator('summary').filter({ hasText: 'element/Chart' }).click();
+            await expect(reviewing).toContainText('elements/Chart.tsx');
+            await reviewing.getByRole('button', { name: 'Pin and publish' }).click();
+            await expect(reviewing).toBeHidden({ timeout: 20000 });
         }
         await publish();
         expect([...replayed]).toEqual(['freeze', 'releases']);
@@ -411,12 +424,14 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         expect(report.revisions).toContainEqual({ commit: live.published, problem: null });
         const overview = await page.context().newPage();
         await overview.goto('/quarry/projects/' + project);
-        const summary = overview.getByRole('region', { name: 'Publication overview' });
-        await expect(summary).toContainText(live.published.slice(-8));
-        await expect(summary).toContainText('Bound walls · 2');
-        await summary.getByRole('link', { name: 'View runtime' }).click();
-        await expect(overview.getByRole('region', { name: 'Current deployment' })).toContainText(
-            live.published.slice(-8)
+        // The publication overview lives in Overview's Needs attention (STU-P-18); the walls and
+        // the release each shows are in Run's Walls tab.
+        const summary = overview.getByRole('region', { name: 'Needs attention' });
+        await expect(summary).toContainText('On 2 walls');
+        await summary.getByRole('link', { name: 'Run', exact: true }).click();
+        await overview.getByRole('tab', { name: /^Walls/ }).click();
+        await expect(overview.getByRole('tabpanel')).toContainText(
+            'release ' + live.published.slice(-8)
         );
         await overview.close();
         expect(report.media).toEqual({
@@ -510,10 +525,24 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             .findOne({ _id: oldShared });
         expect(held?.due.getTime()).toBe(0);
         const before = await count(live.published, wallNames[1]);
-        await page.getByRole('button', { name: 'Compare and restore' }).first().click();
-        await expect(dialog).toContainText('Changes from published revision');
-        await dialog.getByRole('button', { name: 'Restore pinned release' }).click();
-        await expect(dialog).toBeHidden();
+        // Restoring is publishing the earlier pinned version again: Publish… lists it, and its
+        // review compares it with the live release.
+        await page.goto(stages);
+        await page
+            .getByRole('region', { name: 'Releases' })
+            .getByRole('button', { name: 'Publish…' })
+            .first()
+            .click();
+        const chooser = page.getByRole('dialog', { name: /^Publish / });
+        await chooser
+            .getByRole('radio', { name: /feat\/chart/ })
+            .first()
+            .check();
+        await chooser.getByRole('button', { name: 'Review and publish…' }).click();
+        const restoring = page.getByRole('dialog', { name: /^Review and publish/ });
+        await expect(restoring).toContainText('Changes from published revision');
+        await restoring.getByRole('button', { name: 'Restore pinned release' }).click();
+        await expect(restoring).toBeHidden();
         expect((await review(second.version)).published).toBe(live.published);
         await expect
             .poll(
@@ -712,18 +741,18 @@ test('Runtime separates canvas-only, missing code and unavailable presentation r
         ]);
         await bindings.insertMany(walls);
         await page.goto('/quarry/projects/' + project + '/run');
-        const deployment = page.getByRole('region', { name: 'Current deployment' });
-        for (const [index, message] of [
-            'Canvas only',
-            'Missing code release',
-            'Presentation revision unavailable'
-        ].entries()) {
-            const row = deployment
-                .locator('div.rounded-lg')
-                .filter({ hasText: walls[index].wallId });
-            await expect(row).toContainText(message);
-            if (index) await expect(row).not.toContainText('Canvas only');
-        }
+        // Run names each revision problem in a notice with its release (S17); a canvas-only
+        // revision has no problem, so it gets no notice.
+        const notice = (index: number) =>
+            page.getByRole('alert').filter({ hasText: ids[index].toHexString().slice(-8) });
+        await expect(notice(1)).toContainText('Missing code release');
+        await expect(notice(2)).toContainText('Presentation revision unavailable');
+        await expect(notice(0)).toHaveCount(0);
+        await page.getByRole('tab', { name: /^Walls/ }).click();
+        for (const wall of walls)
+            await expect(page.getByRole('row').filter({ hasText: wall.wallId })).toContainText(
+                wall.boundCommitId.slice(-8)
+            );
     } finally {
         await bindings.deleteMany({ _id: { $in: walls.map((w) => w._id) } });
         await commits.deleteMany({ _id: { $in: ids.slice(0, 2) } });

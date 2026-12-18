@@ -66,8 +66,8 @@ test.describe('Project dashboard', () => {
         await fits(create);
         await create.press('Enter');
         await expect(page).toHaveURL('/quarry/projects/new');
-        for (const field of ['Name / Full Title *', 'Author / Organisation *', 'Description *'])
-            await fits(page.getByLabel(field));
+        for (const field of ['Name', 'Organisation', 'Description'])
+            await fits(page.getByLabel(field, { exact: true }));
         await fits(page.getByRole('button', { name: 'Create project' }));
         await page.goBack();
         await expect(search).toBeVisible();

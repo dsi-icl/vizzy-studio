@@ -17,6 +17,7 @@ test('server dry run maps an exception and keeps test logs out of live history',
     const id = readHarnessManifest().fixtures.convergenceProjectId;
     const base = '/api/projects/' + id + '/workspace/';
     const path = 'server/functions/DebugProbe.ts';
+    const test_ = 'Test DebugProbe';
     const headers = { 'x-vizzy-workspace': '1' };
     const tree = await (await page.request.get(base + 'tree')).json();
     expect(tree.dirty).toBe(false);
@@ -55,25 +56,26 @@ test('server dry run maps an exception and keeps test logs out of live history',
         await editor.click();
         await author.keyboard.press('Control+End');
         await author.keyboard.insertText(' // reviewed by project owner');
-        await expect(author.getByText('Saved draft', { exact: true })).toBeVisible();
+        await expect(
+            author.getByText('Draft saved · not a version yet', { exact: true })
+        ).toBeVisible();
         await author.reload();
         await expect(editor).toContainText('reviewed by project owner');
-        await author.getByRole('button', { name: 'Commit changes' }).click();
-        await author
-            .getByPlaceholder('Describe this revision')
-            .fill('Document the diagnostic fixture');
-        await author.getByRole('button', { name: 'Commit all' }).click({ timeout: 10000 });
-        await expect(
-            author.getByRole('button', { name: 'Test & release', exact: true })
-        ).toBeEnabled();
+        // Save version replaced Commit changes; a function file has its own Test button.
+        await author.getByRole('button', { name: 'Save version' }).first().click();
+        const save = author.getByRole('dialog', { name: 'Save version' });
+        await save.getByLabel('What changed').fill('Document the diagnostic fixture');
+        await save.getByRole('button', { name: 'Save version' }).click({ timeout: 10000 });
+        await expect(save).toHaveCount(0);
+        await expect(author.getByRole('button', { name: test_, exact: true })).toBeEnabled();
     } finally {
         await author.close();
     }
     await page.goto(url);
-    await expect(page.getByRole('button', { name: 'Test & release', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: test_, exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Reload editor' }).click({ timeout: 15000 });
     await expect(page.locator('.cm-content')).toContainText('reviewed by project owner');
-    await page.getByRole('button', { name: 'Test & release', exact: true }).click();
+    await page.getByRole('button', { name: test_, exact: true }).click();
     await page.getByRole('button', { name: 'Run test' }).click();
     const output = page.getByRole('region', { name: 'Test server entry' });
     await expect(output).toContainText(path + ':3:');
@@ -88,34 +90,20 @@ test('server dry run maps an exception and keeps test logs out of live history',
         await expect(output).toHaveScreenshot('studio-dry-run.png');
     }
     await page.keyboard.press('Escape');
-    await page.getByRole('tab', { name: 'Runtime', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Published stages' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Project services' })).toBeVisible();
+    // Live server state moved from the Source Runtime tab to the Run page (S17). Worker placement
+    // and free slots are no longer shown, so the narrow check is that Run fits a phone.
+    await page.goto('/quarry/projects/' + id + '/run');
+    await expect(page.getByRole('heading', { name: 'Run', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /^Services/ })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('heading', { name: 'Bound walls' })).toBeVisible();
-    const activity = page.getByRole('region', { name: 'Runtime activity' });
-    await expect(activity).toBeVisible();
-    if (process.platform === 'linux') {
-        const deployment = page.getByRole('region', { name: 'Current deployment' });
-        await deployment.evaluate((node) =>
-            node.scrollIntoView({ block: 'center', behavior: 'instant' })
-        );
-        const workers = deployment.locator('p').filter({ hasText: 'free slots' });
-        for (const node of ['test-29486', 'test-29487']) await expect(workers).toContainText(node);
-        // Slot consumption and placement order can change between refreshes.
-        await workers.evaluate((node) => {
-            node.textContent =
-                node.textContent
-                    ?.split(' / ')
-                    .sort()
-                    .join(' / ')
-                    .replace(/\d+ free slots/g, '16 free slots') ?? '';
-        });
-        await expect(deployment).toHaveScreenshot('studio-runtime-narrow.png');
-    }
-    await expect(page.getByRole('region', { name: 'Runtime activity' })).not.toContainText(
-        'test only'
-    );
+    await page.getByRole('tab', { name: /^Walls/ }).click();
+    await expect(page.getByRole('tabpanel')).toBeVisible();
+    await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+        .toBeLessThanOrEqual(0);
+    await page.getByRole('tab', { name: 'Activity', exact: true }).click();
+    await expect(page.getByRole('tabpanel')).toBeVisible();
+    await expect(page.getByRole('tabpanel')).not.toContainText('test only');
 });
 
 test('draft backend and service tests restore only their isolated state', async ({ page }) => {
@@ -140,7 +128,7 @@ test('draft backend and service tests restore only their isolated state', async 
         });
         expect(write.ok(), await write.text()).toBeTruthy();
         await page.goto('/quarry/projects/' + id + '/source?file=' + path);
-        await page.getByRole('button', { name: 'Test & release' }).click({ timeout: 20000 });
+        await page.getByRole('button', { name: /^Test / }).click({ timeout: 20000 });
         const run = page.getByRole('button', { name: 'Run test' });
         await run.click();
         await page.getByRole('button', { name: 'Load last test state' }).click();
