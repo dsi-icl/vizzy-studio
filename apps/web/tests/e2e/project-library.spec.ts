@@ -262,7 +262,7 @@ test.describe('regular user', () => {
     test('keeps the existing Quarry library', async ({ page }) => {
         await page.goto('/admin/projects');
         await expect(page).toHaveURL(/\/quarry\/?$/);
-        await expect(page.getByPlaceholder('Search projects...')).toBeVisible();
+        await expect(page.getByLabel('Search projects')).toBeVisible();
         await expect(page.getByRole('heading', { name: 'Project library' })).toHaveCount(0);
     });
 });

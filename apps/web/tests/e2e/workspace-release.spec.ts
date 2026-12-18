@@ -74,11 +74,8 @@ test('link an external Git branch, compare builds and restore a pin without movi
                 hydrationErrors.push(message.text());
         });
         const filename = 'Chart-' + project + '.png';
-        await page.goto('/quarry/projects/' + project + '/assets');
-        await page
-            .locator('button')
-            .filter({ hasText: /^Upload assets$/ })
-            .click();
+        await page.goto('/quarry/projects/' + project + '/media');
+        await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
         await expect(page.getByAltText('Upload QR Code')).toBeVisible();
         expect(hydrationErrors).toEqual([]);
         const inputAsset = {
@@ -111,10 +108,7 @@ test('link an external Git branch, compare builds and restore a pin without movi
             const url = await partial.promise;
             await page.unroute('**/api/uploads/*');
             await page.reload();
-            await page
-                .locator('button')
-                .filter({ hasText: /^Upload assets$/ })
-                .click();
+            await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
             await expect(page.getByAltText('Upload QR Code')).toBeVisible();
             const resumed = page.waitForRequest((r) => r.method() === 'PATCH' && r.url() === url);
             await selectFile();
@@ -190,32 +184,43 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         const branches = await (await page.request.get(main + 'branches')).json();
         const key = branches.find((r: { name: string }) => r.name === 'feat/chart').key;
         base += 'branches/' + key + '/';
-        await page.goto('/quarry/projects/' + project + '/source?branch=' + key);
-        await page.getByRole('button', { name: /Manage branches/ }).click();
-        const branchName = page.getByLabel('New source branch');
-        const rename = async (name: string) => {
-            await branchName.fill(name);
-            await page.getByRole('button', { name: 'Rename branch' }).click();
-            await expect(
-                page.getByLabel('Source branch', { exact: true }).locator('option:checked')
-            ).toHaveText(name);
+        // Branches are renamed, archived and restored from their history on the Versions page.
+        await page.goto('/quarry/projects/' + project + '/versions?branch=' + key);
+        const history = (name: string) => page.getByRole('region', { name: 'History of ' + name });
+        const more = (name: string) => page.getByRole('button', { name: 'More for ' + name });
+        const rename = async (from: string, to: string) => {
+            await more(from).click();
+            await page.getByRole('menuitem', { name: 'Rename…' }).click();
+            const dialog = page.getByRole('dialog', { name: 'Rename ' + from });
+            await dialog.getByLabel('New name').fill(to);
+            await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+            await expect(history(to)).toBeVisible();
         };
-        await rename('feat/review');
-        await page.getByRole('button', { name: 'Hide from Git' }).click();
-        await expect(page.getByRole('button', { name: 'Restore in Git' })).toBeVisible();
+        await rename('feat/chart', 'feat/review');
+        await more('feat/review').click();
+        await page.getByRole('menuitem', { name: 'Archive…' }).click();
+        await page
+            .getByRole('alertdialog')
+            .getByRole('button', { name: 'Archive', exact: true })
+            .click();
+        const restore = history('feat/review').getByRole('button', { name: 'Restore' });
+        await expect(restore).toBeVisible();
         expect(await git('ls-remote', '--heads', 'origin')).not.toContain('feat/review');
-        await page.getByRole('button', { name: 'Restore in Git' }).click();
-        await expect(page.getByRole('button', { name: 'Hide from Git' })).toBeVisible();
-        await rename('feat/chart');
-        await page.keyboard.press('Escape');
-        const opened = page.waitForEvent('popup');
-        await page.getByRole('link', { name: /Task settings/ }).click();
-        const runtime = await opened;
-        await expect(runtime.locator('#settings')).toContainText('feat/chart');
-        await runtime.close();
-        await expect(page).toHaveURL(/\/code\?branch=/);
+        await restore.click();
+        await expect(more('feat/review')).toBeVisible();
+        await rename('feat/review', 'feat/chart');
+        // Task settings opens the branch's schedules in Run, in the same tab.
+        await page.goto('/quarry/projects/' + project + '/source?branch=' + key);
+        await page.getByRole('button', { name: 'Task settings' }).click();
+        await page.waitForURL('**/run**');
+        await page.getByRole('tab', { name: /^Tasks/ }).click();
         await expect(
-            page.getByRole('button', { name: 'Manage branches: feat/chart' })
+            page.getByRole('heading', { name: 'Schedules from feat/chart', exact: true })
+        ).toBeVisible();
+        await page.goBack();
+        await expect(page).toHaveURL(/\/source\?branch=/);
+        await expect(
+            page.getByRole('button', { name: 'Branch: feat/chart. Switch branch' })
         ).toBeVisible();
         expect(await git('ls-remote', '--heads', 'origin')).toContain('feat/chart');
         const first = await tree();
@@ -613,11 +618,8 @@ test('an administrator can re-encode a retained original once without replacing 
     const assets = mongo.db().collection('assets'),
         jobs = mongo.db().collection('jobs');
     try {
-        await page.goto('/quarry/projects/' + project + '/assets');
-        await page
-            .locator('button')
-            .filter({ hasText: /^Upload assets$/ })
-            .click();
+        await page.goto('/quarry/projects/' + project + '/media');
+        await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
         await expect(page.getByAltText('Upload QR Code')).toBeVisible();
         await page.getByLabel(/Keep video originals/).check();
         await page

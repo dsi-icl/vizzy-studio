@@ -58,11 +58,8 @@ test.describe('media asset persistence', () => {
     test('project folders group uploads without moving the media file', async ({ page }) => {
         const { privateProjectId } = readManifest().fixtures;
         const name = 'Folder-' + randomUUID() + '.png';
-        await page.goto('/quarry/projects/' + privateProjectId + '/assets');
-        await page
-            .locator('button')
-            .filter({ hasText: /^Upload assets$/ })
-            .click();
+        await page.goto('/quarry/projects/' + privateProjectId + '/media');
+        await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
         await expect(page.getByAltText('Upload QR Code')).toBeVisible();
         await page
             .getByRole('dialog')
@@ -80,38 +77,50 @@ test.describe('media asset persistence', () => {
             timeout: 30000
         });
         await page.keyboard.press('Escape');
-        const button = page.getByRole('button', { name: 'Move ' + name + ' to folder' });
-        const folder = page.getByLabel('Asset folder');
-        const move = async (path: string) => {
-            await button.click();
-            await page.getByLabel('Destination').fill(path);
-            await page.getByRole('button', { name: 'Move asset' }).click();
-            await expect(folder).toHaveValue(path);
+        // Media files move between folders from their More menu; the Folders list filters them.
+        const more = page.getByRole('button', { name: 'More for ' + name });
+        const tile = page.getByRole('listitem').filter({ has: more });
+        const folders = page.getByRole('navigation', { name: 'Folders' });
+        const show = (folder: string) =>
+            folders.getByRole('button', { name: new RegExp('^' + folder + ' \\d+$') }).click();
+        const season = 'Season-' + randomUUID().slice(0, 8);
+        const summer = 'Summer-' + randomUUID().slice(0, 8);
+        const move = async (target: string, shown: string, inside?: string) => {
+            await more.click();
+            await page.getByRole('menuitem', { name: 'Move to folder…' }).click();
+            const dialog = page.getByRole('dialog', { name: 'Move to folder' });
+            const find = dialog.getByLabel('Find or name a folder');
+            await find.fill(target);
+            if (inside) {
+                await dialog.getByLabel('Inside').click();
+                await page.getByRole('option', { name: inside, exact: true }).click();
+            }
+            await find.press('Enter');
+            await expect(dialog).toHaveCount(0);
+            await expect(page.getByText('1 file moved to ' + shown, { exact: true })).toBeVisible();
         };
-        await expect(button).toBeVisible();
-        const row = page.getByRole('row').filter({ has: button });
-        const src = await row.locator('img').first().getAttribute('src');
+        await expect(more).toBeVisible();
+        const src = await tile.locator('img').first().getAttribute('src');
         expect(src).toBeTruthy();
-        await move('Season/Summer');
+        await move(season, season);
+        await move(summer, season + ' / ' + summer, season);
         await page.reload();
-        await folder.selectOption('Season');
-        await expect(button).toBeVisible();
-        await folder.selectOption('');
-        await expect(button).toHaveCount(0);
-        await folder.selectOption('Season/Summer');
-        await expect(row.locator('img').first()).toHaveAttribute('src', src!);
-        await move('');
-        await expect(button).toBeVisible();
+        await show(season);
+        await expect(more).toBeVisible();
+        await show('Unfiled');
+        await expect(more).toHaveCount(0);
+        await show(summer);
+        await expect(tile.locator('img').first()).toHaveAttribute('src', src!);
+        await move('Unfiled', 'Unfiled');
+        await show('Unfiled');
+        await expect(more).toBeVisible();
     });
     test('local SDK reads a linked upload and Git data in the same sandbox', async ({ page }) => {
         const { privateProjectId } = readManifest().fixtures;
         const project = '/quarry/projects/' + privateProjectId;
         const name = 'Preview-' + randomUUID() + '.png';
-        await page.goto(project + '/assets');
-        await page
-            .locator('button')
-            .filter({ hasText: /^Upload assets$/ })
-            .click();
+        await page.goto(project + '/media');
+        await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
         await expect(page.getByAltText('Upload QR Code')).toBeVisible();
         await page
             .getByRole('dialog')

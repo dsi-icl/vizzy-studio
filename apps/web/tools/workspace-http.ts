@@ -531,7 +531,7 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             const page = await ctx.newPage();
             await page.context().addCookies(cookies);
             page.on('pageerror', (e) => console.error(e.message.slice(0, 170)));
-            await page.goto(origin + '/quarry/projects/' + project + '/code');
+            await page.goto(origin + '/quarry/projects/' + project + '/source');
             await page.locator('button[data-node="elements/Clock.tsx"]').click({ timeout: 10000 });
             await page.locator('.cm-content').waitFor({ timeout: 6000 });
             if (eligible) {
@@ -543,11 +543,12 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             }
 
             const codeUrl = page.url();
-            const opened = page.waitForEvent('popup');
-            await page.getByRole('link', { name: /Task settings/ }).click();
-            const runtimeTab = await opened;
-            await runtimeTab.getByRole('button', { name: 'Tasks and feeds' }).click();
-            const feed = runtimeTab.getByRole('checkbox', { name: /Project input · ticker/ });
+            // Task settings stays inside Studio: the Run page opens in the same tab.
+            await page.getByRole('button', { name: 'Task settings' }).click();
+            await page.waitForURL('**/run**', { timeout: 10000 });
+            const runtimeTab = page;
+            await runtimeTab.getByRole('tab', { name: 'Feeds' }).click();
+            const feed = runtimeTab.getByRole('switch', { name: 'Feed ticker' });
             await feed.waitFor();
             assert.ok(await feed.isEnabled());
             assert.ok(!(await feed.isChecked()));
@@ -561,16 +562,14 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
                     feed.click()
                 ]);
                 assert.ok(saved.ok());
-                await feed
-                    .and(
-                        runtimeTab.locator(enabled ? ':enabled:checked' : ':enabled:not(:checked)')
-                    )
+                await runtimeTab
+                    .getByRole('switch', { name: 'Feed ticker', checked: enabled, disabled: false })
                     .waitFor();
                 assert.equal((await request('inputs')).inputs[0].enabled, enabled);
             }
-            await runtimeTab.getByRole('button', { name: 'Tasks and feeds' }).click();
             await setConfigValue({ key: 'workspace-inputs.catalog', updatedBy: email, value: [] });
-            await runtimeTab.getByRole('button', { name: 'Tasks and feeds' }).click();
+            await runtimeTab.getByRole('tab', { name: /^Tasks/ }).click();
+            await runtimeTab.getByRole('button', { name: 'Edit schedules' }).click();
             const interval = runtimeTab.getByRole('spinbutton', { name: /refresh/ });
             assert.equal(await interval.inputValue(), '60');
             await interval.fill('90');
@@ -582,22 +581,22 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
                 .findOne({ project: String(project) });
             if (eligible) assert.equal(pinned?.configVersion, 2);
             console.log('Schedule editor passed');
-            await runtimeTab.close();
-            assert.equal(page.url(), codeUrl);
+            await page.goto(codeUrl);
+            await page.waitForURL(codeUrl);
             await page.locator('button[data-node="elements/Clock.tsx"]').click();
             const branchPage = await ctx.newPage();
             await branchPage.goto(page.url());
-            await branchPage.getByRole('button', { name: /Manage branches/ }).click();
-            await branchPage.getByLabel('New source branch').fill('feat/studio');
-            await branchPage
-                .getByRole('button', { name: 'Branch from commit' })
-                .click({ timeout: 10000 });
-            await branchPage.waitForURL('**/code?branch=*', { timeout: 10000 });
-            await branchPage.getByRole('button', { name: /Manage branches/ }).click();
-            const select = branchPage.getByRole('combobox', { name: 'Source branch', exact: true });
-            await select.focus();
-            await select.selectOption({ label: 'feat/chart' }, { timeout: 10000 });
-            await branchPage.waitForURL('**/code?branch=' + named.key, { timeout: 10000 });
+            const branches = branchPage.getByRole('button', { name: /^Branch: .*Switch branch$/ });
+            const findBranch = branchPage.getByRole('textbox', { name: 'Find or name a branch' });
+            // Typing a new name offers Create; Enter makes the branch and switches to it.
+            await branches.click({ timeout: 10000 });
+            await findBranch.fill('feat/studio');
+            await findBranch.press('Enter');
+            await branchPage.waitForURL('**/source?branch=*', { timeout: 10000 });
+            await branches.click();
+            await findBranch.fill('feat/chart');
+            await findBranch.press('Enter');
+            await branchPage.waitForURL('**/source?branch=' + named.key, { timeout: 10000 });
             await branchPage.close();
             console.log('Studio branch creation and switching passed');
             const peer = await page.context().newPage();

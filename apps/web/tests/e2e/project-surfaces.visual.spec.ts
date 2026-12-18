@@ -41,8 +41,8 @@ test.describe('Project management', () => {
     }) => {
         await page.goto('/quarry');
         await expect(async () => {
-            await page.getByPlaceholder('Search projects...').fill('__visual_ready__');
-            await expect(page.getByText('No projects found')).toBeVisible({ timeout: 1000 });
+            await page.getByLabel('Search projects').fill('__visual_ready__');
+            await expect(page.getByText('No projects match')).toBeVisible({ timeout: 1000 });
         }).toPass({ timeout: 10000 });
         await page.getByRole('button', { name: 'New project' }).click();
         await expect(page).toHaveURL('/quarry/projects/new');

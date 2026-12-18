@@ -27,10 +27,10 @@ test('create, publish, rename, and archive transitions update the public gallery
         const galleryPage = await guestContext.newPage();
 
         await adminPage.goto('/quarry');
-        const projectSearch = adminPage.getByPlaceholder('Search projects...');
+        const projectSearch = adminPage.getByLabel('Search projects');
         await expect(async () => {
             await projectSearch.fill('__harness_hydration_gate__');
-            await expect(adminPage.getByText('No projects found')).toBeVisible({ timeout: 1_000 });
+            await expect(adminPage.getByText('No projects match')).toBeVisible({ timeout: 1_000 });
         }).toPass({ timeout: 10_000, intervals: [50, 100, 250] });
         await adminPage.getByRole('button', { name: 'New project' }).click();
         await expect(adminPage).toHaveURL('/quarry/projects/new');

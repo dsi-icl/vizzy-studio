@@ -51,11 +51,11 @@ test.describe('Project dashboard', () => {
         );
         await page.setViewportSize({ width: 1024, height: 768 });
         await page.goto('/quarry');
-        const search = page.getByPlaceholder('Search projects...');
+        const search = page.getByLabel('Search projects');
         await fits(search);
         await expect(async () => {
             await search.fill('absent-project-58209');
-            await expect(page.getByText('No projects found')).toBeVisible({ timeout: 1000 });
+            await expect(page.getByText('No projects match')).toBeVisible({ timeout: 1000 });
         }).toPass({ timeout: 10000 });
         await search.fill('Harness Rendering');
         await expect(page.getByText('Harness Rendering Project', { exact: true })).toBeVisible();
