@@ -40,8 +40,9 @@ function operationsHref(user: User | null) {
 /**
  * The global bar (prototype `VK.globalBar`): the logo home, Gallery · Studio · Operations, the
  * theme and the account menu, or Sign in when signed out. 52 px on the panel surface; `clear`
- * (the desk Gallery) drops the fill and the bottom border so the page shows through. The Gallery
- * scrolls inside its own list, never under the bar, so the bar needs no backdrop there.
+ * (the desk Gallery and the landing) drops the fill and the bottom border so the page shows through,
+ * and sits above a page drawn beneath it. The Gallery scrolls inside its own list, never under the
+ * bar, so the bar needs no backdrop there.
  */
 export function GlobalBar({ variant = 'solid' }: { variant?: 'solid' | 'clear' }) {
     const pathname = useLocation({ select: (location) => location.pathname });
@@ -51,7 +52,7 @@ export function GlobalBar({ variant = 'solid' }: { variant?: 'solid' | 'clear' }
             data-variant={variant}
             className={cn(
                 'flex h-bar shrink-0 items-center gap-10 px-6 max-lg:gap-6 max-lg:px-4 max-sm:gap-3',
-                variant === 'solid' && 'border-b border-line bg-panel'
+                variant === 'solid' ? 'border-b border-line bg-panel' : 'relative z-10'
             )}
         >
             <Link

@@ -269,7 +269,7 @@ export function LandingRoom({ covers, onOpen }: { covers: RoomCover[]; onOpen: (
                 className="absolute inset-[8%_9%_30%] cursor-grab touch-none rounded-[38%] active:cursor-grabbing max-sm:inset-[12%_2%_34%]"
                 aria-label="Open projects. Drag to orbit and tilt, pinch to zoom, or use arrow keys, plus, minus and Home."
             />
-            <div className="absolute top-3 right-3 flex items-center gap-px sm:top-4 sm:right-5">
+            <div className="absolute top-[calc(var(--spacing-bar)+--spacing(3))] right-3 flex items-center gap-px sm:top-[calc(var(--spacing-bar)+--spacing(4))] sm:right-5">
                 <Button
                     variant="ghost"
                     size="icon-touch"
