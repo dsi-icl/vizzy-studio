@@ -237,7 +237,7 @@ function MediaPage() {
                 </Button>
             }
             onUploadComplete={refresh}
-            folders={canEdit ? folders : undefined}
+            folders={canEdit ? manager : undefined}
             folder={place ?? ''}
         />
     );

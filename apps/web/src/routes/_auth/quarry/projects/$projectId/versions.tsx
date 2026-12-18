@@ -40,7 +40,13 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { PublishDialog, UnpublishDialog, useMayPublish } from '~/components/PublishDialog';
-import { editLink, STUDIO_PAGE, useBranches, useStudioFormat } from '~/components/StudioShell';
+import {
+    editLink,
+    STUDIO_PAGE,
+    useBranches,
+    useCreateBranch,
+    useStudioFormat
+} from '~/components/StudioShell';
 import { WorkspaceActivity } from '~/components/WorkspaceActivity';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
@@ -709,20 +715,7 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
         queryKey: ['workspace-tree', projectId],
         queryFn: () => workspace<Tree>(projectId, 'tree')
     });
-    const queryClient = useQueryClient();
-    const create = useMutation({
-        mutationFn: () =>
-            workspace<SourceBranch>(projectId, 'branches', 'POST', {
-                version: tree.data!.version,
-                name: name.trim()
-            }),
-        onSuccess: (branch) => {
-            toast.success('Branch created in Vizzy and in Git, from main');
-            void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });
-            onClose(branch.key);
-        },
-        onError: (e) => toast.error(e.message)
-    });
+    const create = useCreateBranch(projectId, onClose);
     const blocked = !tree.data || tree.data.dirty || !tree.data.commit;
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -735,7 +728,7 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
                         id="new-branch"
                         onSubmit={(event) => {
                             event.preventDefault();
-                            create.mutate();
+                            create.mutate(name.trim());
                         }}
                     >
                         <Field

@@ -20,26 +20,29 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger
 } from '@repo/ui/components/dropdown-menu';
+import { PickOrCreate } from '@repo/ui/components/pick-or-create';
+import { Popover, PopoverContent, PopoverTrigger } from '@repo/ui/components/popover';
 import { SegmentedControl, SegmentedControlItem } from '@repo/ui/components/segmented-control';
 import { SideRail, SideRailItem } from '@repo/ui/components/side-rail';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { tabState } from '@repo/ui/lib/browser-storage';
-import { cn } from '@repo/ui/lib/utils';
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import {
     createContext,
     use,
     useEffect,
+    useRef,
     useState,
     useSyncExternalStore,
     type ReactNode
 } from 'react';
 import { createPortal } from 'react-dom';
+import { toast } from 'sonner';
 
 import { isAdmin } from '~/lib/authz';
 import { formatLabel, projectRoleOf } from '~/lib/projectRole';
-import { workspace, type SourceBranch } from '~/lib/workspaceClient';
+import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions } from '~/server/projects.queries';
 
 import { PublishDialog } from './PublishDialog';
@@ -430,6 +433,32 @@ export function useBranches(projectId: string) {
     });
 }
 
+/**
+ * Make a paired branch from main's latest code version, in Vizzy and in Git. Main must be saved
+ * as a version first; the server's refusal arrives as a toast.
+ */
+export function useCreateBranch(projectId: string, onCreated: (key: string) => void) {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: async (name: string) => {
+            const main = await workspace<Tree>(projectId, 'tree');
+            if (main.dirty) throw new Error('Save main’s code as a version first.');
+            if (!main.commit) throw new Error('Make the first version on main first.');
+            return workspace<SourceBranch>(projectId, 'branches', 'POST', {
+                version: main.version,
+                name
+            });
+        },
+        onSuccess: (branch) => {
+            toast.success('Branch ' + branch.name + ' created in Vizzy and in Git, from main');
+            void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });
+            onCreated(branch.key);
+        },
+        onError: (e) => toast.error(e.message)
+    });
+}
+
+/** The branch chooser: find a branch, or type a new name to make it from main and switch to it. */
 function BranchSwitch({
     projectId,
     current,
@@ -439,12 +468,19 @@ function BranchSwitch({
     current: string;
     onChoose: (key: string) => void;
 }) {
+    const [open, setOpen] = useState(false);
+    const find = useRef<HTMLInputElement>(null);
     const { data } = useBranches(projectId);
-    const open = (data ?? []).filter((b) => !b.archived);
+    const live = (data ?? []).filter((b) => !b.archived);
     const name = data?.find((b) => b.key === current)?.name ?? (current ? '…' : 'main');
+    const choose = (key: string) => {
+        setOpen(false);
+        onChoose(key);
+    };
+    const create = useCreateBranch(projectId, choose);
     return (
-        <DropdownMenu>
-            <DropdownMenuTrigger
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger
                 render={
                     <Button
                         variant="ghost"
@@ -457,37 +493,37 @@ function BranchSwitch({
                 <GitBranchIcon />
                 <span className="truncate font-mono">{name}</span>
                 <CaretDownIcon />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-60">
-                <DropdownMenuGroup>
-                    <DropdownMenuLabel>Branches</DropdownMenuLabel>
-                    {(open.length
-                        ? open
-                        : [{ key: '', name: 'main', dirty: false, commit: '' }]
-                    ).map((b) => (
-                        <DropdownMenuItem key={b.key} onClick={() => onChoose(b.key)}>
-                            <span className={cn('min-w-0 flex-1 truncate font-mono')}>
-                                {b.name}
-                            </span>
-                            {b.dirty ? <span className="text-text-2">draft</span> : null}
-                            {b.key === current ? <CheckIcon /> : null}
-                        </DropdownMenuItem>
-                    ))}
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                    render={
-                        <Link
-                            to="/quarry/projects/$projectId/versions"
-                            params={{ projectId }}
-                            search={{ branch: current || undefined }}
-                            hash="branches"
-                        />
-                    }
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-72 gap-2 p-2" initialFocus={find}>
+                <PickOrCreate
+                    label="Find or name a branch"
+                    inputRef={find}
+                    options={(live.length ? live : [{ key: '', name: 'main', dirty: false }]).map(
+                        (b) => ({
+                            value: b.key,
+                            label: b.name,
+                            icon: <GitBranchIcon className="size-4 shrink-0" aria-hidden />,
+                            hint: b.dirty ? 'draft' : undefined
+                        })
+                    )}
+                    isSelected={(key) => key === current}
+                    onPick={choose}
+                    // Viewers cannot read branches, so they cannot make one either.
+                    onCreate={data ? (branch) => create.mutate(branch) : undefined}
+                    disabled={create.isPending}
+                    listClassName="font-mono"
+                />
+                <Link
+                    to="/quarry/projects/$projectId/versions"
+                    params={{ projectId }}
+                    search={{ branch: current || undefined }}
+                    hash="branches"
+                    onClick={() => setOpen(false)}
+                    className="flex h-control items-center rounded-ctl border-t border-line px-3 text-text-2 outline-accent hover:bg-hover hover:text-text focus-visible:outline-2"
                 >
                     Manage branches…
-                </DropdownMenuItem>
-            </DropdownMenuContent>
-        </DropdownMenu>
+                </Link>
+            </PopoverContent>
+        </Popover>
     );
 }

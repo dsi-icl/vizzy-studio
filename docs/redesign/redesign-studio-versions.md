@@ -183,6 +183,16 @@ with Enter; checkboxes, the menu and Shift or ⌘/Ctrl-click select instead (at 
 thumbnail and the eye button opened it). Grid opens it from the thumbnail. Shared files appear
 under All media only, as before, and cannot be selected or moved here.
 
+## Create in place (decision 82, 18 Dec 2026)
+
+- The branch chooser in the Studio bar is a `PickOrCreate` popover: find a branch, or type a new
+  name and Enter to make it from main (in Vizzy and in Git) and switch to it; _Manage branches…_
+  stays below. `useCreateBranch` (in `StudioShell.tsx`) is the one way to make a branch, also
+  used by Versions' _New branch_. Main must be saved as a version first; that refusal is a toast.
+  People who cannot read branches (viewers) get no Create.
+- Project Media's upload sheet passes the folder manager so its Folder choice can make a folder
+  in place.
+
 ## Questions and backend needed
 
 - Question: STU-P-11, title-only creation has no decision.
