@@ -1,8 +1,9 @@
 import '@tanstack/react-start/server-only';
-import type { ClientSession, Db, Document, FindOptions, ObjectId } from 'mongodb';
+import type { ClientSession, Collection, Db, Document, FindOptions, ObjectId } from 'mongodb';
 import { ObjectId as OID } from 'mongodb';
 
 import type { AssetDocument } from '../documents';
+import { folderTree, moveFolderPath, removeFolderPath } from '../mediaFolders';
 import type { ImageDeepZoomAsset } from '../schema';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
 
@@ -21,8 +22,12 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
         })
     };
 
+    /** Kept folders, so a folder can exist before anything is in it. */
+    private readonly folders: Collection<{ library: string; path: string }>;
+
     constructor(db: Db) {
         super(db.collection('assets'));
+        this.folders = db.collection('mediaFolders');
     }
 
     async mediaIndexStatus(projectId: string) {
@@ -141,20 +146,90 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
             ).matchedCount === 1
         );
     }
-    async moveToFolder(id: string, projectId: string, folder: string) {
-        const result = await this.raw.updateOne(
-            {
-                _id: new OID(id),
-                projectId: new OID(projectId),
-                deletedAt: { $exists: false },
+    /** Folders of a library (a project id, or the shared library's id) with their ancestors. */
+    async listFolders(library: string) {
+        const [records, used] = await Promise.all([
+            this.folders.find({ library }, { projection: { path: 1 } }).toArray(),
+            this.raw.distinct('folder', {
+                projectId: new OID(library),
                 hidden: { $ne: true },
-                public: { $ne: true }
+                deletedAt: { $exists: false }
+            })
+        ]);
+        return folderTree([...records.map((r) => r.path), ...(used as string[])]);
+    }
+
+    /** Keep an empty folder. Creating one that exists changes nothing. */
+    async createFolder(library: string, path: string) {
+        await this.folders.updateOne(
+            { library, path },
+            { $set: { library, path } },
+            { upsert: true }
+        );
+    }
+
+    /** Put uploads in `folder` (`''` for Unfiled). Returns how many were moved. */
+    async moveToFolder(ids: string[], library: string, folder: string) {
+        const result = await this.raw.updateMany(
+            {
+                _id: { $in: ids.map((id) => new OID(id)) },
+                projectId: new OID(library),
+                deletedAt: { $exists: false },
+                hidden: { $ne: true }
             },
             folder
                 ? { $set: { folder, updatedAt: Date.now() } }
                 : { $unset: { folder: '' }, $set: { updatedAt: Date.now() } }
         );
-        return result.matchedCount === 1;
+        return result.matchedCount;
+    }
+
+    /** Rename or move folder `from` to path `to`, with everything inside it. */
+    async moveFolder(library: string, from: string, to: string) {
+        await this.rewriteFolders(library, from, (path) => moveFolderPath(path, from, to));
+        await this.createFolder(library, to);
+    }
+
+    /** Remove a folder: its uploads and folders move up to its parent. */
+    async removeFolder(library: string, path: string) {
+        await this.rewriteFolders(library, path, (p) => removeFolderPath(p, path));
+    }
+
+    /** Rewrite the folder paths of uploads (Trash included) and kept folders inside `folder`. */
+    private async rewriteFolders(
+        library: string,
+        folder: string,
+        rewrite: (path: string) => string
+    ) {
+        const below = { $regex: '^' + folder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/' };
+        const now = Date.now();
+        const uploads = await this.raw
+            .find(
+                { projectId: new OID(library), $or: [{ folder }, { folder: below }] },
+                { projection: { folder: 1 } }
+            )
+            .toArray();
+        if (uploads.length)
+            await this.raw.bulkWrite(
+                uploads.map((doc) => {
+                    const next = rewrite(doc.folder as string);
+                    return {
+                        updateOne: {
+                            filter: { _id: doc._id, folder: doc.folder },
+                            update: next
+                                ? { $set: { folder: next, updatedAt: now } }
+                                : { $unset: { folder: '' }, $set: { updatedAt: now } }
+                        }
+                    };
+                })
+            );
+        const records = await this.folders
+            .find({ library, $or: [{ path: folder }, { path: below }] })
+            .toArray();
+        if (!records.length) return;
+        await this.folders.deleteMany({ _id: { $in: records.map((r) => r._id) } });
+        for (const path of new Set(records.map((r) => rewrite(r.path)).filter(Boolean)))
+            await this.createFolder(library, path);
     }
 
     /** Only the transactional tiled-upload path supplies a deterministic id. */

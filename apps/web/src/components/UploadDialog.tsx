@@ -18,6 +18,7 @@ import QRCode from 'qrcode';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { UploadFolderField } from '~/components/media/MediaFolders';
 import { PUBLIC_ASSET_PROJECT_ID } from '~/lib/constants';
 import { transferLabel } from '~/lib/mediaUtils';
 import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
@@ -28,6 +29,9 @@ interface UploadDialogProps {
     trigger: React.ReactNode;
     onUploadComplete?: () => void;
     createTokenFn?: (projectId: string) => Promise<{ token: string; expiresAt: number }>;
+    /** The library's folders, for the Folder choice; files go in `folder` unless changed. */
+    folders?: string[];
+    folder?: string;
 }
 
 interface FileProgress {
@@ -62,9 +66,12 @@ function ProjectUploadDialog({
     projectId,
     trigger,
     onUploadComplete,
-    createTokenFn
+    createTokenFn,
+    folders,
+    folder: initialFolder = ''
 }: UploadDialogProps) {
     const [open, setOpen] = useState(false);
+    const [folder, setFolder] = useState(initialFolder);
     const [token, setToken] = useState<string | null>(null);
     const [tokenExpiresAt, setTokenExpiresAt] = useState<number>(0);
     const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -307,6 +314,7 @@ function ProjectUploadDialog({
                             projectId,
                             uploadToken: token,
                             ...(keepOriginal && !data ? { keepVideoOriginal: 'yes' } : {}),
+                            ...(folder ? { folder } : {}),
                             ...(data ? { kind: 'data' } : {})
                         }
                     });
@@ -345,7 +353,7 @@ function ProjectUploadDialog({
                 cleanupFinishedUploads();
             });
         },
-        [projectId, token, keepOriginal, cleanupFinishedUploads]
+        [projectId, token, keepOriginal, folder, cleanupFinishedUploads]
     );
 
     const cancelUpload = useCallback(
@@ -400,6 +408,7 @@ function ProjectUploadDialog({
             onOpenChange={(nextOpen) => {
                 openRef.current = nextOpen;
                 if (!nextOpen) setKeepOriginal(false);
+                if (nextOpen) setFolder(initialFolder);
                 setOpen(nextOpen);
             }}
         >
@@ -476,6 +485,15 @@ function ProjectUploadDialog({
                                 />
                                 Keep video originals for future encoding (uses extra storage)
                             </label>
+                        )}
+                        {folders && (
+                            <div className="mb-3">
+                                <UploadFolderField
+                                    folders={folders}
+                                    value={folder}
+                                    onChange={setFolder}
+                                />
+                            </div>
                         )}
                         <input
                             ref={fileInputRef}

@@ -563,6 +563,7 @@ export async function finalizeImageTileUpload(input: {
     height: number;
     maxPixels: number;
     settings: ImageTileUploadSettings;
+    folder?: string;
 }) {
     const existing = await findAcceptedImageTileUpload(
         input.projectId,
@@ -607,6 +608,7 @@ export async function finalizeImageTileUpload(input: {
             mimeType: input.mimeType,
             public: input.projectId === PUBLIC_ASSET_PROJECT_ID,
             createdBy: input.createdBy,
+            ...(input.folder ? { folder: input.folder } : {}),
             deepZoom: {
                 schemaVersion: 1,
                 width: input.width,

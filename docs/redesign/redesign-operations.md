@@ -34,6 +34,30 @@ link) and `quarry/view/$projectId/$commitId.tsx` (its read-only slide drawing mo
 `components/ReadOnlySlide.tsx`, which S16 also uses). `projects.findManageableByUser` became
 `findOwnedByUser`; `signageMiddleware` is removed.
 
+## Media folders and row preview (18 Dec 2026)
+
+Folder model, shared by project media, the editor's media panel and shared media: a folder is a
+path (`photos/2026`, parts joined by one slash) in a library, which is a project or shared media
+(`PUBLIC_ASSET_PROJECT_ID`). An upload names its folder in `assets.folder` (already there at
+68b610ec, project uploads only, moved one at a time). An empty folder is a record
+`{ library, path }` in the `mediaFolders` collection. A library's folders are both, with every
+ancestor. New folder adds a record; rename and move rewrite the paths of the folder, the folders
+inside it and their uploads (Trash included); removing a folder moves its files and folders up to
+its parent and deletes no file. The path rules and rewriting live in `@repo/db/media-folders`
+(unit tests in `packages/db/src/mediaFolders.test.ts`), the server functions in
+`server/mediaFolders.fns.ts` (project edit rights, or `media.public` for shared media), the UI in
+`components/media/` (folder list, folder dialogs, Move to folder with _Create ‘name’_ and Inside,
+upload Folder field, row preview and selection). `$moveAsset` is replaced by `$moveMediaToFolder`
+(several files at once). The upload sheet's Folder choice travels as tus metadata and is set on the
+new upload, deep-zoom images included.
+
+Shared media (A11): folder list beside the files with counts, New folder (Name, Inside), per folder
+Rename, Move (Inside) and Remove folder (asks; files go to the parent); drag files (or the
+selection) onto a folder; Move to folder in each file's menu and for a selection; checkboxes with
+Shift-click ranges and ⌘/Ctrl-click; the upload sheet's Folder choice. Clicking anywhere on a list
+row, or Enter on a focused row, opens the full-size preview; at 68b610ec only the thumbnail and the
+eye button did. The grid opens it from the thumbnail. Checkbox and menu keep their own clicks.
+
 ## Parity rows
 
 | Row       | Outcome      | Notes                                                                                                                                                                                                                                                                                                                              |
@@ -207,7 +231,7 @@ link) and `quarry/view/$projectId/$commitId.tsx` (its read-only slide drawing mo
   gateway restart is only the host's `vizzy-agent restart` command. They are new features that need
   the facility API, not parity rows. Reload screen does exist (the `reboot` bus message) and is now
   on A03. Also new and not built: Services and tasks, Integrations, Incidents, Settings → Storage, a
-  Trash screen, shared-media folders, usage counts and "Who can use it", and the Lobby signage
+  Trash screen, usage counts and "Who can use it", and the Lobby signage
   schedule (prototype A09).
 - Not built in S16: its week schedule and "Requested time" (scheduling stays with Operations,
   A09), "Publish loop" (the model has no draft or published loop: a loop plays once Operations

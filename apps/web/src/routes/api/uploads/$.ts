@@ -2,6 +2,7 @@ import { mkdir, copyFile, open, unlink } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
 import { db } from '@repo/db';
+import { cleanFolderPath, isFolderPath } from '@repo/db/media-folders';
 import { env } from '@repo/env';
 import { createFileRoute } from '@tanstack/react-router';
 import { FileStore } from '@tus/file-store';
@@ -196,6 +197,9 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
             const ext = extname(originalName).toLowerCase();
             const numericId = parseInt(upload.metadata?.numericId ?? '0') || 0;
             const duration = parseFloat(upload.metadata?.duration ?? '0') || 0;
+            // The folder chosen in the upload sheet; a path that is not valid leaves it Unfiled.
+            const folder = cleanFolderPath(upload.metadata?.folder ?? '');
+            const inFolder = isFolderPath(folder) ? { folder } : {};
 
             // Resolve project identity from the upload token only.
             const uploadToken = upload.metadata?.grantDigest;
@@ -360,7 +364,8 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                         width: plan.width,
                         height: plan.height,
                         maxPixels: policy.maxPixels,
-                        settings
+                        settings,
+                        ...inFolder
                     });
                     // Asset + job are durable together. The tiled branch never
                     // waits for slicing, even with legacy STRICT_BLOCKING on.
@@ -477,7 +482,8 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                                         ? { mediaProcessing: true }
                                         : {}),
                                     public: isPublicAsset,
-                                    createdBy: userEmail
+                                    createdBy: userEmail,
+                                    ...inFolder
                                 },
                                 session
                             );

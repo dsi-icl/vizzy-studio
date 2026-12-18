@@ -117,7 +117,7 @@ export interface AssetDocument {
     mediaProcessing?: boolean;
     mediaFailed?: boolean;
     mediaProgress?: number;
-    /** Virtual path in the owning project. Missing for unfiled uploads. */
+    /** Folder path in its library (a project or shared media; see mediaFolders.ts). Missing when unfiled. */
     folder?: string;
     /** Video duration in seconds, when supplied by the uploader. */
     duration?: number;

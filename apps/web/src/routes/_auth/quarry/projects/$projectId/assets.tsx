@@ -42,7 +42,8 @@ import { UploadDialog } from '~/components/UploadDialog';
 import { isAdmin } from '~/lib/authz';
 import { isFontAsset, sortAssetsFontsLast } from '~/lib/mediaUtils';
 import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
-import { $deleteAsset, $moveAsset } from '~/server/projects.fns';
+import { $moveMediaToFolder } from '~/server/mediaFolders.fns';
+import { $deleteAsset } from '~/server/projects.fns';
 import { projectAssetsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
 const assetColumnHelper = createColumnHelper<typeof features, Asset>();
@@ -113,7 +114,7 @@ function AssetsTab() {
         return [...paths].sort();
     }, [assets, projectId]);
     const move = useMutation({
-        mutationFn: $moveAsset,
+        mutationFn: $moveMediaToFolder,
         onSuccess: async () => {
             await queryClient.invalidateQueries({
                 queryKey: projectAssetsQueryOptions(projectId).queryKey
@@ -444,7 +445,11 @@ function AssetsTab() {
                             e.preventDefault();
                             if (moving)
                                 move.mutate({
-                                    data: { projectId, id: moving.id, folder: destination }
+                                    data: {
+                                        library: projectId,
+                                        ids: [moving.id],
+                                        folder: destination.trim()
+                                    }
                                 });
                         }}
                     >
