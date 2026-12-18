@@ -1,17 +1,20 @@
 import {
-    CloudArrowUpIcon,
+    ClockIcon,
     DeviceMobileIcon,
     CircleNotchIcon,
-    UploadSimpleIcon,
-    XIcon
+    UploadSimpleIcon
 } from '@phosphor-icons/react';
+import { Button } from '@repo/ui/components/button';
 import {
     Dialog,
-    DialogClose,
+    DialogBody,
     DialogContent,
+    DialogHeader,
     DialogTitle,
     DialogTrigger
 } from '@repo/ui/components/dialog';
+import { Switch } from '@repo/ui/components/switch';
+import { cn } from '@repo/ui/lib/utils';
 import Uppy from '@uppy/core';
 import Tus from '@uppy/tus';
 import QRCode from 'qrcode';
@@ -153,12 +156,9 @@ function ProjectUploadDialog({
                 const url = `${window.location.origin}/upload/${projectId}?token=${result.token}`;
                 return QRCode.toDataURL(url, {
                     width: 240,
-                    margin: 0,
-                    errorCorrectionLevel: 'L',
-                    color: {
-                        dark: '#939393FF',
-                        light: '#00000000'
-                    }
+                    // Dark on light with a quiet zone, as phone cameras read best.
+                    margin: 2,
+                    errorCorrectionLevel: 'L'
                 });
             })
             .then((dataUrl) => {
@@ -415,85 +415,55 @@ function ProjectUploadDialog({
             <DialogTrigger nativeButton={false} render={<div />}>
                 {trigger}
             </DialogTrigger>
-            <DialogContent className="w-160 max-w-[90vw]">
-                <div className="flex items-center justify-between border-b border-border px-6 py-4">
-                    <DialogTitle className="flex items-center gap-2">
-                        <CloudArrowUpIcon size={20} weight="bold" />
-                        Upload Assets
-                    </DialogTitle>
-                    <DialogClose className="cursor-pointer rounded p-1 text-muted-foreground hover:text-foreground">
-                        <XIcon size={16} weight="bold" />
-                    </DialogClose>
-                </div>
-
-                <div className="flex min-h-75 divide-x divide-border">
-                    {/* Left: QR Code */}
-                    <div className="flex w-1/2 flex-col items-center justify-center gap-3 p-6">
-                        <DeviceMobileIcon
-                            size={24}
-                            weight="bold"
-                            className="text-muted-foreground"
-                        />
-                        <p className="text-center text-xs text-muted-foreground">
-                            Scan to upload from your phone
+            <DialogContent size="lg">
+                <DialogHeader>
+                    <DialogTitle>Upload media</DialogTitle>
+                </DialogHeader>
+                <DialogBody className="grid gap-6 sm:grid-cols-2">
+                    <section
+                        aria-label="From your phone"
+                        className="flex flex-col items-center gap-3 text-center"
+                    >
+                        <p className="flex items-center gap-2 font-semibold">
+                            <DeviceMobileIcon className="size-4" /> From your phone
                         </p>
                         {qrDataUrl ? (
                             <img
                                 src={qrDataUrl}
-                                alt="Upload QR Code"
+                                alt="Code for uploading from a phone"
                                 loading="eager"
                                 fetchPriority="high"
                                 decoding="async"
-                                className="rounded-lg border border-border"
-                                width={160}
-                                height={160}
+                                className="rounded-box border border-line"
+                                width={176}
+                                height={176}
                             />
                         ) : (
-                            <div className="flex h-40 w-40 items-center justify-center rounded-lg border border-border">
-                                <CircleNotchIcon
-                                    size={24}
-                                    className="animate-spin text-muted-foreground"
-                                />
+                            <div className="flex size-44 items-center justify-center rounded-box border border-line">
+                                <CircleNotchIcon className="size-6 animate-spin text-text-2" />
                             </div>
                         )}
+                        <p className="text-text-2">
+                            Point your phone&rsquo;s camera at the code, then choose photos and
+                            videos. They arrive in this project.
+                        </p>
                         {token && (
-                            <div className="flex flex-col items-center gap-1">
-                                <code className="rounded bg-muted px-2 py-1 font-mono text-xs tracking-widest">
-                                    {token}
-                                </code>
-                                <span className="text-[10px] text-muted-foreground">
-                                    Expires in {timeLeft}
-                                </span>
-                            </div>
-                        )}
-                        {!token && tokenExpiresAt > 0 && (
-                            <p className="text-xs text-destructive">
-                                This link has expired. Uploads already started will continue. Reopen
-                                the dialog to start another upload.
+                            <p className="flex items-center gap-1.5 text-text-2">
+                                <ClockIcon className="size-4" /> Works for this project only, for{' '}
+                                {timeLeft} more
                             </p>
                         )}
-                    </div>
-
-                    {/* Right: Drag & Drop */}
-                    <div className="flex w-1/2 flex-col p-6">
-                        {!createTokenFn && (
-                            <label className="mb-3 flex items-center gap-2 text-sm">
-                                <input
-                                    type="checkbox"
-                                    checked={keepOriginal}
-                                    onChange={(e) => setKeepOriginal(e.target.checked)}
-                                />
-                                Keep video originals for future encoding (uses extra storage)
-                            </label>
+                        {!token && tokenExpiresAt > 0 && (
+                            <p role="alert" className="text-err">
+                                This code has expired. Uploads already started carry on. Close and
+                                open Upload again for a new code.
+                            </p>
                         )}
+                    </section>
+
+                    <section aria-label="From this computer" className="flex flex-col gap-3">
                         {folders && (
-                            <div className="mb-3">
-                                <UploadFolderField
-                                    manager={folders}
-                                    value={folder}
-                                    onChange={setFolder}
-                                />
-                            </div>
+                            <UploadFolderField manager={folders} value={folder} onChange={setFolder} />
                         )}
                         <input
                             ref={fileInputRef}
@@ -503,8 +473,8 @@ function ProjectUploadDialog({
                             className="hidden"
                             onChange={handleFileInput}
                         />
-
                         <button
+                            type="button"
                             onClick={() => chooseFiles(false)}
                             onDragOver={(e) => {
                                 e.preventDefault();
@@ -512,85 +482,99 @@ function ProjectUploadDialog({
                             }}
                             onDragLeave={() => setDragOver(false)}
                             onDrop={handleDrop}
-                            className={`flex flex-1 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed transition-colors ${
+                            className={cn(
+                                'flex min-h-40 flex-1 cursor-pointer flex-col items-center justify-center gap-2 rounded-box border-2 border-dashed p-4 transition-colors',
                                 dragOver
-                                    ? 'border-primary bg-primary/10'
-                                    : 'border-border hover:border-primary/50'
-                            }`}
+                                    ? 'border-accent bg-accent-bg'
+                                    : 'border-line-2 hover:border-accent'
+                            )}
                         >
-                            <UploadSimpleIcon size={32} className="text-muted-foreground" />
-                            <span className="text-xs text-muted-foreground">
-                                Drop files or click to browse
-                            </span>
-                            <span className="text-[10px] text-muted-foreground/60">
-                                Images, videos, and WOFF2 fonts
-                            </span>
+                            <UploadSimpleIcon className="size-8 text-text-2" />
+                            <span className="font-semibold">Drop files or choose</span>
+                            <span className="text-text-2">Images, videos and WOFF2 fonts</span>
                         </button>
-
+                        {!createTokenFn && (
+                            <div className="flex items-center gap-3">
+                                <Switch
+                                    id="upload-keep-original"
+                                    checked={keepOriginal}
+                                    onCheckedChange={setKeepOriginal}
+                                />
+                                <label htmlFor="upload-keep-original">
+                                    Keep video originals for later encoding (uses more storage)
+                                </label>
+                            </div>
+                        )}
                         {projectId !== PUBLIC_ASSET_PROJECT_ID && (
-                            <button
-                                type="button"
-                                className="mt-3 cursor-pointer rounded-md border p-3 text-center text-sm hover:bg-muted"
+                            <Button
+                                variant="outline"
+                                className="h-auto flex-col items-start gap-0 py-2 text-left"
                                 onClick={() => chooseFiles(true)}
                             >
                                 Upload data files
-                                <span className="block text-xs text-muted-foreground">
-                                    Any format · up to 2 GiB each · for code
+                                <span className="font-normal text-text-2">
+                                    Any format, up to 2 GiB each, for code
                                 </span>
-                            </button>
+                            </Button>
                         )}
                         {files.some((f) => f.status === 'uploading') && (
-                            <p className="mt-2 text-xs text-muted-foreground">
-                                You can close this dialog. Keep this tab open until uploads finish.
+                            <p className="text-text-2">
+                                You can close this. Keep this tab open until uploads finish.
                             </p>
                         )}
                         {files.length > 0 && (
-                            <div className="mt-3 max-h-32 space-y-1.5 overflow-y-auto">
+                            <ul
+                                aria-label="Uploads"
+                                className="flex max-h-40 flex-col gap-1.5 overflow-y-auto"
+                            >
                                 {files.map((f) => (
-                                    <div key={f.id} className="flex items-center gap-2">
-                                        <div className="flex-1 truncate text-xs">{f.name}</div>
+                                    <li key={f.id} className="flex items-center gap-2">
+                                        <span className="min-w-0 flex-1 truncate">{f.name}</span>
                                         {f.status === 'uploading' && f.progress === 100 && (
-                                            <output className="text-xs">Finalising upload…</output>
+                                            <output className="text-text-2">
+                                                Finalising upload…
+                                            </output>
                                         )}
                                         {f.status === 'uploading' && f.progress < 100 && (
-                                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+                                            <div
+                                                role="progressbar"
+                                                aria-label={f.name}
+                                                aria-valuemin={0}
+                                                aria-valuemax={100}
+                                                aria-valuenow={f.progress}
+                                                className="h-1.5 w-16 overflow-hidden rounded-full bg-field"
+                                            >
                                                 <div
-                                                    className="h-full rounded-full bg-primary transition-all"
+                                                    className="h-full rounded-full bg-accent transition-all"
                                                     style={{ width: `${f.progress}%` }}
                                                 />
                                             </div>
                                         )}
                                         {f.status === 'uploading' && (
-                                            <button
-                                                type="button"
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
                                                 onClick={() => cancelUpload(f.id)}
                                                 aria-label={`Cancel upload of ${f.name}`}
-                                                className="cursor-pointer text-[10px] text-muted-foreground hover:text-destructive"
                                             >
                                                 Cancel
-                                            </button>
+                                            </Button>
                                         )}
                                         {f.status === 'complete' && (
-                                            <span className="text-[10px] text-green-500">
-                                                {f.receipt}
-                                            </span>
+                                            <span className="text-ok">{f.receipt}</span>
                                         )}
                                         {f.status === 'cancelled' && (
-                                            <span className="text-[10px] text-muted-foreground">
-                                                Canceled
-                                            </span>
+                                            <span className="text-text-2">Cancelled</span>
                                         )}
                                         {f.status === 'error' && (
-                                            <span className="text-[10px] text-destructive">
-                                                Failed
-                                            </span>
+                                            <span className="text-err">Failed</span>
                                         )}
-                                    </div>
+                                    </li>
                                 ))}
-                            </div>
+                            </ul>
                         )}
-                    </div>
-                </div>
+                    </section>
+                </DialogBody>
             </DialogContent>
         </Dialog>
     );
