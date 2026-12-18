@@ -27,7 +27,7 @@ import type { Point } from '~/lib/editorPaste';
 import { useEditorStore } from '~/lib/editorStore';
 import type { LayerWithEditorState } from '~/lib/types';
 
-import { ActionMenuItem } from './ActionMenuItem';
+import { ActionMenuItem, atPointer } from './ActionMenuItem';
 import { DASHES, DashPreview, QUICK_WIDTHS } from './AppearanceFields';
 
 /** Where the menu opened: on screen for the popup, and on the wall for what it places. */
@@ -51,14 +51,7 @@ export function SlideMenu({
 }) {
     const state = useEditorStore();
     const sections = useMemo(() => (place ? slideMenuFor(state) : []), [place, state]);
-    const anchor = useMemo(
-        () =>
-            place && {
-                getBoundingClientRect: () =>
-                    DOMRect.fromRect({ x: place.client.x, y: place.client.y, width: 0, height: 0 })
-            },
-        [place]
-    );
+    const pointer = useMemo(() => place && atPointer(place.client.x, place.client.y), [place]);
     if (!place) return null;
     const target = { at: place.wall };
 
@@ -115,16 +108,7 @@ export function SlideMenu({
                 if (!open) onClose();
             }}
         >
-            <DropdownMenuContent
-                anchor={anchor}
-                // Beside the pointer, as a system context menu opens, moving up to fit.
-                side="right"
-                align="start"
-                sideOffset={2}
-                collisionAvoidance={COLLISIONS}
-                aria-label="Slide menu"
-                className="w-auto min-w-56"
-            >
+            <DropdownMenuContent {...pointer} aria-label="Slide menu" className="w-auto min-w-56">
                 {sections.map((section, i) => (
                     <Fragment key={i}>
                         {i > 0 && <DropdownMenuSeparator />}
@@ -137,8 +121,6 @@ export function SlideMenu({
         </DropdownMenu>
     );
 }
-
-const COLLISIONS = { side: 'flip', align: 'shift' } as const;
 
 const STYLE_LABELS = { fill: 'Fill', stroke: 'Stroke', thickness: 'Thickness', dash: 'Dash' };
 

@@ -14,7 +14,7 @@ wall (S15), the media panel and phone upload (S18).
   (decision 76). Below 1024 px it floats over the canvas and starts closed.
 - Studio bar (via `StudioBarActions`): save note, _Show on wall_ / LIVE / _Stop live_, _Save
   version_ with ⌘S and a "What changed" note. LIVE draws the signal frame round the canvas.
-- Slides rail: numbers, program name and cue, row menu (also on right-click), Move earlier/later,
+- Slides rail: numbers, program name and cue, row menu (also on right-click, at the pointer), Move earlier/later,
   slide undo and redo, _Add from Code_. Layers rows: reveal Hide/Lock, row menu on right-click.
 - Drag by touch in the slide and layer lists (touch sensor with a press delay).
 - Shift+arrow resizes (decision 75); Esc deselects or leaves Draw/Eraser; Delete/Backspace delete.

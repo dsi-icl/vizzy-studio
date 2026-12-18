@@ -7,14 +7,14 @@ import {
     DropdownMenuTrigger
 } from '@repo/ui/components/dropdown-menu';
 import { cn } from '@repo/ui/lib/utils';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ActionId } from '~/lib/editorActions';
 import { useEditorRequests } from '~/lib/editorRequests';
 import { useEditorStore } from '~/lib/editorStore';
 import type { Slide } from '~/lib/types';
 
-import { ActionMenuItem, rowMenuEvents } from './editor/ActionMenuItem';
+import { ActionMenuItem, atPointer, rowMenuEvents } from './editor/ActionMenuItem';
 
 /** The row menu: registry actions on this row's slide (decision 89); null is a separator. */
 const SLIDE_ROW_MENU: (ActionId | null)[] = [
@@ -45,6 +45,9 @@ export function SlideItem({ slide, n, isSelected, isActive, editable = false }: 
     const [editing, setEditing] = useState(false);
     const [editValue, setEditValue] = useState(slide.name);
     const [menu, setMenu] = useState(false);
+    // Right-click opens the row menu at the pointer; the ⋯ button opens it at the button.
+    const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
+    const placement = useMemo(() => pointer && atPointer(pointer.x, pointer.y), [pointer]);
     const inputRef = useRef<HTMLInputElement>(null);
     // While renaming from the row menu, the closing menu must not take focus back from the title field.
     const renaming = useRef(false);
@@ -86,6 +89,7 @@ export function SlideItem({ slide, n, isSelected, isActive, editable = false }: 
             onContextMenu={(e) => {
                 if (!hasMenu) return;
                 e.preventDefault();
+                setPointer({ x: e.clientX, y: e.clientY });
                 setMenu(true);
             }}
             className={cn(
@@ -142,7 +146,13 @@ export function SlideItem({ slide, n, isSelected, isActive, editable = false }: 
                 </div>
             )}
             {hasMenu && (
-                <DropdownMenu open={menu} onOpenChange={setMenu}>
+                <DropdownMenu
+                    open={menu}
+                    onOpenChange={(open) => {
+                        if (open) setPointer(null);
+                        setMenu(open);
+                    }}
+                >
                     <DropdownMenuTrigger
                         render={
                             <Button
@@ -163,6 +173,7 @@ export function SlideItem({ slide, n, isSelected, isActive, editable = false }: 
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
                         align="end"
+                        {...placement}
                         className="min-w-48"
                         finalFocus={() => !renaming.current}
                         {...rowMenuEvents}

@@ -75,3 +75,19 @@ export const rowMenuEvents = {
     onPointerDown: stop,
     onKeyDown: stop
 };
+
+/**
+ * Where a right-click menu opens: beside the pointer at client `x`/`y`, as a system context menu
+ * does, moving up to fit. Spread on the menu's content.
+ */
+export function atPointer(x: number, y: number) {
+    return {
+        anchor: {
+            getBoundingClientRect: () => DOMRect.fromRect({ x, y, width: 0, height: 0 })
+        },
+        side: 'right',
+        align: 'start',
+        sideOffset: 2,
+        collisionAvoidance: { side: 'flip', align: 'shift' }
+    } as const;
+}

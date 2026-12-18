@@ -256,3 +256,18 @@ test('pasted long text gets a box tall enough to show it (decision 89)', async (
         })
         .toEqual([['text', true]]);
 });
+
+test('right-clicking a slide row opens its menu at the pointer (decision 89)', async ({ page }) => {
+    await openInteractionEditor(page);
+    const row = page.locator('[aria-current="true"]').filter({
+        has: page.getByRole('button', { name: /^Actions for / })
+    });
+    const box = (await row.boundingBox())!;
+    const pointer = { x: box.x + 24, y: box.y + box.height / 2 };
+    await page.mouse.click(pointer.x, pointer.y, { button: 'right' });
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+    const placed = (await menu.boundingBox())!;
+    expect(Math.abs(placed.x - pointer.x)).toBeLessThan(8);
+    expect(Math.abs(placed.y - pointer.y)).toBeLessThan(8);
+});
