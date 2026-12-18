@@ -154,6 +154,13 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
 | STU-P-193 | Met      | Bar and % per file, "n of m uploaded", "Keep this page open", a done note. Checked by uploading from the QR link in a second tab.                                                                                                                                         |
 | STU-P-194 | Met      | Error icon and "Not uploaded" per file; "Finalising upload…". Finalising checked; the error state is checked in code only.                                                                                                                                                |
 
+Prototype parity gap closed (18 Dec 2026): the code editor's _Open files_ tabs (S08/S09,
+`studio-source.js`). Source and Split share one state per working copy in this browser: the tabs,
+the file shown, each file's cursor and scroll, and a dot on files edited since the last version.
+Moving between Slides, Split and Source (also ⌘E) and reloading keep it. _Edit source_, the name
+tag and _Write a new element in Split…_ add or focus a tab and leave the others open. The dot clears
+when a version is saved, not when an edit is undone.
+
 ## Open decisions and backend needs
 
 - 13b (how stills are captured) is open: the in-browser draft still remains (see STU-P-64).

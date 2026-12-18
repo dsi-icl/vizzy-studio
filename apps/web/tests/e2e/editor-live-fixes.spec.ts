@@ -238,3 +238,54 @@ test('Edit source opens the element file from a fresh load and with the code pan
     await expectSourceOpen(page, 'ProbeTwo', 'probe-two-marker');
     await expect(page).not.toHaveURL(/entry=/);
 });
+
+test('open files keep their tabs, cursor and edits across Source, Split, Slides and a reload', async ({
+    page
+}) => {
+    const { fixtures } = readHarnessManifest();
+    await openInteractionEditor(page, '?mode=slides');
+    await writeElement(page, 'TabOne', 'tab-one-marker');
+    await writeElement(page, 'TabTwo', 'tab-two-marker');
+    await page.goto('/quarry/projects/' + fixtures.interactionProjectId + '/source');
+    const tabs = page.getByRole('tablist', { name: 'Open files' });
+    const cursor = () =>
+        page.evaluate(() => {
+            const content = document.querySelector('.cm-content') as unknown as {
+                cmTile?: { view: { state: { selection: { main: { head: number } } } } };
+                cmView?: { view: { state: { selection: { main: { head: number } } } } };
+            };
+            return (content.cmTile ?? content.cmView)!.view.state.selection.main.head;
+        });
+
+    await page.getByText('TabOne.tsx', { exact: true }).click();
+    await expect(page.locator('.cm-content')).toContainText('tab-one-marker');
+    await page.getByText('TabTwo.tsx', { exact: true }).click();
+    await expect(page.locator('.cm-content')).toContainText('tab-two-marker');
+    await page.locator('.cm-line').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' // unsaved-edit');
+    const head = await cursor();
+    await expect(tabs.getByRole('img', { name: 'Unsaved edits' })).toHaveCount(1);
+
+    const check = async () => {
+        await expect(tabs.getByRole('tab')).toHaveText([
+            'elements/TabOne.tsx'.split('/').pop()!,
+            'elements/TabTwo.tsx'
+        ]);
+        await expect(tabs.getByRole('tab', { selected: true })).toHaveText('elements/TabTwo.tsx');
+        await expect(page.locator('.cm-content')).toContainText('unsaved-edit');
+        await expect.poll(cursor).toBe(head);
+    };
+    const mode = (name: string) =>
+        page.getByRole('group', { name: 'Editing mode' }).getByText(name, { exact: true }).click();
+    await mode('Split');
+    await expect(page).toHaveURL(/mode=split/);
+    await check();
+    await mode('Slides');
+    await expect(page).toHaveURL(/mode=slides/);
+    await mode('Source');
+    await expect(page).toHaveURL(/\/source/);
+    await check();
+    await page.reload();
+    await check();
+});

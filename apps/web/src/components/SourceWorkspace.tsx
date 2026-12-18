@@ -52,12 +52,24 @@ import {
     markOpen,
     type StoredDraft
 } from '~/lib/localDrafts';
+import {
+    clearDirty,
+    closeTab,
+    keepTabs,
+    markDirty,
+    openFilesOf,
+    openTab,
+    rememberView,
+    useOpenFiles,
+    type FileView
+} from '~/lib/openFiles';
 import { watchRecoveryLock } from '~/lib/recoverySession';
 import { sourceFileOf, sourceRequestKey, sourceRequestOf } from '~/lib/sourceRequest';
 import type { Session } from '~/lib/studioLink';
 import type { StudioLink } from '~/lib/studioLink';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 
+import { OpenFileTabs } from './OpenFileTabs';
 import { StudioBarActions, useBranches } from './StudioShell';
 import { StudioFiles, useFilesPanel } from './StudioWorkspace';
 
@@ -77,6 +89,8 @@ function Editor({
     status,
     vault,
     draftKey,
+    view: initialView,
+    remember,
     changed,
     refresh
 }: {
@@ -86,6 +100,9 @@ function Editor({
     status: (s: Sync) => void;
     vault?: DraftVault;
     draftKey: string;
+    /** Where this file was left: restored when it opens. */
+    view?: FileView;
+    remember: (view: FileView) => void;
     changed: (change: Change) => void;
     refresh: (saved?: Tree) => void;
 }) {
@@ -93,6 +110,9 @@ function Editor({
     const host = useRef<HTMLDivElement>(null);
     const onChange = useRef(changed);
     onChange.current = changed;
+    const keep = useRef(remember);
+    keep.current = remember;
+    const start = useRef(initialView);
     const notify = useRef(refresh);
     useEffect(() => {
         notify.current = refresh;
@@ -213,7 +233,35 @@ function Editor({
                         ]
                     });
                     tools.attach(view);
+                    // Back where it was left: selection and scroll (Source, Split and reloads).
+                    const left = start.current;
+                    if (left) {
+                        const end = view.state.doc.length;
+                        view.dispatch({
+                            selection: {
+                                anchor: Math.min(left.anchor, end),
+                                head: Math.min(left.head, end)
+                            }
+                        });
+                        requestAnimationFrame(() => {
+                            view.scrollDOM.scrollTop = left.scrollTop;
+                        });
+                    }
+                    let pending: ReturnType<typeof setTimeout> | undefined;
+                    const note = () => {
+                        const { anchor, head } = view.state.selection.main;
+                        keep.current({ anchor, head, scrollTop: view.scrollDOM.scrollTop });
+                    };
+                    const later = () => {
+                        clearTimeout(pending);
+                        pending = setTimeout(note, 250);
+                    };
+                    view.scrollDOM.addEventListener('scroll', later, { passive: true });
+                    view.dom.addEventListener('keyup', later);
+                    view.dom.addEventListener('pointerup', later);
                     close = () => {
+                        clearTimeout(pending);
+                        note();
                         tools.close();
                         view.destroy();
                     };
@@ -361,6 +409,9 @@ function CodeWorkspace({
     const id = branch ? projectId + ':' + branch : projectId;
     const [tree, setTree] = useState<Tree>();
     const [path, setPath] = useState('');
+    const pathRef = useRef(path);
+    pathRef.current = path;
+    const files = useOpenFiles(id);
     const [startingFile, startFile] = useState(false);
     const [message, setMessage] = useState('');
     const [sync, setSync] = useState<Sync>('Opening');
@@ -526,6 +577,8 @@ function CodeWorkspace({
     const blocked = busy || (!!path && sync !== 'Saved draft');
     const editing = useRef(false);
     function open(file: string) {
+        if (file) openTab(id, file);
+        else if (pathRef.current) closeTab(id, pathRef.current);
         editing.current = false;
         setDraftKey(crypto.randomUUID());
         setChange(undefined);
@@ -535,13 +588,42 @@ function CodeWorkspace({
         setGeneration((g) => g + 1);
         setArtifact('');
     }
-    const updateStatus = useCallback((sync: Sync) => {
-        if (sync === 'Saving') editing.current = true;
-        if (sync === 'Saved draft') editing.current = false;
-        setSync(sync);
-        if (sync === 'Saving') setUnsaved(true);
-        else if (sync === 'Saved draft') setUnsaved(false);
-    }, []);
+    const updateStatus = useCallback(
+        (sync: Sync) => {
+            if (sync === 'Saving') editing.current = true;
+            if (sync === 'Saved draft') editing.current = false;
+            setSync(sync);
+            if (sync === 'Saving') setUnsaved(true);
+            else if (sync === 'Saved draft') setUnsaved(false);
+            if (sync === 'Saving' && pathRef.current) markDirty(id, pathRef.current);
+        },
+        [id]
+    );
+    // A saved version holds every edit.
+    useEffect(() => {
+        if (tree && !tree.dirty) clearDirty(id);
+    }, [id, tree]);
+    // Reopen the files left open here, in Source or Split, unless the address asks for one.
+    const restored = useRef(false);
+    useEffect(() => {
+        if (!tree || restored.current) return;
+        restored.current = true;
+        const exists = (file: string) => tree.files.some((f) => f.path === file);
+        keepTabs(id, exists);
+        const { active } = openFilesOf(id);
+        if (!request && active && !pathRef.current) open(active);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tree]);
+    function closeFile(file: string) {
+        if (file !== path) {
+            closeTab(id, file);
+            return;
+        }
+        const next = closeTab(id, file);
+        editing.current = false;
+        setPath('');
+        if (next) open(next);
+    }
 
     const mainBranch = !branch;
     // ⌘S opens Save version, as in the slide editor.
@@ -806,6 +888,7 @@ function CodeWorkspace({
                                                 );
                                             }
                                             setPath(target);
+                                            openTab(id, target);
                                             setDraftKey(key);
                                             setSync('Conflict');
                                             setUnsaved(true);
@@ -962,12 +1045,12 @@ function CodeWorkspace({
                                 {path ? (
                                     <>
                                         <div className="flex min-h-11 flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-1">
-                                            <span
-                                                className="min-w-0 flex-1 truncate font-mono"
-                                                title={path}
-                                            >
-                                                {path}
-                                            </span>
+                                            <OpenFileTabs
+                                                files={files}
+                                                blocked={blocked}
+                                                show={(file) => file !== path && open(file)}
+                                                close={closeFile}
+                                            />
                                             <People list={people} />
                                             {!showPreview && draft.error && previewStatus}
                                             {hasBackend && (
@@ -1068,6 +1151,8 @@ function CodeWorkspace({
                                                 status={updateStatus}
                                                 vault={vault}
                                                 draftKey={draftKey}
+                                                view={files.views[path]}
+                                                remember={(view) => rememberView(id, path, view)}
                                                 changed={(incoming) => {
                                                     const {
                                                         local,
