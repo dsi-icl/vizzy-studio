@@ -181,7 +181,9 @@ if (app)
                         .first()
                         .click();
                     const dialog = page.getByRole('dialog');
-                    await expect(dialog.getByAltText('Upload QR Code')).toBeVisible();
+                    await expect(
+                        dialog.getByAltText('Code for uploading from a phone')
+                    ).toBeVisible();
                     const pick = page.waitForEvent('filechooser');
                     await dialog.getByRole('button', { name: /Upload data files/ }).click();
                     await (await pick).setFiles(files.map(([, file]) => file));

@@ -60,7 +60,7 @@ test.describe('media asset persistence', () => {
         const name = 'Folder-' + randomUUID() + '.png';
         await page.goto('/quarry/projects/' + privateProjectId + '/media');
         await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
-        await expect(page.getByAltText('Upload QR Code')).toBeVisible();
+        await expect(page.getByAltText('Code for uploading from a phone')).toBeVisible();
         await page
             .getByRole('dialog')
             .locator('input[type=file]')
@@ -121,7 +121,7 @@ test.describe('media asset persistence', () => {
         const name = 'Preview-' + randomUUID() + '.png';
         await page.goto(project + '/media');
         await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
-        await expect(page.getByAltText('Upload QR Code')).toBeVisible();
+        await expect(page.getByAltText('Code for uploading from a phone')).toBeVisible();
         await page
             .getByRole('dialog')
             .locator('input[type=file]')
@@ -216,7 +216,7 @@ test.describe('media asset persistence', () => {
         const originalFilename = `${layerLabel}.PNG`;
         const image = readFileSync(resolve(process.cwd(), 'apps/web/public/favicon-96x96.png'));
         await page.goto(`/quarry/editor/${privateProjectId}/${privateCommitId}/${privateSlideId}`);
-        await expect(page.getByRole('heading', { name: 'Layers' })).toBeVisible();
+        await expect(page.getByRole('tab', { name: 'Layers' })).toBeVisible();
         await expect(page.locator('#titlebar')).toContainText('Harness Private Project');
 
         await page.locator('#titlebar input[type="file"]').setInputFiles({
@@ -279,14 +279,14 @@ test.describe('media asset persistence', () => {
         });
 
         await page.goto(`/quarry/editor/${privateProjectId}/${privateCommitId}/${privateSlideId}`);
-        await expect(page.getByRole('heading', { name: 'Layers' })).toBeVisible();
+        await expect(page.getByRole('tab', { name: 'Layers' })).toBeVisible();
         const uploadTrigger = page
             .getByRole('button', { name: 'Upload', exact: true })
             .or(page.getByRole('button', { name: 'Drop files or click to upload' }))
             .first();
         await uploadTrigger.click();
         const dialog = page.getByRole('dialog');
-        await expect(dialog.locator('code')).toBeVisible();
+        await expect(dialog.getByAltText('Code for uploading from a phone')).toBeVisible();
         await dialog.locator('input[type="file"]').setInputFiles([
             { name: keepName, mimeType: 'image/png', buffer: keepImage },
             { name: cancelName, mimeType: 'image/png', buffer: cancelImage }

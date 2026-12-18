@@ -393,7 +393,8 @@ test('live code survives a bad edit and follows two gateways without publishing'
         expect((await tree()).commit).toBe(start.commit);
         await visual.close();
         await expect(page.getByText('Live · ' + wall)).toBeVisible();
-        await page.getByRole('button', { name: 'Disconnect wall' }).click();
+        await page.getByRole('button', { name: 'Stop live' }).click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Stop live' }).click();
         await expect(second.getByText('Live · ' + wall)).toBeHidden({ timeout: 12000 });
     } finally {
         await Promise.all([...displays, second, visual, gallery].map((p) => p.close()));

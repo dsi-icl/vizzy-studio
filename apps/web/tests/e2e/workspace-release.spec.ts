@@ -76,7 +76,7 @@ test('link an external Git branch, compare builds and restore a pin without movi
         const filename = 'Chart-' + project + '.png';
         await page.goto('/quarry/projects/' + project + '/media');
         await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
-        await expect(page.getByAltText('Upload QR Code')).toBeVisible();
+        await expect(page.getByAltText('Code for uploading from a phone')).toBeVisible();
         expect(hydrationErrors).toEqual([]);
         const inputAsset = {
             name: filename,
@@ -109,7 +109,7 @@ test('link an external Git branch, compare builds and restore a pin without movi
             await page.unroute('**/api/uploads/*');
             await page.reload();
             await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
-            await expect(page.getByAltText('Upload QR Code')).toBeVisible();
+            await expect(page.getByAltText('Code for uploading from a phone')).toBeVisible();
             const resumed = page.waitForRequest((r) => r.method() === 'PATCH' && r.url() === url);
             await selectFile();
             expect((await resumed).headers()['upload-offset']).toBe('24');
@@ -668,7 +668,7 @@ test('an administrator can re-encode a retained original once without replacing 
     try {
         await page.goto('/quarry/projects/' + project + '/media');
         await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
-        await expect(page.getByAltText('Upload QR Code')).toBeVisible();
+        await expect(page.getByAltText('Code for uploading from a phone')).toBeVisible();
         await page.getByLabel(/Keep video originals/).check();
         await page
             .getByRole('dialog')

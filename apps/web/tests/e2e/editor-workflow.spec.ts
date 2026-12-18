@@ -52,8 +52,8 @@ test.describe('editor workflow', () => {
         await expect.poll(() => readNumericValue(xPosition)).toBe(nextX);
         await expect.poll(() => readNumericValue(yPosition)).toBe(nextY);
 
-        await page.locator('button[aria-label="Save project"]').click();
         await page.getByRole('button', { name: 'Save version' }).click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Save version' }).click();
         await expect(page.getByText('Unsaved', { exact: false })).toBeHidden({ timeout: 15_000 });
     });
 });

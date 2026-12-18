@@ -152,10 +152,10 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await expect(first.x).toHaveValue('560');
         await expect(second.x).toHaveValue('560');
         await expect(second.y).toHaveValue('280');
-        await firstPage.getByRole('button', { name: 'Redo canvas edit', exact: true }).click();
+        await firstPage.getByRole('button', { name: 'Redo', exact: true }).click();
         await expect(first.x).toHaveValue('760');
         await expect(second.x).toHaveValue('760');
-        await secondPage.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
+        await secondPage.getByRole('button', { name: 'Undo', exact: true }).click();
         await expect(first.y).toHaveValue('270');
         await expect(first.x).toHaveValue('760');
         await secondPage.getByRole('button', { name: 'Parameters' }).focus();
@@ -182,7 +182,7 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
                 })
         );
         expect(saved).toBe(true);
-        await firstPage.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
+        await firstPage.getByRole('button', { name: 'Undo', exact: true }).click();
         await expect(firstPage.getByText(/Skipped this change/)).toBeVisible();
         await expect(first.x).toHaveValue('770');
         await expect(second.x).toHaveValue('770');
@@ -192,9 +192,9 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await setNumberField(first.y, '270');
         await expect(second.y).toHaveValue('270', { timeout: 15_000 });
         await forceRuntimeReconnect(firstPage, '__EDITOR_ENGINE__');
-        await firstPage.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
+        await firstPage.getByRole('button', { name: 'Undo', exact: true }).click();
         await expect(second.x).toHaveValue('770');
-        await firstPage.getByRole('button', { name: 'Redo canvas edit', exact: true }).click();
+        await firstPage.getByRole('button', { name: 'Redo', exact: true }).click();
         // Each gateway delivers the redo independently. The offline edit below
         // uses the first editor's projection, so wait for its acknowledgement too.
         await expect(first.x).toHaveValue('550');
@@ -241,7 +241,7 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
             new URL(path, process.env.TEST_SECOND_GATEWAY ?? manifest.baseUrl).href
         );
         await expect(reassigned.x).toHaveValue('600');
-        await firstPage.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
+        await firstPage.getByRole('button', { name: 'Undo', exact: true }).click();
         await expect(reassigned.x).toHaveValue('550');
         await firstPage.getByRole('button', { name: 'Undo slide change' }).click();
         await expect(secondPage.getByText('New Slide', { exact: true })).toHaveCount(0);
@@ -334,7 +334,7 @@ test('competing editors cannot claim the same address or reuse a deleted address
             );
         const peer = pages[results.indexOf(false)];
         await expect.poll(() => present(peer)).toBe(true);
-        await winner.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
+        await winner.getByRole('button', { name: 'Undo', exact: true }).click();
         await expect.poll(() => present(peer)).toBe(false);
         expect(await create(peer)).toBe(false);
     } finally {
@@ -452,7 +452,7 @@ test('one keyboard gesture moves two selected layers and one undo restores both'
         await page.getByRole('button', { name: 'Parameters' }).focus();
         await page.keyboard.press('ArrowRight');
         await expect.poll(positions).toEqual(before.map((n) => n + 10));
-        await page.getByRole('button', { name: 'Undo canvas edit', exact: true }).click();
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
         await expect.poll(positions).toEqual(before);
     } finally {
         await context.close();

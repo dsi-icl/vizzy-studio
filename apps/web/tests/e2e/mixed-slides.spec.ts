@@ -196,8 +196,8 @@ test('author a background, review a Linux build and publish a frozen stage', asy
     expect(built.ok(), await built.text()).toBe(true);
     await page.goto('/quarry/editor/' + project + '/' + commit + '/' + fixtures.convergenceSlideId);
     await expect(page.getByText('Editable harness layer', { exact: true })).toBeVisible();
-    await page.getByRole('heading', { name: 'Slides', exact: true }).click();
-    await page.getByRole('button', { name: 'Background', exact: true }).click();
+    await page.getByRole('tab', { name: 'Slide', exact: true }).click();
+    await page.getByRole('button', { name: 'Choose…', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Screen program').selectOption(name);
     await dialog.getByLabel('Slide cue').fill('London');
@@ -228,18 +228,9 @@ test('author a background, review a Linux build and publish a frozen stage', asy
                 )
                 .toEqual([171, 55, 209, 255]);
         };
-        // Observe the automatic draft capture before requesting a manual still.
+        // The canvas shows a still of the program, never the program running (decision 13a).
         await checkStill();
         await expect(page.locator('iframe[title="slide/' + name + '"]')).toHaveCount(0);
-        await page.getByRole('button', { name: 'Preview background' }).click();
-        await expect(
-            page.frameLocator('iframe[title="slide/' + name + '"]').locator('canvas')
-        ).toBeVisible();
-        await page.getByRole('button', { name: 'Use preview still' }).click();
-        await expect(page.getByRole('button', { name: 'Clear still' })).toBeVisible();
-        await expect(page.locator('iframe[title="slide/' + name + '"]')).toHaveCount(0);
-        await checkStill();
-        await page.getByRole('button', { name: 'Clear still' }).click();
         // The main working copy carries the background; publishing it freezes a stage commit.
         await reviewVersion(page, project, /^Latest edits/);
         await expect(

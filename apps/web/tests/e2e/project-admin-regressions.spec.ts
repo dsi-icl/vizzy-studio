@@ -21,7 +21,7 @@ test.describe('custom-render project navigation', () => {
         await expect(page.getByRole('heading', { name: 'Media', exact: true })).toBeVisible();
         await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
         await expect(
-            page.getByRole('dialog').getByText('Upload Assets', { exact: true })
+            page.getByRole('dialog').getByText('Upload media', { exact: true })
         ).toBeVisible();
         await expect(page.getByRole('dialog').locator('input[type="file"]')).toHaveCount(1);
     });
