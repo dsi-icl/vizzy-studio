@@ -466,7 +466,7 @@ export function ProjectDrawer({
                 {error ? (
                     <p role="alert">{error.message}</p>
                 ) : !data ? (
-                    <SkeletonRows rows={3} label="Loading project" />
+                    <SkeletonRows rows={3} />
                 ) : (
                     <>
                         {activity.data?.length ? (

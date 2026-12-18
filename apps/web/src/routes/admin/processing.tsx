@@ -74,7 +74,7 @@ function JobList() {
                 Overview ↗
             </Link>
             {hasPermission(user, 'cluster.view') && (
-                <Link className="hover:underline" to="/admin/stats">
+                <Link className="hover:underline" to="/admin/capacity">
                     Statistics ↗
                 </Link>
             )}
@@ -120,7 +120,7 @@ function JobList() {
                     storage.
                 </Notice>
             ) : !data.workers.some((w) => w.live) ? (
-                <Notice state="offline">No worker has checked in recently.</Notice>
+                <Notice state="degraded">No worker has checked in recently.</Notice>
             ) : null}
             {c.error ? (
                 <Notice state="degraded">Library inspection failed. The worker will retry.</Notice>

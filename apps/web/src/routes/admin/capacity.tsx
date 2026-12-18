@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { Notice } from '~/components/library/AdminFeedback';
 import { adminStatsQueryOptions } from '~/server/admin.queries';
 
-export const Route = createFileRoute('/admin/stats')({
+export const Route = createFileRoute('/admin/capacity')({
     loader: ({ context }) => {
         return context.queryClient.ensureQueryData(adminStatsQueryOptions());
     },
@@ -143,7 +143,7 @@ function AdminStats() {
                 <Link className="hover:underline" to="/admin/processing">
                     Processing ↗
                 </Link>
-                <Link className="hover:underline" to="/admin/audits">
+                <Link className="hover:underline" to="/admin/audit">
                     Audit explorer ↗
                 </Link>
             </div>

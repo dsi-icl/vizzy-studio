@@ -48,7 +48,7 @@ import { adminPublicAssetsQueryOptions } from '~/server/admin.queries';
 
 const assetColumnHelper = createColumnHelper<typeof features, Asset>();
 
-export const Route = createFileRoute('/admin/assets')({
+export const Route = createFileRoute('/admin/shared-media')({
     loader: ({ context }) => {
         return context.queryClient.ensureQueryData(adminPublicAssetsQueryOptions());
     },

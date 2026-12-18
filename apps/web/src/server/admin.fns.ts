@@ -31,8 +31,6 @@ import {
     adminListUsers,
     adminListWalls,
     adminSetUserBanStatus,
-    adminSetUserTrustedPublisher,
-    adminSetUserCanManageSignage,
     adminSetUserRole,
     adminImpersonateUser,
     adminStopImpersonation,
@@ -66,7 +64,7 @@ function buildAdminFnAuditContext(context: unknown, operation: string) {
 }
 
 export const $adminListUsers = createServerFn({ method: 'GET' })
-    .middleware([operatorMiddleware])
+    .middleware([adminMiddleware])
     .handler(async () => adminListUsers());
 
 export const $adminListProjects = createServerFn({ method: 'GET' })
@@ -169,8 +167,16 @@ export const $adminUnbindWall = createServerFn({ method: 'POST' })
 
 export const $adminCreateWall = createServerFn({ method: 'POST' })
     .middleware([requirePermission('walls.manage')])
-    .validator(z.object({ wallId: z.string(), name: z.string().optional().nullable() }))
-    .handler(async ({ data }) => adminCreateWall({ wallId: data.wallId, name: data.name ?? null }));
+    .validator(
+        z.object({
+            wallId: z.string(),
+            name: z.string().optional().nullable(),
+            site: z.string().optional().nullable()
+        })
+    )
+    .handler(async ({ data }) =>
+        adminCreateWall({ wallId: data.wallId, name: data.name ?? null, site: data.site ?? null })
+    );
 
 export const $adminGetWall = createServerFn({ method: 'GET' })
     .middleware([requirePermission('walls.manage')])
@@ -369,38 +375,6 @@ export const $adminSetUserRole = createServerFn({ method: 'POST' })
             userId: data.userId,
             userEmail: data.userEmail,
             role: data.role,
-            actorEmail: context.user.email
-        })
-    );
-
-export const $adminSetUserTrustedPublisher = createServerFn({ method: 'POST' })
-    .middleware([operatorMiddleware])
-    .validator(
-        z.object({
-            userId: z.string(),
-            trustedPublisher: z.boolean()
-        })
-    )
-    .handler(async ({ data, context }) =>
-        adminSetUserTrustedPublisher({
-            userId: data.userId,
-            trustedPublisher: data.trustedPublisher,
-            actorEmail: context.user.email
-        })
-    );
-
-export const $adminSetUserCanManageSignage = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
-    .validator(
-        z.object({
-            userId: z.string(),
-            canManageSignage: z.boolean()
-        })
-    )
-    .handler(async ({ data, context }) =>
-        adminSetUserCanManageSignage({
-            userId: data.userId,
-            canManageSignage: data.canManageSignage,
             actorEmail: context.user.email
         })
     );

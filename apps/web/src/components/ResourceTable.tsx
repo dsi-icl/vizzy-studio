@@ -1,4 +1,5 @@
 import { MagnifyingGlassIcon } from '@phosphor-icons/react';
+import { Button } from '@repo/ui/components/button';
 import { Input } from '@repo/ui/components/input';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 import { type RowData, functionalUpdate, flexRender, useTable } from '@tanstack/react-table';
@@ -6,7 +7,6 @@ import { type ReactNode } from 'react';
 
 import { SkeletonRows } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
-import { useSubHeaderSlot } from '~/lib/subHeaderSlot';
 import { features, type ResourceColumn } from '~/lib/tableFeatures';
 
 import type { TableDisplay } from './TableDisplay';
@@ -21,11 +21,11 @@ export function SearchBox({
     onChange: (s: string) => void;
 }) {
     return (
-        <div className="relative min-w-40 flex-1">
-            <MagnifyingGlassIcon className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
+        <div className="relative max-w-90 min-w-64 flex-1">
+            <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-text-2" />
             <Input
                 type="search"
-                className="h-9 rounded-lg pl-9"
+                className="pl-8"
                 placeholder={placeholder}
                 aria-label={placeholder}
                 maxLength={200}
@@ -40,7 +40,7 @@ export function useAdminRows<T extends RowData>(
     data: T[],
     placeholder: string,
     searchText: (item: T) => string,
-    facets: { title: string; options: string[]; key: (item: T) => string }[] = []
+    facets: { title: string; options: string[]; key: (item: T) => string; all?: string }[] = []
 ) {
     const [input, change] = useAdminState(placeholder, '');
     const [search] = useDebouncedValue(input, { wait: 180 });
@@ -63,39 +63,74 @@ export function useAdminRows<T extends RowData>(
         columns,
         state: { columnFilters }
     });
-    useSubHeaderSlot(
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:min-w-64">
+    const filtered = !!input || Object.values(values).some(Boolean);
+    const toolbar = (
+        <div className="flex flex-wrap items-center gap-3">
             <SearchBox placeholder={placeholder} value={input} onChange={change} />
             {facets.map((f) => (
-                <select
+                <FilterSelect
                     key={f.title}
-                    aria-label={f.title}
-                    className="h-9 rounded-lg border bg-background px-2 text-sm"
+                    label={f.title}
                     value={values[f.title] ?? ''}
-                    onChange={(e) => set({ ...values, [f.title]: e.target.value })}
-                >
-                    <option value="">All {f.title}</option>
-                    {f.options.map((key) => (
-                        <option key={key} value={key}>
-                            {key}
-                        </option>
-                    ))}
-                </select>
+                    all={f.all ?? 'All ' + f.title}
+                    options={f.options}
+                    onChange={(value) => set({ ...values, [f.title]: value })}
+                />
             ))}
-            {(input || Object.values(values).some(Boolean)) && (
-                <button
-                    className="text-xs underline"
+            {filtered && (
+                <Button
+                    variant="ghost"
                     onClick={() => {
                         change('');
                         set({});
                     }}
                 >
                     Clear filters
-                </button>
+                </Button>
             )}
         </div>
     );
-    return table.getRowModel().rows.map((row) => row.original);
+    const reset = filtered
+        ? () => {
+              change('');
+              set({});
+          }
+        : undefined;
+    return { rows: table.getRowModel().rows.map((row) => row.original), toolbar, reset, set };
+}
+
+/** A native select styled as a kit control: one filter with an "All …" choice. */
+export function FilterSelect({
+    label,
+    value,
+    all,
+    options,
+    onChange
+}: {
+    label: string;
+    value: string;
+    all: string;
+    options: readonly (string | readonly [string, string])[];
+    onChange: (value: string) => void;
+}) {
+    return (
+        <select
+            aria-label={label}
+            className="h-control rounded-ctl border border-line-2 bg-field px-2.5 text-ui text-text outline-accent focus-visible:outline-2"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+        >
+            <option value="">{all}</option>
+            {options.map((option) => {
+                const [key, text] = typeof option === 'string' ? [option, option] : option;
+                return (
+                    <option key={key} value={key}>
+                        {text}
+                    </option>
+                );
+            })}
+        </select>
+    );
 }
 
 export function ResourceTable<T extends RowData>({
@@ -145,8 +180,8 @@ export function ResourceTable<T extends RowData>({
                         key={row.id}
                         {...draggable(row.original)}
                         className={
-                            'relative space-y-2 rounded-xl border p-4 text-[13px] transition hover:border-foreground/40 ' +
-                            (selected?.(row.original) ? 'border-foreground/40 bg-muted/50' : '')
+                            'relative space-y-2 rounded-box border border-line bg-panel p-4 transition-colors hover:border-line-3 ' +
+                            (selected?.(row.original) ? 'border-accent bg-accent-bg' : '')
                         }
                     >
                         {row.getAllCells().map((cell) => (
@@ -156,8 +191,8 @@ export function ResourceTable<T extends RowData>({
                                     cell.column.id === 'select'
                                         ? 'absolute top-4 right-4'
                                         : cell.column.id === 'name'
-                                          ? 'pr-6 text-base'
-                                          : 'text-xs'
+                                          ? 'pr-6 text-body'
+                                          : 'text-text-2'
                                 }
                             >
                                 {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -168,7 +203,10 @@ export function ResourceTable<T extends RowData>({
             </div>
         );
     return (
-        <div className="max-w-full overflow-x-auto rounded-lg border" aria-busy={loading}>
+        <div
+            className="max-w-full overflow-x-auto rounded-box border border-line"
+            aria-busy={loading}
+        >
             <table
                 style={
                     display
@@ -177,10 +215,10 @@ export function ResourceTable<T extends RowData>({
                 }
                 className={
                     (display?.state.layout === 'compact' ? '[&_td]:py-1! ' : '') +
-                    'w-full text-left text-[13px] [&_td]:px-3 [&_td]:py-2.5 [&_th]:px-3 [&_th]:py-3 [&_th]:font-medium'
+                    'w-full text-left text-ui [&_td]:px-3 [&_td]:py-2.5 [&_th]:px-3 [&_th]:py-2.5 [&_th]:font-medium'
                 }
             >
-                <thead className="bg-muted/70 text-muted-foreground">
+                <thead className="bg-panel text-text-2">
                     {table.getHeaderGroups().map((group) => (
                         <tr key={group.id}>
                             {group.headers.map((header) => (
@@ -219,7 +257,7 @@ export function ResourceTable<T extends RowData>({
                                                 }
                                             }}
                                             title="Drag to resize · double click to reset"
-                                            className="absolute inset-y-2 right-0 w-1.5 cursor-col-resize touch-none border-r hover:border-foreground"
+                                            className="absolute inset-y-2 right-0 w-1.5 cursor-col-resize touch-none border-r border-line-2 hover:border-text"
                                             onMouseDown={header.getResizeHandler()}
                                             onTouchStart={header.getResizeHandler()}
                                             onDoubleClick={() => header.column.resetSize()}
@@ -236,8 +274,8 @@ export function ResourceTable<T extends RowData>({
                             key={row.id}
                             {...draggable(row.original)}
                             className={
-                                'border-t hover:bg-muted/50 ' +
-                                (selected?.(row.original) ? 'bg-blue-500/5' : '')
+                                'border-t border-line hover:bg-hover ' +
+                                (selected?.(row.original) ? 'bg-accent-bg' : '')
                             }
                         >
                             {row.getVisibleCells().map((cell) => (
@@ -249,7 +287,7 @@ export function ResourceTable<T extends RowData>({
                     ))}
                 </tbody>
             </table>
-            {!data.length && <div className="p-8 text-center text-muted-foreground">{empty}</div>}
+            {!data.length && <div className="p-6 text-center text-text-2">{empty}</div>}
         </div>
     );
 }

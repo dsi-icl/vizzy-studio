@@ -26,7 +26,7 @@ import {
     type AdminAuditFilters
 } from '~/server/admin.queries';
 
-export const Route = createFileRoute('/admin/audits')({
+export const Route = createFileRoute('/admin/audit')({
     loader: async ({ context: { queryClient } }) => {
         await Promise.all([
             queryClient.ensureQueryData(adminProjectsQueryOptions()),
@@ -252,7 +252,7 @@ function AdminAudits() {
             <Link to="/admin/processing" className="hover:underline">
                 Processing ↗
             </Link>
-            <Link to="/admin/stats" className="hover:underline">
+            <Link to="/admin/capacity" className="hover:underline">
                 Statistics ↗
             </Link>
             <output className="text-muted-foreground">

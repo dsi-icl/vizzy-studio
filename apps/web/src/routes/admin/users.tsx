@@ -1,131 +1,220 @@
 import {
-    ChatCenteredSlashIcon,
-    ChatCenteredTextIcon,
-    DotsThreeVerticalIcon,
-    GearIcon,
-    PersonSimpleRunIcon,
+    DotsThreeIcon,
+    EyeIcon,
     ProhibitIcon,
-    ShieldCheckIcon,
-    UserIcon
+    ArrowCounterClockwiseIcon,
+    UserGearIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import { Button } from '@repo/ui/components/button';
+import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuSeparator,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
     DropdownMenuTrigger
 } from '@repo/ui/components/dropdown-menu';
-import {
-    Select,
-    SelectContent,
-    SelectGroup,
-    SelectItem,
-    SelectLabel,
-    SelectTrigger
-} from '@repo/ui/components/select';
+import { PageHead, SectionHead } from '@repo/ui/components/page-head';
+import { Status } from '@repo/ui/components/status';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Link, createFileRoute, useHydrated, useNavigate, useRouter } from '@tanstack/react-router';
+import { useState } from 'react';
 import { toast } from 'sonner';
 
-import { useAdminRows } from '~/components/ResourceTable';
-import { hasPermission } from '~/lib/permissions';
+import { EmptyList } from '~/components/library/AdminFeedback';
+import { PeopleTabs } from '~/components/operations/PeopleTabs';
+import { ROLE_LADDER, roleName, roleOf, type PlatformRole } from '~/components/operations/roles';
+import { ResourceTable, useAdminRows } from '~/components/ResourceTable';
 import { lockRecoveryTabs } from '~/lib/recoverySession';
 import {
     $adminImpersonateUser,
     $adminSetUserBanStatus,
-    $adminSetUserCanManageSignage,
     $adminSetUserRole,
-    $adminSetUserTrustedPublisher
+    type $adminListUsers
 } from '~/server/admin.fns';
 import { adminUsersQueryOptions } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/users')({
-    loader: ({ context }) => {
-        return context.queryClient.ensureQueryData(adminUsersQueryOptions());
-    },
-    component: AdminUsers,
-    head: () => ({
-        meta: [{ title: 'Users · Admin · Vizzy Studio' }]
-    })
+    loader: ({ context }) => context.queryClient.ensureQueryData(adminUsersQueryOptions()),
+    component: People,
+    head: () => ({ meta: [{ title: 'People · Operations · Vizzy Studio' }] })
 });
 
-function AdminUsers() {
-    const hydrated = useHydrated();
+type Person = Awaited<ReturnType<typeof $adminListUsers>>[number];
+
+function People() {
     const { data: users } = useSuspenseQuery(adminUsersQueryOptions());
-    const { data: currentUser } = useSuspenseQuery(authQueryOptions());
-    const isAdminActor = currentUser?.role === 'admin';
+    const active = users.filter((u) => !u.banned).length;
+    const suspended = users.length - active;
+    const { rows, toolbar, reset } = useAdminRows(
+        users,
+        'Search by name or email',
+        (u) => [u.name, u.email].join(' '),
+        [
+            {
+                title: 'Role',
+                all: 'Any role',
+                options: ROLE_LADDER.map((r) => r.name),
+                key: (u) => roleName(u.role)
+            },
+            {
+                title: 'Status',
+                all: 'Any status',
+                options: ['Active', 'Suspended'],
+                key: (u) => (u.banned ? 'Suspended' : 'Active')
+            }
+        ]
+    );
+    return (
+        <>
+            <PageHead
+                title="People"
+                description={`${active} active${suspended ? `, ${suspended} suspended` : ''}. Roles add up from Editor to Administrator.`}
+            />
+            <PeopleTabs current="users" people={users.length} />
+            <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_300px]">
+                <div className="flex min-w-0 flex-col gap-4">
+                    {toolbar}
+                    <PeopleTable rows={rows} reset={reset} />
+                </div>
+                <aside aria-labelledby="h-ladder" className="xl:border-l xl:border-line xl:pl-8">
+                    <SectionHead
+                        id="h-ladder"
+                        title="Roles"
+                        aside={<span className="text-text-2">highest first</span>}
+                    />
+                    <ul className="flex flex-col divide-y divide-line">
+                        {ROLE_LADDER.map((role) => (
+                            <li key={role.id} className="flex flex-col gap-0.5 py-3">
+                                <span className="flex justify-between font-semibold">
+                                    {role.name}
+                                    <span className="font-normal text-text-2">
+                                        {users.filter((u) => roleOf(u.role) === role.id).length}
+                                    </span>
+                                </span>
+                                <span className="text-text-2">{role.summary}</span>
+                            </li>
+                        ))}
+                    </ul>
+                    <Link to="/admin/roles" className="text-accent-text hover:underline">
+                        What each role can do
+                    </Link>
+                </aside>
+            </div>
+        </>
+    );
+}
+
+function PeopleTable({ rows, reset }: { rows: Person[]; reset?: () => void }) {
+    const hydrated = useHydrated();
+    const { data: me } = useSuspenseQuery(authQueryOptions());
+    return (
+        <ResourceTable
+            data={rows}
+            getId={(u) => u.id}
+            empty={
+                <EmptyList title="No one matches" reset={reset}>
+                    Try part of a name or email address.
+                </EmptyList>
+            }
+            columns={[
+                {
+                    id: 'person',
+                    header: 'Person',
+                    cell: ({ row: { original: u } }) => (
+                        <span className="flex min-w-0 flex-col">
+                            <span className="font-medium">
+                                {u.name || u.email.split('@')[0]}
+                                {u.id === me?.id ? (
+                                    <span className="text-text-2"> (you)</span>
+                                ) : null}
+                            </span>
+                            <span className="truncate font-mono text-text-2">{u.email}</span>
+                        </span>
+                    )
+                },
+                { id: 'role', header: 'Role', cell: ({ row }) => roleName(row.original.role) },
+                {
+                    id: 'created',
+                    header: 'Created',
+                    cell: ({ row }) => (
+                        <span className="text-text-2">
+                            <DateDisplay title={hydrated} value={row.original.createdAt} />
+                        </span>
+                    )
+                },
+                {
+                    id: 'seen',
+                    header: 'Last seen',
+                    cell: ({ row: { original: u } }) =>
+                        u.banned ? (
+                            <Status tone="err" icon={ProhibitIcon}>
+                                Suspended
+                            </Status>
+                        ) : (
+                            <span className="flex flex-col">
+                                <span className="text-text-2">
+                                    <DateDisplay
+                                        title={hydrated}
+                                        value={u.lastSeen}
+                                        fallback="Never"
+                                    />
+                                </span>
+                                {u.isActiveSession ? (
+                                    <span className="text-text-2">Session live</span>
+                                ) : null}
+                            </span>
+                        )
+                },
+                {
+                    id: 'actions',
+                    header: () => <span className="sr-only">Actions</span>,
+                    cell: ({ row }) => (
+                        <PersonMenu person={row.original} self={row.original.id === me?.id} />
+                    )
+                }
+            ]}
+        />
+    );
+}
+
+function PersonMenu({ person, self }: { person: Person; self: boolean }) {
     const queryClient = useQueryClient();
     const router = useRouter();
     const navigate = useNavigate();
-
-    const banMutation = useMutation({
-        mutationFn: async ({ userId, banned }: { userId: string; banned: boolean }) => {
-            await $adminSetUserBanStatus({ data: { userId, banned } });
+    const [confirm, setConfirm] = useState<'suspend' | 'act' | PlatformRole | null>(null);
+    const name = person.name || person.email;
+    const role = roleOf(person.role);
+    const changeRole = useMutation({
+        mutationFn: (next: PlatformRole) =>
+            $adminSetUserRole({ data: { userId: person.id, userEmail: person.email, role: next } }),
+        onSuccess: (_, next) => {
+            void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
+            toast.success(`${name} is now ${roleName(next)}`);
+            setConfirm(null);
         },
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
-            toast.success('User updated');
-        },
-        onError: (e: any) => toast.error(e.message)
+        onError: (e: Error) => toast.error(e.message)
     });
-
-    const roleMutation = useMutation({
-        mutationFn: async ({
-            userId,
-            userEmail,
-            role
-        }: {
-            userId?: string;
-            userEmail: string;
-            role: 'admin' | 'operator' | 'user';
-        }) => {
-            await $adminSetUserRole({ data: { userId, userEmail, role } });
+    const ban = useMutation({
+        mutationFn: (banned: boolean) =>
+            $adminSetUserBanStatus({ data: { userId: person.id, banned } }),
+        onSuccess: (_, banned) => {
+            void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
+            toast.success(banned ? `${name} suspended` : `${name} reinstated`);
+            setConfirm(null);
         },
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
-            toast.success('User role updated');
-        },
-        onError: (e: any) => toast.error(e.message)
+        onError: (e: Error) => toast.error(e.message)
     });
-
-    const trustedPublisherMutation = useMutation({
-        mutationFn: async ({
-            userId,
-            trustedPublisher
-        }: {
-            userId: string;
-            trustedPublisher: boolean;
-        }) => {
-            await $adminSetUserTrustedPublisher({ data: { userId, trustedPublisher } });
-        },
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
-            toast.success('Trusted publisher status updated');
-        },
-        onError: (e: any) => toast.error(e.message)
-    });
-
-    const signageAccessMutation = useMutation({
-        mutationFn: async ({
-            userId,
-            canManageSignage
-        }: {
-            userId: string;
-            canManageSignage: boolean;
-        }) => {
-            await $adminSetUserCanManageSignage({ data: { userId, canManageSignage } });
-        },
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
-            toast.success('Signage access updated');
-        },
-        onError: (e: any) => toast.error(e.message)
-    });
-
-    const impersonateMutation = useMutation({
-        mutationFn: async ({ userId }: { userId: string }) => {
-            await $adminImpersonateUser({ data: { userId } });
+    const act = useMutation({
+        mutationFn: async () => {
+            await $adminImpersonateUser({ data: { userId: person.id } });
             lockRecoveryTabs();
         },
         onSuccess: async () => {
@@ -136,325 +225,102 @@ function AdminUsers() {
                 window.location.assign('/');
                 return;
             }
-            navigate({ to: '/' });
+            void navigate({ to: '/' });
         },
-        onError: (e: any) => toast.error(e.message ?? 'Could not start impersonation')
+        onError: (e: Error) => toast.error(e.message || 'Could not act as this person')
     });
-
-    const getRoleView = (
-        role: unknown
-    ): { value: 'admin' | 'operator' | 'user'; label: string } => {
-        if (role === 'admin') return { value: 'admin', label: 'Admin' };
-        if (role === 'operator') return { value: 'operator', label: 'Operator' };
-        return { value: 'user', label: 'User' };
-    };
-
-    const roleIcon = (role: 'admin' | 'operator' | 'user') => {
-        if (role === 'admin') return <ShieldCheckIcon size={10} />;
-        if (role === 'operator') return <GearIcon size={10} />;
-        return <UserIcon size={10} />;
-    };
-
-    const roleOptions: Array<{ value: 'admin' | 'operator' | 'user'; label: string }> = [
-        { value: 'user', label: 'User' },
-        { value: 'operator', label: 'Operator' },
-        { value: 'admin', label: 'Admin' }
-    ];
-
-    const getPublishingView = (
-        trustedPublisher: unknown
-    ): { value: 'trusted' | 'blocked'; label: string } => {
-        if (trustedPublisher === true) return { value: 'trusted', label: 'Trusted' };
-        return { value: 'blocked', label: 'No grant' };
-    };
-
-    const publishingIcon = (value: 'trusted' | 'blocked') => {
-        if (value === 'trusted') return <ChatCenteredTextIcon size={10} />;
-        return <ChatCenteredSlashIcon size={10} />;
-    };
-
-    const publishingOptions: Array<{ value: 'trusted' | 'blocked'; label: string }> = [
-        { value: 'blocked', label: 'No grant' },
-        { value: 'trusted', label: 'Trusted' }
-    ];
-
-    const filteredRows = useAdminRows(users, 'Search users by email', (u) => u.email, [
-        { title: 'roles', options: ['admin', 'operator', 'user'], key: (u) => u.role ?? 'user' },
-        {
-            title: 'statuses',
-            options: ['Active', 'Banned'],
-            key: (u) => (u.banned ? 'Banned' : 'Active')
-        }
-    ]);
+    const nextRole = confirm && confirm !== 'suspend' && confirm !== 'act' ? confirm : null;
     return (
-        <div>
-            <p className="mb-3 text-sm text-muted-foreground">
-                Publishing and signage are separate grants. Admins and operators inherit both.
-                Individual grants remain when a role changes.
-            </p>
-            {isAdminActor && (
-                <Link
-                    to="/admin/roles"
-                    search={{ account: '' }}
-                    className="my-3 inline-flex font-medium underline"
+        <>
+            <DropdownMenu>
+                <DropdownMenuTrigger
+                    render={
+                        <Button variant="ghost" size="icon" aria-label={`Actions for ${name}`} />
+                    }
                 >
-                    Manage custom roles and permissions
-                </Link>
-            )}
-            <div className="overflow-x-auto rounded-lg border border-border">
-                <table className="w-full text-sm">
-                    <thead className="bg-muted/50 text-muted-foreground">
-                        <tr>
-                            <th className="px-4 py-3 text-left font-medium">Email</th>
-                            <th className="px-4 py-3 text-left font-medium">Role</th>
-                            <th className="px-4 py-3 text-left font-medium">Publishing</th>
-                            <th className="px-4 py-3 text-left font-medium">Signage</th>
-                            <th className="px-4 py-3 text-left font-medium">Created</th>
-                            <th className="px-4 py-3 text-left font-medium">Last seen</th>
-                            <th className="px-4 py-3 text-left font-medium">Status</th>
-                            <th className="px-4 py-3 text-left font-medium">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                        {filteredRows.length === 0 && (
-                            <tr>
-                                <td colSpan={8} className="p-8 text-center text-muted-foreground">
-                                    No matching users. Clear the search or change the role filter.
-                                </td>
-                            </tr>
-                        )}
-                        {filteredRows.map((user) => {
-                            const roleView = getRoleView(user.role);
-                            const inherited = { role: roleView.value };
-                            const publishingView = getPublishingView(user.trustedPublisher);
-                            const signageAccess = user.canManageSignage === true;
-                            const isCurrentUser =
-                                typeof user?.id === 'string' &&
-                                typeof currentUser?.id === 'string' &&
-                                user.id === currentUser.id;
-                            return (
-                                <tr key={user.id} className="hover:bg-muted/30">
-                                    <td className="px-4 py-3 font-mono text-xs">
-                                        {isAdminActor ? (
-                                            <Link
-                                                className="underline decoration-muted-foreground/40 underline-offset-4"
-                                                to="/admin/roles"
-                                                search={{ account: user.email }}
-                                            >
-                                                {user.email}
-                                            </Link>
-                                        ) : (
-                                            user.email
-                                        )}
-                                    </td>
-                                    <td className="px-4 py-3">
-                                        {isAdminActor ? (
-                                            <Select
-                                                value={roleView.value}
-                                                onValueChange={(value) =>
-                                                    roleMutation.mutate({
-                                                        userId: user.id,
-                                                        userEmail: user.email,
-                                                        role: value as 'admin' | 'operator' | 'user'
-                                                    })
-                                                }
-                                                disabled={
-                                                    roleMutation.isPending ||
-                                                    trustedPublisherMutation.isPending ||
-                                                    banMutation.isPending ||
-                                                    isCurrentUser
-                                                }
-                                            >
-                                                <SelectTrigger
-                                                    className={`h-7 min-w-24 rounded-full border-0 px-2 py-0.5 text-xs font-medium ${user.role === `admin` ? `bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400` : `bg-muted text-muted-foreground`}`}
-                                                >
-                                                    <span className="inline-flex items-center gap-1">
-                                                        {roleIcon(roleView.value)}
-                                                        {roleView.label}
-                                                    </span>
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectGroup>
-                                                        <SelectLabel>Role</SelectLabel>
-                                                        {roleOptions.map((option) => (
-                                                            <SelectItem
-                                                                key={option.value}
-                                                                value={option.value}
-                                                            >
-                                                                <span className="inline-flex items-center gap-1">
-                                                                    {roleIcon(option.value)}
-                                                                    {option.label}
-                                                                </span>
-                                                            </SelectItem>
-                                                        ))}
-                                                    </SelectGroup>
-                                                </SelectContent>
-                                            </Select>
-                                        ) : (
-                                            <span className="inline-flex h-7 min-w-24 items-center justify-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                                                {roleIcon(roleView.value)}
-                                                {roleView.label}
-                                            </span>
-                                        )}
-                                    </td>
-                                    <td className="px-4 py-3">
-                                        <Select
-                                            value={publishingView.value}
-                                            onValueChange={(value) =>
-                                                trustedPublisherMutation.mutate({
-                                                    userId: user.id,
-                                                    trustedPublisher: value === 'trusted'
-                                                })
-                                            }
-                                        >
-                                            <SelectTrigger
-                                                aria-label={'Publishing for ' + user.email}
-                                                className="h-7 min-w-28 rounded-full border-0 bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                                            >
-                                                <span className="inline-flex items-center gap-1">
-                                                    {publishingIcon(publishingView.value)}
-                                                    {hasPermission(inherited, 'project.publish')
-                                                        ? user.trustedPublisher
-                                                            ? 'Role + trusted'
-                                                            : 'By role'
-                                                        : publishingView.label}
-                                                </span>
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectGroup>
-                                                    <SelectLabel>Publishing</SelectLabel>
-                                                    {publishingOptions.map((option) => (
-                                                        <SelectItem
-                                                            key={option.value}
-                                                            value={option.value}
-                                                        >
-                                                            <span className="inline-flex items-center gap-1">
-                                                                {publishingIcon(option.value)}
-                                                                {option.label}
-                                                            </span>
-                                                        </SelectItem>
-                                                    ))}
-                                                </SelectGroup>
-                                            </SelectContent>
-                                        </Select>
-                                    </td>
-                                    <td className="px-4 py-3">
-                                        <Select
-                                            value={signageAccess ? 'manager' : 'none'}
-                                            onValueChange={(value) =>
-                                                signageAccessMutation.mutate({
-                                                    userId: user.id,
-                                                    canManageSignage: value === 'manager'
-                                                })
-                                            }
-                                            disabled={
-                                                !isAdminActor || signageAccessMutation.isPending
-                                            }
-                                        >
-                                            <SelectTrigger
-                                                aria-label={'Signage for ' + user.email}
-                                                className="h-7 min-w-24 rounded-full border-0 bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                                            >
-                                                {hasPermission(inherited, 'signage.manage')
-                                                    ? signageAccess
-                                                        ? 'Role + manager'
-                                                        : 'By role'
-                                                    : signageAccess
-                                                      ? 'Manager'
-                                                      : 'None'}
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                <SelectGroup>
-                                                    <SelectLabel>Signage access</SelectLabel>
-                                                    <SelectItem value="none">None</SelectItem>
-                                                    <SelectItem value="manager">Manager</SelectItem>
-                                                </SelectGroup>
-                                            </SelectContent>
-                                        </Select>
-                                    </td>
-                                    <td className="px-4 py-3 text-muted-foreground">
-                                        <DateDisplay title={hydrated} value={user.createdAt} />
-                                    </td>
-                                    <td className="px-4 py-3 text-muted-foreground">
-                                        <DateDisplay
-                                            title={hydrated}
-                                            value={user.lastSeen}
-                                            fallback="Never"
-                                        />
-                                    </td>
-                                    <td className="px-4 py-3">
-                                        {user.banned ? (
-                                            <span className="text-xs text-destructive">Banned</span>
-                                        ) : (
-                                            <div className="flex items-center gap-2">
-                                                <span className="text-xs text-green-600 dark:text-green-400">
-                                                    Active
-                                                </span>
-                                                {user.isActiveSession && (
-                                                    <span className="text-[10px] text-muted-foreground">
-                                                        Session live
-                                                    </span>
-                                                )}
-                                            </div>
-                                        )}
-                                    </td>
-                                    <td className="px-4 py-3">
-                                        {isAdminActor ? (
-                                            <DropdownMenu>
-                                                <DropdownMenuTrigger
-                                                    className="rounded-lg p-1 hover:bg-muted"
-                                                    disabled={
-                                                        banMutation.isPending ||
-                                                        trustedPublisherMutation.isPending ||
-                                                        roleMutation.isPending ||
-                                                        impersonateMutation.isPending
-                                                    }
-                                                >
-                                                    <DotsThreeVerticalIcon className="size-4" />
-                                                </DropdownMenuTrigger>
-                                                <DropdownMenuContent align="end">
-                                                    <DropdownMenuItem
-                                                        onClick={() =>
-                                                            banMutation.mutate({
-                                                                userId: user.id,
-                                                                banned: !user.banned
-                                                            })
-                                                        }
-                                                        disabled={isCurrentUser}
-                                                        variant={
-                                                            user.banned ? 'default' : 'destructive'
-                                                        }
-                                                    >
-                                                        <ProhibitIcon size={14} />
-                                                        {user.banned ? 'Unban' : 'Ban'}
-                                                    </DropdownMenuItem>
-                                                    <DropdownMenuItem
-                                                        onClick={() =>
-                                                            impersonateMutation.mutate({
-                                                                userId: user.id
-                                                            })
-                                                        }
-                                                        disabled={
-                                                            isCurrentUser ||
-                                                            roleView.value === 'admin' ||
-                                                            user.banned === true
-                                                        }
-                                                    >
-                                                        <PersonSimpleRunIcon size={14} />
-                                                        Impersonate
-                                                    </DropdownMenuItem>
-                                                </DropdownMenuContent>
-                                            </DropdownMenu>
-                                        ) : (
-                                            <span className="text-xs text-muted-foreground">-</span>
-                                        )}
-                                    </td>
-                                </tr>
-                            );
-                        })}
-                    </tbody>
-                </table>
-            </div>
-        </div>
+                    <DotsThreeIcon weight="bold" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuSub>
+                        <DropdownMenuSubTrigger disabled={self}>
+                            <UserGearIcon />
+                            Change role
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuSubContent>
+                            <DropdownMenuRadioGroup
+                                value={role}
+                                onValueChange={(value) => setConfirm(value as PlatformRole)}
+                            >
+                                {ROLE_LADDER.map((r) => (
+                                    <DropdownMenuRadioItem key={r.id} value={r.id}>
+                                        {r.name}
+                                    </DropdownMenuRadioItem>
+                                ))}
+                            </DropdownMenuRadioGroup>
+                        </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                    <DropdownMenuItem
+                        disabled={self || role === 'admin' || person.banned === true}
+                        onClick={() => setConfirm('act')}
+                    >
+                        <EyeIcon />
+                        <span className="flex flex-col">
+                            Act as {person.name?.split(' ')[0] || 'them'}
+                            <span className="text-text-2">
+                                See Vizzy as they do. Recorded in Activity.
+                            </span>
+                        </span>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    {person.banned ? (
+                        <DropdownMenuItem disabled={self} onClick={() => ban.mutate(false)}>
+                            <ArrowCounterClockwiseIcon />
+                            Reinstate
+                        </DropdownMenuItem>
+                    ) : (
+                        <DropdownMenuItem
+                            variant="destructive"
+                            disabled={self}
+                            onClick={() => setConfirm('suspend')}
+                        >
+                            <ProhibitIcon />
+                            Suspend
+                        </DropdownMenuItem>
+                    )}
+                </DropdownMenuContent>
+            </DropdownMenu>
+            <ConfirmDialog
+                open={!!nextRole && nextRole !== role}
+                onOpenChange={(open) => !open && setConfirm(null)}
+                title={`Make ${name} ${nextRole ? roleName(nextRole) : ''}?`}
+                description={
+                    nextRole
+                        ? `${ROLE_LADDER.find((r) => r.id === nextRole)!.summary} The change applies on their next request.`
+                        : ''
+                }
+                confirmLabel="Change role"
+                pending={changeRole.isPending}
+                onConfirm={() => nextRole && changeRole.mutate(nextRole)}
+            />
+            <ConfirmDialog
+                open={confirm === 'suspend'}
+                onOpenChange={(open) => !open && setConfirm(null)}
+                title={`Suspend ${name}?`}
+                description="They are signed out and cannot sign in until reinstated. Their projects stay as they are."
+                confirmLabel="Suspend"
+                danger
+                pending={ban.isPending}
+                onConfirm={() => ban.mutate(true)}
+            />
+            <ConfirmDialog
+                open={confirm === 'act'}
+                onOpenChange={(open) => !open && setConfirm(null)}
+                title={`Act as ${name}?`}
+                description="You see Vizzy as they do until you stop. A banner shows on every screen, and everything you do is recorded in Activity."
+                confirmLabel="Act as them"
+                pending={act.isPending}
+                onConfirm={() => act.mutate()}
+            />
+        </>
     );
 }

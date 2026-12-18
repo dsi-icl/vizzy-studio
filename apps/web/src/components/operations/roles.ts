@@ -1,0 +1,72 @@
+/**
+ * The fixed role ladder (decision 33): Editor, Operator, Administrator. Each role adds to the one
+ * below. "Editor" is today's base account role (`user`); the pack's Viewer has no account role yet.
+ */
+export type PlatformRole = 'user' | 'operator' | 'admin';
+
+export const ROLE_LADDER: { id: PlatformRole; name: string; summary: string }[] = [
+    {
+        id: 'admin',
+        name: 'Administrator',
+        summary: 'Everything, plus People, Activity and Settings in Operations.'
+    },
+    {
+        id: 'operator',
+        name: 'Operator',
+        summary:
+            'Operations: the facility, signage schedules, projects, media, processing and capacity.'
+    },
+    {
+        id: 'user',
+        name: 'Editor',
+        summary:
+            'Creates projects, edits slides and source and shows drafts on walls that allow them.'
+    }
+];
+
+export function roleOf(role: unknown): PlatformRole {
+    return role === 'admin' || role === 'operator' ? role : 'user';
+}
+export function roleName(role: unknown) {
+    return ROLE_LADDER.find((r) => r.id === roleOf(role))!.name;
+}
+
+/** What each role can do (A04/role-matrix), lowest role first. */
+export const ROLE_MATRIX: { area: string; rows: [string, PlatformRole][] }[] = [
+    {
+        area: 'Gallery',
+        rows: [
+            ['Browse and view presentations', 'user'],
+            ['Use controllers in the room', 'user']
+        ]
+    },
+    {
+        area: 'Studio',
+        rows: [
+            ['Create projects', 'user'],
+            ['Edit slides and source', 'user'],
+            ['Show drafts on walls that allow them', 'user'],
+            ['Build signage loops from projects they own', 'user']
+        ]
+    },
+    {
+        area: 'Operations',
+        rows: [
+            ['See the facility, content and execution', 'operator'],
+            ['Show anything on any wall', 'operator'],
+            ['Schedule signage', 'operator'],
+            ['Manage shared media', 'operator'],
+            ['Retry processing and re-encode media', 'operator'],
+            ['Edit any project’s collaborators', 'operator']
+        ]
+    },
+    {
+        area: 'Platform',
+        rows: [
+            ['Manage people and roles', 'admin'],
+            ['Act as another person', 'admin'],
+            ['Change platform settings', 'admin'],
+            ['Read the audit log', 'admin']
+        ]
+    }
+];

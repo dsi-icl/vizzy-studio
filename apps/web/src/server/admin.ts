@@ -323,7 +323,11 @@ export async function adminListWalls() {
     }));
 }
 
-export async function adminCreateWall(input: { wallId: string; name?: string | null }) {
+export async function adminCreateWall(input: {
+    wallId: string;
+    name?: string | null;
+    site?: string | null;
+}) {
     const wallId = input.wallId.trim();
     if (!wallId) throw new Error('Wall ID is required');
     const now = Date.now();
@@ -339,7 +343,7 @@ export async function adminCreateWall(input: { wallId: string; name?: string | n
         boundCommitId: null,
         boundSlideId: null,
         boundSource: null,
-        site: null,
+        site: input.site?.trim() || null,
         notes: null
     });
     await logAuditSuccess({
@@ -358,7 +362,15 @@ export async function adminGetWall(wallId: string) {
     if (!wall) throw new Error('Wall not found');
     const connectedPeers = Array.from(wallsByWallId.get(String(wall.wallId)) ?? []).flatMap(
         (entry) =>
-            entry.meta.specimen === 'wall' ? [{ col: entry.meta.col, row: entry.meta.row }] : []
+            entry.meta.specimen === 'wall'
+                ? [
+                      {
+                          col: entry.meta.col,
+                          row: entry.meta.row,
+                          deviceId: entry.meta.authContext?.device?.id ?? null
+                      }
+                  ]
+                : []
     );
     const observedColumns =
         connectedPeers.length > 0
@@ -377,6 +389,13 @@ export async function adminGetWall(wallId: string) {
         allowLivePreview: wall.allowLivePreview === true,
         timingUntil: probeActive(wall, Date.now()) ? wall.timingProbe!.until : 0,
         timingAvailable: !!wall.launchId,
+        boundProjectId: wall.boundProjectId ?? null,
+        boundCommitId: wall.boundCommitId ?? null,
+        boundSlideId: wall.boundSlideId ?? null,
+        boundSource: wall.boundSource ?? null,
+        bindingTime: wall.bindingTime ?? null,
+        connectedScreens: connectedPeers,
+        intendedConnectedNodes: getIntendedWallNodeCount(String(wall.wallId)),
         observedLayout:
             observedColumns && observedRows
                 ? {
@@ -753,125 +772,6 @@ export async function adminSetUserRole(input: {
     });
 }
 
-export async function adminSetUserTrustedPublisher(input: {
-    userId: string;
-    trustedPublisher: boolean;
-    actorEmail: string;
-}) {
-    const userId = input.userId.trim();
-    if (!userId) throw new Error('User ID is required');
-
-    let user = await collections.users.findOne(
-        { id: userId },
-        { projection: { _id: 1, email: 1, id: 1, trustedPublisher: 1 } }
-    );
-    if (!user && /^[0-9a-f]{24}$/i.test(userId)) {
-        user = await collections.users.findOne(
-            { _id: new ObjectId(userId) },
-            { projection: { _id: 1, email: 1, id: 1, trustedPublisher: 1 } }
-        );
-    }
-
-    if (!user) throw new Error('User not found');
-
-    const current = user.trustedPublisher === true;
-    if (current === input.trustedPublisher) return;
-
-    const headers = getRequest().headers;
-    const betterAuthUserId =
-        typeof user.id === 'string' && user.id.trim().length > 0 ? user.id.trim() : null;
-
-    if (betterAuthUserId) {
-        await auth.api.adminUpdateUser({
-            headers,
-            body: {
-                userId: betterAuthUserId,
-                data: { trustedPublisher: input.trustedPublisher }
-            }
-        });
-    } else {
-        await collections.users.updateOne(
-            { _id: user._id },
-            {
-                $set: {
-                    trustedPublisher: input.trustedPublisher,
-                    updatedAt: new Date()
-                }
-            }
-        );
-    }
-
-    if (typeof user.email === 'string' && user.email.length > 0) {
-        await new RolesCollection(roleDb).accountChanged(user.email);
-        await adminRecomputeBusAuthContext({ email: user.email });
-    }
-
-    await logAuditSuccess({
-        action: 'ADMIN_USER_TRUSTED_PUBLISHER_UPDATED',
-        actorId: input.actorEmail,
-        resourceType: 'user',
-        resourceId: betterAuthUserId ?? String(user._id),
-        changes: { trustedPublisher: input.trustedPublisher }
-    });
-}
-
-export async function adminSetUserCanManageSignage(input: {
-    userId: string;
-    canManageSignage: boolean;
-    actorEmail: string;
-}) {
-    const userId = input.userId.trim();
-    if (!userId) throw new Error('User ID is required');
-
-    let user = await collections.users.findOne(
-        { id: userId },
-        { projection: { _id: 1, email: 1, id: 1, canManageSignage: 1 } }
-    );
-    if (!user && /^[0-9a-f]{24}$/i.test(userId)) {
-        user = await collections.users.findOne(
-            { _id: new ObjectId(userId) },
-            { projection: { _id: 1, email: 1, id: 1, canManageSignage: 1 } }
-        );
-    }
-    if (!user) throw new Error('User not found');
-    if (user.canManageSignage === input.canManageSignage) return;
-
-    const headers = getRequest().headers;
-    const betterAuthUserId =
-        typeof user.id === 'string' && user.id.trim().length > 0 ? user.id.trim() : null;
-    if (betterAuthUserId) {
-        await auth.api.adminUpdateUser({
-            headers,
-            body: {
-                userId: betterAuthUserId,
-                data: { canManageSignage: input.canManageSignage }
-            }
-        });
-    } else {
-        await collections.users.updateOne(
-            { _id: user._id },
-            {
-                $set: {
-                    canManageSignage: input.canManageSignage,
-                    updatedAt: new Date()
-                }
-            }
-        );
-    }
-
-    if (typeof user.email === 'string' && user.email.length > 0) {
-        await new RolesCollection(roleDb).accountChanged(user.email);
-        await adminRecomputeBusAuthContext({ email: user.email });
-    }
-    await logAuditSuccess({
-        action: 'ADMIN_USER_SIGNAGE_ACCESS_UPDATED',
-        actorId: input.actorEmail,
-        resourceType: 'user',
-        resourceId: betterAuthUserId ?? String(user._id),
-        changes: { canManageSignage: input.canManageSignage }
-    });
-}
-
 export async function adminImpersonateUser(input: {
     userId: string;
     actorEmail: string;
@@ -1016,6 +916,7 @@ export async function adminDeletePublicAsset(assetId: string, userEmail: string)
 type ConfigField = {
     key: string;
     label: string;
+    help?: string;
     encrypted: boolean;
     type: 'string' | 'number' | 'boolean' | 'secret';
     placeholder?: string;
@@ -1024,68 +925,96 @@ type ConfigField = {
 export const ADMIN_CONFIG_FIELDS: ConfigField[] = [
     {
         key: 'execution.backend',
-        label: 'Persistent backends and services per project per worker',
+        label: 'Services per project on each worker',
+        help: 'Persistent backends and services one project may run on a worker.',
         encrypted: false,
         type: 'number',
         placeholder: '8'
     },
     {
         key: 'execution.preview',
-        label: 'Preview processes per project per worker',
+        label: 'Previews per project on each worker',
+        help: 'Preview processes one project may run on a worker.',
         encrypted: false,
         type: 'number',
         placeholder: '6'
     },
     {
         key: 'execution.reserve',
-        label: 'Worker slots protected from previews',
+        label: 'Slots kept from previews',
+        help: 'Worker slots previews may never use, so walls keep running.',
         encrypted: false,
         type: 'number',
         placeholder: '2'
     },
     {
         key: 'execution.request',
-        label: 'Concurrent functions and tasks per project per worker',
+        label: 'Functions and tasks per project on each worker',
+        help: 'Functions and tasks one project may run at the same time on a worker.',
         encrypted: false,
         type: 'number',
         placeholder: '2'
     },
     {
         key: 'smtp.host',
-        label: 'SMTP Host',
+        label: 'Mail server',
         encrypted: false,
         type: 'string',
         placeholder: 'smtp.example.com'
     },
-    { key: 'smtp.port', label: 'SMTP Port', encrypted: false, type: 'number', placeholder: '587' },
-    { key: 'smtp.secure', label: 'SMTP Secure', encrypted: false, type: 'boolean' },
-    { key: 'smtp.requireTLS', label: 'SMTP Require TLS', encrypted: false, type: 'boolean' },
-    { key: 'smtp.ignoreTLS', label: 'SMTP Ignore TLS', encrypted: false, type: 'boolean' },
+    { key: 'smtp.port', label: 'Port', encrypted: false, type: 'number', placeholder: '587' },
+    {
+        key: 'smtp.secure',
+        label: 'Use TLS from the start',
+        help: 'Usually on for port 465 and off for 587.',
+        encrypted: false,
+        type: 'boolean'
+    },
+    {
+        key: 'smtp.requireTLS',
+        label: 'Require TLS',
+        help: 'Refuse to send if the server does not upgrade to TLS.',
+        encrypted: false,
+        type: 'boolean'
+    },
+    {
+        key: 'smtp.ignoreTLS',
+        label: 'Never upgrade to TLS',
+        encrypted: false,
+        type: 'boolean'
+    },
     {
         key: 'smtp.tlsRejectUnauthorized',
-        label: 'SMTP TLS Reject Unauthorized',
+        label: 'Reject untrusted certificates',
         encrypted: false,
         type: 'boolean'
     },
     {
         key: 'smtp.tlsServername',
-        label: 'SMTP TLS Server Name',
+        label: 'TLS server name',
+        help: 'The name on the server certificate, if it differs from the mail server.',
         encrypted: false,
         type: 'string',
         placeholder: 'smtp.example.com'
     },
     {
         key: 'smtp.connectionTimeoutMs',
-        label: 'SMTP Connection Timeout (ms)',
+        label: 'Connection timeout (ms)',
         encrypted: false,
         type: 'number',
         placeholder: '10000'
     },
-    { key: 'smtp.user', label: 'SMTP Username', encrypted: false, type: 'string' },
-    { key: 'smtp.pass', label: 'SMTP Password', encrypted: true, type: 'secret' },
+    { key: 'smtp.user', label: 'Account', encrypted: false, type: 'string' },
+    {
+        key: 'smtp.pass',
+        label: 'Password',
+        help: 'Stored encrypted and never shown again.',
+        encrypted: true,
+        type: 'secret'
+    },
     {
         key: 'smtp.from',
-        label: 'SMTP From Address',
+        label: 'Send as',
         encrypted: false,
         type: 'string',
         placeholder: 'noreply@example.com'

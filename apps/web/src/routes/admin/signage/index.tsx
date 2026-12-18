@@ -47,13 +47,18 @@ function SignageIndex() {
         onError: (error: Error) => toast.error(error.message)
     });
 
-    const filteredRows = useAdminRows(slideshows, 'Search slideshows', (s) => s.name, [
-        {
-            title: 'statuses',
-            options: ['Enabled', 'Disabled'],
-            key: (s) => (s.enabled ? 'Enabled' : 'Disabled')
-        }
-    ]);
+    const { rows: filteredRows, toolbar } = useAdminRows(
+        slideshows,
+        'Search slideshows',
+        (s) => s.name,
+        [
+            {
+                title: 'statuses',
+                options: ['Enabled', 'Disabled'],
+                key: (s) => (s.enabled ? 'Enabled' : 'Disabled')
+            }
+        ]
+    );
     return (
         <div className="space-y-6">
             <section className="space-y-3 rounded-lg border border-border p-4">

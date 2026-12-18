@@ -1,6 +1,6 @@
 import { SignOutIcon, UserSwitchIcon } from '@phosphor-icons/react';
 import { useAuthSuspense } from '@repo/auth/tanstack/hooks';
-import { builtins, hasPermission } from '@repo/db/permissions';
+import { builtins } from '@repo/db/permissions';
 import { buttonVariants } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import {
@@ -32,19 +32,9 @@ function areaOf(pathname: string): Area {
     return null;
 }
 
-/** Operations is offered by role or permission; signage-only people land on Signage (PD 7). */
+/** Operations is for operators and administrators (decisions 7 and 33). */
 function operationsHref(user: User | null) {
-    if (!user) return null;
-    const staff = user.role === 'admin' || user.role === 'operator';
-    const allowed =
-        staff ||
-        user.permissions?.some(
-            (permission) => permission !== 'project.publish' && permission !== 'project.audit.view'
-        );
-    if (!allowed) return null;
-    return hasPermission(user, 'signage.manage') && user.role === 'user'
-        ? '/admin/signage'
-        : '/admin';
+    return user?.role === 'admin' || user?.role === 'operator' ? '/admin' : null;
 }
 
 /**

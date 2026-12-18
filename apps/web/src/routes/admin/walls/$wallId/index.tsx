@@ -1,276 +1,406 @@
+import { MonitorIcon, QrCodeIcon, StackIcon, TimerIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
-import {
-    Dialog,
-    DialogClose,
-    DialogContent,
-    DialogDescription,
-    DialogTitle
-} from '@repo/ui/components/dialog';
-import { Input } from '@repo/ui/components/input';
-import { Label } from '@repo/ui/components/label';
-import { useForm } from '@tanstack/react-form';
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { DateDisplay } from '@repo/ui/components/date-display';
+import { EmptyState } from '@repo/ui/components/feedback';
+import { PageHead, SectionHead } from '@repo/ui/components/page-head';
+import { Skeleton } from '@repo/ui/components/skeleton';
+import { Status } from '@repo/ui/components/status';
+import { WallGlyph } from '@repo/ui/components/wall-glyph';
+import { cn } from '@repo/ui/lib/utils';
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { KIND_ICON, KIND_NAME, ForgetDevice, deviceState } from '~/components/operations/devices';
+import { EnrolDevicesDialog } from '~/components/operations/EnrolDevices';
 import {
-    $adminDeleteWall,
+    WallMenu,
+    glyphSize,
+    shortId,
+    wallGeometry,
+    wallMode,
+    wallName
+} from '~/components/operations/walls';
+import {
     $adminTimingProbe,
-    $adminUpdateWallLayoutTemplate,
-    $adminUpdateWallMetadata
+    type $adminDevicesForWall,
+    type $adminGetWall
 } from '~/server/admin.fns';
-import { adminWallQueryOptions } from '~/server/admin.queries';
+import {
+    adminDevicesForWallQueryOptions,
+    adminWallBindingMetaQueryOptions,
+    adminWallQueryOptions,
+    adminWallsQueryOptions
+} from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/walls/$wallId/')({
     loader: async ({ context, params }) => {
         const wall = await context.queryClient.ensureQueryData(
             adminWallQueryOptions(params.wallId)
         );
-        return {
-            wallName: wall?.name || wall?.wallId || 'Wall'
-        };
+        void context.queryClient.prefetchQuery(adminDevicesForWallQueryOptions(params.wallId));
+        return { wallName: wall?.name || wall?.wallId || 'Wall' };
     },
     head: ({ loaderData }) => ({
-        meta: [{ title: `Wall Info · ${loaderData?.wallName ?? 'Wall'} · Admin · Vizzy Studio` }]
+        meta: [{ title: `${loaderData?.wallName ?? 'Wall'} · Operations · Vizzy Studio` }]
     }),
-    component: WallInfoTab
+    component: WallPage
 });
 
-function WallInfoTab() {
+type Device = Awaited<ReturnType<typeof $adminDevicesForWall>>[number];
+type WallDetail = Awaited<ReturnType<typeof $adminGetWall>>;
+
+function WallPage() {
     const { wallId } = Route.useParams();
-    const navigate = useNavigate();
-    const queryClient = useQueryClient();
-    const { data: wall } = useSuspenseQuery({
-        ...adminWallQueryOptions(wallId),
-        refetchInterval: (q) => (q.state.data?.timingUntil ? 5000 : false)
-    });
-    const timing = useMutation({
-        mutationFn: (enabled: boolean) => $adminTimingProbe({ data: { wallId, enabled } }),
-        onSuccess: () =>
-            queryClient.invalidateQueries({ queryKey: adminWallQueryOptions(wallId).queryKey }),
-        onError: (e) => toast.error(e.message)
-    });
-    const wallSlug = useMemo(() => String(wall.wallId ?? ''), [wall.wallId]);
-    const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-    const [layout, setLayout] = useState(
-        wall.layoutTemplate
-            ? {
-                  columns: wall.layoutTemplate.columns,
-                  rows: wall.layoutTemplate.rows,
-                  screenWidth: wall.layoutTemplate.screenWidth,
-                  screenHeight: wall.layoutTemplate.screenHeight
-              }
-            : {
-                  columns: wall.observedLayout?.columns ?? 1,
-                  rows: wall.observedLayout?.rows ?? 1,
-                  screenWidth: 1920,
-                  screenHeight: 1080
-              }
-    );
-
-    const metadataMutation = useMutation({
-        mutationFn: async (name: string) =>
-            $adminUpdateWallMetadata({
-                data: {
-                    wallId,
-                    name
-                }
-            }),
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: adminWallQueryOptions(wallId).queryKey });
-            queryClient.invalidateQueries({ queryKey: ['admin', 'walls'] });
-            toast.success('Wall metadata updated');
-        },
-        onError: (e: any) => toast.error(e.message ?? 'Failed to update metadata')
-    });
-
-    const form = useForm({
-        defaultValues: {
-            name: wall.name ?? wall.wallId
-        },
-        onSubmit: async ({ value }) => {
-            await metadataMutation.mutateAsync(value.name);
-        }
-    });
-
-    const deleteMutation = useMutation({
-        mutationFn: async () => $adminDeleteWall({ data: { wallId } }),
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['admin', 'walls'] });
-            queryClient.invalidateQueries({ queryKey: ['admin', 'devices'] });
-            toast.success('Wall deleted');
-            navigate({ to: '/admin/walls' });
-        },
-        onError: (e: any) => toast.error(e.message ?? 'Failed to delete wall')
-    });
-
-    const templateMutation = useMutation({
-        mutationFn: (nextLayout: typeof layout | null) =>
-            $adminUpdateWallLayoutTemplate({
-                data: { wallId, layout: nextLayout }
-            }),
-        onSuccess: () => {
-            queryClient.invalidateQueries({
-                queryKey: adminWallQueryOptions(wallId).queryKey
-            });
-            toast.success('Wall layout template updated');
-        },
-        onError: (error: Error) => toast.error(error.message)
-    });
-
+    const { data: wall } = useSuspenseQuery(adminWallQueryOptions(wallId));
+    const { data: walls = [] } = useQuery(adminWallsQueryOptions());
+    const [enrolling, setEnrolling] = useState(false);
+    const geometry = wallGeometry(wall);
+    const name = wallName(wall);
     return (
-        <div className="flex flex-col gap-4">
-            <div className="space-y-1">
-                <form.Field name="name">
-                    {(field) => (
-                        <>
-                            <Label htmlFor={field.name}>Display Name</Label>
-                            <Input
-                                id={field.name}
-                                value={field.state.value}
-                                onChange={(e) => field.handleChange(e.target.value)}
-                            />
-                        </>
+        <>
+            <nav aria-label="Walls" className="-mb-2 flex gap-1 overflow-x-auto">
+                <Link
+                    to="/admin/devices"
+                    className="flex h-control shrink-0 items-center gap-2 rounded-ctl px-3 text-text-2 hover:bg-hover hover:text-text"
+                >
+                    <StackIcon className="size-4" aria-hidden />
+                    All devices
+                </Link>
+                {walls.map((w) => {
+                    const g = wallGeometry(w);
+                    return (
+                        <Link
+                            key={w.wallId}
+                            to="/admin/walls/$wallId"
+                            params={{ wallId: w.wallId }}
+                            className="flex h-control shrink-0 items-center gap-2 rounded-ctl px-3 text-text-2 hover:bg-hover hover:text-text aria-[current=page]:bg-press aria-[current=page]:text-text"
+                        >
+                            <span className="flex w-12 justify-center">
+                                {g ? <WallGlyph wall={g} size={glyphSize(g, 48, 16)} /> : null}
+                            </span>
+                            {wallName(w)}
+                        </Link>
+                    );
+                })}
+            </nav>
+            <PageHead
+                title={name}
+                description={
+                    <span className="flex flex-wrap gap-x-2">
+                        {wall.site ? <span>{wall.site}</span> : null}
+                        <span className="font-mono">{wall.wallId}</span>
+                        {geometry ? (
+                            <span className="font-mono">
+                                {geometry.columns} × {geometry.rows} · {geometry.screenWidth} ×{' '}
+                                {geometry.screenHeight}
+                            </span>
+                        ) : null}
+                    </span>
+                }
+                actions={
+                    <>
+                        <Button variant="outline" onClick={() => setEnrolling(true)}>
+                            <QrCodeIcon />
+                            Enrol devices
+                        </Button>
+                        <WallMenu
+                            wall={{ ...wall, boundSource: wall.boundSource ?? null }}
+                            open={false}
+                        />
+                    </>
+                }
+            />
+            <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+                <div className="flex min-w-0 flex-col gap-8">
+                    <ScreenMap wall={wall} />
+                    <WallFacts wall={wall} />
+                    <Diagnostics wall={wall} />
+                </div>
+                <div className="flex min-w-0 flex-col gap-8">
+                    <Devices
+                        wallId={wall.wallId}
+                        connected={wall.connectedScreens}
+                        waiting={wall.intendedConnectedNodes}
+                        enrol={() => setEnrolling(true)}
+                    />
+                    <section aria-labelledby="h-recent">
+                        <SectionHead
+                            id="h-recent"
+                            title="Recent"
+                            aside={
+                                <Link
+                                    to="/admin/audit"
+                                    search={{ resource: 'wall' }}
+                                    className="text-accent-text hover:underline"
+                                >
+                                    Activity
+                                </Link>
+                            }
+                        />
+                        <p className="text-text-2">
+                            Changes to walls and devices are in the audit trail. Screen heartbeats
+                            and hardware events need the facility connection.
+                        </p>
+                    </section>
+                </div>
+            </div>
+            <EnrolDevicesDialog
+                wallId={wall.wallId}
+                wallName={name}
+                open={enrolling}
+                onOpenChange={setEnrolling}
+            />
+        </>
+    );
+}
+
+/** The wall's screens at their positions; connected screens bright, the others crossed out. */
+function ScreenMap({ wall }: { wall: WallDetail }) {
+    const geometry = wallGeometry(wall);
+    if (!geometry)
+        return (
+            <EmptyState
+                icon={MonitorIcon}
+                title="No screen layout yet"
+                body="Connect the wall's screens, or set the layout from the wall menu."
+            />
+        );
+    const online = new Set(wall.connectedScreens.map((s) => `${s.col}:${s.row}`));
+    const cells = [];
+    for (let row = 0; row < geometry.rows; row++)
+        for (let col = 0; col < geometry.columns; col++) {
+            const on = online.has(`${col}:${row}`);
+            cells.push(
+                <li
+                    key={`${col}:${row}`}
+                    aria-label={`Screen ${row * geometry.columns + col + 1}, ${on ? 'connected' : 'not connected'}`}
+                    className={cn(
+                        'relative flex items-start p-1 font-mono text-on-stage-2',
+                        on
+                            ? 'bg-surround'
+                            : 'bg-stage bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--surround-line)_6px_7px)]'
                     )}
-                </form.Field>
+                    style={{ aspectRatio: `${geometry.screenWidth} / ${geometry.screenHeight}` }}
+                >
+                    {row * geometry.columns + col + 1}
+                </li>
+            );
+        }
+    return (
+        <section aria-labelledby="h-screens-map">
+            <SectionHead
+                id="h-screens-map"
+                title="Screens"
+                aside={`${wall.connectedScreens.length} of ${geometry.columns * geometry.rows} connected`}
+            />
+            <ul
+                className="grid gap-px rounded-stage bg-surround-line p-px"
+                style={{
+                    gridTemplateColumns: `repeat(${geometry.columns}, minmax(0, 1fr))`,
+                    maxWidth: `${Math.round((320 * geometry.columns * geometry.screenWidth) / (geometry.rows * geometry.screenHeight))}px`
+                }}
+            >
+                {cells}
+            </ul>
+            <p className="mt-2 flex gap-5 text-text-2">
+                <span className="flex items-center gap-1.5">
+                    <span aria-hidden className="size-3 rounded-[2px] bg-surround" />
+                    Connected
+                </span>
+                <span className="flex items-center gap-1.5">
+                    <span
+                        aria-hidden
+                        className="size-3 rounded-[2px] bg-stage bg-[repeating-linear-gradient(135deg,transparent_0_3px,var(--surround-line-2)_3px_4px)]"
+                    />
+                    Not connected
+                </span>
+            </p>
+        </section>
+    );
+}
+
+function WallFacts({ wall }: { wall: WallDetail }) {
+    const meta = useQuery({
+        ...adminWallBindingMetaQueryOptions({
+            boundProjectId: wall.boundProjectId,
+            boundCommitId: wall.boundCommitId,
+            boundSlideId: wall.boundSlideId
+        }),
+        enabled: !!wall.boundProjectId
+    });
+    return (
+        <dl className="grid grid-cols-3 gap-6 max-sm:grid-cols-1">
+            <div>
+                <dt className="text-text-2">Showing</dt>
+                <dd>
+                    {!wall.boundProjectId ? (
+                        'Nothing'
+                    ) : meta.data ? (
+                        <>
+                            <span className="block font-medium">
+                                {meta.data.projectName ?? wall.boundProjectId}
+                            </span>
+                            {meta.data.slideName || wall.boundSlideId ? (
+                                <span className="block text-text-2">
+                                    Slide {meta.data.slideName ?? wall.boundSlideId}
+                                </span>
+                            ) : null}
+                            {wall.bindingTime ? (
+                                <span className="block text-text-2">
+                                    Since <DateDisplay value={wall.bindingTime} />
+                                </span>
+                            ) : null}
+                        </>
+                    ) : (
+                        <Skeleton className="h-4 w-32" />
+                    )}
+                </dd>
             </div>
-            <div className="space-y-1">
-                <Label htmlFor="wall-slug">Slug</Label>
-                <Input id="wall-slug" value={wallSlug} readOnly />
+            <div>
+                <dt className="text-text-2">Mode</dt>
+                <dd>{wallMode(wall)}</dd>
             </div>
-            <section className="space-y-2 rounded-lg border p-4">
-                <h3 className="font-medium">Playback diagnostics</h3>
-                <p className="text-sm text-muted-foreground">
-                    Shows timing and estimated movement traffic on each screen for up to five
-                    minutes. All updates still arrive. Missing, stale and drift counts compare
-                    simulated filtering with the displayed layers. Allow a few seconds for changes.
-                </p>
+            <div>
+                <dt className="text-text-2">Drafts</dt>
+                <dd>{wall.allowLivePreview ? 'Allowed on this wall' : 'Not allowed'}</dd>
+            </div>
+        </dl>
+    );
+}
+
+/** A03/timing: the playback timing overlay on every screen for five minutes. */
+function Diagnostics({ wall }: { wall: WallDetail }) {
+    const queryClient = useQueryClient();
+    const timing = useMutation({
+        mutationFn: (enabled: boolean) =>
+            $adminTimingProbe({ data: { wallId: wall.wallId, enabled } }),
+        onSuccess: (_, enabled) => {
+            void queryClient.invalidateQueries({
+                queryKey: adminWallQueryOptions(wall.wallId).queryKey
+            });
+            toast.success(enabled ? 'Timing shows on the wall' : 'Timing overlay stopped');
+        },
+        onError: (e: Error) => toast.error(e.message)
+    });
+    return (
+        <section aria-labelledby="h-timing" className="flex flex-col gap-3">
+            <SectionHead id="h-timing" title="Playback timing" />
+            <p className="max-w-160 text-text-2">
+                Shows timing and estimated movement traffic on each screen for up to five minutes.
+                Every update still arrives. Missing, stale and drift counts compare the simulated
+                filtering with the layers shown. Changes take a few seconds.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
                 <Button
-                    type="button"
                     variant="outline"
                     disabled={timing.isPending || !wall.timingAvailable}
                     onClick={() => timing.mutate(!wall.timingUntil)}
                 >
+                    <TimerIcon />
                     {wall.timingUntil ? 'Stop timing overlay' : 'Show timing for 5 minutes'}
                 </Button>
-                {!wall.timingAvailable && (
-                    <p className="text-xs">Launch a presentation to enable diagnostics.</p>
-                )}
-            </section>
-            <div className="space-y-3 rounded-lg border p-4">
-                <div>
-                    <h3 className="font-medium">Stage layout template</h3>
-                    <p className="text-xs text-muted-foreground">
-                        Prefills stage creation; it does not link this wall to a stage.
-                    </p>
-                    {wall.observedLayout && (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            Currently observed: {wall.observedLayout.columns}×
-                            {wall.observedLayout.rows} from {wall.observedLayout.connectedNodes}{' '}
-                            connected nodes.
-                        </p>
-                    )}
-                </div>
-                <div className="grid gap-3 md:grid-cols-4">
-                    {(
-                        [
-                            ['columns', 'Columns'],
-                            ['rows', 'Rows'],
-                            ['screenWidth', 'Screen width'],
-                            ['screenHeight', 'Screen height']
-                        ] as const
-                    ).map(([key, label]) => (
-                        <div key={key} className="space-y-1">
-                            <Label htmlFor={`wall-template-${key}`}>{label}</Label>
-                            <Input
-                                id={`wall-template-${key}`}
-                                type="number"
-                                min={1}
-                                value={layout[key]}
-                                onChange={(event) =>
-                                    setLayout((current) => ({
-                                        ...current,
-                                        [key]: Math.max(
-                                            1,
-                                            Number.parseInt(event.target.value, 10) || 1
-                                        )
-                                    }))
-                                }
-                            />
-                        </div>
-                    ))}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                    {wall.observedLayout && (
-                        <Button
-                            variant="outline"
-                            onClick={() =>
-                                setLayout((current) => ({
-                                    ...current,
-                                    columns: wall.observedLayout!.columns,
-                                    rows: wall.observedLayout!.rows
-                                }))
-                            }
-                        >
-                            Use observed grid
-                        </Button>
-                    )}
-                    <Button
-                        disabled={templateMutation.isPending}
-                        onClick={() => templateMutation.mutate(layout)}
-                    >
-                        Save template
-                    </Button>
-                    {wall.layoutTemplate && (
-                        <Button
-                            variant="ghost"
-                            disabled={templateMutation.isPending}
-                            onClick={() => templateMutation.mutate(null)}
-                        >
-                            Clear template
-                        </Button>
-                    )}
-                </div>
+                {wall.timingUntil ? (
+                    <Status tone="accent">
+                        On until <DateDisplay value={wall.timingUntil} />
+                    </Status>
+                ) : !wall.timingAvailable ? (
+                    <span className="text-text-2">Show something on the wall to use this.</span>
+                ) : null}
             </div>
-            <div className="mt-4 flex items-center gap-2">
-                <Button disabled={metadataMutation.isPending} onClick={() => form.handleSubmit()}>
-                    Save
-                </Button>
-                <Button
-                    variant="destructive"
-                    disabled={deleteMutation.isPending}
-                    onClick={() => setDeleteDialogOpen(true)}
-                >
-                    Delete Wall
-                </Button>
-            </div>
+        </section>
+    );
+}
 
-            <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-                <DialogContent className="w-80 p-5">
-                    <DialogTitle>Delete wall</DialogTitle>
-                    <DialogDescription className="mt-1">
-                        {`Delete wall "${wallSlug || wallId}" and unassign all its devices?`}
-                    </DialogDescription>
-                    <div className="mt-4 flex justify-end gap-2">
-                        <DialogClose>
-                            <Button variant="outline" size="sm">
-                                Cancel
-                            </Button>
-                        </DialogClose>
-                        <Button
-                            variant="destructive"
-                            size="sm"
-                            disabled={deleteMutation.isPending}
-                            onClick={() => {
-                                deleteMutation.mutate();
-                            }}
-                        >
-                            {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-                        </Button>
-                    </div>
-                </DialogContent>
-            </Dialog>
-        </div>
+function Devices({
+    wallId,
+    connected,
+    waiting,
+    enrol
+}: {
+    wallId: string;
+    connected: { deviceId: string | null }[];
+    waiting: number;
+    enrol: () => void;
+}) {
+    const devices = useQuery(adminDevicesForWallQueryOptions(wallId));
+    const online = new Set(connected.map((s) => s.deviceId).filter(Boolean));
+    const list = (devices.data ?? []) as Device[];
+    return (
+        <section aria-labelledby="h-devices">
+            <SectionHead
+                id="h-devices"
+                title="Screens and controllers"
+                aside={
+                    <button
+                        type="button"
+                        className="text-accent-text hover:underline"
+                        onClick={enrol}
+                    >
+                        Enrol devices
+                    </button>
+                }
+            />
+            {waiting ? (
+                <p className="mb-2 text-text-2">
+                    {waiting} {waiting === 1 ? 'screen is' : 'screens are'} connected but not
+                    enrolled. Scan their codes to enrol them.
+                </p>
+            ) : null}
+            {devices.isPending ? (
+                <Skeleton className="h-10 w-full" />
+            ) : list.length ? (
+                <ul className="flex flex-col divide-y divide-line border-y border-line">
+                    {list.map((device) => (
+                        <DeviceRow
+                            key={device.id}
+                            device={device}
+                            wallId={wallId}
+                            connected={online.has(device.id)}
+                        />
+                    ))}
+                </ul>
+            ) : (
+                <EmptyState
+                    icon={QrCodeIcon}
+                    title="Nothing enrolled yet"
+                    body="Open Vizzy on each screen, then scan the code it shows."
+                    action={<Button onClick={enrol}>Enrol devices</Button>}
+                />
+            )}
+        </section>
+    );
+}
+
+function DeviceRow({
+    device,
+    wallId,
+    connected
+}: {
+    device: Device;
+    wallId: string;
+    connected: boolean;
+}) {
+    const Icon = KIND_ICON[device.kind as keyof typeof KIND_ICON] ?? MonitorIcon;
+    return (
+        <li className="flex items-center gap-3 py-2">
+            <Icon className="size-4 shrink-0 text-text-2" aria-hidden />
+            <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-medium">
+                    {device.label || KIND_NAME[device.kind as keyof typeof KIND_NAME]}
+                </span>
+                <span className="truncate font-mono text-text-2" title={device.id}>
+                    {shortId(device.id)}
+                </span>
+            </span>
+            <span className="flex flex-col items-end">
+                {deviceState(device, device.kind === 'wall' ? connected : null)}
+                <span className="text-text-2">
+                    <DateDisplay value={device.lastSeenAt} />
+                </span>
+            </span>
+            <ForgetDevice device={device} wallId={wallId} />
+        </li>
     );
 }
