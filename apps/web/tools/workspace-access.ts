@@ -215,7 +215,7 @@ export async function checkWorkspaceAccess(
         }
         // Same filename and size, different contents. Old releases must fail closed.
         await Bun.write(file, Buffer.alloc(bytes.length, 7));
-        await dbCol.assets.moveToFolder([upload.id], project, 'other');
+        await dbCol.assets.moveToFolder([upload.id], { id: project, shared: false }, 'other');
         assert.deepEqual(await indexLibrary(repo, bindings), media);
         assert.equal(
             (

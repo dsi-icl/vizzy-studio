@@ -49,7 +49,7 @@ import {
 } from '@repo/ui/components/select';
 import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { useId, useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -324,6 +324,7 @@ function FolderDialogs({
 }) {
     const { folders } = manager;
     const id = useId();
+    const nameField = useRef<HTMLInputElement>(null);
     const [name, setName] = useState('');
     const [inside, setInside] = useState('');
     const [opened, setOpened] = useState<Editing | null>(null);
@@ -420,7 +421,7 @@ function FolderDialogs({
 
     return (
         <Dialog open={!!editing} onOpenChange={(open) => !open && !pending && close()}>
-            <DialogContent size="sm">
+            <DialogContent size="sm" initialFocus={nameField}>
                 <DialogHeader>
                     <DialogTitle>
                         {editing?.kind === 'new'
@@ -454,6 +455,7 @@ function FolderDialogs({
                             <>
                                 <Field id={id + '-name'} label="Name" error={error}>
                                     <Input
+                                        ref={nameField}
                                         id={id + '-name'}
                                         value={name}
                                         onChange={(e) => setName(e.target.value)}
@@ -515,6 +517,7 @@ export function MoveToFolderDialog({
     onClose: () => void;
 }) {
     const id = useId();
+    const findField = useRef<HTMLInputElement>(null);
     const [term, setTerm] = useState('');
     const [inside, setInside] = useState('');
     const [shown, setShown] = useState<string[] | null>(null);
@@ -535,13 +538,14 @@ export function MoveToFolderDialog({
 
     return (
         <Dialog open={!!ids} onOpenChange={(open) => !open && !moveItems.isPending && onClose()}>
-            <DialogContent size="sm">
+            <DialogContent size="sm" initialFocus={findField}>
                 <DialogHeader>
                     <DialogTitle>Move to folder</DialogTitle>
                 </DialogHeader>
                 <DialogBody className="flex flex-col gap-3">
                     <p className="break-all text-text-2">{title}</p>
                     <Input
+                        ref={findField}
                         aria-label="Find or name a folder"
                         placeholder="Find or name a folder"
                         value={term}

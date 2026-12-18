@@ -20,6 +20,9 @@ const target = z.string().refine((p) => p === '' || isFolderPath(p), 'Choose a f
 
 type Context = { authContext?: AuthContext };
 
+/** Shared media is every public upload; a project library is its own uploads. */
+const libraryOf = (id: string) => ({ id, shared: id === PUBLIC_ASSET_PROJECT_ID });
+
 async function allow(context: Context, id: string, operation: string, write: boolean) {
     const auth = context.authContext ?? { guest: true as const };
     const user = 'user' in auth ? auth.user : undefined;
@@ -68,7 +71,7 @@ export const $listMediaFolders = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         await allow(context, data.library, '$listMediaFolders', false);
-        return dbCol.assets.listFolders(data.library);
+        return dbCol.assets.listFolders(libraryOf(data.library));
     });
 
 export const $createMediaFolder = createServerFn({ method: 'POST' })
@@ -76,7 +79,7 @@ export const $createMediaFolder = createServerFn({ method: 'POST' })
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const actor = await allow(context, data.library, '$createMediaFolder', true);
-        await dbCol.assets.createFolder(data.library, data.path);
+        await dbCol.assets.createFolder(libraryOf(data.library), data.path);
         await done(context, actor, data.library, 'MEDIA_FOLDER_CREATED', '$createMediaFolder', {
             path: data.path
         });
@@ -90,11 +93,11 @@ export const $moveMediaFolder = createServerFn({ method: 'POST' })
         const actor = await allow(context, data.library, '$moveMediaFolder', true);
         if (!canMoveFolder(data.from, data.to))
             throw new Error('A folder cannot go inside itself.');
-        const folders = await dbCol.assets.listFolders(data.library);
+        const folders = await dbCol.assets.listFolders(libraryOf(data.library));
         if (!folders.includes(data.from)) throw new Error('That folder is gone.');
         if (folders.includes(data.to))
             throw new Error('There is already a folder ' + data.to + '.');
-        await dbCol.assets.moveFolder(data.library, data.from, data.to);
+        await dbCol.assets.moveFolder(libraryOf(data.library), data.from, data.to);
         await done(context, actor, data.library, 'MEDIA_FOLDER_MOVED', '$moveMediaFolder', {
             from: data.from,
             to: data.to
@@ -107,7 +110,7 @@ export const $removeMediaFolder = createServerFn({ method: 'POST' })
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const actor = await allow(context, data.library, '$removeMediaFolder', true);
-        await dbCol.assets.removeFolder(data.library, data.path);
+        await dbCol.assets.removeFolder(libraryOf(data.library), data.path);
         await done(context, actor, data.library, 'MEDIA_FOLDER_REMOVED', '$removeMediaFolder', {
             path: data.path
         });
@@ -128,7 +131,11 @@ export const $moveMediaToFolder = createServerFn({ method: 'POST' })
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const actor = await allow(context, data.library, '$moveMediaToFolder', true);
-        const moved = await dbCol.assets.moveToFolder(data.ids, data.library, data.folder);
+        const moved = await dbCol.assets.moveToFolder(
+            data.ids,
+            libraryOf(data.library),
+            data.folder
+        );
         if (moved !== data.ids.length) throw new Error('Some files are no longer here.');
         await done(context, actor, data.library, 'ASSET_MOVED', '$moveMediaToFolder', {
             folder: data.folder,

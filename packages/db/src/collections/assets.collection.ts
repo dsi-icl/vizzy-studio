@@ -7,6 +7,18 @@ import { folderTree, moveFolderPath, removeFolderPath } from '../mediaFolders';
 import type { ImageDeepZoomAsset } from '../schema';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
 
+/**
+ * A media library: a project's own uploads, or shared media (every public upload, whichever
+ * project it came from). `id` keys its kept folders: the project id, or the shared library's id.
+ */
+export type MediaLibrary = { id: string; shared: boolean };
+
+function uploadsOf(library: MediaLibrary) {
+    return library.shared
+        ? { public: true }
+        : { projectId: new OID(library.id), public: { $ne: true } };
+}
+
 type AssetInsertData = Omit<AssetDocument, '_id' | 'id' | 'createdAt' | 'updatedAt' | '_version'>;
 
 export class AssetsCollection extends BaseCollection<AssetDocument> {
@@ -146,12 +158,12 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
             ).matchedCount === 1
         );
     }
-    /** Folders of a library (a project id, or the shared library's id) with their ancestors. */
-    async listFolders(library: string) {
+    /** Folders of a library with their ancestors. */
+    async listFolders(library: MediaLibrary) {
         const [records, used] = await Promise.all([
-            this.folders.find({ library }, { projection: { path: 1 } }).toArray(),
+            this.folders.find({ library: library.id }, { projection: { path: 1 } }).toArray(),
             this.raw.distinct('folder', {
-                projectId: new OID(library),
+                ...uploadsOf(library),
                 hidden: { $ne: true },
                 deletedAt: { $exists: false }
             })
@@ -160,20 +172,20 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
     }
 
     /** Keep an empty folder. Creating one that exists changes nothing. */
-    async createFolder(library: string, path: string) {
+    async createFolder(library: MediaLibrary, path: string) {
         await this.folders.updateOne(
-            { library, path },
-            { $set: { library, path } },
+            { library: library.id, path },
+            { $set: { library: library.id, path } },
             { upsert: true }
         );
     }
 
     /** Put uploads in `folder` (`''` for Unfiled). Returns how many were moved. */
-    async moveToFolder(ids: string[], library: string, folder: string) {
+    async moveToFolder(ids: string[], library: MediaLibrary, folder: string) {
         const result = await this.raw.updateMany(
             {
                 _id: { $in: ids.map((id) => new OID(id)) },
-                projectId: new OID(library),
+                ...uploadsOf(library),
                 deletedAt: { $exists: false },
                 hidden: { $ne: true }
             },
@@ -185,19 +197,19 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
     }
 
     /** Rename or move folder `from` to path `to`, with everything inside it. */
-    async moveFolder(library: string, from: string, to: string) {
+    async moveFolder(library: MediaLibrary, from: string, to: string) {
         await this.rewriteFolders(library, from, (path) => moveFolderPath(path, from, to));
         await this.createFolder(library, to);
     }
 
     /** Remove a folder: its uploads and folders move up to its parent. */
-    async removeFolder(library: string, path: string) {
+    async removeFolder(library: MediaLibrary, path: string) {
         await this.rewriteFolders(library, path, (p) => removeFolderPath(p, path));
     }
 
     /** Rewrite the folder paths of uploads (Trash included) and kept folders inside `folder`. */
     private async rewriteFolders(
-        library: string,
+        library: MediaLibrary,
         folder: string,
         rewrite: (path: string) => string
     ) {
@@ -205,7 +217,7 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
         const now = Date.now();
         const uploads = await this.raw
             .find(
-                { projectId: new OID(library), $or: [{ folder }, { folder: below }] },
+                { ...uploadsOf(library), $or: [{ folder }, { folder: below }] },
                 { projection: { folder: 1 } }
             )
             .toArray();
@@ -224,7 +236,7 @@ export class AssetsCollection extends BaseCollection<AssetDocument> {
                 })
             );
         const records = await this.folders
-            .find({ library, $or: [{ path: folder }, { path: below }] })
+            .find({ library: library.id, $or: [{ path: folder }, { path: below }] })
             .toArray();
         if (!records.length) return;
         await this.folders.deleteMany({ _id: { $in: records.map((r) => r._id) } });
