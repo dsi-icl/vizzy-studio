@@ -73,10 +73,6 @@ import { canvasFor, storeLayer, projectCanvas } from '../yjs/canvasBridge';
 import { flushLocal, flushPeers } from '../yjs/canvasSave';
 import { editorProjectPermissions, enforceWsRateLimit } from './bus.authz';
 import {
-    clearPendingBindOverride,
-    BIND_OVERRIDE_TIMEOUT_MS,
-    pendingBindOverrides,
-    pendingBindOverrideByWall,
     applyDecision,
     performLiveBind,
     navigateBoundSlide,
@@ -86,7 +82,6 @@ import {
     findWallForBind,
     isWallTargetedBySignage,
     resolveBoundSlideId,
-    sendBindOverrideResult,
     sendSlidesSnapshotToControllerPeer
 } from './bus.binding';
 import {
@@ -101,6 +96,15 @@ import {
     registerEditorPeer
 } from './bus.peers';
 import { relayOverlay, relayScope } from './bus.relay';
+import {
+    BIND_OVERRIDE_TIMEOUT_MS,
+    bindOverridePending,
+    clearPendingBindOverride,
+    pendingBindOverrideByWall,
+    pendingBindOverrides,
+    sendBindOverrideResult,
+    withdrawBindOverride
+} from './bus.takeover';
 import {
     applyControllerTransientLayer,
     relayControllerTransientLayer
@@ -938,10 +942,11 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             : undefined;
         const roomName = requesterName && !requesterName.includes('@') ? requesterName : null;
 
+        // A newer request replaces an older one; its requester and the room are told at once.
         const existingRequestId = pendingBindOverrideByWall.get(data.wallId);
-        if (existingRequestId) {
-            clearPendingBindOverride(existingRequestId);
-        }
+        const existing = existingRequestId && pendingBindOverrides.get(existingRequestId);
+        if (existing)
+            withdrawBindOverride(existing.requesterPeerId, existing.requestId, existing.wallId);
 
         const expiresAt = Date.now() + BIND_OVERRIDE_TIMEOUT_MS;
         const timer = setTimeout(() => {
@@ -965,9 +970,15 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             projectId: data.projectId,
             commitId: data.commitId,
             slideId: resolvedSlideId,
+            expiresAt,
             timer
         });
         pendingBindOverrideByWall.set(data.wallId, data.requestId);
+        // The requester draws its countdown from this expiry, not from a local timer.
+        sendJSON(
+            entry.peer,
+            bindOverridePending({ requestId: data.requestId, wallId: data.wallId, expiresAt })
+        );
 
         const requestPayload = JSON.stringify({
             type: 'bind_override_requested',
@@ -985,6 +996,12 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             galleryEntry.peer.send(requestPayload);
         }
     })();
+});
+
+// *Cancel* while asking the room: only the requester's own connection withdraws its request.
+handlers.set('withdraw_bind_request', ({ entry, data }) => {
+    if (entry.meta.specimen !== 'editor') return;
+    withdrawBindOverride(entry.peer.id, data.requestId, data.wallId);
 });
 
 handlers.set('bind_override_decision', ({ entry, data }) => {

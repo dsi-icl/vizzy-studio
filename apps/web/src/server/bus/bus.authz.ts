@@ -39,6 +39,7 @@ export const WS_MUTATION_MESSAGE_TYPES = new Set([
     'bind_wall',
     'request_bind_wall',
     'bind_override_decision',
+    'withdraw_bind_request',
     'unbind_wall',
     'video_play',
     'video_pause',
@@ -178,6 +179,9 @@ export function isWsMessageAuthorized(
     }
 
     if (type === 'leave_scope') {
+        return entry.meta.specimen === 'editor';
+    }
+    if (type === 'withdraw_bind_request') {
         return entry.meta.specimen === 'editor';
     }
     if (type === 'bind_override_decision') {

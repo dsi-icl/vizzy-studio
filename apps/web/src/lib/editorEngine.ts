@@ -39,8 +39,9 @@ type PlaybackCallback = (
 ) => void;
 type PointerCallback = (data: Extract<GSMessage, { type: 'pointer' }>) => void;
 type ConnectionStatusCallback = (status: ConnectionStatus) => void;
-type BindOverrideResultCallback = (
-    data: Extract<GSMessage, { type: 'bind_override_result' }>
+/** The server's takeover request: asked (with its expiry), then its result (decision 93). */
+export type BindOverrideCallback = (
+    data: Extract<GSMessage, { type: 'bind_override_pending' | 'bind_override_result' }>
 ) => void;
 
 /** How long to wait for the server to confirm a layer reached the commit. */
@@ -61,7 +62,7 @@ export class EditorEngine {
     private readonly saves = new SaveTracker();
     private saveCallbacks = new Set<SaveResponseCallback>();
     private connectionStatusCallbacks = new Set<ConnectionStatusCallback>();
-    private bindOverrideResultCallbacks = new Set<BindOverrideResultCallback>();
+    private bindOverrideCallbacks = new Set<BindOverrideCallback>();
     private bufferedHydration: Extract<GSMessage, { type: 'hydrate' }> | null = null;
     private hydrateResolver: ((data: Extract<GSMessage, { type: 'hydrate' }>) => void) | null =
         null;
@@ -253,8 +254,8 @@ export class EditorEngine {
                 return;
             }
 
-            if (data.type === 'bind_override_result') {
-                this.bindOverrideResultCallbacks.forEach((cb) => cb(data));
+            if (data.type === 'bind_override_pending' || data.type === 'bind_override_result') {
+                this.bindOverrideCallbacks.forEach((cb) => cb(data));
                 return;
             }
 
@@ -366,7 +367,7 @@ export class EditorEngine {
         this.pointerCallbacks.clear();
         this.playbackCallbacks.clear();
         this.connectionStatusCallbacks.clear();
-        this.bindOverrideResultCallbacks.clear();
+        this.bindOverrideCallbacks.clear();
     }
 
     /**
@@ -632,11 +633,16 @@ export class EditorEngine {
         };
     }
 
-    public onBindOverrideResult(cb: BindOverrideResultCallback) {
-        this.bindOverrideResultCallbacks.add(cb);
+    public onBindOverride(cb: BindOverrideCallback) {
+        this.bindOverrideCallbacks.add(cb);
         return () => {
-            this.bindOverrideResultCallbacks.delete(cb);
+            this.bindOverrideCallbacks.delete(cb);
         };
+    }
+
+    /** *Cancel* while asking the room: the server withdraws the request (decision 93). */
+    public withdrawBindRequest(requestId: string, wallId: string) {
+        this.sendJSON({ type: 'withdraw_bind_request', requestId, wallId });
     }
 
     public getLastBindRequestId() {

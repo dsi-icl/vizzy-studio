@@ -77,6 +77,8 @@ Editors may also leave scope explicitly:
 
 - `bind_wall` (controller/gallery/admin paths)
 - `request_bind_wall` (editor takeover-aware flow)
+- `bind_override_pending` (to the requester: the room was asked; `expiresAt` and the server's `now`)
+- `withdraw_bind_request` (requester's _Cancel_; only its own connection may withdraw)
 - `unbind_wall`
 - `wall_binding_status` (editor/controller-facing)
 - `wall_node_count` (editor-facing)
@@ -130,8 +132,9 @@ Gallery clients can send:
 1. editor sends `request_bind_wall`
 2. if no conflict, server binds immediately and returns `bind_override_result(reason:'not_required')`
 3. if conflict with active gallery approver, server sends `bind_override_requested` to gallery peers for that wall
-4. gallery sends `bind_override_decision`
-5. server responds with `bind_override_result` (`approved|denied|timeout|invalid|unknown_wall`)
+4. server sends the requester `bind_override_pending` with the request's `expiresAt` (fixed 20 s) and its own `now`; the requester's countdown is the time left on that request, not a local timer
+5. gallery sends `bind_override_decision`, or the requester sends `withdraw_bind_request` (_Cancel_), or the request lapses
+6. server responds with `bind_override_result` (`approved|denied|timeout|withdrawn|invalid|unknown_wall`) to the requester and to every gallery of the wall on every gateway; `withdrawn` and `timeout` remove the gallery's prompt without a notice. A requester that disconnects, or a newer request for the same wall, withdraws the older request
 
 ## Origin Semantics for `upsert_layer`
 

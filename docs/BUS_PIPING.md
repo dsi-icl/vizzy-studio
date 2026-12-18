@@ -115,6 +115,7 @@ Authorization is centralized in `isWsMessageAuthorized(...)`:
 - editor mutations require cached `canEdit`
 - viewer actions require `canView` or device/portal actor depending on role
 - `bind_override_decision` requires gallery admin user or enrolled gallery device
+- `withdraw_bind_request` requires an editor peer, and only withdraws that connection's own request
 - `bind_wall`/`unbind_wall`/`reboot` are role-gated (controller/gallery/admin policy)
 
 Rate limiting:
@@ -146,10 +147,10 @@ Binding source is tracked as:
 1. editor requests bind with `requestId`
 2. server checks conflict against current wall binding
 3. if no conflict (or same-user live continuation), bind immediately
-4. if conflict and gallery approver exists, send `bind_override_requested`
-5. gallery sends `bind_override_decision`
-6. server sends `bind_override_result` and binds on approval
-7. timeout auto-denies after `BIND_OVERRIDE_TIMEOUT_MS` (20s)
+4. if conflict and gallery approver exists, send `bind_override_requested` to galleries and `bind_override_pending` (`expiresAt`, server `now`) to the requester
+5. gallery sends `bind_override_decision`; the requester may send `withdraw_bind_request` (_Cancel_)
+6. server sends `bind_override_result` and binds on approval; a withdrawal sends `withdrawn`, which clears the gallery prompt at once (relayed to other gateways as `approval`)
+7. timeout auto-denies after `BIND_OVERRIDE_TIMEOUT_MS` (20s, `server/bus/bus.takeover.ts`)
 
 ### 8.3 Unbind paths
 

@@ -382,8 +382,9 @@ function HomePage() {
                 if (result.requestId !== pendingOverrideIdRef.current) return;
                 pendingOverrideIdRef.current = null;
                 setPendingOverride(null);
-                // A lapsed request disappears without a notice (decision 45).
-                if (result.allow || result.reason === 'timeout') return;
+                // A lapsed or withdrawn request disappears without a notice (decisions 45, 93).
+                if (result.allow || result.reason === 'timeout' || result.reason === 'withdrawn')
+                    return;
                 toast.message(
                     result.reason === 'denied'
                         ? 'You kept the wall'

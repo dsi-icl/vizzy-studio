@@ -13,7 +13,7 @@ function encode(bytes: Uint8Array) {
         str += String.fromCharCode(...bytes.subarray(i, i + 8192));
     return btoa(str);
 }
-type Result = Parameters<EditorEngine['onBindOverrideResult']>[0];
+type Result = Parameters<EditorEngine['onBindOverride']>[0];
 export type Session = {
     layout: import('@repo/db/schema').StageLayout;
     commit: string;
@@ -82,6 +82,7 @@ export class StudioLink {
                     });
                 if (data.type === 'studio_reply')
                     this.pending.get(data.request)?.(data.result, data.status);
+                if (data.type === 'bind_override_pending') this.results.forEach((fn) => fn(data));
                 if (data.type === 'bind_override_result') {
                     this.results.forEach((fn) => fn(data));
                     this.onSessions?.();
@@ -150,7 +151,10 @@ export class StudioLink {
     getLastBindRequestId() {
         return this.requestId;
     }
-    onBindOverrideResult(cb: Result) {
+    withdrawBindRequest(requestId: string, wallId: string) {
+        this.bus.sendJSON({ type: 'withdraw_bind_request', requestId, wallId });
+    }
+    onBindOverride(cb: Result) {
         this.results.add(cb);
         return () => {
             this.results.delete(cb);

@@ -35,56 +35,13 @@ import { makeScopeLabel, type GSMessage, type SlideProgram } from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
 import { dbCol } from '~/server/collections';
 
-export const BIND_OVERRIDE_TIMEOUT_MS = 20_000;
+import {
+    clearPendingBindOverride,
+    pendingBindOverrides,
+    sendBindOverrideResult
+} from './bus.takeover';
+
 const wallBindQueues = new Map<string, Promise<unknown>>();
-
-export interface PendingBindOverride {
-    requestId: string;
-    requesterPeerId: string;
-    requesterEmail?: string;
-    wallId: string;
-    projectId: string;
-    commitId: string;
-    slideId: string;
-    timer: ReturnType<typeof setTimeout>;
-    revision: number;
-}
-
-export const pendingBindOverrides = new Map<string, PendingBindOverride>();
-export const pendingBindOverrideByWall = new Map<string, string>();
-
-export function clearPendingBindOverride(requestId: string): PendingBindOverride | null {
-    const pending = pendingBindOverrides.get(requestId);
-    if (!pending) return null;
-    clearTimeout(pending.timer);
-    pendingBindOverrides.delete(requestId);
-    if (pendingBindOverrideByWall.get(pending.wallId) === requestId) {
-        pendingBindOverrideByWall.delete(pending.wallId);
-    }
-    return pending;
-}
-
-export function sendBindOverrideResult(
-    requesterPeerId: string,
-    payload: Extract<GSMessage, { type: 'bind_override_result' }>
-) {
-    getCluster()?.relay({
-        kind: 'approval',
-        wallId: payload.wallId,
-        payload: JSON.stringify(payload)
-    });
-    const requester = peers.get(requesterPeerId);
-    if (requester) {
-        sendJSON(requester.peer, payload);
-    }
-    const galleries = galleriesByWallId.get(payload.wallId);
-    if (galleries) {
-        const raw = JSON.stringify(payload);
-        for (const gallery of galleries) {
-            gallery.peer.send(raw);
-        }
-    }
-}
 
 export function clusterWallCount(wallId: string) {
     const remotes = getCluster()?.remotePresence();

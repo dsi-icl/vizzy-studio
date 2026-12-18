@@ -652,6 +652,18 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         requesterName: z.string().min(1).optional()
     }),
     z.object({
+        type: z.literal('bind_override_pending'),
+        requestId: z.string(),
+        wallId: z.string(),
+        expiresAt: z.number(),
+        now: z.number()
+    }),
+    z.object({
+        type: z.literal('withdraw_bind_request'),
+        requestId: z.string(),
+        wallId: z.string()
+    }),
+    z.object({
         type: z.literal('bind_override_decision'),
         requestId: z.string(),
         wallId: z.string(),
@@ -663,7 +675,15 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         wallId: z.string(),
         allow: z.boolean(),
         reason: z
-            .enum(['approved', 'denied', 'timeout', 'not_required', 'invalid', 'unknown_wall'])
+            .enum([
+                'approved',
+                'denied',
+                'timeout',
+                'withdrawn',
+                'not_required',
+                'invalid',
+                'unknown_wall'
+            ])
             .optional()
     }),
     z.object({

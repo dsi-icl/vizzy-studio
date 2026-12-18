@@ -12,10 +12,14 @@ import { toast } from 'sonner';
 import { useWalls, WallPickerPopover } from '~/components/WallPicker';
 import type { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
+import { takeoverDeadline, takeoverLeft } from '~/lib/takeoverClock';
 
 interface WallBindingBarProps {
     engine:
-        | (Pick<EditorEngine, 'bindWall' | 'getLastBindRequestId' | 'onBindOverrideResult'> & {
+        | (Pick<
+              EditorEngine,
+              'bindWall' | 'getLastBindRequestId' | 'onBindOverride' | 'withdrawBindRequest'
+          > & {
               unbindWall: (wall?: string) => void;
           })
         | null;
@@ -30,9 +34,12 @@ interface WallBindingBarProps {
 
 export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarProps) {
     const { walls, isLoading: wallsLoading } = useWalls();
-    const [bindPending, setBindPending] = useState<{ requestId: string; wallId: string } | null>(
-        null
-    );
+    /** The request sent; `clock` arrives once the server has asked the room (decision 93). */
+    const [bindPending, setBindPending] = useState<{
+        requestId: string;
+        wallId: string;
+        clock?: { deadline: number; window: number };
+    } | null>(null);
     const [lastBindAttempt, setLastBindAttempt] = useState<{
         wallId: string;
         projectId: string;
@@ -85,18 +92,27 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         }
     };
 
+    // Withdraw the request on the server; the room's prompt goes at once (decision 93).
     const cancelPendingBind = () => {
         if (bindPending) {
             ignoredBindRequestIdsRef.current.add(bindPending.requestId);
+            engine?.withdrawBindRequest(bindPending.requestId, bindPending.wallId);
         }
         setBindPending(null);
     };
 
     useEffect(() => {
         if (!engine) return;
-        return engine.onBindOverrideResult((result) => {
+        return engine.onBindOverride((result) => {
             if (ignoredBindRequestIdsRef.current.has(result.requestId)) return;
             if (!bindPending || bindPending.requestId !== result.requestId) return;
+            if (result.type === 'bind_override_pending') {
+                const clock = takeoverDeadline(result, Date.now());
+                setBindPending((prev) =>
+                    prev?.requestId === result.requestId ? { ...prev, clock } : prev
+                );
+                return;
+            }
 
             if (result.allow) {
                 setBindPending(null);
@@ -114,6 +130,8 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                 toast.error('Nobody in the room answered within 20 seconds.');
             } else if (result.reason === 'denied') {
                 toast.error('The room declined.');
+            } else if (result.reason === 'withdrawn') {
+                toast.error('A newer request for this wall replaced yours.');
             } else if (result.reason === 'unknown_wall') {
                 toast.error('This wall no longer exists.');
             } else {
@@ -175,8 +193,12 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                 role="status"
                 className="flex min-w-0 items-center gap-2 rounded-ctl border border-line-2 py-1 pr-1 pl-3"
             >
-                <Countdown key={bindPending.requestId} seconds={TAKEOVER_SECONDS} />
-                <span className="truncate">Asking the room on {wallName(bindPending.wallId)}</span>
+                {bindPending.clock ? <Countdown clock={bindPending.clock} /> : null}
+                <span className="truncate">
+                    {bindPending.clock
+                        ? 'Asking the room on ' + wallName(bindPending.wallId)
+                        : 'Connecting to ' + wallName(bindPending.wallId) + '…'}
+                </span>
                 <Button variant="ghost" size="sm" className="shrink-0" onClick={cancelPendingBind}>
                     Cancel
                 </Button>
@@ -213,15 +235,17 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
     );
 }
 
-/** The room's fixed 20 s to answer a takeover (decisions 5, 25, 38), as a shrinking ring. */
-const TAKEOVER_SECONDS = 20;
-
-function Countdown({ seconds }: { seconds: number }) {
-    const [left, setLeft] = useState(seconds);
+/**
+ * The time left on the server's request (decisions 25, 38, 93), as a shrinking ring. Drawn from
+ * the server's expiry, so it lapses when the server lapses the request.
+ */
+function Countdown({ clock }: { clock: { deadline: number; window: number } }) {
+    const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
-        const timer = setInterval(() => setLeft((n) => Math.max(0, n - 1)), 1000);
+        const timer = setInterval(() => setNow(Date.now()), 250);
         return () => clearInterval(timer);
     }, []);
+    const { seconds: left, fraction } = takeoverLeft(clock, now);
     const c = 2 * Math.PI * 8;
     return (
         <span
@@ -243,10 +267,10 @@ function Countdown({ seconds }: { seconds: number }) {
                     cy="10"
                     r="8"
                     fill="none"
-                    className="stroke-accent transition-[stroke-dashoffset] duration-1000 ease-linear"
+                    className="stroke-accent transition-[stroke-dashoffset] duration-250 ease-linear"
                     strokeWidth="2"
                     strokeDasharray={c}
-                    strokeDashoffset={c * (1 - left / seconds)}
+                    strokeDashoffset={c * (1 - fraction)}
                 />
             </svg>
             <span className="font-mono text-[10px]">{left}</span>

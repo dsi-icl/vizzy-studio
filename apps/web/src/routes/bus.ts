@@ -53,9 +53,7 @@ import {
     releaseIfVacant,
     broadcastWallBindingToEditors,
     broadcastWallBindingToGalleries,
-    broadcastWallNodeCountToEditors,
-    clearPendingBindOverride,
-    pendingBindOverrides
+    broadcastWallNodeCountToEditors
 } from '~/server/bus/bus.binding';
 import { clearPendingHelloAuth } from '~/server/bus/bus.crypto';
 import { pendingHelloAuthByPeer } from '~/server/bus/bus.crypto';
@@ -68,6 +66,7 @@ import {
 } from '~/server/bus/bus.handlers';
 import { handleEditorScopeVacated, recomputePeerAuthContexts } from '~/server/bus/bus.peers';
 import { relayScope } from '~/server/bus/bus.relay';
+import { pendingBindOverrides, withdrawBindOverride } from '~/server/bus/bus.takeover';
 import { getCluster } from '~/server/cluster/access';
 import { dbCol } from '~/server/collections';
 import { markDeviceDisconnectedById } from '~/server/devices';
@@ -420,10 +419,10 @@ function cleanupPeer(peerId: string) {
     wsRateLimitStrikes.delete(peerId);
     editorProjectPermissions.delete(peerId);
     clearPendingHelloAuth(peerId);
-    // Cancel pending override requests from disconnected requester.
+    // A requester that leaves withdraws its takeover requests; the room's prompt goes at once.
     for (const [requestId, pending] of pendingBindOverrides) {
         if (pending.requesterPeerId !== peerId) continue;
-        clearPendingBindOverride(requestId);
+        withdrawBindOverride(peerId, requestId, pending.wallId);
     }
 
     const meta = unregisterPeer(peerId);
