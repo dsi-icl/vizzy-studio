@@ -1,7 +1,7 @@
 import { SignOutIcon, UserSwitchIcon } from '@phosphor-icons/react';
 import { useAuthSuspense } from '@repo/auth/tanstack/hooks';
 import { builtins, hasPermission } from '@repo/db/permissions';
-import { Button } from '@repo/ui/components/button';
+import { buttonVariants } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import {
     DropdownMenu,
@@ -120,13 +120,9 @@ function BarContent({ area, signingIn }: { area: Area; signingIn: boolean }) {
                     <>
                         <ThemeMenu />
                         {signingIn ? null : (
-                            <Button
-                                variant="outline"
-                                nativeButton={false}
-                                render={<Link to="/login" />}
-                            >
+                            <Link to="/login" className={buttonVariants({ variant: 'outline' })}>
                                 Sign in
-                            </Button>
+                            </Link>
                         )}
                     </>
                 )}
