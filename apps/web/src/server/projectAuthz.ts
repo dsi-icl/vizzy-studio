@@ -12,7 +12,6 @@ type Actor = {
     role?: string;
     permissions?: NonNullable<AuthContext['user']>['permissions'];
     trustedPublisher?: boolean;
-    canManageSignage?: boolean;
 };
 
 function hasProjectMembership(
@@ -82,7 +81,6 @@ export function actorFromAuthContext(authContext: {
         role?: string | null;
         permissions?: NonNullable<AuthContext['user']>['permissions'];
         trustedPublisher?: boolean | null;
-        canManageSignage?: boolean | null;
     } | null;
 }): Actor | null {
     const email = authContext.user?.email;
@@ -91,8 +89,7 @@ export function actorFromAuthContext(authContext: {
         email,
         role: authContext.user?.role ?? undefined,
         permissions: authContext.user?.permissions,
-        trustedPublisher: authContext.user?.trustedPublisher === true,
-        canManageSignage: authContext.user?.canManageSignage === true
+        trustedPublisher: authContext.user?.trustedPublisher === true
     };
 }
 

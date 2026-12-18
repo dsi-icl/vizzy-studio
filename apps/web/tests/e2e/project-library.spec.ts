@@ -297,9 +297,9 @@ test.describe('operator pilot', () => {
         }
     });
 });
-test.describe('signage grant without a staff role', () => {
-    test.use({ storageState: actorStorageState('user_signage') });
-    test('does not open Operations (decisions 4 and 33)', async ({ page }) => {
+test.describe('editor', () => {
+    test.use({ storageState: actorStorageState('user_editor') });
+    test('does not open Operations or signage (decisions 4 and 33)', async ({ page }) => {
         for (const path of ['/admin/signage', '/admin/projects', '/admin']) {
             await page.goto(path);
             await expect(page).toHaveURL(/\/quarry\/?$/);

@@ -31,7 +31,6 @@ export interface UserDocument {
     image?: string | null;
     role?: string | null;
     trustedPublisher?: boolean | null;
-    canManageSignage?: boolean | null;
     lastSeen?: Date | null;
     banned?: boolean | null;
     emailVerified?: boolean | null;
@@ -238,7 +237,6 @@ export interface AuthContext {
         role: 'admin' | 'operator' | 'user';
         permissions?: import('./permissions').Permission[];
         trustedPublisher?: boolean;
-        canManageSignage?: boolean;
         impersonatedBy?: string;
     };
     device?: {

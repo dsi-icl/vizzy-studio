@@ -35,7 +35,6 @@ export const authMiddleware = createMiddleware().server(async ({ next, context }
                     role: normalizeRole(user.role),
                     permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
-                    ...(user.canManageSignage === true ? { canManageSignage: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
                     authSession.session.impersonatedBy.length > 0
                         ? { impersonatedBy: authSession.session.impersonatedBy }
@@ -76,7 +75,6 @@ export const freshAuthMiddleware = createMiddleware().server(async ({ next, cont
                     role: normalizeRole(user.role),
                     permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
-                    ...(user.canManageSignage === true ? { canManageSignage: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
                     authSession.session.impersonatedBy.length > 0
                         ? { impersonatedBy: authSession.session.impersonatedBy }
@@ -111,7 +109,6 @@ export const adminMiddleware = createMiddleware().server(async ({ next, context 
                     role: normalizeRole(user.role),
                     permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
-                    ...(user.canManageSignage === true ? { canManageSignage: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
                     authSession.session.impersonatedBy.length > 0
                         ? { impersonatedBy: authSession.session.impersonatedBy }
@@ -146,7 +143,6 @@ export const operatorMiddleware = createMiddleware().server(async ({ next, conte
                     role: normalizeRole(user.role),
                     permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
-                    ...(user.canManageSignage === true ? { canManageSignage: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
                     authSession.session.impersonatedBy.length > 0
                         ? { impersonatedBy: authSession.session.impersonatedBy }
@@ -157,7 +153,7 @@ export const operatorMiddleware = createMiddleware().server(async ({ next, conte
     });
 });
 
-/** Allows platform operators and users explicitly granted signage-management access. */
+/** Allows people whose role ladder grants the permission. */
 export const requirePermission = (permission: Permission) =>
     createMiddleware().server(async ({ next, context }) => {
         const authSession = await _getAuthSession();
@@ -183,7 +179,6 @@ export const requirePermission = (permission: Permission) =>
                         role: normalizeRole(user.role),
                         permissions: user.permissions,
                         ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
-                        ...(user.canManageSignage === true ? { canManageSignage: true } : {}),
                         ...(typeof authSession?.session?.impersonatedBy === 'string' &&
                         authSession.session.impersonatedBy.length > 0
                             ? { impersonatedBy: authSession.session.impersonatedBy }

@@ -6,18 +6,18 @@ Better Auth continues to own identity, sessions and the primary account role. Ro
 each person has one platform role, and there are no custom roles or groups (decision 42). Operations shows the
 ladder read-only under **People → Roles**.
 
-| Role          | Account role | Adds                                                                                                                   |
-| ------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Editor        | `user`       | Create projects, edit slides and source, show drafts on walls that allow them, build signage loops from their projects |
-| Operator      | `operator`   | Operations: Facility, Content and Execution (walls, devices, signage, project library, media, processing, capacity)    |
-| Administrator | `admin`      | People, Activity (audit log) and Settings, and acting as another person                                                |
+| Role          | Account role | Adds                                                                                                                |
+| ------------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Editor        | `user`       | Create projects, edit slides and source, show drafts on walls that allow them                                       |
+| Operator      | `operator`   | Operations: Facility, Content and Execution (walls, devices, signage, project library, media, processing, capacity) |
+| Administrator | `admin`      | People, Activity (audit log) and Settings, and acting as another person                                             |
 
-Project access (owner, editor, viewer) stays per project. Only a project's owner publishes it (decision 40), whatever
-the platform role.
+Project access (owner, editor, viewer) stays per project. Publishing still needs Operator, Administrator or the
+`trustedPublisher` flag (below).
 
-The account flags `trustedPublisher` and `canManageSignage` can no longer be granted from Operations. Existing values
-are still read when permissions are resolved; removing them is a separate change to the auth and project
-authorisation code.
+Signage belongs to Operators and Administrators; the old per-account signage flag is gone. The account flag
+`trustedPublisher` can no longer be granted from Operations, but existing values are still read: it is the only way an
+Editor publishes until owner publishing (decision 40) replaces it in Studio.
 
 ## Changing a role
 
@@ -28,7 +28,7 @@ and controller connections. You cannot change your own role.
 ## Rehearse an upgrade
 
 Provide a read-only source URI in VIZZY_UPGRADE_SOURCE and a separate disposable MongoDB replica set. The rehearsal
-reads only role, trustedPublisher and canManageSignage. It copies those fields into a random database with synthetic
+reads only role and trustedPublisher. It copies those fields into a random database with synthetic
 identities, runs two concurrent migrations and checks each resolved permission set against the ladder above. It drops
 only its scratch database. Use the test port shown below only if it belongs to your disposable instance.
 

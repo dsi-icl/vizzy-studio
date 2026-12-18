@@ -300,7 +300,6 @@ export async function seed(
                         createdAt: new Date(),
                         updatedAt: new Date(),
                         trustedPublisher: false,
-                        canManageSignage: false,
                         ...marker
                     },
                     { session }

@@ -35,12 +35,11 @@ export class RolesCollection {
         let changed = 0;
         for await (const u of this.users.find(
             { permissionsVersion: { $exists: false } },
-            { projection: { role: 1, trustedPublisher: 1, canManageSignage: 1 } }
+            { projection: { role: 1, trustedPublisher: 1 } }
         )) {
             const legacy = {
                 role: u.role ?? null,
-                trustedPublisher: u.trustedPublisher ?? null,
-                canManageSignage: u.canManageSignage ?? null
+                trustedPublisher: u.trustedPublisher ?? null
             };
             const result = await this.users.updateOne(
                 { _id: u._id, permissionsVersion: { $exists: false }, ...legacy },
@@ -64,7 +63,6 @@ export class RolesCollection {
                 projection: {
                     role: 1,
                     trustedPublisher: 1,
-                    canManageSignage: 1,
                     roleIds: 1,
                     permissionsVersion: 1
                 }
@@ -82,7 +80,6 @@ export class RolesCollection {
                         roleMigration: {
                             role: current.role ?? null,
                             trustedPublisher: current.trustedPublisher ?? null,
-                            canManageSignage: current.canManageSignage ?? null,
                             at: Date.now()
                         }
                     }
@@ -93,7 +90,6 @@ export class RolesCollection {
             ...user,
             role: current.role ?? 'user',
             trustedPublisher: current.trustedPublisher === true,
-            canManageSignage: current.canManageSignage === true,
             roleIds: ids,
             permissions: effective(ids)
         };

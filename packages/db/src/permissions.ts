@@ -31,24 +31,18 @@ export const builtins = {
         ]
     },
     user: { name: 'Editor', permissions: [] },
-    publisher: { name: 'Publisher', permissions: ['project.publish'] },
-    signage: { name: 'Signage Manager', permissions: ['signage.manage'] }
+    publisher: { name: 'Publisher', permissions: ['project.publish'] }
 } satisfies Record<string, { name: string; permissions: Permission[] }>;
 export type Account = {
     role?: string | null;
     trustedPublisher?: boolean | null;
-    canManageSignage?: boolean | null;
     permissions?: readonly Permission[];
 };
 export function accountRoles(user: Account) {
     const role = user.role || 'user';
     if (role !== 'admin' && role !== 'operator' && role !== 'user')
         throw Error('Unknown primary account role');
-    return [
-        role,
-        ...(user.trustedPublisher === true ? ['publisher'] : []),
-        ...(user.canManageSignage === true ? ['signage'] : [])
-    ];
+    return [role, ...(user.trustedPublisher === true ? ['publisher'] : [])];
 }
 export function effective(ids: readonly string[]) {
     const values = new Set<Permission>();

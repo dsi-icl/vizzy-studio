@@ -1,4 +1,4 @@
-// Read just the three legacy access fields. No identities or credentials leave the source.
+// Read just the two legacy access fields. No identities or credentials leave the source.
 import assert from 'node:assert/strict';
 
 import { MongoClient } from 'mongodb';
@@ -25,9 +25,9 @@ function baseline(row: Account) {
     const admin = row.role === 'admin';
     const staff = admin || row.role === 'operator';
     if (staff || row.trustedPublisher) result.push('project.publish');
-    if (staff || row.canManageSignage) result.push('signage.manage');
     if (staff)
         result.push(
+            'signage.manage',
             'project.audit.view',
             'media.public',
             'processing.view',
@@ -43,16 +43,11 @@ try {
     const rows: Account[] = await source
         .db()
         .collection('user')
-        .find<Account>(
-            {},
-            { projection: { _id: 0, role: 1, trustedPublisher: 1, canManageSignage: 1 } }
-        )
+        .find<Account>({}, { projection: { _id: 0, role: 1, trustedPublisher: 1 } })
         .toArray();
     const real = rows.length;
     for (const role of ['user', 'operator', 'admin', null])
-        for (const trustedPublisher of [false, true])
-            for (const canManageSignage of [false, true])
-                rows.push({ role, trustedPublisher, canManageSignage });
+        for (const trustedPublisher of [false, true]) rows.push({ role, trustedPublisher });
     const users = database.collection('user');
     await users.insertMany(
         rows.map((row, i) => ({ ...row, email: 'account' + i + '@example.invalid' }))
@@ -69,7 +64,7 @@ try {
     console.log(
         'PASS',
         real,
-        'development accounts, 16 fixtures, two migrators and replay. Zero permission differences.'
+        'development accounts, 8 fixtures, two migrators and replay. Zero permission differences.'
     );
 } finally {
     try {

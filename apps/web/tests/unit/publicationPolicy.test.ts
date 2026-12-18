@@ -11,18 +11,16 @@ import { canEditSlideshow } from '../../src/lib/signageAccess';
 describe('independent account grants', () => {
     const creator = { email: 'owner@example.test', role: 'user' };
     const show = { createdBy: creator.email, collaborators: [] };
-    test('playlist management and publishing can be assigned independently', () => {
-        for (const canManageSignage of [true, false])
-            for (const trustedPublisher of [true, false]) {
-                const account = { ...creator, canManageSignage, trustedPublisher };
-                expect(canEditSlideshow(account, show)).toBe(canManageSignage);
-                expect(canPublishProject(account)).toBe(trustedPublisher);
-                expect(canViewProjectAudits(account)).toBe(false);
-            }
+    test('publishing is the one grant an editor can hold', () => {
+        for (const trustedPublisher of [true, false]) {
+            const account = { ...creator, trustedPublisher };
+            expect(canPublishProject(account)).toBe(trustedPublisher);
+            expect(canViewProjectAudits(account)).toBe(false);
+        }
     });
     test('staff retain both grants and project audit access', () => {
         for (const role of ['admin', 'operator']) {
-            const account = { ...creator, role, canManageSignage: false, trustedPublisher: false };
+            const account = { ...creator, role, trustedPublisher: false };
             expect(canPublishProject(account)).toBe(true);
             expect(canEditSlideshow(account, show)).toBe(true);
             expect(canViewProjectAudits(account)).toBe(true);

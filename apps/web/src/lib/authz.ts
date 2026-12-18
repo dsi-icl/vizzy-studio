@@ -10,7 +10,6 @@ type RoleHolder = {
 
 type PublisherRoleHolder = RoleHolder & {
     trustedPublisher?: boolean | null;
-    canManageSignage?: boolean | null;
 };
 
 export function isAdmin(role: string | null | undefined): boolean {

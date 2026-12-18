@@ -85,7 +85,6 @@ export function actorStorageState(
     actor:
         | 'user_admin'
         | 'user_operator'
-        | 'user_signage'
         | 'user_editor'
         | 'user_viewer'
         | 'recovery_owner'
