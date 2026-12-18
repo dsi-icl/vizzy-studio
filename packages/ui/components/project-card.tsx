@@ -1,5 +1,5 @@
 import { CircleNotchIcon, InfoIcon, PlayIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { cn } from '../lib/utils';
 import { Badge } from './badge';
@@ -186,6 +186,7 @@ function ProjectCardDialogBody({
     showUnavailableMessage,
     onActiveWallIdChange
 }: ProjectCardProps & { onActiveWallIdChange: (wallId: string | null) => void }) {
+    const reasonId = useId();
     const { state, fullscreen, minimize, close } = useMorphingDialog();
     const nativeFrame = useRef<HTMLIFrameElement>(null);
     const showInFlightRef = useRef(false);
@@ -528,7 +529,20 @@ function ProjectCardDialogBody({
                                 </Button>
                             )
                         ) : showUnavailableMessage ? (
-                            <p className="flex-1 text-ui text-text-2">{showUnavailableMessage}</p>
+                            // Never silently absent: the action stays visible, disabled, with its reason.
+                            <>
+                                <p id={`${reasonId}`} className="flex-1 text-ui text-text-2">
+                                    {showUnavailableMessage}
+                                </p>
+                                <Button
+                                    size="touch-primary"
+                                    disabled
+                                    aria-describedby={`${reasonId}`}
+                                >
+                                    <PlayIcon weight="fill" />
+                                    Show on wall
+                                </Button>
+                            </>
                         ) : null}
                     </div>
                 </MorphingDialogDescription>

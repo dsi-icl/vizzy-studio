@@ -203,7 +203,13 @@ export function GalleryProjectCard({
             format={layout}
             live={live}
             showUnavailableMessage={
-                !user && !isEnrolledDevice ? 'Sign in to show this on a wall.' : undefined
+                canBindWall
+                    ? undefined
+                    : !wallId
+                      ? 'This Gallery is not on a wall. Open the Gallery on a wall, or use Show on wall in Studio.'
+                      : !user
+                        ? 'Sign in to show this on a wall.'
+                        : 'Only administrators and this wall’s Gallery screen can show projects here.'
             }
             autoOpenSignal={autoOpenSignal}
             forceDemoteFullscreenSignal={forceDemoteFullscreenSignal}
