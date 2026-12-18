@@ -486,7 +486,8 @@ function FormatSwitch({
                     />
                 }
             >
-                {formatLabel(stage.layout)}
+                {/* Room for "16 × 16", so changing format never moves the mode switch. */}
+                <span className="min-w-[7ch] text-left">{formatLabel(stage.layout)}</span>
                 <CaretDownIcon />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-80">
