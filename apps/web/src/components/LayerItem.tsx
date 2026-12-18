@@ -32,7 +32,7 @@ import { useEditorStore } from '~/lib/editorStore';
 import { layerName } from '~/lib/layerNames';
 import type { LayerWithEditorState } from '~/lib/types';
 
-import { ActionMenuItem } from './editor/ActionMenuItem';
+import { ActionMenuItem, rowMenuEvents } from './editor/ActionMenuItem';
 
 /** The icon of a layer's kind. */
 export function LayerIcon({ layer }: { layer: LayerWithEditorState }) {
@@ -163,7 +163,7 @@ export function LayerItem({ layer, isSelected }: LayerItemProps) {
                 >
                     <DotsThreeIcon />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
+                <DropdownMenuContent align="end" {...rowMenuEvents}>
                     {ROW_MENU.map((id) =>
                         id === null ? (
                             <DropdownMenuSeparator key="separator" />

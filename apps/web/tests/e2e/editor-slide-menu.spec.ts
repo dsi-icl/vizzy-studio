@@ -81,7 +81,7 @@ test('right-click selects a shape and its fill changes from the menu (decision 8
     expect(await selection(page)).toEqual(['71']);
     // What the kind can do comes first; full controls stay in the inspector.
     await expect(menu.getByRole('menuitem').first()).toHaveText(/Fill/);
-    await menu.getByRole('menuitem', { name: /Fill/ }).click();
+    await menu.getByRole('menuitem', { name: /Fill/ }).hover();
     await page.getByRole('menuitem', { name: 'Fill none' }).click();
     await expect.poll(async () => (await projected(page))['71']?.fill).toBe('transparent');
 });
@@ -98,7 +98,7 @@ test('Arrange moves a shape back one place (decision 89)', async ({ page }) => {
 
     const menu = await rightClick(page, 1030, 880);
     expect(await selection(page)).toEqual(['73']);
-    await menu.getByRole('menuitem', { name: 'Arrange' }).click();
+    await menu.getByRole('menuitem', { name: 'Arrange' }).hover();
     const backward = page.getByRole('menuitem', { name: /Send backward/ });
     await expect(backward).toContainText('⌘[');
     await backward.click();
@@ -113,7 +113,7 @@ test('Align lines up a multi-selection from the menu (decision 89)', async ({ pa
     const menu = await rightClick(page, 1520, 1000);
     expect([...(await selection(page))].sort()).toEqual(['74', '75', '76']);
     await expect(menu.getByRole('menuitem', { name: 'Rename…' })).toHaveCount(0);
-    await menu.getByRole('menuitem', { name: 'Align' }).click();
+    await menu.getByRole('menuitem', { name: 'Align' }).hover();
     await page.getByRole('menuitem', { name: 'Align left edges' }).click();
     await expect
         .poll(async () => {
@@ -210,4 +210,30 @@ test('text editing keeps the browser’s own menu (decision 89)', async ({ page 
     });
     expect(prevented).toBe(false);
     await expect(page.getByRole('menu', { name: 'Slide menu' })).toHaveCount(0);
+});
+
+test('Rename in a slide row menu keeps the title field focused (decision 89)', async ({ page }) => {
+    await openInteractionEditor(page);
+    const name = await page.evaluate(() => {
+        const s = (
+            window as unknown as {
+                __EDITOR_STORE__: {
+                    getState: () => {
+                        activeSlideId: string;
+                        slides: { id: string; name: string }[];
+                    };
+                };
+            }
+        ).__EDITOR_STORE__.getState();
+        return s.slides.find((slide) => slide.id === s.activeSlideId)!.name;
+    });
+    await page.getByRole('button', { name: `Actions for ${name}` }).click();
+    await page.getByRole('menuitem', { name: 'Rename' }).click();
+    const title = page.getByRole('textbox', { name: 'Slide title' });
+    await expect(title).toBeFocused();
+    await expect(title).toHaveValue(name);
+    // Escape leaves the shared fixture's title as it was.
+    await title.press('Escape');
+    await expect(title).toHaveCount(0);
+    await expect(page.getByRole('button', { name: `Actions for ${name}` })).toBeAttached();
 });

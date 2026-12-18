@@ -14,7 +14,7 @@ import { useEditorRequests } from '~/lib/editorRequests';
 import { useEditorStore } from '~/lib/editorStore';
 import type { Slide } from '~/lib/types';
 
-import { ActionMenuItem } from './editor/ActionMenuItem';
+import { ActionMenuItem, rowMenuEvents } from './editor/ActionMenuItem';
 
 /** The row menu: registry actions on this row's slide (decision 89); null is a separator. */
 const SLIDE_ROW_MENU: (ActionId | null)[] = [
@@ -46,6 +46,8 @@ export function SlideItem({ slide, n, isSelected, isActive, editable = false }: 
     const [editValue, setEditValue] = useState(slide.name);
     const [menu, setMenu] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
+    // While renaming from the row menu, the closing menu must not take focus back from the title field.
+    const renaming = useRef(false);
 
     useEffect(() => {
         if (editing) {
@@ -56,12 +58,14 @@ export function SlideItem({ slide, n, isSelected, isActive, editable = false }: 
 
     const commitRename = () => {
         const trimmed = editValue.trim();
+        renaming.current = false;
         setEditing(false);
         if (trimmed && trimmed !== slide.name)
             useEditorStore.getState().renameSlide(slide.id, trimmed);
     };
     const rename = useCallback(() => {
         setEditValue(slide.name);
+        renaming.current = true;
         setEditing(true);
     }, [slide.name]);
     // _Rename_ in the row menu runs from the action registry, which asks this row to edit.
@@ -106,7 +110,10 @@ export function SlideItem({ slide, n, isSelected, isActive, editable = false }: 
                     onKeyDown={(e) => {
                         e.stopPropagation();
                         if (e.key === 'Enter') commitRename();
-                        if (e.key === 'Escape') setEditing(false);
+                        if (e.key === 'Escape') {
+                            renaming.current = false;
+                            setEditing(false);
+                        }
                     }}
                     onClick={(e) => e.stopPropagation()}
                     className="h-7 min-w-0 flex-1 rounded-ctl border border-accent bg-field px-1.5 outline-none"
@@ -134,14 +141,17 @@ export function SlideItem({ slide, n, isSelected, isActive, editable = false }: 
                     )}
                 </div>
             )}
-            {!editing && hasMenu && (
+            {hasMenu && (
                 <DropdownMenu open={menu} onOpenChange={setMenu}>
                     <DropdownMenuTrigger
                         render={
                             <Button
                                 variant="ghost"
                                 size="icon-sm"
-                                className="reveal shrink-0 touch-only:size-touch"
+                                className={cn(
+                                    'reveal shrink-0 touch-only:size-touch',
+                                    editing && 'hidden'
+                                )}
                                 data-on={isActive || undefined}
                                 aria-label={`Actions for ${slide.name}`}
                                 onClick={(e) => e.stopPropagation()}
@@ -151,7 +161,12 @@ export function SlideItem({ slide, n, isSelected, isActive, editable = false }: 
                     >
                         <DotsThreeIcon />
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="min-w-48">
+                    <DropdownMenuContent
+                        align="end"
+                        className="min-w-48"
+                        finalFocus={() => !renaming.current}
+                        {...rowMenuEvents}
+                    >
                         {SLIDE_ROW_MENU.map((id) =>
                             id === null ? (
                                 <DropdownMenuSeparator key="separator" />

@@ -117,6 +117,11 @@ export function SlideMenu({
         >
             <DropdownMenuContent
                 anchor={anchor}
+                // Beside the pointer, as a system context menu opens, moving up to fit.
+                side="right"
+                align="start"
+                sideOffset={2}
+                collisionAvoidance={COLLISIONS}
                 aria-label="Slide menu"
                 className="w-auto min-w-56"
             >
@@ -132,6 +137,8 @@ export function SlideMenu({
         </DropdownMenu>
     );
 }
+
+const COLLISIONS = { side: 'flip', align: 'shift' } as const;
 
 const STYLE_LABELS = { fill: 'Fill', stroke: 'Stroke', thickness: 'Thickness', dash: 'Dash' };
 
@@ -153,7 +160,10 @@ function StyleMenu({ style }: { style: 'fill' | 'stroke' | 'thickness' | 'dash' 
             : style === 'stroke'
               ? layer.strokeColor
               : null;
-    const colours = [...new Set([...(current ? [current] : []), ...recent])].slice(0, 8);
+    // None has its own swatch at the end of the fills.
+    const colours = [...new Set([...(current ? [current] : []), ...recent])]
+        .filter((colour) => colour !== 'transparent')
+        .slice(0, 8);
 
     return (
         <DropdownMenuSub>

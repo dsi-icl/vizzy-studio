@@ -62,3 +62,16 @@ export function ActionButton({ id }: { id: ActionId }) {
         </TipButton>
     );
 }
+
+const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+
+/**
+ * For a menu that belongs to a list row: React events bubble out of the portal to the row, which
+ * would select it, start a drag or take Enter. Spread on the row menu's content.
+ */
+export const rowMenuEvents = {
+    onClick: stop,
+    onDoubleClick: stop,
+    onPointerDown: stop,
+    onKeyDown: stop
+};
