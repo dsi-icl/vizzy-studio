@@ -30,13 +30,14 @@ import {
 } from '@repo/ui/components/select';
 import { TipButton } from '@repo/ui/components/tip-button';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
+import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { PublishDialog, useMayPublish } from '~/components/PublishDialog';
-import { editLink } from '~/components/StudioShell';
+import { editLink, STUDIO_PAGE } from '~/components/StudioShell';
 import { WallPresetPicker } from '~/components/WallPresetPicker';
 import { isAdmin } from '~/lib/authz';
 import { canEditIn, formatLabel, projectRoleOf } from '~/lib/projectRole';
@@ -68,7 +69,7 @@ function Settings() {
     const { data: user } = useSuspenseQuery(authQueryOptions());
     const owner = isAdmin(user?.role) || projectRoleOf(project, user) === 'owner';
     return (
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-10 px-gutter py-8 max-lg:px-6 max-md:px-4">
+        <div className={cn(STUDIO_PAGE, 'flex max-w-4xl flex-col gap-10')}>
             <PageHead title="Settings" />
             <Formats project={project} editor={canEditIn(project, user)} />
             <People project={project} owner={owner} self={user?.email ?? ''} />

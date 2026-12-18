@@ -40,7 +40,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { PublishDialog, UnpublishDialog, useMayPublish } from '~/components/PublishDialog';
-import { editLink, useBranches, useStudioFormat } from '~/components/StudioShell';
+import { editLink, STUDIO_PAGE, useBranches, useStudioFormat } from '~/components/StudioShell';
 import { WorkspaceActivity } from '~/components/WorkspaceActivity';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
@@ -74,7 +74,7 @@ function Versions() {
     const navigate = useNavigate();
     const tab = hash === 'git' ? 'git' : 'history';
     return (
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-gutter py-8 max-lg:px-6 max-md:px-4">
+        <div className={cn(STUDIO_PAGE, 'flex flex-col gap-8')}>
             <PageHead
                 title="Versions"
                 description="Releases are what the Gallery and walls show. Branches exist in Vizzy and in Git."

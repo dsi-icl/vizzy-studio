@@ -11,10 +11,12 @@ import {
     SelectTrigger,
     SelectValue
 } from '@repo/ui/components/select';
+import { cn } from '@repo/ui/lib/utils';
 import { useQueryClient, useSuspenseInfiniteQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { STUDIO_PAGE } from '~/components/StudioShell';
 import { canViewProjectAudits } from '~/lib/authz';
 import {
     auditsInfiniteQueryOptions,
@@ -214,7 +216,7 @@ function AuditsTab() {
     }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
     return (
-        <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-gutter py-8 max-lg:px-6 max-md:px-4">
+        <div className={cn(STUDIO_PAGE, 'flex flex-col gap-4')}>
             <PageHead
                 title="Audit log"
                 description="Every action on this project, newest first. Problems are shown first."

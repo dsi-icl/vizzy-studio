@@ -10,6 +10,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { STUDIO_PAGE } from '~/components/StudioShell';
 import { isAdmin } from '~/lib/authz';
 import {
     $getCustomControllerHtml,
@@ -19,8 +20,6 @@ import {
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/controller')({
     component: ControllerPage
 });
-
-const PAGE = 'mx-auto w-full max-w-[1200px] px-gutter py-8 max-lg:px-6 max-md:px-4';
 
 const EXAMPLE = `<!doctype html>
 <html lang="en">
@@ -63,7 +62,7 @@ function ControllerPage() {
     const { data: user } = useSuspenseQuery(authQueryOptions());
     if (!isAdmin(user?.role))
         return (
-            <div className={PAGE}>
+            <div className={STUDIO_PAGE}>
                 <BackLink projectId={projectId} />
                 <EmptyState
                     icon={LockIcon}
@@ -100,7 +99,7 @@ function ControllerEditor({ projectId }: { projectId: string }) {
 
     if (saved.isError)
         return (
-            <div className={PAGE}>
+            <div className={STUDIO_PAGE}>
                 <BackLink projectId={projectId} />
                 <ErrorNotice
                     title="Couldn't read the controller page"
@@ -111,7 +110,7 @@ function ControllerEditor({ projectId }: { projectId: string }) {
         );
     const empty = saved.isSuccess && !saved.data && draft === undefined && !started;
     return (
-        <div className={PAGE}>
+        <div className={STUDIO_PAGE}>
             <BackLink projectId={projectId} />
             <PageHead
                 title="Controller page"

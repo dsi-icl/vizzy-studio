@@ -3,6 +3,7 @@ import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Button } from '@repo/ui/components/button';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import { PageHead, SectionHead } from '@repo/ui/components/page-head';
+import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
@@ -10,7 +11,7 @@ import { toast } from 'sonner';
 
 import { ProjectForm } from '~/components/ProjectForm';
 import { PublishDialog, useMayPublish } from '~/components/PublishDialog';
-import { editLink, lastEditMode, useStudioFormat } from '~/components/StudioShell';
+import { editLink, lastEditMode, STUDIO_PAGE, useStudioFormat } from '~/components/StudioShell';
 import { canViewProjectAudits, isAdmin } from '~/lib/authz';
 import { canEditIn } from '~/lib/projectRole';
 import { versionName, versionsOf } from '~/lib/versions';
@@ -68,7 +69,7 @@ function Overview() {
           : versionName(release) + ' is in the Gallery';
 
     return (
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-gutter py-8 max-lg:px-6 max-md:px-4">
+        <div className={cn(STUDIO_PAGE, 'flex flex-col gap-8')}>
             <PageHead
                 title={project.name}
                 description={

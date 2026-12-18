@@ -29,6 +29,7 @@ import { createFileRoute, Link, useLocation } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
+import { STUDIO_PAGE } from '~/components/StudioShell';
 import { ProjectFeeds, ServiceModes, TaskSchedules } from '~/components/WorkspaceSchedules';
 import { isAdmin } from '~/lib/authz';
 import { workspace, type Tree } from '~/lib/workspaceClient';
@@ -43,7 +44,6 @@ type Run = Report['recent'][number];
 type Service = Report['services'][number];
 type Event = Report['events'][number];
 
-const PAGE = 'mx-auto w-full max-w-[1200px] px-gutter py-8 max-lg:px-6 max-md:px-4';
 const time = (value: number | null | undefined) => (value ? new Date(value).toLocaleString() : '—');
 const short = (value: number | null | undefined) =>
     value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
@@ -53,7 +53,7 @@ function RunPage() {
     const { data: user } = useSuspenseQuery(authQueryOptions());
     if (!isAdmin(user?.role))
         return (
-            <div className={PAGE}>
+            <div className={STUDIO_PAGE}>
                 <EmptyState
                     icon={LockIcon}
                     title="Run is for administrators"
@@ -92,7 +92,7 @@ function Runtime() {
 
     if (report.isError)
         return (
-            <div className={PAGE}>
+            <div className={STUDIO_PAGE}>
                 <ErrorNotice
                     title="Couldn't read what is running"
                     body={report.error.message}
@@ -102,7 +102,7 @@ function Runtime() {
         );
     if (!data || (!tree.data && !tree.isError))
         return (
-            <div className={PAGE}>
+            <div className={STUDIO_PAGE}>
                 <Skeleton className="mb-8 h-12 w-64" />
                 <SkeletonRows rows={5} />
             </div>
@@ -116,7 +116,7 @@ function Runtime() {
         !data.pins.some((p) => p.backend);
     const problems = data.revisions.filter((r) => r.problem);
     return (
-        <div className={PAGE}>
+        <div className={STUDIO_PAGE}>
             <PageHead
                 title="Run"
                 description={

@@ -115,6 +115,12 @@ export function editLink(projectId: string, mode: StudioMode, search: Search = {
     } as const;
 }
 
+/**
+ * A project page's frame beside the project menu (prototype `.page`): it fills the width from the
+ * gutter and is never centred, so every page starts in the same place at any window width.
+ */
+export const STUDIO_PAGE = 'w-full px-gutter py-8 max-lg:px-6 max-md:px-4';
+
 const BarSlot = createContext<HTMLElement | null>(null);
 
 /** Puts page controls (save state, *Show on wall*, *Save version*) into the Studio bar. */

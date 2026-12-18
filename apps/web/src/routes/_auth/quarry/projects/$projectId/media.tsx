@@ -59,6 +59,7 @@ import { toast } from 'sonner';
 
 import { AssetPreviewPortal, downloadAsset, isVideoAsset } from '~/components/AssetPreviewOverlay';
 import { FontPlaceholder } from '~/components/FontPlaceholder';
+import { STUDIO_PAGE } from '~/components/StudioShell';
 import { UploadDialog } from '~/components/UploadDialog';
 import { isAdmin } from '~/lib/authz';
 import {
@@ -91,7 +92,6 @@ type View = 'grid' | 'list' | 'compact';
 type Kind = 'media' | 'font';
 type Sort = 'date-desc' | 'date-asc' | 'name-asc' | 'name-desc' | 'size-desc' | 'size-asc';
 
-const PAGE = 'mx-auto w-full max-w-[1440px] px-gutter py-8 max-lg:px-6 max-md:px-4';
 const SORTS: { value: Sort; label: string }[] = [
     { value: 'date-desc', label: 'Newest first' },
     { value: 'date-asc', label: 'Oldest first' },
@@ -263,14 +263,14 @@ function MediaPage() {
 
     if (!hydrated)
         return (
-            <div className={PAGE}>
+            <div className={STUDIO_PAGE}>
                 <Skeleton className="mb-8 h-12 w-64" />
                 <Skeleton className="block h-64" />
             </div>
         );
     if (!assets.length)
         return (
-            <div className={PAGE}>
+            <div className={STUDIO_PAGE}>
                 <PageHead
                     title="Media"
                     description="Nothing uploaded yet. Files you add here can go on any slide."
@@ -286,7 +286,7 @@ function MediaPage() {
             </div>
         );
     return (
-        <div className={PAGE}>
+        <div className={STUDIO_PAGE}>
             <PageHead
                 title="Media"
                 description={
