@@ -326,9 +326,9 @@ function AuditsTab() {
                             className="flex items-start gap-3 overflow-hidden rounded-box border border-line p-4 select-text"
                         >
                             <ClockIcon className="mt-0.5 size-4 shrink-0 text-text-2" />
-                            <div className="flex-1">
-                                <div className="flex items-center justify-between">
-                                    <div className="flex items-center gap-2">
+                            <div className="min-w-0 flex-1 wrap-anywhere">
+                                <div className="flex flex-wrap items-center justify-between gap-x-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <span className="font-medium">{labelize(log.action)}</span>
                                         <Badge
                                             variant={
