@@ -1,11 +1,14 @@
 import {
+    CaretDownIcon,
     CheckIcon,
     DownloadIcon,
     EyeIcon,
+    FolderIcon,
     ImageIcon,
     TrashIcon,
     UploadSimpleIcon
 } from '@phosphor-icons/react';
+import { inFolder } from '@repo/db/media-folders';
 import { Button } from '@repo/ui/components/button';
 import {
     Dialog,
@@ -35,6 +38,7 @@ import {
 } from '~/server/projects.queries';
 
 import { AssetPreviewPortal, downloadAsset, isVideoAsset } from './AssetPreviewOverlay';
+import { FolderList, MoveToFolderDialog, folderLabel, useMediaFolders } from './media/MediaFolders';
 import { UploadDialog } from './UploadDialog';
 
 interface AssetLibraryProps {
@@ -67,6 +71,17 @@ export function AssetLibrary({
     const isPicker = mode === 'picker';
     const normalizeAssetUrl = (url: string) => url.replace(/^\/api\/assets\//, '');
     const { data: assets = [] } = useQuery(projectAssetsQueryOptions(projectId));
+    const manager = useMediaFolders(projectId, projectAssetsQueryOptions(projectId).queryKey);
+    const [folder, setFolder] = useState<string | null>(null);
+    const [showFolders, setShowFolders] = useState(false);
+    const [moving, setMoving] = useState<{ id: string; name: string; folder?: string } | null>(
+        null
+    );
+    const place = isPicker || (folder && !manager.folders.includes(folder)) ? null : folder;
+    const folderOf = useMemo(
+        () => new Map(assets.map((asset) => [asset.id, asset.folder ?? ''])),
+        [assets]
+    );
     const normalizedSelectedUrls = useMemo(
         () =>
             Array.from(
@@ -82,6 +97,15 @@ export function AssetLibrary({
         const media: typeof assets = [];
         const fonts: typeof assets = [];
         for (const asset of assets) {
+            if (
+                place !== null &&
+                !(
+                    !asset.public &&
+                    asset.projectId === projectId &&
+                    (place ? inFolder(asset.folder, place) : !asset.folder)
+                )
+            )
+                continue;
             if (isFontAsset(asset)) fonts.push(asset);
             else media.push(asset);
         }
@@ -133,6 +157,8 @@ export function AssetLibrary({
         return Array.from(mergedByUrl.values());
     }, [
         assets,
+        place,
+        projectId,
         includeSelectedSoftDeletedInPicker,
         isPicker,
         normalizedSelectedUrls,
@@ -209,6 +235,34 @@ export function AssetLibrary({
     return (
         <div className="flex h-full flex-col overflow-hidden bg-muted/30">
             <div className="flex flex-1 flex-col overflow-y-auto p-2">
+                {!isPicker ? (
+                    <div className="mb-2 flex flex-col gap-1">
+                        <Button
+                            variant="ghost"
+                            className="justify-start"
+                            aria-expanded={showFolders}
+                            onClick={() => setShowFolders((on) => !on)}
+                        >
+                            <FolderIcon aria-hidden />
+                            <span className="min-w-0 flex-1 truncate text-left">
+                                {place === null ? 'All media' : folderLabel(place)}
+                            </span>
+                            <CaretDownIcon
+                                aria-hidden
+                                className={showFolders ? 'rotate-180' : undefined}
+                            />
+                        </Button>
+                        {showFolders ? (
+                            <FolderList
+                                manager={manager}
+                                current={place}
+                                onChange={setFolder}
+                                manage
+                                className="rounded-box border border-line p-1"
+                            />
+                        ) : null}
+                    </div>
+                ) : null}
                 {sortedAssets.length === 0 &&
                     (isPicker ? (
                         <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border text-xs text-muted-foreground">
@@ -219,6 +273,8 @@ export function AssetLibrary({
                             projectId={projectId}
                             trigger={emptyTrigger}
                             onUploadComplete={handleUploadComplete}
+                            folders={manager.folders}
+                            folder={place ?? ''}
                         />
                     ))}
 
@@ -236,6 +292,8 @@ export function AssetLibrary({
                                     projectId={projectId}
                                     trigger={uploadTrigger}
                                     onUploadComplete={handleUploadComplete}
+                                    folders={manager.folders}
+                                    folder={place ?? ''}
                                 />
                             ) : null}
                             {sortedAssets.map((asset, idx) => {
@@ -310,7 +368,7 @@ export function AssetLibrary({
                                                 </span>
                                             ) : null
                                         ) : (
-                                            <div className="absolute top-0.5 right-0.5 z-20 flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 touch-only:opacity-100 last-touch:opacity-100">
+                                            <div className="absolute top-0.5 right-0.5 z-20 flex gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 touch-only:opacity-100 last-touch:opacity-100">
                                                 {!isFont && !isData ? (
                                                     <button
                                                         onClick={(e) => {
@@ -326,6 +384,9 @@ export function AssetLibrary({
                                                         }}
                                                         className="flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-black/60 text-white hover:bg-black/80"
                                                         title="Preview"
+                                                        aria-label={
+                                                            'Show ' + asset.name + ' full size'
+                                                        }
                                                         disabled={!previewFilename}
                                                     >
                                                         <EyeIcon size={12} />
@@ -341,9 +402,29 @@ export function AssetLibrary({
                                                     }}
                                                     className="flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-black/60 text-white hover:bg-black/80"
                                                     title="Download"
+                                                    aria-label={'Download ' + asset.name}
                                                 >
                                                     <DownloadIcon size={12} />
                                                 </button>
+                                                {!asset.public ? (
+                                                    <button
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            setMoving({
+                                                                id: asset.id,
+                                                                name: asset.name,
+                                                                folder: folderOf.get(asset.id)
+                                                            });
+                                                        }}
+                                                        className="flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-black/60 text-white hover:bg-black/80"
+                                                        title="Move to folder"
+                                                        aria-label={
+                                                            'Move ' + asset.name + ' to a folder'
+                                                        }
+                                                    >
+                                                        <FolderIcon size={12} />
+                                                    </button>
+                                                ) : null}
                                                 {!asset.public ? (
                                                     <button
                                                         onClick={(e) => {
@@ -352,6 +433,7 @@ export function AssetLibrary({
                                                         }}
                                                         className="flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-black/60 text-white hover:bg-destructive"
                                                         title="Delete asset"
+                                                        aria-label={'Delete ' + asset.name}
                                                     >
                                                         <TrashIcon size={12} />
                                                     </button>
@@ -419,6 +501,15 @@ export function AssetLibrary({
 
             {!isPicker ? (
                 <AssetPreviewPortal preview={preview} onClose={() => setPreview(null)} />
+            ) : null}
+            {!isPicker ? (
+                <MoveToFolderDialog
+                    manager={manager}
+                    ids={moving ? [moving.id] : null}
+                    title={moving?.name ?? ''}
+                    current={moving?.folder}
+                    onClose={() => setMoving(null)}
+                />
             ) : null}
 
             {!isPicker ? (

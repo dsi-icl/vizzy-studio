@@ -23,6 +23,19 @@ wall (S15), the media panel and phone upload (S18).
 - Upload dialog and the phone page restyled; the phone page keeps per-file errors and
   "Finalising upload…" (STU-P-194).
 
+## Media panel folders and preview (18 Dec 2026)
+
+The Media tab uses the folder model from `redesign-operations` (folder paths on uploads,
+`mediaFolders` records for empty folders). A folder button at the top shows the open folder and
+unfolds the folder list: All media, Unfiled and each folder, with New folder (Name, Inside) and per
+folder Rename, Move and Remove folder (asks; files go to the parent). Each own file's tile has
+_Move to folder_ (find a folder or _Create ‘name’_, with Inside); uploads go into the open folder
+unless the Folder choice in the upload sheet says otherwise. Shared files show under All media
+only. Clicking a tile still places it on the slide (decision 65, as at 68b610ec; the panel has no
+list view); the eye button opens the full-size preview, as at 68b610ec, and the tile's buttons now
+show on keyboard focus and carry names. Drag onto a folder is not offered here: tiles drag onto
+the slide.
+
 ## Parity rows
 
 | Row       | Outcome  | Notes                                                                                                                                                                                                                                                                     |

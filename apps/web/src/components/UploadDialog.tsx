@@ -463,7 +463,11 @@ function ProjectUploadDialog({
 
                     <section aria-label="From this computer" className="flex flex-col gap-3">
                         {folders && (
-                            <UploadFolderField manager={folders} value={folder} onChange={setFolder} />
+                            <UploadFolderField
+                                manager={folders}
+                                value={folder}
+                                onChange={setFolder}
+                            />
                         )}
                         <input
                             ref={fileInputRef}
