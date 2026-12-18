@@ -387,9 +387,11 @@ function HomePage() {
                 // A lapsed request disappears without a notice (decision 45).
                 if (result.allow || result.reason === 'timeout') return;
                 toast.message(
-                    result.reason === 'unknown_wall'
-                        ? 'This wall no longer exists.'
-                        : 'You kept the wall'
+                    result.reason === 'denied'
+                        ? 'You kept the wall'
+                        : result.reason === 'unknown_wall'
+                          ? 'This wall no longer exists.'
+                          : 'Couldn’t hand over the wall'
                 );
             })
         ];

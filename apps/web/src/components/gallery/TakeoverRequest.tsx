@@ -2,11 +2,8 @@ import { BroadcastIcon, UserIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import { useEffect, useState } from 'react';
 
-/** The fixed takeover window (decisions 25 and 38): strict, no extra time. */
-export const TAKEOVER_WINDOW_MS = 20_000;
-
 /**
- * Studio asks for this wall (decision 5): the room approves within 20 s or the request lapses
+ * Studio asks for this wall (decision 5): the room approves within the window or the request lapses
  * silently (decision 45). *Keep* is the default; nothing behind the card can be closed meanwhile.
  */
 export function TakeoverRequest({
@@ -21,13 +18,15 @@ export function TakeoverRequest({
     onDecide: (allow: boolean) => void;
 }) {
     const [now, setNow] = useState(() => Date.now());
+    // The server owns the window (decisions 25 and 38); the ring spans what was left on arrival.
+    const [windowMs] = useState(() => Math.max(1, expiresAt - Date.now()));
     useEffect(() => {
         const id = window.setInterval(() => setNow(Date.now()), 250);
         return () => window.clearInterval(id);
     }, []);
     const left = Math.max(0, expiresAt - now);
     const seconds = Math.ceil(left / 1000);
-    const fraction = Math.min(1, left / TAKEOVER_WINDOW_MS);
+    const fraction = Math.min(1, left / windowMs);
     const radius = 34;
     const circumference = 2 * Math.PI * radius;
 
@@ -89,7 +88,7 @@ export function TakeoverRequest({
                             <BroadcastIcon className="mt-0.5 size-4 shrink-0" />
                             <span>
                                 Their live draft replaces {replaces ?? 'what is showing'}. Lapses
-                                after 20 s.
+                                after {Math.round(windowMs / 1000)} s.
                             </span>
                         </p>
                     </div>
