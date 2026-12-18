@@ -99,6 +99,15 @@ they read on the page background in light and dark (checked at 1440 px in both).
 scrolls inside its own list below the bar, so nothing passes under it and no backdrop is needed.
 Every other page keeps the solid bar.
 
+## Narrow widths (18 Dec 2026)
+
+- Footer: the text scrolls sideways inside its own box and the clock sits outside it, so at 390 px
+  the page no longer widens and at 1024 px the clock is never clipped (checked: page width equals
+  viewport at 375, 390 and 1024 px; clock right edge at 359, 374 and 1008).
+- `NewTabLink` and `NewTabAnchor` are `relative`, so the hidden "(opens in a new tab)" note stays
+  inside the link. Before, it escaped the footer's scroll box and widened the page to 644 px at
+  375 px.
+
 ## Prototype references checked
 
 - F01 identity-and-tokens (palette, type, sizes, logo and glyph): tokens and `Logo`, `WallGlyph` (`boxed` fits it in the fixed list box, decision 70).

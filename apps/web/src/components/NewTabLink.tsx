@@ -31,7 +31,8 @@ export function NewTabAnchor({
             target="_blank"
             rel="noopener noreferrer"
             aria-label={label ? label + ' (opens in a new tab)' : undefined}
-            className={cn('inline-flex items-center gap-1', className)}
+            // Relative, so the hidden note stays inside the link and its scroll box.
+            className={cn('relative inline-flex items-center gap-1', className)}
         >
             {children}
             <ArrowUpRightIcon className="size-3 shrink-0" weight="bold" aria-hidden />
