@@ -10,7 +10,8 @@ import {
     HeadContent,
     Outlet,
     ScriptOnce,
-    Scripts
+    Scripts,
+    useLocation
 } from '@tanstack/react-router';
 
 import extraHead from '~/assets/extraHead.json';
@@ -80,6 +81,11 @@ function RootComponent() {
 
 function RootDocument({ children }: { readonly children: React.ReactNode }) {
     useInputModeClasses();
+    // The Gallery device and its controller (`?l=gallery`) sit in a dark room (decision 51) with
+    // toasts at the bottom centre.
+    const galleryDevice = useLocation({
+        select: ({ searchStr }) => new URLSearchParams(searchStr).get('l') === 'gallery'
+    });
 
     return (
         // suppress since we're updating the "dark" class in a custom script below
@@ -98,6 +104,7 @@ function RootDocument({ children }: { readonly children: React.ReactNode }) {
                     document.documentElement.classList.toggle(
                         'dark',
                         (() => {
+                            if (new URLSearchParams(location.search).get('l') === 'gallery') return true;
                             let theme;
                             try { theme = localStorage.getItem('vizzy:browser:theme')?.replace(/^v1:/, '') ?? localStorage.getItem('theme') } catch {}
                             return theme === 'dark' || (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches) })()
@@ -118,7 +125,7 @@ function RootDocument({ children }: { readonly children: React.ReactNode }) {
                 </ScriptOnce>
                 <ThemeProvider>
                     <AppShell>{children}</AppShell>
-                    <Toaster />
+                    <Toaster position={galleryDevice ? 'bottom-center' : 'bottom-right'} />
                 </ThemeProvider>
 
                 {/* <TanStackDevtools
