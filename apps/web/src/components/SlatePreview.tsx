@@ -1,5 +1,5 @@
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { useState, RefObject, useEffect } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Ellipse, KonvaNodeEvents, Layer, Rect, Stage } from 'react-konva';
 
 import { KonvaBackgroundLayer } from '~/components/KonvaBackgroundLayer';
@@ -16,7 +16,36 @@ type SlatePreviewProps = {
     onWheel: (e: KonvaEventObject<WheelEvent>) => void;
 };
 
-const PREVIEW_SCALE = 0.1;
+/** The strip is at most this tall, as in the prototype's whole-wall strip (S05). */
+const MAX_STRIP_HEIGHT = 128;
+/** …and never more than this share of the editor column, so Split keeps room for the stage. */
+const MAX_STRIP_SHARE = 0.2;
+
+/** Size of the whole-wall strip: the wall's aspect ratio, as wide as fits. */
+export function stripSize(
+    wall: { width: number; height: number },
+    room: { width: number; height: number }
+) {
+    if (wall.width <= 0 || wall.height <= 0 || room.width <= 0) return { width: 0, height: 0 };
+    const ratio = wall.width / wall.height;
+    const height = Math.min(
+        room.width / ratio,
+        MAX_STRIP_HEIGHT,
+        Math.max(16, room.height * MAX_STRIP_SHARE)
+    );
+    return { width: height * ratio, height };
+}
+
+/** The part of the wall the stage shows, in wall units, clamped to the wall. */
+export function visibleSpan(
+    wallWidth: number,
+    stage: { scrollLeft: number; clientWidth: number; scale: number }
+) {
+    const scale = Math.max(stage.scale, 1e-6);
+    const width = Math.min(wallWidth, stage.clientWidth / scale);
+    const x = Math.max(0, Math.min(wallWidth - width, stage.scrollLeft / scale));
+    return { x, width };
+}
 
 export function SlatePreview({
     stageSlot,
@@ -25,68 +54,82 @@ export function SlatePreview({
     onScrollTo,
     onWheel
 }: SlatePreviewProps) {
-    const [scrollLeft, setScrollLeft] = useState(0);
     const layers = useEditorStore((s) => s.layers);
     const showGrid = useEditorStore((s) => s.showGrid);
     const stageLayout = useEditorStore((s) => s.stageLayout);
+    const strip = useRef<HTMLDivElement>(null);
+    const [room, setRoom] = useState({ width: 0, height: 0 });
+    const [view, setView] = useState({ scrollLeft: 0, clientWidth: 0 });
 
+    // The strip follows its column (window, panels, Split) and the stage's scroll and width.
+    // A passive effect: the stage slot is a later sibling, so its ref is set only after layout.
     useEffect(() => {
-        if (!stageSlot.current) return;
-        const currentStageSlot = stageSlot.current;
-        const onScroll = () => {
-            if (!stageSlot.current) return;
-            setScrollLeft(stageSlot.current.scrollLeft);
+        const box = strip.current;
+        const column = box?.parentElement;
+        const slot = stageSlot.current;
+        if (!box || !column || !slot) return;
+        const measure = () => {
+            setRoom((old) =>
+                old.width === box.clientWidth && old.height === column.clientHeight
+                    ? old
+                    : { width: box.clientWidth, height: column.clientHeight }
+            );
+            setView((old) =>
+                old.scrollLeft === slot.scrollLeft && old.clientWidth === slot.clientWidth
+                    ? old
+                    : { scrollLeft: slot.scrollLeft, clientWidth: slot.clientWidth }
+            );
         };
-        stageSlot.current.addEventListener('scroll', onScroll);
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(box);
+        observer.observe(column);
+        observer.observe(slot);
+        slot.addEventListener('scroll', measure, { passive: true });
         return () => {
-            currentStageSlot?.removeEventListener('scroll', onScroll);
+            observer.disconnect();
+            slot.removeEventListener('scroll', measure);
         };
     }, [stageSlot]);
 
-    const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
-    const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
-    const canvasWidth = stageSlot.current?.clientWidth || viewportWidth;
-    const canvasHeight = stageSlot.current?.clientHeight || viewportHeight;
-    const safeStageScaleFactor = Math.max(stageScaleFactor, 1e-6);
-    const previewScale = safeStageScaleFactor * PREVIEW_SCALE;
     const { width: logicalStageWidth, height: logicalStageHeight } =
         getStageLogicalSize(stageLayout);
-    const logicalCanvasWidth = canvasWidth / safeStageScaleFactor;
-    const logicalCanvasHeight = canvasHeight / safeStageScaleFactor;
+    const size = stripSize({ width: logicalStageWidth, height: logicalStageHeight }, room);
+    const previewScale = size.width / Math.max(logicalStageWidth, 1);
+    const span = visibleSpan(logicalStageWidth, { ...view, scale: stageScaleFactor });
+    const frame = useMemo(
+        () =>
+            typeof document === 'undefined'
+                ? ''
+                : getComputedStyle(document.documentElement).getPropertyValue('--on-stage').trim(),
+        []
+    );
 
+    const scrollTo = (x: number) => {
+        const left = Math.max(0, Math.min(logicalStageWidth - span.width, x));
+        onScrollTo(left * Math.max(stageScaleFactor, 1e-6));
+    };
     const handleHorizontalDragMove: KonvaNodeEvents['onDragMove'] = (e) => {
-        const x = e.target.x();
-        if (x < 0) e.target.x(0);
-        if (x > logicalStageWidth - e.target.width())
-            e.target.x(logicalStageWidth - e.target.width());
-        onScrollTo(x * safeStageScaleFactor);
+        const x = Math.max(0, Math.min(logicalStageWidth - span.width, e.target.x()));
+        e.target.x(x);
         e.target.y(0);
+        scrollTo(x);
     };
 
     return (
-        // Split the remaining height with the main stage using zero flex bases.
-        // An intrinsic preview height feeds the rounded canvas size back into its own scale.
-        <div
-            className="min-h-0 basis-0 overflow-hidden overscroll-none text-center"
-            style={{ flexGrow: PREVIEW_SCALE }}
-        >
+        <div ref={strip} className="flex shrink-0 justify-center overflow-hidden overscroll-none">
             <Stage
-                width={logicalStageWidth * previewScale}
-                height={logicalStageHeight * previewScale}
+                width={size.width}
+                height={size.height}
                 scaleX={previewScale}
                 scaleY={previewScale}
                 onWheel={onWheel}
                 onClick={(e) => {
-                    let x =
-                        (e.target.getStage()?.getPointerPosition()?.x ?? 0) / previewScale -
-                        logicalCanvasWidth / 2;
-                    if (x < 0) x = 0;
-                    if (x > logicalStageWidth - logicalCanvasWidth)
-                        x = logicalStageWidth - logicalCanvasWidth;
-                    setScrollLeft(x * safeStageScaleFactor);
-                    onScrollTo(x * safeStageScaleFactor);
+                    const pointer = e.target.getStage()?.getPointerPosition()?.x ?? 0;
+                    scrollTo(pointer / Math.max(previewScale, 1e-6) - span.width / 2);
                 }}
-                className="m-auto block w-fit cursor-pointer bg-[#222]"
+                aria-label="Whole wall"
+                className="block cursor-pointer bg-stage"
             >
                 <Layer>
                     {Array.from(layers.values())
@@ -200,13 +243,24 @@ export function SlatePreview({
                             );
                         })}
                     <Rect
-                        x={scrollLeft / safeStageScaleFactor}
+                        x={span.x}
                         y={0}
-                        width={logicalCanvasWidth}
-                        height={logicalCanvasHeight}
-                        fill="rgba(255, 255, 255, 0.2)"
+                        width={span.width}
+                        height={logicalStageHeight}
+                        fill={frame}
+                        opacity={0.2}
                         draggable
                         onDragMove={handleHorizontalDragMove}
+                    />
+                    <Rect
+                        x={span.x}
+                        y={0}
+                        width={span.width}
+                        height={logicalStageHeight}
+                        stroke={frame}
+                        strokeWidth={2}
+                        strokeScaleEnabled={false}
+                        listening={false}
                     />
                     {showGrid && getStageGridLines(stageLayout)}
                 </Layer>
