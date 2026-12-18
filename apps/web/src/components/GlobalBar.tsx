@@ -1,0 +1,231 @@
+import { SignOutIcon, UserSwitchIcon } from '@phosphor-icons/react';
+import { useAuthSuspense } from '@repo/auth/tanstack/hooks';
+import { builtins, hasPermission } from '@repo/db/permissions';
+import { Button } from '@repo/ui/components/button';
+import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuGroup,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger
+} from '@repo/ui/components/dropdown-menu';
+import { Logo } from '@repo/ui/components/logo';
+import { Skeleton } from '@repo/ui/components/skeleton';
+import { cn } from '@repo/ui/lib/utils';
+import { Link, useLocation } from '@tanstack/react-router';
+import { Suspense, useState } from 'react';
+
+import { useActingAs, useSignOut } from '~/lib/signOut';
+
+import { ThemeChoices, ThemeMenu } from './ThemeMenu';
+
+type User = NonNullable<ReturnType<typeof useAuthSuspense>['user']>;
+type Area = 'gallery' | 'studio' | 'operations' | null;
+
+function areaOf(pathname: string): Area {
+    if (pathname === '/gallery' || pathname.startsWith('/gallery/')) return 'gallery';
+    if (pathname.startsWith('/quarry') || pathname.startsWith('/upload')) return 'studio';
+    if (pathname === '/admin' || pathname.startsWith('/admin/')) return 'operations';
+    return null;
+}
+
+/** Operations is offered by role or permission; signage-only people land on Signage (PD 7). */
+function operationsHref(user: User | null) {
+    if (!user) return null;
+    const staff = user.role === 'admin' || user.role === 'operator';
+    const allowed =
+        staff ||
+        user.permissions?.some(
+            (permission) => permission !== 'project.publish' && permission !== 'project.audit.view'
+        );
+    if (!allowed) return null;
+    return hasPermission(user, 'signage.manage') && user.role === 'user'
+        ? '/admin/signage'
+        : '/admin';
+}
+
+/**
+ * The global bar (prototype `VK.globalBar`): the logo home, Gallery · Studio · Operations, the
+ * theme and the account menu, or Sign in when signed out. 52 px on the panel surface.
+ */
+export function GlobalBar() {
+    const pathname = useLocation({ select: (location) => location.pathname });
+    return (
+        <header
+            role="banner"
+            className="flex h-bar shrink-0 items-center gap-10 border-b border-line bg-panel px-6 max-lg:gap-6 max-lg:px-4 max-sm:gap-3"
+        >
+            <Link
+                to="/"
+                aria-label="Vizzy Studio, home"
+                className="shrink-0 rounded-ctl text-brand"
+            >
+                <Logo label={null} className="max-sm:hidden" />
+                <Logo symbol label={null} className="sm:hidden" />
+            </Link>
+            <Suspense fallback={<BarFallback />}>
+                <BarContent
+                    area={areaOf(pathname)}
+                    signingIn={pathname === '/login' || pathname === '/bootstrap'}
+                />
+            </Suspense>
+        </header>
+    );
+}
+
+function BarFallback() {
+    return (
+        <div className="ml-auto flex items-center gap-2">
+            <Skeleton className="size-7 rounded-full" />
+        </div>
+    );
+}
+
+function BarContent({ area, signingIn }: { area: Area; signingIn: boolean }) {
+    const { user } = useAuthSuspense();
+    const operations = operationsHref(user);
+    return (
+        <>
+            <nav aria-label="Product" className="flex h-full min-w-0">
+                <ul className="flex h-full gap-6 max-sm:gap-3.5">
+                    <AreaTab to="/gallery" current={area === 'gallery'}>
+                        Gallery
+                    </AreaTab>
+                    <AreaTab to="/quarry" current={area === 'studio'}>
+                        Studio
+                    </AreaTab>
+                    {operations ? (
+                        <AreaTab to={operations} current={area === 'operations'}>
+                            Operations
+                        </AreaTab>
+                    ) : null}
+                </ul>
+            </nav>
+            <div className="ml-auto flex items-center gap-2">
+                {user ? (
+                    <>
+                        <ThemeMenu className="max-sm:hidden" />
+                        <AccountMenu user={user} />
+                    </>
+                ) : (
+                    <>
+                        <ThemeMenu />
+                        {signingIn ? null : (
+                            <Button
+                                variant="outline"
+                                nativeButton={false}
+                                render={<Link to="/login" />}
+                            >
+                                Sign in
+                            </Button>
+                        )}
+                    </>
+                )}
+            </div>
+        </>
+    );
+}
+
+function AreaTab({
+    to,
+    current,
+    children
+}: {
+    to: string;
+    current: boolean;
+    children: React.ReactNode;
+}) {
+    return (
+        <li className="flex h-full">
+            <Link
+                to={to}
+                aria-current={current ? 'page' : undefined}
+                className={cn(
+                    'relative inline-flex h-full items-center font-medium whitespace-nowrap text-text-2 outline-offset-[-2px] transition-colors hover:text-text',
+                    current &&
+                        'text-text after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-[2px] after:bg-accent'
+                )}
+            >
+                {children}
+            </Link>
+        </li>
+    );
+}
+
+function initials(name: string) {
+    const parts = name
+        .replace(/@.*/, '')
+        .split(/[\s._-]+/)
+        .filter(Boolean);
+    return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?';
+}
+
+/** Account menu: who is signed in, the theme, and Sign out (asks first, decision 74). */
+function AccountMenu({ user }: { user: User }) {
+    const { actingFor } = useActingAs();
+    const { pending, signOut, stopActing } = useSignOut();
+    const [confirming, setConfirming] = useState(false);
+    const name = user.name?.trim() || user.email;
+    const role = builtins[(user.role ?? 'user') as keyof typeof builtins]?.name;
+    const first = name.split(/\s+/)[0];
+
+    return (
+        <>
+            <DropdownMenu>
+                <DropdownMenuTrigger
+                    render={
+                        <button
+                            type="button"
+                            aria-label={`Account: ${name}`}
+                            className="group/avatar ml-1 grid size-control place-items-center rounded-full"
+                        />
+                    }
+                >
+                    <span
+                        aria-hidden
+                        className="grid size-7 place-items-center rounded-full border border-line-2 bg-hover text-ui font-semibold text-text-2 transition-colors group-hover/avatar:border-line-3 group-aria-expanded/avatar:border-line-3"
+                    >
+                        {initials(name)}
+                    </span>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuGroup>
+                        <DropdownMenuLabel className="flex flex-col">
+                            <span className="truncate font-semibold text-text">{name}</span>
+                            {name !== user.email ? (
+                                <span className="truncate">{user.email}</span>
+                            ) : null}
+                            {role ? <span>{role}</span> : null}
+                        </DropdownMenuLabel>
+                    </DropdownMenuGroup>
+                    <DropdownMenuSeparator />
+                    <ThemeChoices />
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => setConfirming(true)}>
+                        {actingFor ? <UserSwitchIcon /> : <SignOutIcon />}
+                        {actingFor ? `Stop acting as ${first}` : 'Sign out'}
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+            <ConfirmDialog
+                open={confirming}
+                onOpenChange={setConfirming}
+                title={actingFor ? `Stop acting as ${first}?` : 'Sign out?'}
+                description={
+                    actingFor
+                        ? 'You return to your own account.'
+                        : `You are signed in as ${user.email}.`
+                }
+                confirmLabel={actingFor ? 'Stop acting' : 'Sign out'}
+                pendingLabel={actingFor ? 'Stopping…' : 'Signing out…'}
+                pending={pending}
+                onConfirm={() =>
+                    void (actingFor ? stopActing() : signOut()).then(() => setConfirming(false))
+                }
+            />
+        </>
+    );
+}

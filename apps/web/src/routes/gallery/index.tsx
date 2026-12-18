@@ -643,7 +643,7 @@ function HomePage() {
     }
 
     return (
-        <div className="flex h-full flex-col overflow-hidden pt-30 pb-30">
+        <div className="flex h-full flex-col overflow-hidden py-8">
             {wallId && liveWall?.boundProjectId && liveWall.boundCommitId && (
                 <LiveGalleryController
                     key={[

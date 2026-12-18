@@ -10,14 +10,11 @@ import {
     HeadContent,
     Outlet,
     ScriptOnce,
-    Scripts,
-    useRouterState
+    Scripts
 } from '@tanstack/react-router';
 
 import extraHead from '~/assets/extraHead.json';
-import { Footer } from '~/components/Footer';
-import { Header } from '~/components/Header';
-import { ImpersonationBanner } from '~/components/ImpersonationBanner';
+import { AppShell } from '~/components/AppShell';
 import { useInputModeClasses } from '~/lib/inputMode';
 import { RootRouteContext } from '~/types';
 
@@ -83,17 +80,13 @@ function RootComponent() {
 
 function RootDocument({ children }: { readonly children: React.ReactNode }) {
     useInputModeClasses();
-    const pathname = useRouterState({
-        select: (state) => state.location.pathname
-    });
-    const isWall = pathname.startsWith('/wall');
 
     return (
         // suppress since we're updating the "dark" class in a custom script below
         <html
             lang="en"
             suppressHydrationWarning
-            className="h-full min-h-full min-w-full overflow-hidden bg-black"
+            className="h-full min-h-full min-w-full overflow-hidden bg-background"
         >
             <head>
                 <HeadContent />
@@ -124,15 +117,8 @@ function RootDocument({ children }: { readonly children: React.ReactNode }) {
                     `}
                 </ScriptOnce>
                 <ThemeProvider>
-                    {children}
-                    {!isWall ? (
-                        <>
-                            <ImpersonationBanner />
-                            <Header />
-                            <Footer />
-                        </>
-                    ) : null}
-                    <Toaster richColors />
+                    <AppShell>{children}</AppShell>
+                    <Toaster />
                 </ThemeProvider>
 
                 {/* <TanStackDevtools

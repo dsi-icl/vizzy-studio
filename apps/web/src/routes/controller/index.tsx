@@ -949,7 +949,7 @@ function Controller() {
                     'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center gap-2 overflow-hidden bg-background text-center',
                     showHideHeadAndFoot
                         ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : 'pt-18 pb-13'
+                        : ''
                 )}
             >
                 <h2 className="text-lg font-semibold">Controller unavailable</h2>
@@ -966,7 +966,7 @@ function Controller() {
                     'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center gap-5 overflow-hidden bg-background px-4 text-center text-neutral-500',
                     showHideHeadAndFoot
                         ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : 'pt-18 pb-13'
+                        : ''
                 )}
             >
                 <TriangleDashedIcon size={56} weight="thin" />
@@ -996,7 +996,7 @@ function Controller() {
                     'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center overflow-hidden bg-background',
                     showHideHeadAndFoot
                         ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : 'pt-18 pb-13'
+                        : ''
                 )}
             >
                 <div className="flex items-center gap-3 rounded-lg bg-card px-5 py-3 shadow-lg">
@@ -1015,7 +1015,7 @@ function Controller() {
                     'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center gap-4 overflow-hidden bg-background px-4 text-center',
                     showHideHeadAndFoot
                         ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : 'pt-18 pb-13'
+                        : ''
                 )}
             >
                 <h2 className="text-xl font-semibold">Nothing to control just yet</h2>
@@ -1033,7 +1033,7 @@ function Controller() {
                     'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center gap-4 overflow-hidden bg-background text-center',
                     showHideHeadAndFoot
                         ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : 'pt-18 pb-13'
+                        : ''
                 )}
             >
                 {binding.projectId && binding.commitId && (
@@ -1068,7 +1068,7 @@ function Controller() {
                     'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center gap-4 overflow-hidden bg-background text-center',
                     showHideHeadAndFoot
                         ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : 'pt-18 pb-13'
+                        : ''
                 )}
             >
                 <h2 className="text-xl font-semibold">Vizzy Controller Unavailable</h2>
@@ -1086,7 +1086,7 @@ function Controller() {
                     'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center overflow-hidden bg-background',
                     showHideHeadAndFoot
                         ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : 'pt-18 pb-13'
+                        : ''
                 )}
             >
                 <div className="flex items-center gap-3 rounded-lg bg-card px-5 py-3 shadow-lg">
@@ -1102,9 +1102,7 @@ function Controller() {
         <div
             className={cn(
                 'container flex h-full max-h-full min-h-0 min-w-full flex-col overflow-hidden bg-background',
-                showHideHeadAndFoot
-                    ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                    : 'pt-18 pb-13'
+                showHideHeadAndFoot ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0' : ''
             )}
         >
             {binding.projectId && binding.commitId && (
@@ -1418,7 +1416,7 @@ function Controller() {
                                     className={`w-full cursor-pointer rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-card/50 ${
                                         activeSlideId === slide.id || requestedSlideId === slide.id
                                             ? 'bg-primary/10 text-primary'
-                                            : 'text-muted-foreground hover:bg-accent'
+                                            : 'text-muted-foreground hover:bg-hover'
                                     }`}
                                 >
                                     <span className="flex items-center justify-between gap-2">

@@ -4,7 +4,6 @@ import {
     GitBranchIcon,
     SlideshowIcon
 } from '@phosphor-icons/react';
-import { authSessionQueryOptions } from '@repo/auth/tanstack/queries';
 import { DEFAULT_STAGE_LAYOUT } from '@repo/db/schema';
 import { Button } from '@repo/ui/components/button';
 import { DateDisplay } from '@repo/ui/components/date-display';
@@ -14,7 +13,7 @@ import {
     ResizablePanelGroup
 } from '@repo/ui/components/resizable';
 import { Separator } from '@repo/ui/components/separator';
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useHydrated, useNavigate } from '@tanstack/react-router';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -53,7 +52,6 @@ export const Route = createFileRoute('/_auth/quarry/view/$projectId/$commitId')(
 function CommitViewer() {
     const { projectId, commitId } = Route.useParams();
     useFonts(projectId);
-    const { data: sessionData } = useQuery(authSessionQueryOptions());
     const { data: commit } = useSuspenseQuery(commitQueryOptions(commitId));
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const stageLayout =
@@ -67,11 +65,6 @@ function CommitViewer() {
     const [sources, setSources] = useState<SourceBranch[]>([]);
     const [restoreSource, setRestoreSource] = useState(true);
     const [branching, setBranching] = useState(false);
-    const impersonatedBy =
-        sessionData?.session && typeof sessionData.session === 'object'
-            ? (sessionData.session as { impersonatedBy?: unknown }).impersonatedBy
-            : null;
-    const isImpersonating = typeof impersonatedBy === 'string' && impersonatedBy.length > 0;
 
     const slides = useMemo(() => commit.content?.slides ?? [], [commit]);
 
@@ -190,7 +183,9 @@ function CommitViewer() {
 
     return (
         <div
-            className={`container flex h-full max-h-full min-h-0 min-w-full flex-col overflow-hidden pb-13 ${isImpersonating ? 'pt-28' : 'pt-18'}`}
+            className={
+                'container flex h-full max-h-full min-h-0 min-w-full flex-col overflow-hidden'
+            }
         >
             <ResizablePanelGroup
                 orientation="horizontal"
@@ -489,7 +484,7 @@ function CommitViewer() {
                                         className={`w-full cursor-pointer rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-card/50 ${
                                             activeSlideId === slide.id
                                                 ? 'bg-primary/10 text-primary'
-                                                : 'text-muted-foreground hover:bg-accent'
+                                                : 'text-muted-foreground hover:bg-hover'
                                         }`}
                                     >
                                         <span className="font-medium">Slide {idx + 1}</span>

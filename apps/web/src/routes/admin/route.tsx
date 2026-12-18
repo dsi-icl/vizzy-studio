@@ -158,7 +158,7 @@ function AdminLayout() {
     return (
         <AdminMemory key={user?.email + ':' + user?.role}>
             <SubHeaderSlotProvider>
-                <div className="flex h-full min-w-0 flex-col overflow-hidden pt-14 pb-14 [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-ring">
+                <div className="flex h-full min-w-0 flex-col overflow-hidden [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-ring">
                     <div
                         className={
                             staff
@@ -182,10 +182,9 @@ function AdminLayout() {
                                 const tab = nav.find((t) => t.to === value);
                                 if (tab) void navigate({ to: tab.to });
                             }}
-                            className="scrollbar-none overflow-x-auto border-b px-0.5 pb-1"
+                            className="scrollbar-none overflow-x-auto border-b px-0.5"
                         >
                             <TabsList
-                                variant="line"
                                 aria-label="Administration"
                                 className={staff ? 'w-full min-w-max' : ''}
                             >

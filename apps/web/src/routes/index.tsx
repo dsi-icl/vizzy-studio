@@ -57,7 +57,7 @@ function HomePage() {
     );
 
     return (
-        <div className="relative h-screen w-screen overflow-hidden">
+        <div className="relative h-full w-full overflow-hidden">
             <Suspense
                 fallback={<div className="h-full w-full" style={{ backgroundColor: '#111' }} />}
             >

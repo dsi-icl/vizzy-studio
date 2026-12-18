@@ -9,11 +9,11 @@ import {
     PulseIcon,
     CodeIcon
 } from '@phosphor-icons/react';
-import { authQueryOptions, authSessionQueryOptions } from '@repo/auth/tanstack/queries';
+import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
 import { Tabs, TabsList, TabsTrigger } from '@repo/ui/components/tabs';
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import {
     createFileRoute,
     Link,
@@ -28,6 +28,7 @@ import { toast } from 'sonner';
 import { ProjectDeployment } from '~/components/ProjectDeployment';
 import { canPublishProject, canViewProjectAudits, isAdmin } from '~/lib/authz';
 import { confirmPublication } from '~/lib/publicationImpact';
+import { useActingAs } from '~/lib/signOut';
 import { SubHeaderSlotOutlet, SubHeaderSlotProvider } from '~/lib/subHeaderSlot';
 import { $publishCommit, $publishCustomRenderProject } from '~/server/projects.fns';
 import { projectQueryOptions } from '~/server/projects.queries';
@@ -137,7 +138,6 @@ function ProjectLayout() {
     const { projectId } = Route.useParams();
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const { data: user } = useSuspenseQuery(authQueryOptions());
-    const { data: sessionData } = useQuery(authSessionQueryOptions());
     const location = useLocation();
     const navigate = useNavigate();
     const currentTab = getTabFromPath(location.pathname);
@@ -162,11 +162,7 @@ function ProjectLayout() {
         .filter((t) => t.key !== 'controller' || isAdmin(user?.role))
         .filter((t) => t.key !== 'audits' || canViewAudit);
     const queryClient = useQueryClient();
-    const impersonatedBy =
-        sessionData?.session && typeof sessionData.session === 'object'
-            ? (sessionData.session as { impersonatedBy?: unknown }).impersonatedBy
-            : null;
-    const isImpersonating = typeof impersonatedBy === 'string' && impersonatedBy.length > 0;
+    const isImpersonating = useActingAs().actingFor !== null;
 
     const publishCustomRender = useMutation({
         mutationFn: () =>
@@ -204,9 +200,7 @@ function ProjectLayout() {
 
     return (
         <SubHeaderSlotProvider>
-            <div
-                className={`flex h-full flex-col overflow-hidden pb-14 ${isImpersonating ? 'pt-24' : 'pt-14'}`}
-            >
+            <div className={'flex h-full flex-col overflow-hidden'}>
                 <div
                     className={
                         coding
@@ -321,7 +315,7 @@ function ProjectLayout() {
                         }}
                         className="mb-0 scrollbar-none overflow-x-auto"
                     >
-                        <TabsList variant="line">
+                        <TabsList>
                             {tabs.map((tab) => (
                                 <TabsTrigger key={tab.key} value={tab.key}>
                                     <span className="flex items-center gap-1.5">

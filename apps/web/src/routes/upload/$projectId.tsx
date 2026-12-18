@@ -170,7 +170,7 @@ function MobileUpload() {
     // Loading state
     if (validating) {
         return (
-            <div className="container flex min-h-svh min-w-full flex-col pt-18 pb-13">
+            <div className="container flex min-h-full min-w-full flex-col">
                 <div className="flex h-full grow items-center justify-center bg-background p-4">
                     <CircleNotchIcon size={32} className="animate-spin text-muted-foreground" />
                 </div>
@@ -181,7 +181,7 @@ function MobileUpload() {
     // Invalid token
     if (!valid) {
         return (
-            <div className="container flex min-h-svh min-w-full flex-col pt-18 pb-13">
+            <div className="container flex min-h-full min-w-full flex-col">
                 <div className="flex h-full grow flex-col items-center justify-center gap-4 bg-background p-6 text-center">
                     <WarningCircleIcon size={48} className="text-destructive" />
                     <h1 className="text-lg font-semibold">Upload link expired</h1>
@@ -195,7 +195,7 @@ function MobileUpload() {
     }
 
     return (
-        <div className="container flex min-h-svh min-w-full flex-col pt-18 pb-13">
+        <div className="container flex min-h-full min-w-full flex-col">
             <div className="flex h-full grow flex-col bg-background">
                 {/* Header */}
                 <div className="flex items-center gap-2 border-b border-border px-4 py-3">

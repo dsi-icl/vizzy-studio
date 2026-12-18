@@ -13,7 +13,7 @@ import type { ProjectDocument } from '@repo/db/documents';
 import { features } from '~/lib/tableFeatures';
 
 type Project = Omit<ProjectDocument, '_id' | '_version'>;
-import { authQueryOptions, authSessionQueryOptions } from '@repo/auth/tanstack/queries';
+import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Badge } from '@repo/ui/components/badge';
 import AnimatedBlurPattern from '@repo/ui/components/blur-pattern';
 import { Button } from '@repo/ui/components/button';
@@ -35,6 +35,7 @@ import { toast } from 'sonner';
 
 import { canPublishProject } from '~/lib/authz';
 import { confirmPublication } from '~/lib/publicationImpact';
+import { useActingAs } from '~/lib/signOut';
 import { $archiveProject, $publishCommit, $restoreProject } from '~/server/projects.fns';
 import { projectsQueryOptions } from '~/server/projects.queries';
 
@@ -63,12 +64,7 @@ function QuarryIndex() {
     });
     const projects = showArchived ? (archivedProjects ?? defaultProjects) : defaultProjects;
     const { data: user } = useSuspenseQuery(authQueryOptions());
-    const { data: sessionData } = useQuery(authSessionQueryOptions());
-    const impersonatedBy =
-        sessionData?.session && typeof sessionData.session === 'object'
-            ? (sessionData.session as { impersonatedBy?: unknown }).impersonatedBy
-            : null;
-    const isImpersonating = typeof impersonatedBy === 'string' && impersonatedBy.length > 0;
+    const isImpersonating = useActingAs().actingFor !== null;
     const navigate = useNavigate();
     const queryClient = useQueryClient();
     const invalidate = () => queryClient.invalidateQueries({ queryKey: ['projects'] });
@@ -313,9 +309,7 @@ function QuarryIndex() {
     });
 
     return (
-        <div
-            className={`flex h-full flex-col overflow-hidden pb-14 ${isImpersonating ? 'pt-24' : 'pt-14'}`}
-        >
+        <div className={'flex h-full flex-col overflow-hidden'}>
             <div className="mx-auto w-full max-w-5xl shrink-0 px-6 pt-4">
                 <div className="mb-6 flex items-center justify-between">
                     <h2 className="text-xl font-semibold">Projects</h2>
