@@ -1,0 +1,80 @@
+# Redesign foundations
+
+First slice of the Vizzy V2 redesign port: tokens, logo and favicon, the kit, the global bar,
+the footer, sign-in and first-run setup, the legal pages and the shared resizable panes.
+
+## Parity rows
+
+| Row      | Outcome               | Notes                                                                                                                                                                             |
+| -------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GAL-P08  | Met                   | Sign-in shell in the app shell; signed-in users go on to Studio (checked in the browser).                                                                                         |
+| GAL-P09  | Met                   | "Welcome to Vizzy Studio", email field with message, _Continue_ disabled until the address is valid (now really disabled: it subscribes to the form), _Cancel_ to home.           |
+| GAL-P10  | Met                   | On-screen email keyboard follows the keyboard toggle, which sits under the form (decision 75 keeps the toggle on sign-in for the Gallery device).                                 |
+| GAL-P11  | Met                   | _Send a one-time code_ step with "Signing in as …", spinner, _Use a different email_, error toast. Unreachable magic-link view deleted (PLT-76). Title now "Sign in with a code". |
+| GAL-P12  | Met                   | Six code boxes, keypad, keyboard digits, paste, auto-submit, "Verifying…", wrong code clears with a toast, success opens Studio (checked with a seeded account).                  |
+| GAL-P13  | Met                   | Behaviour unchanged (`_auth/route.tsx`).                                                                                                                                          |
+| GAL-P14  | Met                   | Welcome step with the "Security model" note; _Continue_ asks for a setup code. Title now "Set up Vizzy Studio".                                                                   |
+| GAL-P15  | Met                   | "Check the server terminal": _I have the code_, _Print new code_, _Back_.                                                                                                         |
+| GAL-P16  | Met                   | Setup-code field, _Validate code_ (Enter submits).                                                                                                                                |
+| GAL-P17  | Met                   | All fields kept; TLS options are kit checkboxes; submit reads _Save and send code_.                                                                                               |
+| GAL-P18  | Met                   | Code step with keypad and _Back to details_; resumes at the saved phase; ends at sign-in. Not run end to end (the local stack is already bootstrapped).                           |
+| GAL-P91  | Met                   | Logo links home; full logotype from 640 px, mark alone on phones.                                                                                                                 |
+| GAL-P92  | Met                   | Tabs Gallery and Studio.                                                                                                                                                          |
+| GAL-P93  | Met                   | Operations tab by role or permission, signage-only users go to Signage (same rule as before).                                                                                     |
+| GAL-P94  | Met                   | Signed-out bar: theme and _Sign in_ (hidden on the sign-in pages themselves).                                                                                                     |
+| GAL-P95  | Met                   | Account menu shows name, email and role; _Sign out_ asks "Sign out?" with the email; no failure message (decision 74).                                                            |
+| GAL-P96  | Met                   | Light / Dark / System in the bar and the account menu; System by default; applied before first paint (ScriptOnce kept).                                                           |
+| GAL-P97  | Removed from the desk | Decision 75. `KeyboardToggle` lives in `components/KioskTools.tsx` for the Gallery slice; still shown on sign-in and setup.                                                       |
+| GAL-P98  | Removed from the desk | Decision 75. `RefreshPageButton` kept in `KioskTools.tsx` for the Gallery slice.                                                                                                  |
+| GAL-P99  | Removed from the desk | Decision 75. `FullscreenToggle` kept in `KioskTools.tsx` for the Gallery slice.                                                                                                   |
+| GAL-P100 | Met                   | Acting banner on every screen except the wall, with _Stop acting as …_ (decision 46).                                                                                             |
+| GAL-P101 | Met                   | _Stop acting as …_ in the banner (no confirmation) and in the account menu (with confirmation).                                                                                   |
+| GAL-P102 | Met                   | Toasts restyled (neutral raised surface, toned icon).                                                                                                                             |
+| GAL-P103 | Met                   | No bar or footer on `/wall`, `?l=gallery` or `?l=wall` (checked). The acting banner also stays off the wall.                                                                      |
+| GAL-P104 | Met                   | Input classes unchanged; kit uses `touch-only:` for 48 px targets.                                                                                                                |
+| GAL-P105 | Met                   | Behaviour unchanged.                                                                                                                                                              |
+| GAL-P106 | Met                   | Sign-out and stop-acting both lock recovery tabs (`lib/signOut.ts`).                                                                                                              |
+| GAL-P107 | Met                   | Footer text kept as today.                                                                                                                                                        |
+| GAL-P108 | Met                   | Footer clock.                                                                                                                                                                     |
+| GAL-P109 | Met                   | _Privacy notice_ and _Third-party notices_ are working links.                                                                                                                     |
+| GAL-P110 | Met                   | One 32 px footer, bordered, scrolls sideways when narrow (variant merged, decision 70).                                                                                           |
+| GAL-P111 | Met                   | Privacy page: _Back_, five sections, contact mailto, kit page head.                                                                                                               |
+| GAL-P112 | Met                   | Notices: download link, build, build date, _API version_, licence groups with details and text; loading, error (with _Retry_) and empty states.                                   |
+| GAL-P113 | Not owned             | Gallery footer line belongs to the Gallery slice. The desk `/gallery` page still has the footer.                                                                                  |
+
+## Prototype references checked
+
+- F01 identity-and-tokens (palette, type, sizes, logo and glyph): tokens and `Logo`, `WallGlyph`.
+- F02 component specimens (buttons, fields, menus, sheets, navigation, feedback): kit restyle.
+- F03 context-bar: global bar anatomy compared side by side at 1440 px.
+- F04 light and dark: both themes checked on real screens.
+- F05 toasts, errors, offline, loading: `sonner`, `ErrorNotice`, `OfflineBanner`, `Skeleton`, `Progress`.
+- F06 responsive: bar and footer at 1440, 1024, 768 and 390 px.
+
+## How it was checked
+
+- `bun run lint` (type-aware, type-checked): no errors; one new warning (`role="progressbar"` in
+  `Progress`, kept because a native `<progress>` cannot draw the indeterminate sweep).
+- `bun run test:unit`: 498 pass; the 3 failures are the existing database-less tests, same as the base.
+- Built-in browser on the local stack: Studio list, project info, Source empty state, editor,
+  Operations (overview, users, project library), Gallery, controller, landing, legal pages,
+  sign-in with a seeded account (wrong and right code), sign-out confirmation, acting as a user
+  and stopping. Widths 1440, 1024, 768 and 390; light and dark.
+
+## Left for later slices
+
+- Operations navigation on the `SideRail` component (the admin area still uses its tabs).
+- Gallery device menu with the kiosk tools, and the Gallery footer line (GAL-P113).
+- `Sheet` adoption for side dialogs such as the staff tools panel.
+- Resizable panes are remembered per person in this browser (`panes:<user>:<group>`). The Source
+  page uses them; the editor's panels do not yet. Remembering across browsers needs a server-side
+  preferences store.
+- The editor stage can be clipped at the right when the window is narrow; seen at 1024 px,
+  not investigated.
+- The sign-in page logs a hydration warning when the on-screen keyboard is on (the keyboard
+  reads local storage only on the client).
+
+## Server needs for later slices
+
+- A per-person preferences store (pane sizes, theme) to follow people across browsers.
+- A notifications feed: the bar has no bell because no notification feature exists yet.
