@@ -292,14 +292,15 @@ async function handleRequest(
             return json(await libraryCall(repo, bundle.media, name, input));
         }
         if (method === 'GET' && path === 'branches') {
-            const rows = (await repo.refs()).map(({ key, name, commit, dirty }) => ({
+            const rows = (await repo.refs()).map(({ key, name, commit, dirty, gitHidden }) => ({
                 key: key ?? '',
                 name,
                 commit,
-                dirty
+                dirty,
+                archived: !!gitHidden
             }));
             if (!rows.some((r) => !r.key))
-                rows.unshift({ key: '', name: 'main', commit: '', dirty: false });
+                rows.unshift({ key: '', name: 'main', commit: '', dirty: false, archived: false });
             return json(
                 rows.sort(
                     (a, b) => Number(!!a.key) - Number(!!b.key) || a.name.localeCompare(b.name)
@@ -319,7 +320,7 @@ async function handleRequest(
         if (method === 'GET' && path === 'impact') {
             const params = new URL(request.url).searchParams;
             const stage = z.string().min(1).max(128).parse(params.get('stage'));
-            const action = z.enum(['publish', 'unpublish', 'default']).parse(params.get('action'));
+            const action = z.enum(['publish', 'unpublish']).parse(params.get('action'));
             return json(await publicationImpact(id, stage, action));
         }
         if (method === 'GET' && path === 'runtime')

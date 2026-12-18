@@ -11,12 +11,11 @@ export async function branchWorkspace(
     project: string,
     commit: string,
     from: string | undefined,
-    to: string,
-    restore: boolean
+    to: string
 ) {
     const db = collections.workspace,
         storage = objectStore();
-    const pinned = restore ? await db.releases.findOne({ _id: commit, project }) : null;
+    const pinned = await db.releases.findOne({ _id: commit, project });
     const source = repository(db, storage, project, from);
     const config = pinned
         ? await readBundle(source, pinned.artifact)

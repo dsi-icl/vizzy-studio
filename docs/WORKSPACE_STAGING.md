@@ -82,7 +82,7 @@ The disposable HTTP harness checks guest and signed-in requests against a runnin
 2. As a project editor open **Project → Code**. Choose **Element**, enter `Clock` and create the file. A single source file is sufficient. Studio discovers the entry from its path. Enter a commit message, choose **Commit all**, then **Build**. The selected element appears in the preview. To preview another client entry open it and build again.
 3. In the designer, choose **Insert element** and select Clock. Move, rotate or resize it like a web layer. For a full-stage experience, create a slide entry in Code and choose **Background** on an existing slide or **Add from Code** for a new slide. Place ordinary layers above it. Commit source edits before review.
 4. In **Stages**, choose **Review and publish**. Review the combined slide and controller, check global programs and schedules, then publish. Use **Review code** to include code on an otherwise ordinary stage. The gateway builds committed source or loads the existing pin. For a mutable stage it flushes collaboration and freezes a snapshot before pinning. A stale review requires a refresh. A failed attempt can leave a saved revision or pin, while the current publication remains in place.
-5. Launch from the gallery. A running wall keeps its revision until relaunched. Recurring tasks follow publication by default. See [task lifecycle](#task-lifecycle) for opt-in behaviour. Republish a previous pin to roll back. To edit independently, open a revision and choose **Edit from this version** with **Use pinned code when available**. Open Code from the fork for its own working tree. The project Code tab defaults to main.
+5. Launch from the gallery. A running wall keeps its revision until relaunched. Recurring tasks follow publication by default. See [task lifecycle](#task-lifecycle) for opt-in behaviour. Republish a previous pin to roll back. To edit independently, choose **Edit from here** on a version in Versions: it opens a new branch from that version's pinned code. Source and Edit follow the branch chosen in the Studio bar; they default to main.
 
 ## Backgrounds and navigation
 
@@ -230,15 +230,14 @@ git branch -r
 
 ### Source and presentation history
 
-| Operation                             | Source history                                               | Presentation history                                                              |
-| ------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------- |
-| Push a fast-forward or a local merge  | Update one branch tip and retain Git parents in its pack     | No new slide revision or deployment                                               |
-| Link a branch when editing a version  | Keep the same stable source branch ID                        | Create a presentation child with that link                                        |
-| Fork an older version without linking | Create an independent source branch from the selected source | Preserve the presentation parent edge                                             |
-| Publish a reviewed version            | Record the exact source SHA and built artifact               | Attach a release pin to the reviewed presentation                                 |
-| Promote or restore a version          | Leave Git refs unchanged                                     | Change the selected presentation or pin without silently upgrading a running wall |
+| Operation                            | Source history                                           | Presentation history                                      |
+| ------------------------------------ | -------------------------------------------------------- | --------------------------------------------------------- |
+| Push a fast-forward or a local merge | Update one branch tip and retain Git parents in its pack | No new slide revision or deployment                       |
+| Open a branch in Edit                | Keep the same stable source branch ID                    | Create the branch's working copy from main's on first use |
+| Edit from an earlier version         | Create a new branch from the version's pinned source     | Preserve the presentation parent edge                     |
+| Publish a reviewed version           | Record the exact source SHA and built artifact           | Attach a release pin to the reviewed presentation         |
 
-Treat the link as a choice of editable source. Treat the release pin as a reproducible selection. Two presentation children may deliberately share one source draft. Merging their Git branches cannot resolve the ordering, positions or conflicts of their slide layers. Review the presentation separately and publish again to pick up a new code tip. Keep slide undo local to presentation editing. A user undo must never rewind a shared Git ref.
+Each branch pairs slides with code. Treat the release pin as a reproducible selection. Two presentation children may deliberately share one source draft. Merging their Git branches cannot resolve the ordering, positions or conflicts of their slide layers. Review the presentation separately and publish again to pick up a new code tip. Keep slide undo local to presentation editing. A user undo must never rewind a shared Git ref.
 
 Git stores code ancestry, including merges you make locally. MongoDB stores slide revisions, parent edges and stage pointers. A Git push changes only a source head. In Code, create a named source branch from a clean commit or switch branches. In the presentation version viewer, select **Link feat/chart** and choose **Edit from this version** to create a presentation child attached to that source. Explicit links share one draft. Promotion changes the stage HEAD independently of Git. Without an explicit link, editing the current stage continues it. Forking an earlier version creates independent code, with the option to use its pin. Review and publish pins the source SHA and artifact. Restoring a pin leaves Git and already bound walls alone.
 

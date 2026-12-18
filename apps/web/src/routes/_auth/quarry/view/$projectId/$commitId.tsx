@@ -24,7 +24,6 @@ import { ReadOnlySlideLayer } from '~/components/ReadOnlySlide';
 import { ViewerSlatePreview } from '~/components/ViewerSlatePreview';
 import { useFonts } from '~/hooks/useFonts';
 import { migrateLegacyLayers, type LayerWithEditorState } from '~/lib/types';
-import { workspace, type SourceBranch } from '~/lib/workspaceClient';
 import { $createBranchHead } from '~/server/projects.fns';
 import { commitQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
@@ -58,9 +57,6 @@ function CommitViewer() {
     const stageSlot = useRef<HTMLDivElement>(null);
     const [stageScaleFactor, setStageScaleFactor] = useState(DEFAULT_STAGE_SCALE_FACTOR);
     const [selection, setActiveSlideId] = useState<string | null>(null);
-    const [existing, setExisting] = useState('');
-    const [sources, setSources] = useState<SourceBranch[]>([]);
-    const [restoreSource, setRestoreSource] = useState(true);
     const [branching, setBranching] = useState(false);
 
     const slides = useMemo(() => commit.content?.slides ?? [], [commit]);
@@ -123,7 +119,7 @@ function CommitViewer() {
                 toast.error('This commit no longer belongs to a project stage');
                 return;
             }
-            if (!existing && commit.isMutableHead && stage.headCommitId === commitId) {
+            if (commit.isMutableHead && stage.headCommitId === commitId) {
                 // This is the stage head — just navigate to the editor.
                 const firstSlideId = slides[0]?.id;
                 if (!firstSlideId) {
@@ -141,9 +137,7 @@ function CommitViewer() {
             const branchHeadId = await $createBranchHead({
                 data: {
                     projectId,
-                    sourceCommitId: commitId,
-                    restoreSource,
-                    sourceBranch: existing || undefined
+                    sourceCommitId: commitId
                 }
             });
 
@@ -154,7 +148,7 @@ function CommitViewer() {
                 return;
             }
 
-            toast.success('Branch created from this version');
+            toast.success('Opened a branch from this version. Main is unchanged.');
             navigate({
                 to: '/quarry/editor/$projectId/$commitId/$slideId',
                 params: { projectId, commitId: branchHeadId, slideId: firstSlideId }
@@ -183,7 +177,7 @@ function CommitViewer() {
                                 <Button
                                     render={
                                         <Link
-                                            to="/quarry/projects/$projectId/commits"
+                                            to="/quarry/projects/$projectId/versions"
                                             params={{ projectId }}
                                         />
                                     }
@@ -195,7 +189,7 @@ function CommitViewer() {
                                 </Button>
                                 <Separator orientation="vertical" className="mr-2" />
                                 <div className="flex items-center gap-2">
-                                    <h2 className="text-sm font-medium">{commit.message}</h2>
+                                    <h2 className="font-medium">{commit.message}</h2>
                                     <p className="text-xs text-muted-foreground">
                                         Read-only view ·{' '}
                                         <DateDisplay
@@ -206,50 +200,6 @@ function CommitViewer() {
                                     </p>
                                 </div>
                             </div>
-                            <label className="text-xs">
-                                Source for new presentation branch
-                                <select
-                                    aria-label="Source for new presentation branch"
-                                    className="block rounded border bg-background p-1"
-                                    value={existing}
-                                    onFocus={() =>
-                                        void workspace<SourceBranch[]>(projectId, 'branches')
-                                            .then(setSources)
-                                            .catch(() => toast.error('Cannot load source branches'))
-                                    }
-                                    onChange={(e) => setExisting(e.target.value)}
-                                >
-                                    <option value="">
-                                        {commit.isMutableHead &&
-                                        project.stages.some(
-                                            (stage) => stage.headCommitId === commitId
-                                        )
-                                            ? 'Continue editing stage'
-                                            : 'Fork independent code'}
-                                    </option>
-                                    {sources.map((r) => (
-                                        <option key={r.name} value={r.key || 'main'}>
-                                            Link {r.name}
-                                            {r.dirty ? ' (draft)' : ''}
-                                        </option>
-                                    ))}
-                                </select>
-                                {existing && (
-                                    <span>
-                                        Source edits are shared. Published releases stay pinned.
-                                    </span>
-                                )}
-                            </label>
-                            {!existing && !commit.isMutableHead && (
-                                <label className="flex items-center gap-2 text-xs">
-                                    <input
-                                        type="checkbox"
-                                        checked={restoreSource}
-                                        onChange={(e) => setRestoreSource(e.target.checked)}
-                                    />
-                                    Use pinned code when available
-                                </label>
-                            )}
                             <Button
                                 variant="default"
                                 size="sm"

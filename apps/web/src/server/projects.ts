@@ -36,6 +36,8 @@ interface CreateProjectInput {
     customRenderCompat: boolean;
     customRenderProxy: boolean;
     collaborators: Collaborator[];
+    /** The wall format the project starts with; the default wall when not given. */
+    layout?: StageLayout;
 }
 
 interface UpdateProjectInput {
@@ -321,8 +323,10 @@ export async function createProject(
     userEmail: string,
     auditContext?: ProjectAuditContext
 ) {
+    const { layout: requested, ...fields } = input;
+    const layout = requested ? await validateStageLayout(requested) : { ...DEFAULT_STAGE_LAYOUT };
     const created = await dbCol.projects.insert({
-        ...input,
+        ...fields,
         collaborators: [{ email: userEmail, role: 'owner' as const }, ...input.collaborators],
         visibility: input.visibility ?? 'private',
         defaultStageId: 'main',
@@ -331,7 +335,7 @@ export async function createProject(
                 id: 'main',
                 name: INITIAL_STAGE_NAME,
                 order: 0,
-                layout: { ...DEFAULT_STAGE_LAYOUT },
+                layout,
                 headCommitId: null,
                 publishedCommitId: null
             }
@@ -412,14 +416,6 @@ export function createStage(...args: Parameters<typeof createStageSerialized>) {
 
 export function updateStage(...args: Parameters<typeof updateStageSerialized>) {
     return stageWriteQueue.run(args[0], () => updateStageSerialized(...args));
-}
-
-export function setDefaultStage(...args: Parameters<typeof setDefaultStageSerialized>) {
-    return stageWriteQueue.run(args[0], () => setDefaultStageSerialized(...args));
-}
-
-export function archiveStage(...args: Parameters<typeof archiveStageSerialized>) {
-    return stageWriteQueue.run(args[0], () => archiveStageSerialized(...args));
 }
 
 async function createStageSerialized(
@@ -512,84 +508,6 @@ async function updateStageSerialized(
         resourceType: 'project',
         resourceId: projectId,
         changes: { stageId, name, layout },
-        ...withProjectAuditContext(auditContext)
-    });
-    process.__BROADCAST_PROJECTS_CHANGED__?.(projectId);
-    return getProjectStage(updated, stageId);
-}
-
-async function setDefaultStageSerialized(
-    projectId: string,
-    stageId: string,
-    userEmail: string,
-    auditContext?: ProjectAuditContext,
-    expected?: { stage: string; published: string | null; target: string | null }
-) {
-    const project = await dbCol.projects.findById(projectId);
-    if (!project) throw new Error('Project not found');
-    const stage = getProjectStage(project, stageId);
-    if (stage.archivedAt) throw new Error('Archived stages cannot be the default');
-    if (
-        expected &&
-        (project.defaultStageId !== expected.stage ||
-            (getProjectStage(project, project.defaultStageId).publishedCommitId ?? null) !==
-                expected.published ||
-            (stage.publishedCommitId ?? null) !== expected.target)
-    )
-        throw Error('Publication changed. Review the default stage again.');
-    const updated = await dbCol.projects.replaceStages(projectId, project.stages, stageId, project);
-    if (!updated) throw new Error('Stages changed. Refresh before saving.');
-
-    await logAuditSuccess({
-        action: 'PROJECT_DEFAULT_STAGE_CHANGED',
-        actorId: userEmail,
-        projectId,
-        resourceType: 'project',
-        resourceId: projectId,
-        changes: { defaultStageId: stageId },
-        ...withProjectAuditContext(auditContext)
-    });
-    process.__BROADCAST_PROJECTS_CHANGED__?.(projectId);
-    return updated;
-}
-
-async function archiveStageSerialized(
-    projectId: string,
-    stageId: string,
-    userEmail: string,
-    auditContext?: ProjectAuditContext
-) {
-    const project = await dbCol.projects.findById(projectId);
-    if (!project) throw new Error('Project not found');
-    const stage = getProjectStage(project, stageId);
-    if (stage.archivedAt) return stage;
-    if (project.defaultStageId === stageId) {
-        throw new Error('Choose another default stage before archiving this stage');
-    }
-    if (stage.publishedCommitId) throw new Error('Unpublish the stage before archiving it');
-    if (project.stages.filter((candidate) => !candidate.archivedAt).length <= 1) {
-        throw new Error('A project must retain at least one active stage');
-    }
-
-    const archivedAt = Date.now();
-    const stages = project.stages.map((candidate) =>
-        candidate.id === stageId ? { ...candidate, archivedAt } : candidate
-    );
-    const updated = await dbCol.projects.replaceStages(
-        projectId,
-        stages,
-        project.defaultStageId,
-        project
-    );
-    if (!updated) throw new Error('Stages changed. Refresh before saving.');
-
-    await logAuditSuccess({
-        action: 'STAGE_ARCHIVED',
-        actorId: userEmail,
-        projectId,
-        resourceType: 'project',
-        resourceId: projectId,
-        changes: { stageId, archivedAt },
         ...withProjectAuditContext(auditContext)
     });
     process.__BROADCAST_PROJECTS_CHANGED__?.(projectId);
@@ -879,9 +797,7 @@ export async function createBranchHead(
     projectId: string,
     sourceCommitId: string,
     userEmail: string,
-    auditContext?: ProjectAuditContext,
-    restoreSource = true,
-    sourceBranch?: string
+    auditContext?: ProjectAuditContext
 ): Promise<string> {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
@@ -890,32 +806,11 @@ export async function createBranchHead(
     if (!source) throw new Error('Source commit not found');
     if (source.projectId !== projectId) throw new Error('Commit does not belong to project');
 
-    // A presentation fork always has a new Mongo parent edge. Linking an existing
-    // Git ref never copies, rewrites or promotes that ref.
-    let workspaceBranch: string | undefined;
-    if (sourceBranch) {
-        if (sourceBranch !== 'main') {
-            if (
-                !/^[a-f0-9]{32}$/.test(sourceBranch) ||
-                !(await collections.workspace.heads.findOne(
-                    { _id: projectId + ':' + sourceBranch },
-                    { projection: { _id: 1 } }
-                ))
-            )
-                throw Error('Unknown project source branch');
-            workspaceBranch = sourceBranch;
-        }
-    } else {
-        workspaceBranch = crypto.randomUUID().replaceAll('-', '');
-        const { branchWorkspace } = await import('./workspace/branch');
-        await branchWorkspace(
-            projectId,
-            sourceCommitId,
-            source.workspaceBranch,
-            workspaceBranch,
-            restoreSource
-        );
-    }
+    // Editing an earlier version opens a branch paired with its code (decision 3): a new
+    // workspace branch from the version's pinned code, or its branch's code when none is pinned.
+    const workspaceBranch = crypto.randomUUID().replaceAll('-', '');
+    const { branchWorkspace } = await import('./workspace/branch');
+    await branchWorkspace(projectId, sourceCommitId, source.workspaceBranch, workspaceBranch);
     const branchHead = await dbCol.commits.insert({
         workspaceBranch,
         projectId,
@@ -936,7 +831,7 @@ export async function createBranchHead(
         changes: {
             sourceCommitId,
             stageId: source.stageId,
-            workspaceBranch: workspaceBranch ?? 'main'
+            workspaceBranch
         },
         ...withProjectAuditContext(auditContext)
     });
@@ -944,37 +839,55 @@ export async function createBranchHead(
 }
 
 /**
- * Promote a branch head to be the project's main HEAD.
- * The old HEAD remains as a branch (isMutableHead stays true).
+ * A paired branch's working copy in a format (decision 2): its own mutable head, made on first
+ * use from the format's main working copy when the branch so far has only code.
  */
-export async function promoteBranchHead(
+export async function openBranchHead(
     projectId: string,
-    branchCommitId: string,
+    stageId: string,
+    workspaceBranch: string,
     userEmail: string,
     auditContext?: ProjectAuditContext
-): Promise<void> {
+): Promise<string> {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
-
-    const branch = await dbCol.commits.findById(branchCommitId);
-    if (!branch) throw new Error('Branch commit not found');
-    if (!branch.isMutableHead) throw new Error('Can only promote a mutable branch head');
-    if (branch.projectId !== projectId) throw new Error('Commit does not belong to project');
-
-    const stage = getProjectStage(project, branch.stageId);
-    if (stage.archivedAt) throw new Error('Archived stages cannot be promoted');
-
-    await dbCol.projects.setStageHeadCommit(projectId, branch.stageId, branchCommitId);
-
+    const stage = getProjectStage(project, stageId);
+    if (stage.archivedAt) throw new Error('Archived formats cannot be edited');
+    const commits = await dbCol.commits.findByProjectStage(projectId, stageId, {
+        sort: { createdAt: -1 }
+    });
+    const existing = commits.find((c) => c.isMutableHead && c.workspaceBranch === workspaceBranch);
+    if (existing) return existing.id;
+    if (
+        !/^[a-f0-9]{32}$/.test(workspaceBranch) ||
+        !(await collections.workspace.heads.findOne(
+            { _id: projectId + ':' + workspaceBranch },
+            { projection: { _id: 1 } }
+        ))
+    )
+        throw new Error('Unknown project branch');
+    const main = stage.headCommitId ? await dbCol.commits.findById(stage.headCommitId) : null;
+    const head = await dbCol.commits.insert({
+        workspaceBranch,
+        projectId,
+        stageId,
+        parentId: stage.headCommitId ?? null,
+        authorEmail: userEmail,
+        message: 'HEAD',
+        content: main?.content ?? { slides: [] },
+        isAutoSave: false,
+        isMutableHead: true
+    });
     await logAuditSuccess({
-        action: 'BRANCH_PROMOTED',
+        action: 'BRANCH_HEAD_CREATED',
         actorId: userEmail,
         projectId,
-        resourceType: 'project',
-        resourceId: projectId,
-        changes: { stageId: branch.stageId, headCommitId: branchCommitId },
+        resourceType: 'commit',
+        resourceId: head.id,
+        changes: { stageId, workspaceBranch, sourceCommitId: stage.headCommitId ?? null },
         ...withProjectAuditContext(auditContext)
     });
+    return head.id;
 }
 
 export async function getAudits(projectId: string) {

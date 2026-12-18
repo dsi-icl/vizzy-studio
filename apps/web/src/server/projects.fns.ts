@@ -24,9 +24,9 @@ import { resolveAuthContextFromRequest, type AuthContext } from '~/server/reques
 
 import {
     archiveProject,
-    archiveStage,
     copySlideInCommit,
     createBranchHead,
+    openBranchHead,
     createProject,
     createStage,
     deleteAsset,
@@ -44,12 +44,10 @@ import {
     listWallLayoutTemplates,
     listProjects,
     listPublishedProjects,
-    promoteBranchHead,
     publishCommit,
     publishCustomRenderProject,
     restoreProject,
     revokeUploadTokenForActor,
-    setDefaultStage,
     updateStage,
     updateProject
 } from './projects';
@@ -69,7 +67,8 @@ const CreateProjectInput = z.object({
     customRenderUrl: HttpUrlString.optional(),
     customRenderCompat: z.boolean().default(false),
     customRenderProxy: z.boolean().default(false),
-    collaborators: z.array(Collaborator).default([])
+    collaborators: z.array(Collaborator).default([]),
+    layout: StageLayout.optional()
 });
 
 const UpdateProjectInput = z.object({
@@ -463,55 +462,6 @@ export const $updateStage = createServerFn({ method: 'POST' })
             { name: data.name, layout: data.layout },
             context.user.email,
             buildProjectFnAuditContext(context, '$updateStage')
-        );
-    });
-
-export const $setDefaultStage = createServerFn({ method: 'POST' })
-    .validator(
-        z.object({
-            projectId: z.string(),
-            stageId: z.string(),
-            expected: z.object({
-                stage: z.string(),
-                published: z.string().nullable(),
-                target: z.string().nullable()
-            })
-        })
-    )
-    .middleware([freshAuthMiddleware])
-    .handler(async ({ context, data }) => {
-        await requireProjectEdit(context, data.projectId, '$setDefaultStage');
-        const actor = actorFromAuthContext(context);
-        if (!actor || !canPublishProject(actor) || context.authContext.user.impersonatedBy) {
-            await denyProjectFn({
-                context,
-                operation: '$setDefaultStage',
-                reasonCode: 'PROJECT_PUBLISH_FORBIDDEN',
-                projectId: data.projectId,
-                resourceType: 'project',
-                resourceId: data.projectId
-            });
-            throw new Error('Publish access denied');
-        }
-        return setDefaultStage(
-            data.projectId,
-            data.stageId,
-            context.user.email,
-            buildProjectFnAuditContext(context, '$setDefaultStage'),
-            data.expected
-        );
-    });
-
-export const $archiveStage = createServerFn({ method: 'POST' })
-    .validator(z.object({ projectId: z.string(), stageId: z.string() }))
-    .middleware([freshAuthMiddleware])
-    .handler(async ({ context, data }) => {
-        await requireProjectEdit(context, data.projectId, '$archiveStage');
-        return archiveStage(
-            data.projectId,
-            data.stageId,
-            context.user.email,
-            buildProjectFnAuditContext(context, '$archiveStage')
         );
     });
 
@@ -928,12 +878,7 @@ export const $createBranchHead = createServerFn({ method: 'POST' })
     .validator(
         z.object({
             projectId: z.string(),
-            sourceCommitId: z.string(),
-            sourceBranch: z
-                .string()
-                .regex(/^(main|[a-f0-9]{32})$/)
-                .optional(),
-            restoreSource: z.boolean().optional()
+            sourceCommitId: z.string()
         })
     )
     .middleware([authMiddleware])
@@ -966,49 +911,25 @@ export const $createBranchHead = createServerFn({ method: 'POST' })
             data.projectId,
             data.sourceCommitId,
             context.user.email,
-            buildProjectFnAuditContext(context, '$createBranchHead'),
-            data.restoreSource,
-            data.sourceBranch
+            buildProjectFnAuditContext(context, '$createBranchHead')
         );
     });
 
-export const $promoteBranchHead = createServerFn({ method: 'POST' })
-    .validator(z.object({ projectId: z.string(), branchCommitId: z.string() }))
+export const $openBranchHead = createServerFn({ method: 'POST' })
+    .validator(
+        z.object({ projectId: z.string(), stageId: z.string(), workspaceBranch: z.string() })
+    )
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
-        const actor = actorFromAuthContext(context);
-        if (!actor) {
-            await denyProjectFn({
-                context,
-                operation: '$promoteBranchHead',
-                reasonCode: 'MISSING_ACTOR',
-                projectId: data.projectId,
-                resourceType: 'project',
-                resourceId: data.projectId
-            });
-            throw new Error('Access denied');
-        }
-        const allowed = await canEditProject(actor, data.projectId);
-        if (!allowed) {
-            await denyProjectFn({
-                context,
-                operation: '$promoteBranchHead',
-                reasonCode: 'PROJECT_EDIT_FORBIDDEN',
-                projectId: data.projectId,
-                resourceType: 'project',
-                resourceId: data.projectId
-            });
-            throw new Error('Access denied');
-        }
-        return promoteBranchHead(
+        await requireProjectEdit(context, data.projectId, '$openBranchHead');
+        return openBranchHead(
             data.projectId,
-            data.branchCommitId,
+            data.stageId,
+            data.workspaceBranch,
             context.user.email,
-            buildProjectFnAuditContext(context, '$promoteBranchHead')
+            buildProjectFnAuditContext(context, '$openBranchHead')
         );
     });
-
-// ── Slide operations ─────────────────────────────────────────────────────────
 
 export const $copySlideInCommit = createServerFn({ method: 'POST' })
     .validator(

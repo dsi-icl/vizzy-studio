@@ -7,15 +7,14 @@ type Candidate = Pick<Release, 'services' | 'tasks' | 'boundTasks' | 'source' | 
 export async function publicationImpact(
     project: string,
     stageId: string,
-    action: 'publish' | 'unpublish' | 'default',
+    action: 'publish' | 'unpublish',
     candidate?: Candidate
 ) {
     const row = await dbCol.projects.findById(project);
     const stage = row?.stages.find((s) => s.id === stageId && !s.archivedAt);
     if (!row || !stage || row.deletedAt) throw new WorkspaceError('Stage unavailable', 404);
     const authority = row.stages.find((s) => s.id === row.defaultStageId && !s.archivedAt);
-    const primary = stageId === row.defaultStageId || action === 'default';
-    const prior = action === 'default' ? authority : stage;
+    const primary = stageId === row.defaultStageId;
     const lookup = async (s: typeof authority) =>
         s?.publishedCommitId
             ? collections.workspace.releases.findOne({
@@ -24,16 +23,15 @@ export async function publicationImpact(
                   project
               })
             : null;
-    const [before, target, walls] = await Promise.all([
-        lookup(prior),
-        action === 'default' ? lookup(stage) : null,
+    const [before, walls] = await Promise.all([
+        lookup(stage),
         dbCol.walls.find({
             boundProjectId: project,
             boundSource: { $in: ['gallery', 'signage'] },
             boundCommitId: { $ne: null }
         })
     ]);
-    const next = action === 'default' ? target : candidate;
+    const next = action === 'publish' ? candidate : undefined;
     const old = primary ? Object.keys(before?.services ?? {}) : [];
     const names = primary ? Object.keys(next?.services ?? {}) : [];
     const runs = await collections.workspace.runs
@@ -44,9 +42,7 @@ export async function publicationImpact(
         .toArray();
     const runFor = (name: string) => runs.find((r) => r._id === project + ':service:' + name);
     const tasks = (pin?: Candidate | null) =>
-        action === 'default'
-            ? []
-            : (pin?.tasks ?? []).map((t) => t + (pin?.boundTasks?.includes(t) ? ' (bound)' : ''));
+        (pin?.tasks ?? []).map((t) => t + (pin?.boundTasks?.includes(t) ? ' (bound)' : ''));
     return {
         primary,
         walls: walls.length,

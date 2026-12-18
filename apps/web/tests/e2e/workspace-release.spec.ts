@@ -140,7 +140,7 @@ test('link an external Git branch, compare builds and restore a pin without movi
             });
         const upload = await uploads.findOne(lookup);
         if (!upload) throw Error('Missing release media');
-        await page.goto('/quarry/projects/' + project + '/code');
+        await page.goto('/quarry/projects/' + project + '/source');
         await git('init', '-b', 'feat/chart');
         await git(
             'remote',
@@ -190,7 +190,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         const branches = await (await page.request.get(main + 'branches')).json();
         const key = branches.find((r: { name: string }) => r.name === 'feat/chart').key;
         base += 'branches/' + key + '/';
-        await page.goto('/quarry/projects/' + project + '/code?branch=' + key);
+        await page.goto('/quarry/projects/' + project + '/source?branch=' + key);
         await page.getByRole('button', { name: /Manage branches/ }).click();
         const branchName = page.getByLabel('New source branch');
         const rename = async (name: string) => {
@@ -233,12 +233,9 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             }
         });
         expect(settings.ok(), await settings.text()).toBe(true);
-        await page.goto('/quarry/view/' + project + '/' + f.commit);
-        const select = page.getByLabel('Source for new presentation branch');
-        await select.focus();
-        await select.selectOption(key);
-        await page.getByRole('button', { name: 'Edit from this version' }).click();
-        await page.waitForURL('**/editor/**');
+        // Open in Edit on the paired branch: its slides start from main's working copy.
+        await page.goto('/quarry/editor/' + project + '?branch=' + key);
+        await page.waitForURL('**/editor/*/*/**');
         const head = page.url().split('/editor/')[1].split('/')[1];
         const fork = await db
             .db()
@@ -275,7 +272,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                 timeout: 15000
             })
             .toContain('London tally');
-        const stages = '/quarry/projects/' + project + '/commits';
+        const stages = '/quarry/projects/' + project + '/versions';
         // Lose the first acknowledgements after Mongo has committed. Retry the actual browser requests.
         const replayed = new Set<string>();
         await page.route(/\/workspace\/branches\/[^/]+\/(freeze|releases)$/, async (route) => {
@@ -712,7 +709,7 @@ test('Runtime separates canvas-only, missing code and unavailable presentation r
             { ...fixture, _id: ids[1], releaseArtifact: 'a'.repeat(64) }
         ]);
         await bindings.insertMany(walls);
-        await page.goto('/quarry/projects/' + project + '/runtime');
+        await page.goto('/quarry/projects/' + project + '/run');
         const deployment = page.getByRole('region', { name: 'Current deployment' });
         for (const [index, message] of [
             'Canvas only',
