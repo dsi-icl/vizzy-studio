@@ -44,9 +44,7 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 
 import { isAdmin } from '~/lib/authz';
-import { useEditorStore } from '~/lib/editorStore';
 import { formatLabel, projectRoleOf } from '~/lib/projectRole';
-import { sourceEntryOf } from '~/lib/sourceRequest';
 import { editLink, type EditPlace, type StudioMode } from '~/lib/studioLinks';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions } from '~/server/projects.queries';
@@ -213,8 +211,11 @@ export function StudioShell({
     branch?: string;
     /** Switch branch. Defaults to adding `?branch=` to project pages. */
     onBranch?: (key: string) => void;
-    /** In the slide editor: the working copy and slide on screen, which Slides and Split keep. */
-    editing?: { commit: string; slide: string };
+    /**
+     * In the slide editor: the working copy and slide on screen, which Slides and Split keep, and
+     * the selected live element's entry, whose file Split and Source open.
+     */
+    editing?: { commit: string; slide: string; entry?: string | null };
     children: ReactNode;
 }) {
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
@@ -230,14 +231,12 @@ export function StudioShell({
     const admin = isAdmin(user?.role);
     const editor = admin || role === 'owner' || role === 'editor';
     const search = { branch: branch || undefined };
-    const place: EditPlace = { branch, format: stageId, ...editing };
-    // Split and Source open the selected live element's file.
-    const selectedEntry = useEditorStore((s) =>
-        editing && s.selectedLayerIds.length === 1
-            ? sourceEntryOf(s.layers.get(Number(s.selectedLayerIds[0])))
-            : null
-    );
-    const code = selectedEntry ? { entry: selectedEntry } : null;
+    const place: EditPlace = {
+        branch,
+        format: stageId,
+        ...(editing && { commit: editing.commit, slide: editing.slide })
+    };
+    const code = editing?.entry ? { entry: editing.entry } : null;
 
     useEffect(() => {
         if (mode) tabState.setItem(editKey(projectId), mode);

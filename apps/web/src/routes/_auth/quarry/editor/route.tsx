@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 
 import { lastEditMode, rememberSlide, StudioShell } from '~/components/StudioShell';
 import { useEditorStore } from '~/lib/editorStore';
-import { sourceSearch } from '~/lib/sourceRequest';
+import { sourceEntryOf, sourceSearch } from '~/lib/sourceRequest';
 import { editLink } from '~/lib/studioLinks';
 import { z } from '~/lib/zod';
 import { commitQueryOptions } from '~/server/projects.queries';
@@ -40,6 +40,12 @@ function EditorLayout() {
         s.commitId === commitId && s.stageId ? s.activeSlideId : null
     );
     const slide = shown ?? slideId;
+    // Split and Source open the selected live element's file.
+    const entry = useEditorStore((s) =>
+        s.selectedLayerIds.length === 1
+            ? sourceEntryOf(s.layers.get(Number(s.selectedLayerIds[0])))
+            : null
+    );
     const stageId = commit?.stageId;
 
     // Links back from Source, Media and the other project pages return to this format and slide.
@@ -57,7 +63,7 @@ function EditorLayout() {
             mode={mode}
             format={stageId}
             branch={branch}
-            editing={{ commit: commitId, slide }}
+            editing={{ commit: commitId, slide, entry }}
             onFormat={(format) => void navigate(editLink(projectId, mode, { branch, format }))}
             onBranch={(key) =>
                 void navigate(editLink(projectId, mode, { branch: key, format: stageId }))
