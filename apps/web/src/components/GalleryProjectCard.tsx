@@ -86,17 +86,6 @@ export function GalleryProjectCard({
         [show, project.publishedCommitId]
     );
 
-    const handleRefreshWall = useCallback(() => {
-        if (!wallId) return false;
-        try {
-            GalleryEngine.getInstance().refreshScreens(wallId);
-            return true;
-        } catch (e: unknown) {
-            toast.error(e instanceof Error ? e.message : 'Could not refresh the screens');
-            return false;
-        }
-    }, [wallId]);
-
     // Hold to end: the wall goes dark at once (decision 28). Undo brings the presentation back at
     // the same slide with a short reload (decision 39); after that, Show again starts afresh.
     const handleEnd = useCallback(() => {
@@ -217,7 +206,6 @@ export function GalleryProjectCard({
             forceCloseMinimizedSignal={forceCloseMinimizedSignal}
             forceCloseSignal={forceCloseSignal}
             onShowOnWall={canBindWall ? handleShowOnWall : undefined}
-            onRefreshWall={canBindWall ? handleRefreshWall : undefined}
             onEnd={canBindWall ? handleEnd : undefined}
             onControllerTokenRequest={canBindWall ? handleControllerTokenRequest : undefined}
         />

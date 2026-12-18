@@ -1,11 +1,6 @@
 'use client';
 
-import {
-    ArrowClockwiseIcon,
-    ArrowsInSimpleIcon,
-    CircleNotchIcon,
-    StopIcon
-} from '@phosphor-icons/react';
+import { ArrowsInSimpleIcon, StopIcon } from '@phosphor-icons/react';
 import { cn } from '@repo/ui/lib/utils';
 import * as React from 'react';
 
@@ -14,7 +9,7 @@ import * as React from 'react';
  * posts these actions to the Gallery, which owns the presentation: `{ type, action }`.
  */
 export const GALLERY_CONTROLLER_MESSAGE = 'vizzy:gallery-controller';
-export type GalleryControllerAction = 'minimise' | 'refresh' | 'end';
+export type GalleryControllerAction = 'minimise' | 'end';
 
 /** How long Hold to end must be held (decision 9). */
 export const HOLD_TO_END_MS = 1200;
@@ -148,20 +143,17 @@ function HoldToEnd({ onEnd, disabled }: { onEnd: () => void; disabled?: boolean 
 
 /**
  * The controller side bar's actions (decision 54), the same for every controller, standard or
- * custom: Minimise, Refresh and Hold to end. While Studio holds the wall only Hide is offered.
+ * custom: Minimise and Hold to end. While Studio holds the wall only Hide is offered. Refreshing
+ * the wall's screens lives in the Gallery's device menu (decision 94).
  * Touch sizes follow decision 53 (48 px).
  */
 function ControllerActions({
     onMinimise,
-    onRefresh,
-    refreshing = false,
     onEnd,
     studioLive = false,
     className
 }: {
     onMinimise: () => void;
-    onRefresh?: () => void;
-    refreshing?: boolean;
     onEnd?: () => void;
     studioLive?: boolean;
     className?: string;
@@ -187,26 +179,7 @@ function ControllerActions({
                     <ArrowsInSimpleIcon />
                 </button>
             </ActionSlot>
-            {studioLive ? null : (
-                <>
-                    <ActionSlot label="Refresh">
-                        <button
-                            type="button"
-                            aria-label="Refresh the screens and the controller"
-                            disabled={!onRefresh || refreshing}
-                            onClick={onRefresh}
-                            className={cn(round, 'border-line-2 text-text hover:bg-hover')}
-                        >
-                            {refreshing ? (
-                                <CircleNotchIcon className="animate-spin" />
-                            ) : (
-                                <ArrowClockwiseIcon />
-                            )}
-                        </button>
-                    </ActionSlot>
-                    <HoldToEnd onEnd={() => onEnd?.()} disabled={!onEnd} />
-                </>
-            )}
+            {studioLive ? null : <HoldToEnd onEnd={() => onEnd?.()} disabled={!onEnd} />}
         </div>
     );
 }

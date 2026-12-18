@@ -26,7 +26,7 @@ export function useGalleryEscape(active: boolean) {
 
 /**
  * The controller's one side bar (decision 54): the slides by name, then, inside the Gallery,
- * Minimise, Refresh and Hold to end. Re-tapping the current slide refreshes it (decision 52).
+ * Minimise and Hold to end. Re-tapping the current slide refreshes it (decision 52).
  * The standalone controller page keeps the slides only (decision 81 leaves its actions open).
  */
 export function ControllerSideBar({
@@ -120,7 +120,6 @@ export function ControllerSideBar({
                     className="mx-2 mb-2"
                     studioLive={locked}
                     onMinimise={() => postGalleryControllerAction('minimise')}
-                    onRefresh={() => postGalleryControllerAction('refresh')}
                     onEnd={() => postGalleryControllerAction('end')}
                 />
             ) : null}

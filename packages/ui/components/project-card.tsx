@@ -67,7 +67,6 @@ interface ProjectCardProps {
     forceCloseSignal?: string | number | null;
     /** Show on wall (decision 8). Rejects with a readable reason when nothing changed. */
     onShowOnWall?: () => Promise<void>;
-    onRefreshWall?: () => Promise<boolean | void> | boolean | void;
     /** Hold to end: the wall goes dark at once (decision 28); the caller offers Undo. */
     onEnd?: () => void;
     onControllerTokenRequest?: (launchId?: string) => Promise<ControllerGrant>;
@@ -182,7 +181,6 @@ function ProjectCardDialogBody({
     presenting,
     autoOpenSignal,
     onShowOnWall,
-    onRefreshWall,
     onControllerTokenRequest,
     showUnavailableMessage,
     onActiveWallIdChange
@@ -194,12 +192,8 @@ function ProjectCardDialogBody({
     const [isShowing, setIsShowing] = useState(false);
     const [showError, setShowError] = useState<string | null>(null);
     const [activeWallId, setActiveWallId] = useState<string | null>(null);
-    const [controllerReloadNonce, setControllerReloadNonce] = useState(0);
     const [controllerPortalToken, setControllerPortalToken] = useState<string | null>(null);
     const [grantFailed, setGrantFailed] = useState(false);
-    const [isRefreshing, setIsRefreshing] = useState(false);
-    const [refreshRebootDone, setRefreshRebootDone] = useState(false);
-    const [refreshIframeLoaded, setRefreshIframeLoaded] = useState(false);
     const [aboutOpen, setAboutOpen] = useState(false);
 
     const hasController = Boolean(activeWallId);
@@ -268,7 +262,7 @@ function ProjectCardDialogBody({
             detach?.();
             clearTimeout(timer);
         };
-    }, [activeWallId, controllerReloadNonce, onControllerTokenRequest, customController]);
+    }, [activeWallId, onControllerTokenRequest, customController]);
 
     const handleShowOnWall = async () => {
         if (!onShowOnWall || !wallId || showInFlightRef.current) return;
@@ -306,36 +300,8 @@ function ProjectCardDialogBody({
     const controllerUrl = useMemo(() => {
         if (!activeWallId) return '';
         if (onControllerTokenRequest && !controllerPortalToken) return '';
-        const baseUrl = buildControllerUrl(
-            project.customControlUrl,
-            activeWallId,
-            controllerPortalToken
-        );
-        return `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}_r=${controllerReloadNonce}`;
-    }, [
-        activeWallId,
-        controllerPortalToken,
-        project.customControlUrl,
-        controllerReloadNonce,
-        onControllerTokenRequest
-    ]);
-
-    const handleRefresh = useCallback(async () => {
-        if (!activeWallId || isRefreshing) return;
-        setRefreshRebootDone(false);
-        setRefreshIframeLoaded(!controllerUrl);
-        setControllerReloadNonce((prev) => prev + 1);
-        setIsRefreshing(true);
-        try {
-            await Promise.resolve(onRefreshWall?.());
-        } finally {
-            setRefreshRebootDone(true);
-        }
-    }, [activeWallId, isRefreshing, controllerUrl, onRefreshWall]);
-
-    useEffect(() => {
-        if (isRefreshing && refreshRebootDone && refreshIframeLoaded) setIsRefreshing(false);
-    }, [isRefreshing, refreshRebootDone, refreshIframeLoaded]);
+        return buildControllerUrl(project.customControlUrl, activeWallId, controllerPortalToken);
+    }, [activeWallId, controllerPortalToken, project.customControlUrl, onControllerTokenRequest]);
 
     // The standard controller's side bar lives inside its frame and posts its actions here.
     useEffect(() => {
@@ -350,12 +316,11 @@ function ProjectCardDialogBody({
                 return;
             const action = data.action as GalleryControllerAction;
             if (action === 'minimise') minimize();
-            else if (action === 'refresh') void handleRefresh();
             else if (action === 'end') close();
         };
         window.addEventListener('message', receive);
         return () => window.removeEventListener('message', receive);
-    }, [isFullscreen, minimize, close, handleRefresh]);
+    }, [isFullscreen, minimize, close]);
 
     if (isFullscreen && hasController) {
         // The standard controller draws its own side bar; a custom one, or none, gets this one.
@@ -391,9 +356,6 @@ function ProjectCardDialogBody({
                                 title={`Controller for ${project.name}`}
                                 src={controllerUrl}
                                 className="h-full w-full border-0 bg-background"
-                                onLoad={() => {
-                                    if (isRefreshing) setRefreshIframeLoaded(true);
-                                }}
                             />
                         ) : (
                             <div className="grid h-full place-items-center p-8 text-center">
@@ -404,8 +366,8 @@ function ProjectCardDialogBody({
                                             The controller couldn’t connect
                                         </p>
                                         <p className="text-ui text-text-2">
-                                            The presentation is still on the wall. Refresh to try
-                                            again, or end it from the side bar.
+                                            The presentation is still on the wall. You can end it
+                                            from the side bar.
                                         </p>
                                     </div>
                                 ) : (
@@ -416,23 +378,10 @@ function ProjectCardDialogBody({
                                 )}
                             </div>
                         )}
-                        {isRefreshing && !ownSideBar ? (
-                            <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center">
-                                <span className="flex items-center gap-2 rounded-full bg-raised px-4 py-2 text-ui shadow-pop">
-                                    <CircleNotchIcon className="size-4 animate-spin" />
-                                    Refreshing the screens…
-                                </span>
-                            </div>
-                        ) : null}
                     </div>
                     {ownSideBar ? (
                         <aside className="flex w-60 shrink-0 flex-col justify-end border-l border-line p-2">
-                            <ControllerActions
-                                onMinimise={minimize}
-                                onRefresh={() => void handleRefresh()}
-                                refreshing={isRefreshing}
-                                onEnd={close}
-                            />
+                            <ControllerActions onMinimise={minimize} onEnd={close} />
                         </aside>
                     ) : null}
                 </div>
