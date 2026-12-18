@@ -92,6 +92,19 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
   and Source. `studio-bar-layout.spec.ts` measures the bar at 1440, 1024 and 768 (not run
   locally).
 
+## Snap grid (decision 87, 18 Dec 2026)
+
+- With Snap on, faint snap lines show over the stage only while a layer is dragged or resized, and
+  go on release. Screen edges are slightly stronger; neutral stage tokens, no magenta. Zoomed far
+  out, only the screen edges show.
+- The step is set in the Slide tab as divisions per screen, across and down, and kept with the
+  format, so every slide of that format snaps the same. Only divisors that give whole pixels are
+  offered (16 px at the finest). Default 16 × 9 (120 px at 1920 × 1080). Drag, resize, group drag
+  and keyboard nudges use the separate x and y steps.
+- Checked in the built-in browser on the 16 × 4 format: lines appear while dragging and vanish on
+  release; the dropped layer lands on 120 px steps; the Slide tab shows 16 × 9. The e2e test is in
+  `editor-slide-tools.spec.ts` (not run locally).
+
 ## Parity rows
 
 | Row       | Outcome  | Notes                                                                                                                                                                                                                                                                     |
