@@ -20,6 +20,7 @@ function textOf(html: string): string {
 
 /** A layer's name for people: its text, file name, address or element, else its kind. */
 export function layerName(layer: LayerWithEditorState): string {
+    if (layer.config.label) return layer.config.label;
     switch (layer.type) {
         case 'text':
             return textOf(layer.textHtml).slice(0, 40) || 'Text';

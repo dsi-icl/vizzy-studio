@@ -2,7 +2,6 @@ import {
     BugBeetleIcon,
     CircleIcon,
     CodeIcon,
-    CopyIcon,
     DotsSixVerticalIcon,
     DotsThreeIcon,
     EyeIcon,
@@ -16,24 +15,24 @@ import {
     RectangleIcon,
     ScribbleIcon,
     ShapesIcon,
-    TextTIcon,
-    TrashIcon
+    TextTIcon
 } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuItem,
     DropdownMenuSeparator,
-    DropdownMenuShortcut,
     DropdownMenuTrigger
 } from '@repo/ui/components/dropdown-menu';
 import { cn } from '@repo/ui/lib/utils';
 import { useState } from 'react';
 
+import type { ActionId } from '~/lib/editorActions';
 import { useEditorStore } from '~/lib/editorStore';
 import { layerName } from '~/lib/layerNames';
 import type { LayerWithEditorState } from '~/lib/types';
+
+import { ActionMenuItem } from './editor/ActionMenuItem';
 
 /** The icon of a layer's kind. */
 export function LayerIcon({ layer }: { layer: LayerWithEditorState }) {
@@ -68,6 +67,17 @@ export function LayerIcon({ layer }: { layer: LayerWithEditorState }) {
     }
 }
 
+/** The row menu: registry actions on the row's layer (decision 89); null is a separator. */
+const ROW_MENU: (ActionId | null)[] = [
+    'copy',
+    'duplicate',
+    'hide',
+    'lock',
+    'rename',
+    null,
+    'delete'
+];
+
 interface LayerItemProps {
     layer: LayerWithEditorState;
     isSelected: boolean;
@@ -76,7 +86,7 @@ interface LayerItemProps {
 /**
  * A row of the Layers tab (touch-adaptive controls §4): the row selects and drags; Hide and Lock
  * show on hover, focus, touch and the selected row, and stay shown while on; the row menu (⋯, or
- * right-click) adds Copy and Delete.
+ * right-click) adds Copy, Duplicate, Rename and Delete from the editor's actions.
  */
 export function LayerItem({ layer, isSelected }: LayerItemProps) {
     const s = useEditorStore.getState;
@@ -84,13 +94,18 @@ export function LayerItem({ layer, isSelected }: LayerItemProps) {
     const isLocked = Boolean(layer.config.locked);
     const name = layerName(layer);
     const [menu, setMenu] = useState(false);
+    // The row menu acts on the selection, so opening it selects this row's layer first.
+    const openMenu = (open: boolean) => {
+        if (open && !isSelected) s().toggleLayerSelection(String(layer.numericId), false, false);
+        setMenu(open);
+    };
 
     return (
         <div
             aria-current={isSelected || undefined}
             onContextMenu={(e) => {
                 e.preventDefault();
-                setMenu(true);
+                openMenu(true);
             }}
             className={cn(
                 'reveal-host flex min-h-control items-center gap-1.5 rounded-ctl border pr-1 pl-1 touch-only:min-h-touch',
@@ -133,7 +148,7 @@ export function LayerItem({ layer, isSelected }: LayerItemProps) {
             >
                 {isLocked ? <LockIcon /> : <LockOpenIcon />}
             </Button>
-            <DropdownMenu open={menu} onOpenChange={setMenu}>
+            <DropdownMenu open={menu} onOpenChange={openMenu}>
                 <DropdownMenuTrigger
                     render={
                         <Button
@@ -149,27 +164,13 @@ export function LayerItem({ layer, isSelected }: LayerItemProps) {
                     <DotsThreeIcon />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                        disabled={layer.isUploading}
-                        onClick={() => s().copyLayer(layer.numericId)}
-                    >
-                        <CopyIcon /> Copy
-                        <DropdownMenuShortcut>⌘C</DropdownMenuShortcut>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => s().toggleLayerVisibility(layer.numericId)}>
-                        {isHidden ? <EyeIcon /> : <EyeSlashIcon />} {isHidden ? 'Show' : 'Hide'}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => s().toggleLayerLock(layer.numericId)}>
-                        {isLocked ? <LockOpenIcon /> : <LockIcon />} {isLocked ? 'Unlock' : 'Lock'}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => s().removeLayer(layer.numericId)}
-                    >
-                        <TrashIcon /> Delete
-                        <DropdownMenuShortcut>⌫</DropdownMenuShortcut>
-                    </DropdownMenuItem>
+                    {ROW_MENU.map((id) =>
+                        id === null ? (
+                            <DropdownMenuSeparator key="separator" />
+                        ) : (
+                            <ActionMenuItem key={id} id={id} />
+                        )
+                    )}
                 </DropdownMenuContent>
             </DropdownMenu>
         </div>

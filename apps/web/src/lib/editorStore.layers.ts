@@ -1,8 +1,20 @@
-import { createPastedLayers, snapshotCopyableLayers } from './editorClipboard';
+import {
+    cascadeOffset,
+    createPastedLayers,
+    offsetToPoint,
+    snapshotCopyableLayers
+} from './editorClipboard';
+import { computeDistributeUpdates } from './editorDistribute';
 import { EditorEngine } from './editorEngine';
-import { computeBringToFrontUpdates, computeSendToBackUpdates } from './editorLayerOrder';
+import {
+    computeBringToFrontUpdates,
+    computeSendToBackUpdates,
+    computeStepUpdates
+} from './editorLayerOrder';
+import { writeLayerMarker } from './editorPaste';
 import { resolveSelectedLayers } from './editorSelection';
 import type { EditorState, SliceHelpers } from './editorStore.types';
+import type { LayerStyle } from './editorStore.types';
 import { fitSizeToViewport, MIN_LAYER_DIMENSION } from './fitSizeToViewport';
 import { preserveImageDeepZoom } from './mediaUtils';
 import { getLineBounds } from './stageGeometry';
@@ -25,6 +37,19 @@ type SliceGet = () => EditorState;
 
 const toNumericIds = (selectedLayerIds: string[]) =>
     selectedLayerIds.map((id) => Number.parseInt(id, 10)).filter((id) => Number.isFinite(id));
+
+/** Text as the editor's paragraphs, escaped, one paragraph per line. */
+function textToHtml(text: string) {
+    const escape = (line: string) =>
+        line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return text
+        .split(/\r?\n/)
+        .map(
+            (line) =>
+                `<p><span style="font-size: ${TEXT_DEFAULT_FONT_SIZE_PX}px">${escape(line) || '<br>'}</span></p>`
+        )
+        .join('');
+}
 
 export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHelpers) {
     /**
@@ -59,6 +84,48 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
         }
         get().markDirty();
     };
+
+    /** Adds copies of `layers` moved by `offset`, selects them and returns their ids. */
+    const placeCopies = (
+        layers: readonly LayerWithEditorState[],
+        offset: { dx: number; dy: number },
+        origin: string
+    ) => {
+        const state = get();
+        if (!state.projectId) return [];
+        const placed = createPastedLayers(
+            layers,
+            offset,
+            helpers.allocateId,
+            helpers.allocateZIndex
+        );
+        if (placed.length === 0) return [];
+        const selectedLayerIds = placed.map((layer) => layer.numericId.toString());
+        set((current) => {
+            const next = new Map(current.layers);
+            for (const layer of placed) next.set(layer.numericId, layer);
+            return {
+                layers: next,
+                selectedLayerIds,
+                lastSelectedLayerId: selectedLayerIds.at(-1) ?? null,
+                editingTextLayerId: null
+            };
+        });
+        const engine = EditorEngine.getInstance();
+        const gesture = crypto.randomUUID();
+        for (const layer of placed) engine.createLayer(origin, layer, gesture);
+        get().markDirty();
+        return selectedLayerIds;
+    };
+
+    /** The system clipboard refused the copy's marker: a later paste cannot tell it apart. */
+    const forgetMarker = (marker: string) => {
+        const clipboard = get().layerClipboard;
+        if (clipboard?.marker === marker) set({ layerClipboard: { ...clipboard, marker: null } });
+    };
+
+    const unlockedSelection = (s: EditorState) =>
+        toNumericIds(s.selectedLayerIds).filter((id) => !s.layers.get(id)?.config.locked);
 
     return {
         hydrate: (layers: LayerWithEditorState[]) => {
@@ -315,7 +382,8 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
                 layerClipboard: {
                     projectId: state.projectId,
                     layers: copiedLayers,
-                    pasteCount: 0
+                    pasteCount: 0,
+                    marker: writeLayerMarker(copiedLayers, forgetMarker)
                 }
             });
             return copiedLayers.length;
@@ -333,47 +401,105 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
                 layerClipboard: {
                     projectId: state.projectId,
                     layers: copiedLayers,
-                    pasteCount: 0
+                    pasteCount: 0,
+                    marker: writeLayerMarker(copiedLayers, forgetMarker)
                 }
             });
             return true;
         },
 
-        pasteLayers: () => {
+        pasteLayers: (at?: { x: number; y: number }) => {
             const state = get();
             const clipboard = state.layerClipboard;
             if (!state.projectId || !clipboard || clipboard.projectId !== state.projectId)
                 return [];
 
-            const pasteCount = clipboard.pasteCount + 1;
-            const pastedLayers = createPastedLayers(
+            const pasteCount = at ? clipboard.pasteCount : clipboard.pasteCount + 1;
+            const ids = placeCopies(
                 clipboard.layers,
-                pasteCount,
-                helpers.allocateId,
-                helpers.allocateZIndex
+                at ? offsetToPoint(clipboard.layers, at) : cascadeOffset(pasteCount),
+                'editor:paste_layers'
             );
-            if (pastedLayers.length === 0) return [];
+            if (ids.length) set({ layerClipboard: { ...clipboard, pasteCount } });
+            return ids;
+        },
 
-            const selectedLayerIds = pastedLayers.map((layer) => layer.numericId.toString());
-            set((current) => {
-                const layers = new Map(current.layers);
-                for (const layer of pastedLayers) layers.set(layer.numericId, layer);
-                return {
-                    layers,
-                    selectedLayerIds,
-                    lastSelectedLayerId: selectedLayerIds.at(-1) ?? null,
-                    editingTextLayerId: null,
-                    layerClipboard: { ...clipboard, pasteCount }
-                };
-            });
+        cutSelectedLayers: () => {
+            const count = get().copySelectedLayers();
+            if (count) get().deleteSelectedLayer();
+            return count;
+        },
 
-            const engine = EditorEngine.getInstance();
-            const gesture = crypto.randomUUID();
-            for (const layer of pastedLayers) {
-                engine.createLayer('editor:paste_layers', layer, gesture);
+        duplicateSelectedLayers: () => {
+            const s = get();
+            const copies = snapshotCopyableLayers(
+                resolveSelectedLayers(s.layers, s.selectedLayerIds)
+            );
+            return placeCopies(copies, cascadeOffset(1), 'editor:duplicate_layers');
+        },
+
+        selectAllLayers: () => {
+            set((s) => ({
+                selectedLayerIds: [...s.layers.values()]
+                    .filter((l) => l.config.visible && !l.config.locked)
+                    .map((l) => String(l.numericId)),
+                editingTextLayerId: null
+            }));
+        },
+
+        bringForward: () => {
+            const s = get();
+            applyLayerUpdates(
+                computeStepUpdates(s.layers.values(), unlockedSelection(s), 'forward'),
+                'editor:bring_forward'
+            );
+        },
+
+        sendBackward: () => {
+            const s = get();
+            applyLayerUpdates(
+                computeStepUpdates(s.layers.values(), unlockedSelection(s), 'backward'),
+                'editor:send_backward'
+            );
+        },
+
+        distributeSelectedLayers: (axis: 'horizontal' | 'vertical') => {
+            const s = get();
+            applyLayerUpdates(
+                computeDistributeUpdates(resolveSelectedLayers(s.layers, s.selectedLayerIds), axis),
+                'editor:distribute_selected_layers'
+            );
+        },
+
+        renameLayer: (numericId: number, label: string) => {
+            const layer = get().layers.get(numericId);
+            if (!layer) return;
+            const next = label.trim().slice(0, 80) || undefined;
+            if (next === layer.config.label) return;
+            const config = { ...layer.config };
+            if (next) config.label = next;
+            else delete config.label;
+            applyLayerUpdates([{ ...layer, config }], 'editor:rename_layer');
+        },
+
+        styleSelectedLayers: (style: LayerStyle) => {
+            const s = get();
+            const updates: LayerWithEditorState[] = [];
+            for (const layer of resolveSelectedLayers(s.layers, s.selectedLayerIds)) {
+                if (layer.config.locked) continue;
+                if (layer.type === 'shape') updates.push({ ...layer, ...style });
+                else if (layer.type === 'line') {
+                    const { fill: _fill, ...lineStyle } = style;
+                    if (Object.keys(lineStyle).length) updates.push({ ...layer, ...lineStyle });
+                }
             }
+            if (updates.length !== 1)
+                return applyLayerUpdates(updates, 'editor:style_selected_layers');
+            // One layer, often a colour being dragged: the shared throttle keeps it light.
+            const [layer] = updates;
+            set((current) => ({ layers: new Map(current.layers).set(layer.numericId, layer) }));
+            helpers.sendLayerUpdate(layer, 'editor:style_selected_layers');
             get().markDirty();
-            return selectedLayerIds;
         },
 
         deleteSelectedLayer: () => {
@@ -519,7 +645,7 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             get().markDirty();
         },
 
-        addTextLayer: () => {
+        addTextLayer: (text?: string) => {
             const { allocateId, allocateZIndex, insertionCenter, insertionViewport } = get();
             const numericId = allocateId();
             const zIndex = allocateZIndex();
@@ -544,7 +670,7 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
                     zIndex,
                     visible: true
                 },
-                textHtml: `<p><span style="font-size: ${TEXT_DEFAULT_FONT_SIZE_PX}px">New Text</span></p>`
+                textHtml: textToHtml(text ?? 'New Text')
             };
 
             set((s) => {

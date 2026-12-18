@@ -4,9 +4,18 @@ import { layerName } from './layerNames';
 import type { LayerWithEditorState } from './types';
 
 const text = (textHtml: string) =>
-    ({ numericId: 1, type: 'text', textHtml }) as LayerWithEditorState;
+    ({ numericId: 1, type: 'text', textHtml, config: {} }) as LayerWithEditorState;
 
 describe('text layer names', () => {
+    test('a name given with Rename wins (decision 89)', () => {
+        expect(
+            layerName({
+                ...text('<p>Hello</p>'),
+                config: { label: 'Title' }
+            } as LayerWithEditorState)
+        ).toBe('Title');
+    });
+
     test('paragraphs are separated, not run together', () => {
         expect(layerName(text('<p><strong>Visual harness</strong></p><p>text · shape</p>'))).toBe(
             'Visual harness text · shape'

@@ -6,32 +6,43 @@ import {
     DialogTitle
 } from '@repo/ui/components/dialog';
 
-/** The editor's keys (prototype `VK.editorKeys` and the shortcuts dialog; decisions 69, 75). */
+import { actionOf, labelOf, type ActionId } from '~/lib/editorActions';
+
+/** Registry actions as rows: their shortcut and label, so the list cannot drift (decision 89). */
+const rows = (ids: ActionId[]): [string, string][] =>
+    ids.map((id) => [actionOf(id).shortcut ?? '', labelOf(id)]);
+
+/** The editor's keys (prototype `VK.editorKeys` and the shortcuts dialog; decisions 69, 75, 89). */
 const GROUPS: { title: string; keys: [string, string][] }[] = [
     {
         title: 'Tools',
         keys: [
-            ['V', 'Select'],
-            ['T', 'Text'],
-            ['R', 'Rectangle'],
-            ['O', 'Oval'],
-            ['P', 'Draw'],
+            ...rows(['select', 'add-text', 'add-rectangle', 'add-oval', 'draw']),
             ['E', 'Eraser, on a selected drawn line'],
-            ['M', 'Media'],
-            ['W', 'Web page'],
+            ...rows(['media', 'add-web']),
             ['L', 'Live element'],
-            ['G', 'Grid']
+            ...rows(['grid'])
         ]
     },
     {
         title: 'Selection',
         keys: [
             ['Shift or ⌘ click', 'Add to the selection'],
+            ...rows(['select-all']),
             ['Arrows', 'Move 10 px, or one grid step with snap on'],
             ['Shift + arrows', 'Resize'],
             ['Delete or Backspace', 'Delete'],
             ['Esc', 'Deselect, or leave the tool'],
-            ['⌘C · ⌘V', 'Copy and paste']
+            ['Right-click · ⇧F10', 'Slide menu']
+        ]
+    },
+    {
+        title: 'Clipboard and order',
+        keys: [
+            ...rows(['cut', 'copy', 'paste', 'duplicate']),
+            ...rows(['bring-to-front', 'bring-forward', 'send-backward', 'send-to-back']),
+            ['⇧⌘L', 'Lock or unlock'],
+            ['⇧⌘H', 'Hide or show']
         ]
     },
     {

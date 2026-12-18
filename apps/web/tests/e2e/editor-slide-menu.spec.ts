@@ -1,0 +1,213 @@
+import { expect, test, type Page } from 'playwright/test';
+
+import { openInteractionEditor, placeLayers, stagePoint } from '../support/editorStage';
+import { actorStorageState, readHarnessManifest } from '../support/harness';
+
+test.use({ storageState: actorStorageState('user_editor') });
+
+const shape = (numericId: number, cx: number, cy: number) => ({
+    numericId,
+    type: 'shape',
+    shape: 'rectangle',
+    config: {
+        cx,
+        cy,
+        width: 200,
+        height: 160,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+        zIndex: numericId,
+        visible: true
+    },
+    fill: '#2563eb',
+    strokeColor: '#bfdbfe',
+    strokeDash: [],
+    strokeWidth: 8
+});
+
+type Projected = {
+    type: string;
+    fill?: string;
+    config: { cx: number; cy: number; width: number; zIndex: number };
+};
+
+/** The layers the live connection holds, by id. */
+function projected(page: Page) {
+    return page.evaluate(() =>
+        Object.fromEntries(
+            (window as unknown as { __EDITOR_ENGINE__: { projected: Map<number, Projected> } })
+                .__EDITOR_ENGINE__.projected
+        )
+    ) as Promise<Record<string, Projected>>;
+}
+
+function deselect(page: Page) {
+    return page.evaluate(() =>
+        (
+            window as unknown as { __EDITOR_STORE__: { setState: (s: unknown) => void } }
+        ).__EDITOR_STORE__.setState({ selectedLayerIds: [] })
+    );
+}
+
+function selection(page: Page) {
+    return page.evaluate(
+        () =>
+            (
+                window as unknown as {
+                    __EDITOR_STORE__: { getState: () => { selectedLayerIds: string[] } };
+                }
+            ).__EDITOR_STORE__.getState().selectedLayerIds
+    );
+}
+
+/** Right-clicks a wall point on the stage and returns the slide menu. */
+async function rightClick(page: Page, x: number, y: number) {
+    const point = await stagePoint(page, x, y);
+    await page.mouse.click(point.x, point.y, { button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Slide menu' });
+    await expect(menu).toBeVisible();
+    return menu;
+}
+
+test('right-click selects a shape and its fill changes from the menu (decision 89)', async ({
+    page
+}) => {
+    await openInteractionEditor(page);
+    await placeLayers(page, [shape(71, 400, 800)]);
+    await deselect(page);
+
+    const menu = await rightClick(page, 400, 800);
+    expect(await selection(page)).toEqual(['71']);
+    // What the kind can do comes first; full controls stay in the inspector.
+    await expect(menu.getByRole('menuitem').first()).toHaveText(/Fill/);
+    await menu.getByRole('menuitem', { name: /Fill/ }).click();
+    await page.getByRole('menuitem', { name: 'Fill none' }).click();
+    await expect.poll(async () => (await projected(page))['71']?.fill).toBe('transparent');
+});
+
+test('Arrange moves a shape back one place (decision 89)', async ({ page }) => {
+    await openInteractionEditor(page);
+    await placeLayers(page, [shape(72, 900, 800), shape(73, 960, 840)]);
+    await deselect(page);
+    const z = async () => {
+        const layers = await projected(page);
+        return layers['73'].config.zIndex > layers['72'].config.zIndex ? 'above' : 'below';
+    };
+    await expect.poll(z).toBe('above');
+
+    const menu = await rightClick(page, 1030, 880);
+    expect(await selection(page)).toEqual(['73']);
+    await menu.getByRole('menuitem', { name: 'Arrange' }).click();
+    const backward = page.getByRole('menuitem', { name: /Send backward/ });
+    await expect(backward).toContainText('⌘[');
+    await backward.click();
+    await expect.poll(z).toBe('below');
+});
+
+test('Align lines up a multi-selection from the menu (decision 89)', async ({ page }) => {
+    await openInteractionEditor(page);
+    await placeLayers(page, [shape(74, 1400, 800), shape(75, 1520, 1000), shape(76, 1700, 1200)]);
+
+    // Right-clicking a selected layer keeps the whole selection.
+    const menu = await rightClick(page, 1520, 1000);
+    expect([...(await selection(page))].sort()).toEqual(['74', '75', '76']);
+    await expect(menu.getByRole('menuitem', { name: 'Rename…' })).toHaveCount(0);
+    await menu.getByRole('menuitem', { name: 'Align' }).click();
+    await page.getByRole('menuitem', { name: 'Align left edges' }).click();
+    await expect
+        .poll(async () => {
+            const layers = await projected(page);
+            return ['74', '75', '76'].map((id) => layers[id].config.cx);
+        })
+        .toEqual([1400, 1400, 1400]);
+});
+
+test('Paste on empty stage puts the copy at the pointer (decision 89)', async ({
+    page,
+    context
+}) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openInteractionEditor(page);
+    await placeLayers(page, [shape(77, 300, 300)]);
+    await page.keyboard.press('ControlOrMeta+c');
+    await deselect(page);
+
+    const before = Object.keys(await projected(page));
+    const menu = await rightClick(page, 2400, 800);
+    expect(await selection(page)).toEqual([]);
+    await expect(menu.getByRole('menuitem', { name: 'Add here' })).toBeVisible();
+    await menu.getByRole('menuitem', { name: /^Paste/ }).click();
+    await expect
+        .poll(async () => {
+            const layers = await projected(page);
+            const added = Object.keys(layers).filter((id) => !before.includes(id));
+            return added.map((id) => [layers[id].type, layers[id].config.cx, layers[id].config.cy]);
+        })
+        .toEqual([['shape', 2400, 800]]);
+});
+
+test('Edit code opens a live element’s file in Split (decision 89)', async ({ page }) => {
+    const { fixtures } = readHarnessManifest();
+    const base = '/api/projects/' + fixtures.interactionProjectId + '/workspace/';
+    const tree = await (await page.request.get(base + 'tree')).json();
+    const marker = 'slide-menu-marker';
+    const written = await page.request.put(base + 'files/elements/MenuProbe.tsx', {
+        headers: { 'x-vizzy-workspace': '1' },
+        data: {
+            version: tree.version,
+            text:
+                "import { defineElement, h } from '@dsi-icl/vizzy-sdk';\n// " +
+                marker +
+                '\nexport default defineElement(() => <main>' +
+                marker +
+                '</main>);\n'
+        }
+    });
+    expect(written.ok(), await written.text()).toBeTruthy();
+
+    await openInteractionEditor(page, '?mode=slides');
+    await placeLayers(page, [
+        {
+            numericId: 78,
+            type: 'web',
+            url: 'vizzy:element/MenuProbe',
+            programValues: {},
+            scale: 1,
+            config: { ...shape(78, 3200, 800).config, width: 600, height: 400 }
+        }
+    ]);
+    await deselect(page);
+    const menu = await rightClick(page, 3200, 800);
+    await menu.getByRole('menuitem', { name: 'Edit code' }).click();
+    await expect(page).toHaveURL(/mode=split/);
+    await expect(page.getByText('elements/MenuProbe.tsx', { exact: true })).toBeVisible();
+    await expect(page.locator('.cm-content')).toContainText(marker);
+});
+
+test('text editing keeps the browser’s own menu (decision 89)', async ({ page }) => {
+    await openInteractionEditor(page);
+    await page.keyboard.press('t');
+    const editor = page.locator('[contenteditable="true"]').first();
+    await page.evaluate(() => {
+        const store = (
+            window as unknown as {
+                __EDITOR_STORE__: {
+                    getState: () => {
+                        selectedLayerIds: string[];
+                        startTextEditing: (id: number) => void;
+                    };
+                };
+            }
+        ).__EDITOR_STORE__.getState();
+        store.startTextEditing(Number(store.selectedLayerIds[0]));
+    });
+    await expect(editor).toBeVisible();
+    const prevented = await editor.evaluate((node) => {
+        const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        node.dispatchEvent(event);
+        return event.defaultPrevented;
+    });
+    expect(prevented).toBe(false);
+    await expect(page.getByRole('menu', { name: 'Slide menu' })).toHaveCount(0);
+});

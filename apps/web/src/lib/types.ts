@@ -66,6 +66,8 @@ const LayerConfigStateSchema = z
         zIndex: z.number(),
         visible: z.boolean().default(true),
         locked: z.boolean().optional(),
+        /** A name people gave the layer (decision 89); otherwise it is named from its content. */
+        label: z.string().trim().min(1).max(80).optional(),
         timedImage: z.boolean().optional(),
         motion: motionSchema.optional(),
         filters: LayerFilterStateSchema.optional()

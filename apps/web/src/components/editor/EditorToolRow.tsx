@@ -3,7 +3,6 @@ import {
     ArrowCounterClockwiseIcon,
     ArrowsClockwiseIcon,
     CaretDownIcon,
-    CircleIcon,
     CodeIcon,
     CursorIcon,
     DotsThreeIcon,
@@ -42,11 +41,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
 
+import { actionOf, labelOf, runAction, type ActionId } from '~/lib/editorActions';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import { workspace, type Tree } from '~/lib/workspaceClient';
 
 import { useFilesPanel } from '../StudioWorkspace';
+import { ActionMenuItem } from './ActionMenuItem';
 import { useSourceLink } from './editorLink';
 import { EditorShortcuts } from './EditorShortcuts';
 import { useInspectorPanel } from './inspectorPanel';
@@ -88,43 +89,21 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
         if (isErasing && !canErase) store().setErasing(false);
     }, [canErase, isErasing, store]);
 
-    const openMedia = () => {
-        inspector.show();
-        store().setInspectorTab('media');
-    };
-
-    // Single-letter tool keys (prototype `VK.editorKeys`); ? opens the list of keys.
+    // The tools' keys run through the action registry with the editor's other keys (decision
+    // 89); ? opens the list of keys.
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+            if (e.key !== '?' || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
             if (isTypingTarget(e.target) || useEditorStore.getState().editingTextLayerId !== null)
                 return;
             if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]'))
                 return;
-            const s = useEditorStore.getState();
-            const key = e.key.toLowerCase();
-            const run: Record<string, () => void> = {
-                v: s.selectTool,
-                t: s.addTextLayer,
-                r: () => s.addShapeLayer('rectangle'),
-                o: () => s.addShapeLayer('oval'),
-                p: s.toggleDrawing,
-                e: () => {
-                    if (canErase) s.setErasing(!s.isErasing);
-                },
-                m: openMedia,
-                w: () => s.addWebLayer(),
-                g: s.toggleGrid,
-                '?': () => setShortcuts(true)
-            };
-            const action = run[e.key === '?' ? '?' : key];
-            if (!action || (e.shiftKey && e.key !== '?')) return;
             e.preventDefault();
-            action();
+            setShortcuts(true);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    });
+    }, []);
 
     const tool = (pressed: boolean) => (pressed ? 'secondary' : 'ghost');
 
@@ -193,19 +172,19 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
                         size="icon"
                         variant={tool(!isDrawing && !isErasing)}
                         aria-pressed={!isDrawing && !isErasing}
-                        tip="Select · V"
+                        tip={tipOf('select')}
                         aria-label="Select"
                         aria-keyshortcuts="V"
-                        onClick={() => store().selectTool()}
+                        onClick={() => runAction('select')}
                     >
                         <CursorIcon />
                     </TipButton>
                     <TipButton
                         size="icon"
-                        tip="Text · T"
+                        tip={tipOf('add-text')}
                         aria-label="Text"
                         aria-keyshortcuts="T"
-                        onClick={() => store().addTextLayer()}
+                        onClick={() => runAction('add-text')}
                     >
                         <TextTIcon />
                     </TipButton>
@@ -224,24 +203,18 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
                             <CaretDownIcon className="absolute right-0.5 bottom-0.5 size-2.5!" />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start">
-                            <DropdownMenuItem onClick={() => store().addShapeLayer('rectangle')}>
-                                <RectangleIcon /> Rectangle
-                                <DropdownMenuShortcut>R</DropdownMenuShortcut>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => store().addShapeLayer('oval')}>
-                                <CircleIcon /> Oval
-                                <DropdownMenuShortcut>O</DropdownMenuShortcut>
-                            </DropdownMenuItem>
+                            <ActionMenuItem id="add-rectangle" />
+                            <ActionMenuItem id="add-oval" />
                         </DropdownMenuContent>
                     </DropdownMenu>
                     <TipButton
                         size="icon"
                         variant={tool(isDrawing)}
                         aria-pressed={isDrawing}
-                        tip="Draw · P"
+                        tip={tipOf('draw')}
                         aria-label="Draw"
                         aria-keyshortcuts="P"
-                        onClick={() => store().toggleDrawing()}
+                        onClick={() => runAction('draw')}
                     >
                         <PencilSimpleIcon />
                     </TipButton>
@@ -249,30 +222,30 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
                         size="icon"
                         variant={tool(isErasing)}
                         aria-pressed={isErasing}
-                        tip={canErase ? 'Eraser · E' : 'Eraser · select a drawn line first'}
+                        tip={canErase ? tipOf('erase') : 'Eraser · select a drawn line first'}
                         aria-label="Eraser"
                         aria-keyshortcuts="E"
                         disabled={!canErase}
-                        onClick={() => store().setErasing(!isErasing)}
+                        onClick={() => runAction('erase')}
                     >
                         <EraserIcon />
                     </TipButton>
                     <Divider />
                     <TipButton
                         size="icon"
-                        tip="Media · M"
+                        tip={tipOf('media')}
                         aria-label="Media"
                         aria-keyshortcuts="M"
-                        onClick={openMedia}
+                        onClick={() => runAction('media')}
                     >
                         <ImageIcon />
                     </TipButton>
                     <TipButton
                         size="icon"
-                        tip="Web page · W"
+                        tip={tipOf('add-web')}
                         aria-label="Web page"
                         aria-keyshortcuts="W"
-                        onClick={() => store().addWebLayer()}
+                        onClick={() => runAction('add-web')}
                     >
                         <GlobeSimpleIcon />
                     </TipButton>
@@ -284,7 +257,7 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
                             projectId={projectId}
                             branch={branch}
                             canMap={!!user}
-                            onMap={() => store().addMapLayer()}
+                            onMap={() => runAction('add-map')}
                         />
                     )}
                 </div>
@@ -295,7 +268,7 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
                         aria-pressed={isSnapping}
                         tip="Snap to edges and screens"
                         aria-label="Snap"
-                        onClick={() => store().toggleSnapping()}
+                        onClick={() => runAction('snap')}
                     >
                         <MagnetIcon />
                     </TipButton>
@@ -303,10 +276,10 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
                         size="icon"
                         variant={tool(showGrid)}
                         aria-pressed={showGrid}
-                        tip="Grid · G"
+                        tip={tipOf('grid')}
                         aria-label="Grid"
                         aria-keyshortcuts="G"
-                        onClick={() => store().toggleGrid()}
+                        onClick={() => runAction('grid')}
                     >
                         <GridNineIcon />
                     </TipButton>
@@ -384,6 +357,12 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
             <EditorShortcuts open={shortcuts} onOpenChange={setShortcuts} />
         </TooltipProvider>
     );
+}
+
+/** A tool's tip: its registry label and key. */
+function tipOf(id: ActionId) {
+    const { shortcut } = actionOf(id);
+    return labelOf(id) + (shortcut ? ' · ' + shortcut : '');
 }
 
 function Divider() {

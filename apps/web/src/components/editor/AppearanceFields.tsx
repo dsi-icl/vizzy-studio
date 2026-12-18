@@ -15,7 +15,7 @@ export const DASHES: { label: string; dash: number[] }[] = [
     { label: 'Dash-dot', dash: [100, 100, 10, 100] }
 ];
 
-function DashPreview({ dash }: { dash: number[] }) {
+export function DashPreview({ dash }: { dash: number[] }) {
     return (
         <svg width="22" height="12" viewBox="0 0 28 12" aria-hidden>
             <path
@@ -28,6 +28,9 @@ function DashPreview({ dash }: { dash: number[] }) {
         </svg>
     );
 }
+
+/** Stroke widths the slide menu offers at once; the inspector's slider covers the same range. */
+export const QUICK_WIDTHS = [5, 10, 20, 30, 50];
 
 /** One labelled row of the inspector: the label on the left, the control on the right. */
 export function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -71,8 +74,8 @@ export function WidthRow({
                 aria-label={label}
                 value={[value]}
                 onValueChange={(v) => onChange(Array.isArray(v) ? v[0] : v)}
-                min={5}
-                max={50}
+                min={QUICK_WIDTHS[0]}
+                max={QUICK_WIDTHS.at(-1)}
                 step={5}
                 className="min-w-24 flex-1"
             />

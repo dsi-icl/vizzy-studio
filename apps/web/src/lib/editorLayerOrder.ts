@@ -60,3 +60,30 @@ export function computeBringToFrontUpdates(
 
     return restack(selected, topZIndex);
 }
+
+/**
+ * Moves each selected layer one step past its nearest unselected neighbour, forward (up) or
+ * backward (down), keeping the selection's own order (decision 89). The stack is renumbered
+ * from its lowest z-index; only the layers whose zIndex changed are returned.
+ */
+export function computeStepUpdates(
+    layers: Iterable<LayerWithEditorState>,
+    numericIds: number[],
+    direction: 'forward' | 'backward'
+): LayerWithEditorState[] {
+    const stack = Array.from(layers).sort(byZIndex);
+    const moving = new Set(numericIds);
+    if (!stack.some((l) => moving.has(l.numericId))) return [];
+    const order = [...stack];
+    if (direction === 'forward') {
+        for (let i = order.length - 2; i >= 0; i--)
+            if (moving.has(order[i].numericId) && !moving.has(order[i + 1].numericId))
+                [order[i], order[i + 1]] = [order[i + 1], order[i]];
+    } else {
+        for (let i = 1; i < order.length; i++)
+            if (moving.has(order[i].numericId) && !moving.has(order[i - 1].numericId))
+                [order[i], order[i - 1]] = [order[i - 1], order[i]];
+    }
+    if (order.every((l, i) => l === stack[i])) return [];
+    return restack(order, stack[0].config.zIndex);
+}

@@ -26,8 +26,11 @@ import { toast } from 'sonner';
 
 import { getAssetDragMimeType, type AssetLibraryAsset } from '~/components/AssetLibrary';
 import { BuiltInStill } from '~/components/BuiltInStill';
+import { EditorRequests } from '~/components/editor/EditorRequests';
 import { EditorToolOptions } from '~/components/editor/EditorToolOptions';
 import { EditorToolRow } from '~/components/editor/EditorToolRow';
+import { isTypingTarget } from '~/components/editor/keys';
+import { SlideMenu, type SlideMenuPlace } from '~/components/editor/SlideMenu';
 import { EditorMapOverlay } from '~/components/EditorMapOverlay';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
 import { KonvaMapLayer } from '~/components/KonvaMapLayer';
@@ -36,6 +39,7 @@ import { KonvaTextLayer } from '~/components/KonvaTextLayer';
 import { KonvaVideo } from '~/components/KonvaVideo';
 import { KonvaWebLayer } from '~/components/KonvaWebLayer';
 import { PeerCursors } from '~/components/PeerCursors';
+import { actionForKey, pasteInto, runAction, selectionCentre } from '~/lib/editorActions';
 import { EditorEngine } from '~/lib/editorEngine';
 import { getStageGridLines } from '~/lib/editorHelpers';
 import {
@@ -49,6 +53,7 @@ import {
     uploadImageForPlacement,
     readAvailableAssets
 } from '~/lib/editorMediaPlacement';
+import { clipboardOfEvent, registerMediaUpload, type Point } from '~/lib/editorPaste';
 import {
     createEditorPlacementSession,
     waitForMediaReady,
@@ -114,6 +119,9 @@ const EDGE_SCROLL_ZONE_PX = 96;
 const EDGE_SCROLL_MAX_STEP_PX = 24;
 
 type EditorMapLayer = Extract<LayerWithEditorState, { type: 'map' }>;
+
+/** How long a touch holds still before the slide menu opens (decision 89). */
+const LONG_PRESS_MS = 550;
 
 export function EditorSlate() {
     const engine = useMemo(
@@ -545,6 +553,37 @@ export function EditorSlate() {
         return () => unsubscribeBinary();
     }, [engine, isPinching]);
 
+    // ── The slide menu (decision 89) ──
+    const [slideMenu, setSlideMenu] = useState<SlideMenuPlace | null>(null);
+    /** Wall pixels at a client point on the stage. */
+    const wallAt = useCallback(
+        (clientX: number, clientY: number) => {
+            const rect = stageInstance.current?.container().getBoundingClientRect();
+            if (!rect) return null;
+            const scale = Math.max(stageScaleFactor, 0.001);
+            return { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale };
+        },
+        [stageScaleFactor]
+    );
+    /** The context-menu key and Shift+F10 open the menu at the selection, or mid-view. */
+    const openMenuAtSelection = useCallback(() => {
+        const rect = stageInstance.current?.container().getBoundingClientRect();
+        const view = stageSlot.current?.getBoundingClientRect();
+        if (!rect || !view) return;
+        syncInsertionCenter();
+        const s = useEditorStore.getState();
+        const wall = selectionCentre(s) ?? s.insertionCenter;
+        const scale = Math.max(stageScaleFactor, 0.001);
+        const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+        setSlideMenu({
+            client: {
+                x: clamp(rect.left + wall.x * scale, view.left, view.right),
+                y: clamp(rect.top + wall.y * scale, view.top, view.bottom)
+            },
+            wall
+        });
+    }, [stageScaleFactor, syncInsertionCenter]);
+
     useEffect(() => {
         const pending = new Map<number, LayerWithEditorState>();
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -562,11 +601,7 @@ export function EditorSlate() {
             if (isEditorArrowKey(e.key)) flush();
         }
         const handleKeyDown = (e: KeyboardEvent) => {
-            const target = e.target as HTMLElement | null;
-            const isEditingInput =
-                target instanceof HTMLElement &&
-                (target.closest('input, textarea, select') !== null || target.isContentEditable);
-            if (isEditingInput) return;
+            if (isTypingTarget(e.target)) return;
             if (editingTextLayerId !== null) return;
             const store = useEditorStore.getState();
             const shortcutKey = e.key.toLowerCase();
@@ -590,14 +625,27 @@ export function EditorSlate() {
                 engine.transformHistory(e.shiftKey || shortcutKey === 'y' ? 'redo' : 'undo');
                 return;
             }
-            if (isClipboardShortcut && shortcutKey === 'c') {
-                const browserSelection = window.getSelection();
-                if (browserSelection && !browserSelection.isCollapsed) return;
-                if (store.copySelectedLayers() > 0) e.preventDefault();
+            if (
+                (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) &&
+                !document.querySelector('[role="dialog"], [role="menu"]')
+            ) {
+                e.preventDefault();
+                openMenuAtSelection();
                 return;
             }
-            if (isClipboardShortcut && shortcutKey === 'v') {
-                if (store.pasteLayers().length > 0) e.preventDefault();
+            const action = e.isComposing || e.defaultPrevented ? null : actionForKey(e);
+            if (action) {
+                if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]'))
+                    return;
+                // Text selected on the page copies as text.
+                const browserSelection = window.getSelection();
+                if (
+                    (action === 'copy' || action === 'cut') &&
+                    browserSelection &&
+                    !browserSelection.isCollapsed
+                )
+                    return;
+                if (runAction(action)) e.preventDefault();
                 return;
             }
 
@@ -607,11 +655,6 @@ export function EditorSlate() {
             }
             if (!store.selectedLayerIds.length) return;
 
-            if (e.key === 'Delete' || e.key === 'Backspace') {
-                e.preventDefault();
-                store.deleteSelectedLayer();
-                return;
-            }
             if (e.key === 'Escape') {
                 store.deselectAllLayers();
                 return;
@@ -644,7 +687,19 @@ export function EditorSlate() {
             window.removeEventListener('blur', flush);
             flush();
         };
-    }, [editingTextLayerId, engine, isSnapping, snapStep]);
+    }, [editingTextLayerId, engine, isSnapping, openMenuAtSelection, snapStep]);
+
+    // ⌘V: the paste event can read the system clipboard without asking (decision 89).
+    useEffect(() => {
+        const onPaste = (e: ClipboardEvent) => {
+            if (isTypingTarget(e.target) || useEditorStore.getState().editingTextLayerId !== null)
+                return;
+            if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+            if (pasteInto(clipboardOfEvent(e.clipboardData))) e.preventDefault();
+        };
+        window.addEventListener('paste', onPaste);
+        return () => window.removeEventListener('paste', onPaste);
+    }, []);
 
     const imagePlacementSessions = useRef(new Set<EditorPlacementSession>());
     useEffect(
@@ -655,11 +710,19 @@ export function EditorSlate() {
         []
     );
 
+    // Pasted images upload as chosen files do; the latest `uploadFile` sees current state.
+    const uploadRef = useRef<(file: File, at?: Point) => Promise<void>>(async () => {});
+    useEffect(() => registerMediaUpload((file, at) => uploadRef.current(file, at)), []);
+
     // ── Upload handler (stays here — complex async + file APIs) ───────────
-    const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (!engine) return;
+    const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (!file) return;
+        if (file) void uploadFile(file);
+    };
+
+    /** Uploads a chosen or pasted file as media, centred on `at` or the view (decision 89). */
+    const uploadFile = async (file: File, at?: Point) => {
+        if (!engine) return;
 
         const isImage =
             file.type.startsWith('image/') ||
@@ -673,7 +736,10 @@ export function EditorSlate() {
         let placementSession: EditorPlacementSession | undefined;
         try {
             syncInsertionCenter();
+            const centre = useEditorStore.getState().insertionCenter;
+            if (at) useEditorStore.getState().setInsertionCenter(at.x, at.y);
             placementSession = createEditorPlacementSession(useEditorStore);
+            useEditorStore.getState().setInsertionCenter(centre.x, centre.y);
             imagePlacementSessions.current.add(placementSession);
             tokenResult = await $createUploadToken({
                 data: { projectId: placementSession.projectId }
@@ -768,7 +834,7 @@ export function EditorSlate() {
         const store = useEditorStore.getState();
         const numericId = store.allocateId();
         const zIndex = store.allocateZIndex();
-        const { x: insertionX, y: insertionY } = store.insertionCenter;
+        const { x: insertionX, y: insertionY } = at ?? store.insertionCenter;
         const fitted = fitSizeToViewport(
             mediaWidth,
             mediaHeight,
@@ -1597,6 +1663,33 @@ export function EditorSlate() {
         return null;
     };
 
+    /**
+     * Right-click or long-press on the stage: select the layer under the pointer if it is not
+     * selected already (none on empty stage), then open the slide menu there (decision 89).
+     */
+    const openSlideMenu = (clientX: number, clientY: number) => {
+        const stage = stageInstance.current;
+        const wall = wallAt(clientX, clientY);
+        if (!stage || !wall) return;
+        const rect = stage.container().getBoundingClientRect();
+        const hit = stage.getIntersection({ x: clientX - rect.left, y: clientY - rect.top });
+        const id = hit ? resolveLayerIdFromTarget(hit) : null;
+        const current = useEditorStore.getState().selectedLayerIds;
+        if (id ? !current.includes(id) : current.length) {
+            if (current.length) flushNodeState(current[0]);
+            if (id) toggleLayerSelection(id, false, false);
+            else deselectAllLayers();
+        }
+        setSlideMenu({ client: { x: clientX, y: clientY }, wall });
+    };
+    const longPress = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(
+        null
+    );
+    const cancelLongPress = () => {
+        if (longPress.current) clearTimeout(longPress.current.timer);
+        longPress.current = null;
+    };
+
     const mapLocalPointAtClient = useCallback(
         (numericId: number, clientX: number, clientY: number) => {
             const stage = stageInstance.current;
@@ -2263,6 +2356,10 @@ export function EditorSlate() {
         )
         .sort((a, b) => a.numericId - b.numericId);
 
+    useEffect(() => {
+        uploadRef.current = uploadFile;
+    });
+
     return (
         <>
             {sourceId && slideId && captures.length > 0 && (
@@ -2282,6 +2379,8 @@ export function EditorSlate() {
                 className="hidden"
             />
             <EditorToolRow onChooseVideo={() => fileInputRef.current?.click()} />
+            <SlideMenu place={slideMenu} onClose={() => setSlideMenu(null)} />
+            {projectId && <EditorRequests projectId={projectId} />}
             <SlatePreview
                 stageSlot={stageSlot}
                 stageScaleFactor={stageScaleFactor}
@@ -2299,6 +2398,39 @@ export function EditorSlate() {
                     id="slate"
                     onDragOver={handleStageDragOver}
                     onDrop={handleStageDrop}
+                    onContextMenu={(e) => {
+                        // Text editing keeps the browser's own menu (spelling, paste as text).
+                        if (isTypingTarget(e.target) || editingTextLayerId !== null) return;
+                        e.preventDefault();
+                        cancelLongPress();
+                        openSlideMenu(e.clientX, e.clientY);
+                    }}
+                    onTouchStart={(e) => {
+                        cancelLongPress();
+                        const touch = e.touches[0];
+                        if (e.touches.length !== 1 || isTypingTarget(e.target)) return;
+                        const { clientX: x, clientY: y } = touch;
+                        longPress.current = {
+                            x,
+                            y,
+                            timer: setTimeout(() => {
+                                longPress.current = null;
+                                if (useEditorStore.getState().editingTextLayerId === null)
+                                    openSlideMenu(x, y);
+                            }, LONG_PRESS_MS)
+                        };
+                    }}
+                    onTouchMove={(e) => {
+                        const start = longPress.current;
+                        const touch = e.touches[0];
+                        if (
+                            start &&
+                            Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10
+                        )
+                            cancelLongPress();
+                    }}
+                    onTouchEnd={cancelLongPress}
+                    onTouchCancel={cancelLongPress}
                     style={{
                         touchAction:
                             singleSelectedLayer?.type === 'image' &&

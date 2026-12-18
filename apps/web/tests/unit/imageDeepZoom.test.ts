@@ -5,7 +5,11 @@ import { OrthographicViewport } from '@deck.gl/core';
 import { ImageDeepZoomAsset, type ImageDeepZoomLayer } from '@repo/db/schema';
 import sharp from 'sharp';
 
-import { createPastedLayers, snapshotCopyableLayers } from '../../src/lib/editorClipboard';
+import {
+    cascadeOffset,
+    createPastedLayers,
+    snapshotCopyableLayers
+} from '../../src/lib/editorClipboard';
 import {
     createEditorPlacementSession,
     createImagePlacementDraft,
@@ -581,7 +585,7 @@ describe('Image placement and scope', () => {
         expect(preserveImageDeepZoom<typeof layer>(undefined, oldClient).deepZoom).toBeUndefined();
         const copied = createPastedLayers(
             snapshotCopyableLayers([updated]),
-            1,
+            cascadeOffset(1),
             () => 20,
             () => 30
         )[0]!;

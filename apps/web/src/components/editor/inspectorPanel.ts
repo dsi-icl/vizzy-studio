@@ -16,6 +16,17 @@ function notify() {
     for (const listener of listeners) listener();
 }
 
+function setHidden(narrow: boolean, nextHidden: boolean) {
+    if (narrow) narrowShown = !nextHidden;
+    else preferences.setItem(KEY, nextHidden ? '1' : '0');
+    notify();
+}
+
+/** Opens the inspector from outside React, as the slide menu's actions do (decision 89). */
+export function showInspector() {
+    setHidden(typeof window !== 'undefined' && window.matchMedia(NARROW_EDITOR).matches, false);
+}
+
 export function useInspectorPanel() {
     const narrow = useMediaQuery(NARROW_EDITOR);
     const hidden = useSyncExternalStore(
@@ -26,10 +37,6 @@ export function useInspectorPanel() {
         () => (narrow ? !narrowShown : preferences.getItem(KEY) === '1'),
         () => false
     );
-    const set = (nextHidden: boolean) => {
-        if (narrow) narrowShown = !nextHidden;
-        else preferences.setItem(KEY, nextHidden ? '1' : '0');
-        notify();
-    };
+    const set = (nextHidden: boolean) => setHidden(narrow, nextHidden);
     return { hidden, narrow, toggle: () => set(!hidden), show: () => set(false) };
 }

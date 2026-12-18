@@ -1,16 +1,4 @@
-import {
-    AlignBottomSimpleIcon,
-    AlignCenterHorizontalSimpleIcon,
-    AlignCenterVerticalSimpleIcon,
-    AlignLeftSimpleIcon,
-    AlignRightSimpleIcon,
-    AlignTopSimpleIcon,
-    ArrowLineDownIcon,
-    ArrowLineUpIcon,
-    PencilSimpleIcon,
-    TrashIcon,
-    XIcon
-} from '@phosphor-icons/react';
+import { PencilSimpleIcon, SwapIcon, TrashIcon, XIcon } from '@phosphor-icons/react';
 import { useAuth } from '@repo/auth/tanstack/hooks';
 import { Button } from '@repo/ui/components/button';
 import { Input } from '@repo/ui/components/input';
@@ -20,6 +8,7 @@ import { TooltipProvider } from '@repo/ui/components/tooltip';
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
+import { runAction, type ActionId } from '~/lib/editorActions';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import type { InspectorTab } from '~/lib/editorStore.types';
@@ -34,8 +23,8 @@ import { ParametersPanel } from '../ParametersPanel';
 import { PlaybackControls } from '../PlaybackControls';
 import { VideoScrubber } from '../VideoScrubber';
 import { WebLayerPanel } from '../WebLayerPanel';
+import { ActionButton } from './ActionMenuItem';
 import { AppearanceFields, Row } from './AppearanceFields';
-import { ReplaceMedia } from './ReplaceMedia';
 import { SelectionTagButton, useSelectionTag } from './SelectionTag';
 import { SlideBackground } from './SlideBackground';
 import { SnapGridFields } from './SnapGridFields';
@@ -111,34 +100,24 @@ export function EditorInspector({
     );
 }
 
-const ALIGN = [
-    ['left', 'Align left edges', AlignLeftSimpleIcon],
-    ['center-horizontal', 'Align centres across', AlignCenterHorizontalSimpleIcon],
-    ['right', 'Align right edges', AlignRightSimpleIcon],
-    ['top', 'Align top edges', AlignTopSimpleIcon],
-    ['center-vertical', 'Align middles', AlignCenterVerticalSimpleIcon],
-    ['bottom', 'Align bottom edges', AlignBottomSimpleIcon]
-] as const;
+const ALIGN: ActionId[] = [
+    'align-left',
+    'align-centre-horizontal',
+    'align-right',
+    'align-top',
+    'align-centre-vertical',
+    'align-bottom'
+];
+const DISTRIBUTE: ActionId[] = ['distribute-horizontal', 'distribute-vertical'];
+const ARRANGE: ActionId[] = ['bring-to-front', 'bring-forward', 'send-backward', 'send-to-back'];
 
 function Arrange() {
-    const s = useEditorStore.getState;
     return (
         <Row label="Arrange">
             <div role="group" aria-label="Arrange" className="flex gap-1">
-                <TipButton
-                    tip="Bring to front"
-                    aria-label="Bring to front"
-                    onClick={() => s().bringToFront()}
-                >
-                    <ArrowLineUpIcon />
-                </TipButton>
-                <TipButton
-                    tip="Send to back"
-                    aria-label="Send to back"
-                    onClick={() => s().sendToBack()}
-                >
-                    <ArrowLineDownIcon />
-                </TipButton>
+                {ARRANGE.map((id) => (
+                    <ActionButton key={id} id={id} />
+                ))}
             </div>
         </Row>
     );
@@ -152,7 +131,6 @@ function ElementPane({ projectId }: { projectId: string }) {
             ? (s.layers.get(parseInt(s.selectedLayerIds[0])) ?? null)
             : null
     );
-    const s = useEditorStore.getState;
     const engine = typeof window === 'undefined' ? null : EditorEngine.getInstance();
 
     if (!ids.length)
@@ -173,15 +151,8 @@ function ElementPane({ projectId }: { projectId: string }) {
                             aria-label="Align selected"
                             className="flex flex-wrap gap-1"
                         >
-                            {ALIGN.map(([mode, label, Icon]) => (
-                                <TipButton
-                                    key={mode}
-                                    tip={label}
-                                    aria-label={label}
-                                    onClick={() => s().alignSelectedLayers(mode)}
-                                >
-                                    <Icon />
-                                </TipButton>
+                            {[...ALIGN, ...(ids.length > 2 ? DISTRIBUTE : [])].map((id) => (
+                                <ActionButton key={id} id={id} />
                             ))}
                         </div>
                     </Row>
@@ -203,19 +174,21 @@ function ElementPane({ projectId }: { projectId: string }) {
             <InspectorTag layer={layer} projectId={projectId} />
             {isLocked && <p className="text-text-2">Locked. Unlock it in Layers to change it.</p>}
             {(layer.type === 'image' || layer.type === 'video') && !layer.isUploading && (
-                <ReplaceMedia
-                    projectId={projectId}
-                    numericId={layer.numericId}
-                    kind={layer.type}
+                <Button
+                    variant="outline"
+                    className="self-start"
                     disabled={isLocked}
-                />
+                    onClick={() => runAction('replace-media')}
+                >
+                    <SwapIcon /> Replace…
+                </Button>
             )}
             {layer.type === 'text' && (
                 <Button
                     variant="outline"
                     className="self-start"
                     disabled={isLocked}
-                    onClick={() => s().startTextEditing(layer.numericId)}
+                    onClick={() => runAction('edit-text')}
                 >
                     <PencilSimpleIcon /> Edit text
                 </Button>
@@ -269,7 +242,7 @@ function DeleteButton({ label }: { label: string }) {
         <Button
             variant="ghost"
             className="self-start text-err hover:text-err"
-            onClick={() => useEditorStore.getState().deleteSelectedLayer()}
+            onClick={() => runAction('delete')}
         >
             <TrashIcon /> {label}
         </Button>

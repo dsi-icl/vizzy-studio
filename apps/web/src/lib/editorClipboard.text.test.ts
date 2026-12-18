@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createPastedLayers, LAYER_PASTE_OFFSET, snapshotCopyableLayers } from './editorClipboard';
+import {
+    cascadeOffset,
+    createPastedLayers,
+    LAYER_PASTE_OFFSET,
+    snapshotCopyableLayers
+} from './editorClipboard';
 import { TEXT_FORMAT_VERSION, type LayerWithEditorState } from './types';
 
 const config = {
@@ -34,7 +39,7 @@ function paste(layer: LayerWithEditorState) {
     let nextZ = 50;
     return createPastedLayers(
         [layer],
-        1,
+        cascadeOffset(1),
         () => nextId++,
         () => nextZ++
     )[0];

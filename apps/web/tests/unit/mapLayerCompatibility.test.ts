@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createPastedLayers, snapshotCopyableLayers } from '../../src/lib/editorClipboard';
+import {
+    cascadeOffset,
+    createPastedLayers,
+    snapshotCopyableLayers
+} from '../../src/lib/editorClipboard';
 import { GSMessageSchema } from '../../src/lib/types';
 
 const LEGACY_MAP = {
@@ -49,7 +53,7 @@ describe('map layers with current main features', () => {
         source.view.pitch = 0;
         const [pasted] = createPastedLayers(
             copied,
-            1,
+            cascadeOffset(1),
             () => 4,
             () => 20
         );

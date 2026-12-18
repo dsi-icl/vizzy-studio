@@ -12,7 +12,17 @@ export interface LayerClipboard {
     projectId: string;
     layers: LayerWithEditorState[];
     pasteCount: number;
+    /** What the copy wrote to the system clipboard, or null if it could not (decision 89). */
+    marker: string | null;
 }
+
+/** Quick styles from the slide menu; each applies to the selected shapes and drawn lines. */
+export type LayerStyle = Partial<{
+    fill: string;
+    strokeColor: string;
+    strokeWidth: number;
+    strokeDash: number[];
+}>;
 
 export interface EditorState {
     // ── State ──
@@ -90,14 +100,23 @@ export interface EditorState {
     setHoveredLayerId: (id: string | null) => void;
     copySelectedLayers: () => number;
     copyLayer: (numericId: number) => boolean;
-    pasteLayers: () => string[];
+    /** Pastes the layer clipboard, cascading from the copy or centred on `at` (wall pixels). */
+    pasteLayers: (at?: { x: number; y: number }) => string[];
+    cutSelectedLayers: () => number;
+    duplicateSelectedLayers: () => string[];
+    selectAllLayers: () => void;
+    bringForward: () => void;
+    sendBackward: () => void;
+    distributeSelectedLayers: (axis: 'horizontal' | 'vertical') => void;
+    renameLayer: (numericId: number, label: string) => void;
+    styleSelectedLayers: (style: LayerStyle) => void;
     deleteSelectedLayer: () => void;
     bringToFront: () => void;
     sendToBack: () => void;
     alignSelectedLayers: (
         mode: 'left' | 'right' | 'top' | 'bottom' | 'center-horizontal' | 'center-vertical'
     ) => void;
-    addTextLayer: () => void;
+    addTextLayer: (text?: string) => void;
     addMapLayer: () => void;
     addShapeLayer: (shape: 'rectangle' | 'oval') => void;
     addWebLayer: (entry?: string) => void;

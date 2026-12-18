@@ -127,6 +127,35 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
   reload, and a slide that had an old style layer came back with an I pattern background. Unit
   tests cover the conversion; the e2e test is in `editor-slide-tools.spec.ts` (not run locally).
 
+## Slide menu (decision 89, 18 Dec 2026)
+
+- Right-click on the stage, a long press (550 ms, cancelled by moving), the context-menu key or
+  Shift+F10 opens the slide menu. Right-clicking a layer that is not selected selects it first; a
+  selected layer keeps the selection. The browser's own menu is suppressed on the stage only, and
+  stays inside text editing and the code editor.
+- What the selected kind can do comes first: _Edit text_ for text; fill, stroke, thickness and dash
+  quick choices for shapes and lines (fill only when every layer is a shape), with _More in the
+  inspector_; _Replace…_ and _Show in Media_ for images and video; _Edit code_ for a live element,
+  which opens its file in Split. Then Cut, Copy, Paste, Duplicate, Delete; _Arrange_ (front,
+  forward, backward, back); Lock, Hide, Rename. A multi-selection adds _Align_, whose submenu also
+  holds _Distribute_ from three layers; kind items show only when every layer is the same kind.
+  Empty stage: Paste and Select all, _Add here_ (text, rectangle, oval, web page, map at the
+  pointer), _Background…_ (decision 88), and Snap and Grid. Items that do not apply are left out.
+- One action registry (`lib/editorActions.ts`) holds each command's label, icon, shortcut and
+  implementation. The slide menu, the tool row and its keys, the inspector's Arrange, Align and
+  Distribute, the Layers row menu and the shortcuts dialog all read it. New keys: ⌘X, ⌘D, ⌘A,
+  ⌘] and ⌘[ (one step), ⇧⌘] and ⇧⌘[ (front, back), ⇧⌘L (lock), ⇧⌘H (hide).
+- Paste reads the system clipboard: images upload through the normal media upload and land at the
+  pointer; text becomes a text layer; the editor's own copied layers win while the clipboard still
+  holds the names that copy wrote. ⌘V uses the paste event, so it needs no clipboard permission.
+- _Rename…_ gives a layer its own name (`config.label`, up to 80 characters), shown in Layers, the
+  inspector and the menus; an empty name goes back to the default.
+- Not in the menu: _Text colour_, because text colour lives in the text's rich text (the text
+  toolbar sets it per selection). The slide rows' own menus in the Slides panel are unchanged and
+  are not routed through the registry: their commands act on slides, not layers.
+- Unit tests cover which items show per selection, the keys, one-step ordering, distribution and
+  what a paste puts down. The e2e tests are in `editor-slide-menu.spec.ts` (not run locally).
+
 ## Parity rows
 
 | Row       | Outcome  | Notes                                                                                                                                                                                                                                                                     |
@@ -169,11 +198,11 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
 | STU-P-75  | Met      | Snap toggle.                                                                                                                                                                                                                                                              |
 | STU-P-76  | Met      | Grid toggle, G.                                                                                                                                                                                                                                                           |
 | STU-P-77  | Met      | Unchanged; the Element tab shows "n selected".                                                                                                                                                                                                                            |
-| STU-P-78  | Met      | Six align buttons for a multi-selection.                                                                                                                                                                                                                                  |
-| STU-P-79  | Met      | _Bring to front_, _Send to back_. The prototype's one-step forward/back are not built (no decision).                                                                                                                                                                      |
+| STU-P-78  | Met      | Six align buttons for a multi-selection, and distribute across or down from three (decision 89).                                                                                                                                                                          |
+| STU-P-79  | Met      | _Bring to front_, _Bring forward_, _Send backward_, _Send to back_, with keys (decision 89).                                                                                                                                                                              |
 | STU-P-80  | Met      | Drag by mouse or touch; icon and name; click selects.                                                                                                                                                                                                                     |
 | STU-P-81  | Met      | Hide and Lock on the row.                                                                                                                                                                                                                                                 |
-| STU-P-82  | Met      | Row menu (and right-click): Copy, Hide, Lock, Delete. Checked in the browser.                                                                                                                                                                                             |
+| STU-P-82  | Met      | Row menu (and right-click): Copy, Duplicate, Hide, Lock, Rename, Delete, from the action registry (decision 89).                                                                                                                                                          |
 | STU-P-83  | Met      | Unchanged.                                                                                                                                                                                                                                                                |
 | STU-P-84  | Met      | Delete and Backspace; checked with undo.                                                                                                                                                                                                                                  |
 | STU-P-85  | Met      | Unchanged.                                                                                                                                                                                                                                                                |
@@ -228,6 +257,9 @@ when a version is saved, not when an edit is undone.
 - `StrokeTool` and `EraserTool` props are unchanged.
 - `lib/types.ts` slide `program`, `packages/db` commits (version 4) and the wall, controller,
   release review, signage and viewer previews: the slide background union (decision 88).
+- `packages/ui/components/dropdown-menu.tsx`: `DropdownMenuContent` takes an `anchor`, so a menu
+  can open at a point (the slide menu, decision 89).
+- `lib/types.ts` layer `config.label`: a layer's own name (decision 89).
 
 ## How checked
 
