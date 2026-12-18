@@ -118,10 +118,13 @@ it hides the panel (within 0.01 px from the panes' fractional widths).
 - _Background style_ is no longer a layer kind: gone from the layers list and the inspector, and
   send to back no longer stops above it. The slide's `program` field now holds either a screen
   program (`kind: 'slide'`) or a built-in (`kind: 'builtin'`).
-- Stored commits move to version 4 when read: a visible background-style layer becomes the slide's
-  built-in background, hidden ones are dropped, and a slide that already ran a screen program keeps
-  it. Rewritten slides drop their canvas checkpoint, so their layer undo history starts again.
-  Harness and development fixtures are regenerated with slide backgrounds.
+- Stored commits are moved once by `apps/web/tools/move-slide-backgrounds.ts` (a dry run unless
+  `--apply`; it lists each commit and counts commits and slides). A visible background-style layer
+  becomes the slide's built-in background, hidden ones are dropped, and a slide that already runs a
+  screen program keeps it. A rewritten working copy drops the canvas checkpoints of those slides
+  and its undo history. Readers accept only the moved format; there is no conversion on read.
+  Harness and development fixtures are regenerated with slide backgrounds. Not yet run on any
+  database.
 - _Add from Code_ shares the screen program fields with the Slide tab.
 - Checked in the built-in browser: picking Waves shows its still, a seed change persists after
   reload, and a slide that had an old style layer came back with an I pattern background. Unit
@@ -255,7 +258,7 @@ when a version is saved, not when an edit is undone.
 - `components/DraggableList.tsx`: mouse and touch sensors (slides and layers lists).
 - `components/UploadDialog.tsx`: restyled (also used by Media and the admin assets page).
 - `StrokeTool` and `EraserTool` props are unchanged.
-- `lib/types.ts` slide `program`, `packages/db` commits (version 4) and the wall, controller,
+- `lib/types.ts` slide `program`, `packages/db` commits (one-off move) and the wall, controller,
   release review, signage and viewer previews: the slide background union (decision 88).
 - `packages/ui/components/dropdown-menu.tsx`: `DropdownMenuContent` takes an `anchor`, so a menu
   can open at a point (the slide menu, decision 89).

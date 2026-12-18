@@ -18,6 +18,7 @@ export { AssetsCollection, type MediaLibrary } from './assets.collection';
 export { CommitsCollection, SlideRevisionConflict } from './commits.collection';
 export { DevicesCollection } from './devices.collection';
 export { ProjectsCollection } from './projects.collection';
+export { moveStoredBackgrounds, type MovedBackgrounds } from './slideBackgrounds';
 export {
     SignageSlideshowsCollection,
     type Playback as SignagePlayback

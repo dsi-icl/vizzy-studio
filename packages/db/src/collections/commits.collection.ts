@@ -4,7 +4,6 @@ import { ObjectId as OID } from 'mongodb';
 
 import type { CommitDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
-import { migrateCommitV3ToV4 } from './backgroundMigrations';
 import { migrateCommitV2ToV3 } from './stageMigrations';
 
 export type CanvasCheckpoint = { slideId: string; fingerprint: string; update: string };
@@ -18,7 +17,7 @@ export class SlideRevisionConflict extends Error {
 
 export class CommitsCollection extends BaseCollection<CommitDocument> {
     readonly collectionName = 'commits';
-    readonly currentVersion = 4;
+    readonly currentVersion = 3;
 
     protected readonly migrations: MigrationMap = {
         0: (doc) => ({
@@ -27,8 +26,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
             ...(doc.updatedAt != null ? { updatedAt: toEpoch(doc.updatedAt) } : {})
         }),
         1: (doc) => doc,
-        2: migrateCommitV2ToV3,
-        3: migrateCommitV3ToV4
+        2: migrateCommitV2ToV3
     };
 
     constructor(private readonly database: Db) {
@@ -223,10 +221,7 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
     async readCanvasHead(id: string) {
         const row = await this.raw.findOne({ _id: new OID(id) });
         if (!row) return null;
-        // Slides whose background moved out of their layers (decision 88) reseed their canvas.
-        const current =
-            ((row._version as number | undefined) ?? 0) < 4 ? migrateCommitV3ToV4(row) : row;
-        const checkpoints: CanvasCheckpoint[] = current.canvasCheckpoints ?? [];
+        const checkpoints: CanvasCheckpoint[] = row.canvasCheckpoints ?? [];
         const indexUpdate: string | undefined = row.canvasIndex;
         return {
             ...this.expose(this.fromDB(row)),

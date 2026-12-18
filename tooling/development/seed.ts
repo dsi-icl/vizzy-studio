@@ -414,7 +414,7 @@ export async function seed(
                     },
                     isAutoSave: false,
                     createdAt: now,
-                    _version: 4,
+                    _version: 3,
                     ...marker
                 };
                 if (published)

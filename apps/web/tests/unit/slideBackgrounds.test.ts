@@ -2,9 +2,9 @@ import { describe, expect, test } from 'bun:test';
 
 import {
     backgroundFromLayer,
-    migrateCommitV3ToV4,
-    migrateSlideBackgrounds
-} from '../../../../packages/db/src/collections/backgroundMigrations';
+    moveCommitBackgrounds,
+    moveSlideBackground
+} from '../../../../packages/db/src/collections/slideBackgrounds';
 import { SlideProgramSchema } from '../../src/lib/types';
 
 const config = (zIndex: number, visible = true) => ({
@@ -72,7 +72,7 @@ describe('background style layers become the slide background (decision 88)', ()
     });
 
     test('moves a visible style layer out of the layers', () => {
-        const { slide, changed } = migrateSlideBackgrounds({
+        const { slide, changed } = moveSlideBackground({
             id: 'a',
             layers: [styleLayer(), shape]
         });
@@ -82,7 +82,7 @@ describe('background style layers become the slide background (decision 88)', ()
     });
 
     test('drops a hidden style layer without giving the slide a background', () => {
-        const { slide, changed } = migrateSlideBackgrounds({
+        const { slide, changed } = moveSlideBackground({
             id: 'a',
             layers: [styleLayer({ config: config(0, false) }), shape]
         });
@@ -93,21 +93,20 @@ describe('background style layers become the slide background (decision 88)', ()
 
     test('a slide that runs a screen program keeps it and loses the style layer', () => {
         const program = { kind: 'slide', name: 'Globe', cue: 'London' };
-        const { slide } = migrateSlideBackgrounds({ id: 'a', program, layers: [styleLayer()] });
+        const { slide } = moveSlideBackground({ id: 'a', program, layers: [styleLayer()] });
         expect(slide.program).toEqual(program);
         expect(slide.layers).toEqual([]);
     });
 
     test('leaves a slide without style layers untouched', () => {
         const input = { id: 'a', layers: [shape] };
-        const { slide, changed } = migrateSlideBackgrounds(input);
+        const { slide, changed } = moveSlideBackground(input);
         expect(changed).toBe(false);
         expect(slide).toBe(input);
     });
 
-    test('a commit drops the canvas checkpoints of the slides it rewrote', () => {
+    test('a working copy drops the checkpoints of the slides it rewrote and its undo history', () => {
         const doc = {
-            _version: 3,
             content: {
                 slides: [
                     { id: 'a', layers: [styleLayer(), shape] },
@@ -117,17 +116,32 @@ describe('background style layers become the slide background (decision 88)', ()
             canvasCheckpoints: [
                 { slideId: 'a', fingerprint: 'x', update: 'u' },
                 { slideId: 'b', fingerprint: 'y', update: 'v' }
-            ]
+            ],
+            canvasHistory: 'h'
         };
-        const next = migrateCommitV3ToV4(doc);
-        expect(next.content.slides[0].layers).toEqual([shape]);
-        expect(next.content.slides[0].program.style).toBe('waves');
-        expect(next.content.slides[1]).toBe(doc.content.slides[1]);
-        expect(next.canvasCheckpoints).toEqual([{ slideId: 'b', fingerprint: 'y', update: 'v' }]);
+        const plan = moveCommitBackgrounds(doc)!;
+        expect(plan.slides).toBe(1);
+        const slides = plan.update.$set['content.slides'];
+        expect(slides[0].layers).toEqual([shape]);
+        expect(slides[0].program.style).toBe('waves');
+        expect(slides[1]).toBe(doc.content.slides[1]);
+        expect(plan.update.$set.canvasCheckpoints).toEqual([
+            { slideId: 'b', fingerprint: 'y', update: 'v' }
+        ]);
+        expect(plan.update.$unset).toEqual({ canvasHistory: '' });
     });
 
-    test('a commit without style layers is returned as it was', () => {
-        const doc = { content: { slides: [{ id: 'b', layers: [shape] }] } };
-        expect(migrateCommitV3ToV4(doc)).toBe(doc);
+    test('a saved version has no canvas fields to touch', () => {
+        const plan = moveCommitBackgrounds({
+            content: { slides: [{ id: 'a', layers: [styleLayer()] }] }
+        })!;
+        expect(Object.keys(plan.update.$set)).toEqual(['content.slides']);
+        expect('$unset' in plan.update).toBe(false);
+    });
+
+    test('a commit without style layers needs nothing', () => {
+        expect(
+            moveCommitBackgrounds({ content: { slides: [{ id: 'b', layers: [shape] }] } })
+        ).toBeNull();
     });
 });

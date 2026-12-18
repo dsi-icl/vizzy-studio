@@ -525,7 +525,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: publicCommitId,
@@ -555,7 +555,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: renderingCommitId,
@@ -578,7 +578,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: editorCommitId,
@@ -601,7 +601,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: multiWallCommitId,
@@ -624,7 +624,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: convergenceCommitId,
@@ -647,7 +647,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: webCaptureCommitId,
@@ -670,7 +670,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: mediaCommitId,
@@ -692,7 +692,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: interactionCommitId,
@@ -734,7 +734,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: customRenderCommitId,
@@ -751,7 +751,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: galleryAlpha2CommitId,
@@ -766,7 +766,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: galleryAlpha10CommitId,
@@ -781,7 +781,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         },
         {
             _id: privatePublishedCommitId,
@@ -798,7 +798,7 @@ async function seed() {
             isAutoSave: false,
             isMutableHead: true,
             createdAt: now,
-            _version: 4
+            _version: 3
         }
     ]);
 
