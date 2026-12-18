@@ -25,7 +25,6 @@ import {
 import { toast } from 'sonner';
 
 import { getAssetDragMimeType, type AssetLibraryAsset } from '~/components/AssetLibrary';
-import { BackgroundStill } from '~/components/BackgroundStill';
 import { EditorMapOverlay } from '~/components/EditorMapOverlay';
 import { EditorToolbar } from '~/components/EditorToolbar';
 import { KonvaBackgroundLayer } from '~/components/KonvaBackgroundLayer';
@@ -90,7 +89,6 @@ import { getLinePaths, type Layer, type LayerWithEditorState } from '~/lib/types
 import { $createUploadToken } from '~/server/projects.fns';
 
 import { DraftStills, type Capture } from './DraftStills';
-import { EditorApplication } from './EditorApplication';
 import { SlatePreview } from './SlatePreview';
 import { useImagePinch } from './useImagePinch';
 
@@ -117,8 +115,6 @@ export function EditorSlate() {
         []
     );
     const layers = useEditorStore((s) => s.layers);
-    const liveWall = useEditorStore((s) => s.boundWallId);
-    const commit = useEditorStore((s) => s.commitId);
     const stageLayout = useEditorStore((s) => s.stageLayout);
     const { columns, rows, screenWidth, screenHeight } = stageLayout;
     const snapGrid = getSnapGridSize(stageLayout);
@@ -2021,8 +2017,6 @@ export function EditorSlate() {
         screenWidth,
         screenHeight
     ]);
-    const [still, setStill] = useState<{ key: string; image: ImageBitmap }>();
-    useEffect(() => () => still?.image.close(), [still]);
 
     const sourceId = projectId && branch ? projectId + ':' + branch : projectId;
     const captures: Capture[] = [];
@@ -2039,7 +2033,7 @@ export function EditorSlate() {
             params: l.programValues ?? {}
         });
     }
-    if (program && !liveWall)
+    if (program)
         captures.push({
             key: stillKey,
             entry: 'slide/' + program.name,
@@ -2071,11 +2065,8 @@ export function EditorSlate() {
         },
         []
     );
-    const backgroundImage = liveWall
-        ? undefined
-        : still?.key === stillKey
-          ? still.image
-          : drafts.get(stillKey);
+    // The editor shows stills of programmable content, never the program running (decision 13a).
+    const backgroundImage = drafts.get(stillKey);
     const stagePixelWidth = columns * screenWidth * stageScaleFactor;
     const stagePixelHeight = rows * screenHeight * stageScaleFactor;
     const visibleMapLayers = foregroundLayers
@@ -2108,18 +2099,6 @@ export function EditorSlate() {
                 onScrollTo={handlePreviewScrollTo}
                 onWheel={handleStageWheel}
             />
-            {program && !liveWall && projectId && slideId && (
-                <BackgroundStill
-                    key={stillKey}
-                    source={branch ? projectId + ':' + branch : projectId}
-                    program={program}
-                    slideId={slideId}
-                    width={columns * screenWidth}
-                    height={rows * screenHeight}
-                    captured={still?.key === stillKey}
-                    onChange={(image) => setStill(image ? { key: stillKey, image } : undefined)}
-                />
-            )}
             <div ref={stageWrapper} className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <div
                     ref={stageSlot}
@@ -2187,17 +2166,6 @@ export function EditorSlate() {
                                   ))
                                 : null}
                         </div>
-                        {(!program || liveWall) && sourceId && slideId && commit && (
-                            <EditorApplication
-                                source={sourceId}
-                                wall={liveWall}
-                                program={program}
-                                commit={commit}
-                                slide={slideId}
-                                layout={stageLayout}
-                                scale={stageScaleFactor}
-                            />
-                        )}
                         <Stage
                             ref={stageInstance}
                             className="editor-composition"

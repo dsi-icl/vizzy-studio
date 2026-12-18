@@ -28,7 +28,6 @@ type Props = {
     slide?: SlideEvent;
     ready?: () => void;
     stillPreview?: boolean;
-    editor?: boolean;
 };
 type Install = {
     wall: string;
@@ -140,7 +139,6 @@ function Frame({
     portalToken,
     context,
     slide,
-    editor,
     stillPreview,
     ready
 }: Props & { draft?: string; prepared?: () => void }) {
@@ -198,7 +196,7 @@ function Frame({
                 signal: abort.signal,
                 headers: grant ? { authorization: 'Bearer ' + grant } : undefined
             },
-            wall && !grant && !editor
+            wall && !grant
                 ? { deviceKind: controller ? 'controller' : 'wall', wallId: wall }
                 : undefined
         )
@@ -371,7 +369,7 @@ function Frame({
                                 },
                                 body: JSON.stringify({ name: data.name, input: data.input })
                             },
-                            wall && !grant && !editor
+                            wall && !grant
                                 ? { deviceKind: controller ? 'controller' : 'wall', wallId: wall }
                                 : undefined
                         );
