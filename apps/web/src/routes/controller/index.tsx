@@ -1,5 +1,16 @@
-import { CircleNotchIcon, SlideshowIcon, TriangleDashedIcon } from '@phosphor-icons/react';
+import {
+    ArrowsInSimpleIcon,
+    ArrowsOutSimpleIcon,
+    BroadcastIcon,
+    CaretLeftIcon,
+    CaretRightIcon,
+    CircleNotchIcon,
+    MonitorIcon,
+    PlugsIcon,
+    ProhibitIcon
+} from '@phosphor-icons/react';
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
+import { Button } from '@repo/ui/components/button';
 import {
     ResizableHandle,
     ResizablePanel,
@@ -14,7 +25,9 @@ import { Stage, Layer as KonvaLayer, Rect, Ellipse, Line, Circle } from 'react-k
 import { useShallow } from 'zustand/react/shallow';
 
 import { BuiltInStill } from '~/components/BuiltInStill';
+import { ControllerSideBar, useGalleryEscape } from '~/components/controller/ControllerSideBar';
 import { ControllerToolbar } from '~/components/ControllerToolbar';
+import { useDarkRoom } from '~/components/gallery/useDarkRoom';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
 import { ReadOnlyMediaLayer, ReadOnlyTextLayer } from '~/components/ReadOnlyLayers';
 import { ViewerSlatePreview } from '~/components/ViewerSlatePreview';
@@ -169,6 +182,10 @@ function Controller() {
 
     const [renewal, setRenewal] = useState<{ initial: string; wall: string; token: string }>();
     const showHideHeadAndFoot = mountLocation === 'gallery';
+    // Inside the Gallery: a dark room (decision 51) and the side bar's actions (decision 54).
+    const gallery = showHideHeadAndFoot;
+    useDarkRoom(gallery);
+    useGalleryEscape(gallery);
 
     const engine = useMemo(
         () =>
@@ -287,7 +304,7 @@ function Controller() {
                     width: 240,
                     errorCorrectionLevel: 'L',
                     color: {
-                        dark: '#939393FF',
+                        dark: '#000000FF',
                         light: '#00000000'
                     }
                 });
@@ -938,102 +955,93 @@ function Controller() {
         ?.layers.find((l) => l.type === 'web' && l.url.startsWith('vizzy:slide/'));
     const slideController =
         codeLayer?.type === 'web' ? codeLayer.url.slice('vizzy:slide/'.length) : null;
-    if (!wallId)
-        return (
-            <div
-                className={cn(
-                    'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center gap-2 overflow-hidden bg-background text-center',
-                    showHideHeadAndFoot
-                        ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : ''
-                )}
-            >
-                <h2 className="text-lg font-semibold">Controller unavailable</h2>
-                <p className="max-w-md text-sm text-muted-foreground">
-                    Missing wall id in URL. Open this page with <code>?w=&lt;wallId&gt;</code>.
-                </p>
+    const slideList = sortedSlides.map(({ id, name }) => ({ id, name }));
+    const activeIndex = sortedSlides.findIndex((slide) => slide.id === activeSlideId);
+    const refreshingSlide = pendingSlideId !== null && pendingSlideId === binding.slideId;
+
+    // The page's states: centred notices, with the Gallery's side bar actions beside them.
+    const notice = (content: React.ReactNode, locked = false) => (
+        <div
+            className={cn(
+                'flex h-full max-h-full min-h-0 w-full overflow-hidden bg-background text-text',
+                gallery && 'fixed inset-0 z-1000!'
+            )}
+        >
+            <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+                {content}
             </div>
+            {gallery ? (
+                <aside className="w-75 shrink-0 border-l border-line">
+                    <ControllerSideBar
+                        slides={locked ? slideList : null}
+                        activeSlideId={binding.slideId}
+                        locked={locked}
+                        gallery
+                    />
+                </aside>
+            ) : null}
+        </div>
+    );
+    const busy = (label: string) => (
+        <p className="flex items-center gap-3 text-ui text-text-2">
+            <CircleNotchIcon className="size-5 animate-spin" />
+            {label}
+        </p>
+    );
+
+    if (!wallId)
+        return notice(
+            <>
+                <PlugsIcon className="size-8 text-text-3" aria-hidden />
+                <h2 className="text-title font-semibold">Controller unavailable</h2>
+                <p className="max-w-md text-body text-text-2">
+                    Open this page with a wall in the address: <code>?w=&lt;wallId&gt;</code>.
+                </p>
+            </>
         );
 
     if (deviceEnrollmentId)
-        return (
-            <div
-                className={cn(
-                    'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center gap-5 overflow-hidden bg-background px-4 text-center text-neutral-500',
-                    showHideHeadAndFoot
-                        ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : ''
-                )}
-            >
-                <TriangleDashedIcon size={56} weight="thin" />
-                <p className="text-center text-xl font-medium">
-                    This controller hasn't been registered yet
-                </p>
-                <div className="flex flex-col items-center p-10">
+        return notice(
+            <>
+                <div className="rounded-box bg-white p-5">
                     {enrollmentQrDataUrl ? (
                         <img
                             src={enrollmentQrDataUrl}
-                            alt="Device enrollment QR code"
+                            alt="Enrolment code"
                             loading="eager"
                             fetchPriority="high"
                             decoding="async"
                             width={200}
                             height={200}
                         />
-                    ) : null}
+                    ) : (
+                        <div className="size-50" />
+                    )}
                 </div>
-            </div>
+                <p className="text-title font-medium">Scan to enrol this controller</p>
+                <p className="font-mono text-ui text-text-3">{deviceEnrollmentId.slice(0, 8)}</p>
+            </>
         );
 
-    if (!renderState.hydrationReady)
-        return (
-            <div
-                className={cn(
-                    'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center overflow-hidden bg-background',
-                    showHideHeadAndFoot
-                        ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : ''
-                )}
-            >
-                <div className="flex items-center gap-3 rounded-lg bg-card px-5 py-3 shadow-lg">
-                    <CircleNotchIcon className="h-5 w-5 animate-spin text-muted-foreground" />
-                    <span className="text-sm font-medium text-muted-foreground">
-                        Connecting to wall...
-                    </span>
-                </div>
-            </div>
-        );
+    if (!renderState.hydrationReady) return notice(busy('Connecting to wall…'));
 
     if (!binding.bound)
-        return (
-            <div
-                className={cn(
-                    'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center gap-4 overflow-hidden bg-background px-4 text-center',
-                    showHideHeadAndFoot
-                        ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : ''
-                )}
-            >
-                <h2 className="text-xl font-semibold">Nothing to control just yet</h2>
-                <p className="max-w-md text-muted-foreground">
-                    This wall is currently idle. Start a project from the gallery and this
-                    controller will spring to life automatically.
+        return notice(
+            <>
+                <MonitorIcon className="size-8 text-text-3" aria-hidden />
+                <h2 className="text-title font-semibold">Nothing to control just yet</h2>
+                <p className="max-w-md text-body text-text-2">
+                    This wall is idle. Start a project from the Gallery and this controller springs
+                    to life.
                 </p>
-            </div>
+            </>
         );
 
     if (binding.bound && binding.boundSource === 'live')
-        return (
-            <div
-                className={cn(
-                    'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center gap-4 overflow-hidden bg-background text-center',
-                    showHideHeadAndFoot
-                        ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : ''
-                )}
-            >
+        return notice(
+            <>
                 {binding.projectId && binding.commitId && (
-                    <div className="hidden min-h-0 w-full flex-1 has-[iframe]:block">
+                    <div className="hidden min-h-0 w-full flex-1 overflow-hidden rounded-box border border-line has-[iframe]:block">
                         <WorkspaceFrame
                             controller
                             wall={wallId}
@@ -1051,73 +1059,44 @@ function Controller() {
                         />
                     </div>
                 )}
-                <p className="max-w-md text-muted-foreground">
+                <p className="flex items-center gap-2 text-ui text-text-2">
+                    <BroadcastIcon className="size-4" aria-hidden />
                     Live editing · Studio controls slide navigation
                 </p>
-            </div>
+            </>,
+            true
         );
 
     if (renderState.customRenderUrl)
-        return (
-            <div
-                className={cn(
-                    'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center gap-4 overflow-hidden bg-background text-center',
-                    showHideHeadAndFoot
-                        ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : ''
-                )}
-            >
-                <h2 className="text-xl font-semibold">Vizzy Controller Unavailable</h2>
-                <p className="max-w-md text-muted-foreground">
-                    This project uses a custom render URL and cannot be controlled with the built-in
-                    controller. Set your custom control URL in the project settings.
+        return notice(
+            <>
+                <ProhibitIcon className="size-8 text-text-3" aria-hidden />
+                <h2 className="text-title font-semibold">Vizzy Controller Unavailable</h2>
+                <p className="max-w-md text-body text-text-2">
+                    This project uses its own renderer, so the built-in controller cannot drive it.
+                    Set a custom control address in the project settings.
                 </p>
-            </div>
+            </>
         );
 
-    if (binding.bound && slides.length === 0)
-        return (
-            <div
-                className={cn(
-                    'container flex h-full max-h-full min-h-0 min-w-full flex-col items-center justify-center overflow-hidden bg-background',
-                    showHideHeadAndFoot
-                        ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0'
-                        : ''
-                )}
-            >
-                <div className="flex items-center gap-3 rounded-lg bg-card px-5 py-3 shadow-lg">
-                    <CircleNotchIcon className="h-5 w-5 animate-spin text-muted-foreground" />
-                    <span className="text-sm font-medium text-muted-foreground">
-                        Loading slides...
-                    </span>
-                </div>
-            </div>
-        );
+    if (binding.bound && slides.length === 0) return notice(busy('Loading slides…'));
 
     return (
         <div
             className={cn(
-                'container flex h-full max-h-full min-h-0 min-w-full flex-col overflow-hidden bg-background',
-                showHideHeadAndFoot ? 'fixed inset-0 top-0 right-0 bottom-0 left-0 z-1000! p-0' : ''
+                'flex h-full max-h-full min-h-0 w-full flex-col overflow-hidden bg-background text-text',
+                gallery && 'fixed inset-0 z-1000!'
             )}
         >
             {binding.projectId && binding.commitId && (
                 <div
                     className={cn(
-                        'hidden w-full shrink-0 flex-col has-[iframe]:flex [&>iframe]:min-h-0 [&>iframe]:flex-1',
+                        'relative hidden w-full shrink-0 flex-col has-[iframe]:flex [&>iframe]:min-h-0 [&>iframe]:flex-1',
                         expanded
                             ? 'fixed inset-0 z-[1000002] bg-background'
-                            : 'h-[min(38dvh,22rem)]'
+                            : 'h-[min(38dvh,22rem)] border-b border-line'
                     )}
                 >
-                    <button
-                        type="button"
-                        aria-expanded={expanded}
-                        className="shrink-0 bg-muted px-3 py-2 text-right text-sm font-medium hover:underline"
-                        onClick={() => setExpanded((v) => !v)}
-                    >
-                        {expanded ? 'Show slides' : 'Expand app controls'}
-                    </button>
                     <WorkspaceFrame
                         controller
                         actions={{
@@ -1151,283 +1130,288 @@ function Controller() {
                         slide={placement?.commit === binding.commitId ? placement.event : undefined}
                         entry={'controller/' + (placement?.name ?? slideController ?? 'Project')}
                     />
+                    <Button
+                        variant="secondary"
+                        aria-expanded={expanded}
+                        className="absolute bottom-3 left-3 z-10 touch-only:h-touch"
+                        onClick={() => setExpanded((v) => !v)}
+                    >
+                        {expanded ? <ArrowsInSimpleIcon /> : <ArrowsOutSimpleIcon />}
+                        {expanded ? 'Show slides' : 'Expand app controls'}
+                    </Button>
                 </div>
             )}
             <ResizablePanelGroup
                 orientation="horizontal"
-                className="h-full min-h-0 w-full overflow-hidden font-sans text-foreground"
+                className="min-h-0 w-full flex-1 overflow-hidden"
             >
                 <ResizablePanel className="min-h-0 overflow-hidden">
-                    <div className="flex h-full min-h-0 flex-col overflow-hidden">
-                        <div className="flex min-h-0 flex-1 overflow-hidden">
-                            {/* Canvas area */}
-                            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-                                <ControllerToolbar
-                                    isDrawing={isDrawing}
-                                    isErasing={isErasing}
-                                    canDraw={canDraw}
-                                    onToggleDrawing={toggleDrawing}
-                                    onToggleErasing={() => setErasing(!isErasing)}
-                                    eraserWidth={eraserWidth}
-                                    setEraserWidth={setEraserWidth}
-                                    strokeColor={strokeColor}
-                                    setStrokeColor={setStrokeColor}
-                                    strokeWidth={strokeWidth}
-                                    setStrokeWidth={setStrokeWidth}
-                                    strokeDash={strokeDash}
-                                    setStrokeDash={setStrokeDash}
-                                    hasVideoLayers={videoLayers.length > 0}
-                                    onVideoCommand={handleVideoCommand}
-                                />
-
-                                <ViewerSlatePreview
-                                    stageSlot={stageSlot}
-                                    stageScaleFactor={stageScaleFactor}
-                                    background={builtIn}
-                                    layers={sortedLayers}
-                                    layout={stageLayout}
-                                />
-                                <div
-                                    ref={stageSlot}
-                                    className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden bg-black"
+                    <div className="flex h-full min-h-0 flex-col gap-2 p-3">
+                        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-box bg-stage">
+                            <ViewerSlatePreview
+                                stageSlot={stageSlot}
+                                stageScaleFactor={stageScaleFactor}
+                                background={builtIn}
+                                layers={sortedLayers}
+                                layout={stageLayout}
+                            />
+                            <div
+                                ref={stageSlot}
+                                className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden"
+                            >
+                                <Stage
+                                    width={columns * screenWidth * stageScaleFactor}
+                                    height={rows * screenHeight * stageScaleFactor}
+                                    onMouseDown={handleDrawStart}
+                                    onMouseMove={handleDrawMove}
+                                    onMouseUp={handleDrawEnd}
+                                    onMouseLeave={handleDrawEnd}
+                                    onWheel={handleStageWheel}
+                                    onTouchStart={handleTouchStart}
+                                    onTouchMove={handleTouchMove}
+                                    onTouchEnd={handleTouchEnd}
+                                    scaleX={stageScaleFactor}
+                                    scaleY={stageScaleFactor}
                                 >
-                                    <Stage
-                                        width={columns * screenWidth * stageScaleFactor}
-                                        height={rows * screenHeight * stageScaleFactor}
-                                        onMouseDown={handleDrawStart}
-                                        onMouseMove={handleDrawMove}
-                                        onMouseUp={handleDrawEnd}
-                                        onMouseLeave={handleDrawEnd}
-                                        onWheel={handleStageWheel}
-                                        onTouchStart={handleTouchStart}
-                                        onTouchMove={handleTouchMove}
-                                        onTouchEnd={handleTouchEnd}
-                                        scaleX={stageScaleFactor}
-                                        scaleY={stageScaleFactor}
-                                    >
-                                        <KonvaLayer>
-                                            {builtIn ? (
-                                                <BuiltInStill
-                                                    background={builtIn}
-                                                    previewScale={1}
-                                                    layout={stageLayout}
-                                                />
-                                            ) : null}
-                                            {sortedLayers
-                                                .filter((layer) => layer.config.visible)
-                                                .map((layer) => {
-                                                    if (layer.type === 'image') {
-                                                        return (
-                                                            <ReadOnlyMediaLayer
-                                                                key={`img_${layer.numericId}`}
-                                                                layer={layer}
-                                                            />
-                                                        );
-                                                    }
-                                                    if (layer.type === 'video') {
-                                                        return (
-                                                            <ReadOnlyMediaLayer
-                                                                key={`vid_${layer.numericId}`}
-                                                                layer={layer}
-                                                            />
-                                                        );
-                                                    }
-                                                    if (layer.type === 'web') {
-                                                        return (
-                                                            <ReadOnlyMediaLayer
-                                                                key={`web_${layer.numericId}`}
-                                                                layer={layer}
-                                                            />
-                                                        );
-                                                    }
-                                                    if (layer.type === 'text') {
-                                                        return (
-                                                            <ReadOnlyTextLayer
-                                                                key={`txt_${layer.numericId}`}
-                                                                layer={layer}
-                                                            />
-                                                        );
-                                                    }
-                                                    if (layer.type === 'shape') {
-                                                        const common = {
-                                                            x: layer.config.cx,
-                                                            y: layer.config.cy,
-                                                            rotation: layer.config.rotation,
-                                                            scaleX: layer.config.scaleX,
-                                                            scaleY: layer.config.scaleY,
-                                                            fill: layer.fill,
-                                                            stroke: layer.strokeColor,
-                                                            strokeWidth: layer.strokeWidth,
-                                                            lineCap: 'round' as const,
-                                                            lineJoin: 'round' as const,
-                                                            listening: false as const
-                                                        };
-                                                        if (layer.shape === 'rectangle') {
-                                                            return (
-                                                                <Rect
-                                                                    key={`shape_${layer.numericId}`}
-                                                                    {...common}
-                                                                    width={layer.config.width}
-                                                                    height={layer.config.height}
-                                                                    offsetX={layer.config.width / 2}
-                                                                    offsetY={
-                                                                        layer.config.height / 2
-                                                                    }
-                                                                    cornerRadius={
-                                                                        layer.cornerRadius
-                                                                    }
-                                                                    dash={layer.strokeDash}
-                                                                />
-                                                            );
-                                                        }
-                                                        if (layer.shape === 'oval') {
-                                                            return (
-                                                                <Ellipse
-                                                                    key={`shape_${layer.numericId}`}
-                                                                    {...common}
-                                                                    radiusX={layer.config.width / 2}
-                                                                    radiusY={
-                                                                        layer.config.height / 2
-                                                                    }
-                                                                    dash={layer.strokeDash}
-                                                                />
-                                                            );
-                                                        }
-                                                    }
-                                                    if (layer.type === 'line') {
-                                                        return (
-                                                            <KonvaLineSegments
-                                                                key={`lin_${layer.numericId}`}
-                                                                layer={layer}
-                                                                listening={false}
-                                                            />
-                                                        );
-                                                    }
-                                                    if (layer.type === 'map') {
+                                    <KonvaLayer>
+                                        {builtIn ? (
+                                            <BuiltInStill
+                                                background={builtIn}
+                                                previewScale={1}
+                                                layout={stageLayout}
+                                            />
+                                        ) : null}
+                                        {sortedLayers
+                                            .filter((layer) => layer.config.visible)
+                                            .map((layer) => {
+                                                if (layer.type === 'image') {
+                                                    return (
+                                                        <ReadOnlyMediaLayer
+                                                            key={`img_${layer.numericId}`}
+                                                            layer={layer}
+                                                        />
+                                                    );
+                                                }
+                                                if (layer.type === 'video') {
+                                                    return (
+                                                        <ReadOnlyMediaLayer
+                                                            key={`vid_${layer.numericId}`}
+                                                            layer={layer}
+                                                        />
+                                                    );
+                                                }
+                                                if (layer.type === 'web') {
+                                                    return (
+                                                        <ReadOnlyMediaLayer
+                                                            key={`web_${layer.numericId}`}
+                                                            layer={layer}
+                                                        />
+                                                    );
+                                                }
+                                                if (layer.type === 'text') {
+                                                    return (
+                                                        <ReadOnlyTextLayer
+                                                            key={`txt_${layer.numericId}`}
+                                                            layer={layer}
+                                                        />
+                                                    );
+                                                }
+                                                if (layer.type === 'shape') {
+                                                    const common = {
+                                                        x: layer.config.cx,
+                                                        y: layer.config.cy,
+                                                        rotation: layer.config.rotation,
+                                                        scaleX: layer.config.scaleX,
+                                                        scaleY: layer.config.scaleY,
+                                                        fill: layer.fill,
+                                                        stroke: layer.strokeColor,
+                                                        strokeWidth: layer.strokeWidth,
+                                                        lineCap: 'round' as const,
+                                                        lineJoin: 'round' as const,
+                                                        listening: false as const
+                                                    };
+                                                    if (layer.shape === 'rectangle') {
                                                         return (
                                                             <Rect
-                                                                key={`map_${layer.numericId}`}
-                                                                x={layer.config.cx}
-                                                                y={layer.config.cy}
+                                                                key={`shape_${layer.numericId}`}
+                                                                {...common}
                                                                 width={layer.config.width}
                                                                 height={layer.config.height}
-                                                                scaleX={layer.config.scaleX}
-                                                                scaleY={layer.config.scaleY}
                                                                 offsetX={layer.config.width / 2}
                                                                 offsetY={layer.config.height / 2}
-                                                                rotation={layer.config.rotation}
-                                                                fill="#1f2937"
-                                                                stroke="#334155"
-                                                                strokeWidth={2}
-                                                                listening={false}
+                                                                cornerRadius={layer.cornerRadius}
+                                                                dash={layer.strokeDash}
                                                             />
                                                         );
                                                     }
-                                                    // Fallback placeholder
+                                                    if (layer.shape === 'oval') {
+                                                        return (
+                                                            <Ellipse
+                                                                key={`shape_${layer.numericId}`}
+                                                                {...common}
+                                                                radiusX={layer.config.width / 2}
+                                                                radiusY={layer.config.height / 2}
+                                                                dash={layer.strokeDash}
+                                                            />
+                                                        );
+                                                    }
+                                                }
+                                                if (layer.type === 'line') {
+                                                    return (
+                                                        <KonvaLineSegments
+                                                            key={`lin_${layer.numericId}`}
+                                                            layer={layer}
+                                                            listening={false}
+                                                        />
+                                                    );
+                                                }
+                                                if (layer.type === 'map') {
                                                     return (
                                                         <Rect
-                                                            key={`fallback_${layer.numericId}`}
+                                                            key={`map_${layer.numericId}`}
                                                             x={layer.config.cx}
                                                             y={layer.config.cy}
                                                             width={layer.config.width}
                                                             height={layer.config.height}
+                                                            scaleX={layer.config.scaleX}
+                                                            scaleY={layer.config.scaleY}
                                                             offsetX={layer.config.width / 2}
                                                             offsetY={layer.config.height / 2}
                                                             rotation={layer.config.rotation}
-                                                            fill="#555"
+                                                            fill="#1f2937"
+                                                            stroke="#334155"
+                                                            strokeWidth={2}
                                                             listening={false}
                                                         />
                                                     );
-                                                })}
-                                            {isDrawing && currentLine.length > 3 && (
-                                                <Line
-                                                    key="new-line"
-                                                    points={currentLine}
-                                                    stroke={strokeColor}
-                                                    strokeWidth={strokeWidth}
-                                                    dash={strokeDash}
-                                                    dashEnabled={true}
-                                                    tension={0.5}
-                                                    lineCap="round"
-                                                    lineJoin="round"
-                                                    listening={false}
-                                                />
-                                            )}
-                                            {isErasing && currentLine.length > 2 ? (
-                                                <Line
-                                                    points={currentLine}
-                                                    stroke="rgba(148, 163, 184, 0.4)"
-                                                    strokeWidth={eraserWidth}
-                                                    lineCap="round"
-                                                    lineJoin="round"
-                                                    listening={false}
-                                                />
-                                            ) : null}
-                                            {isErasing && currentLine.length >= 2 ? (
-                                                <Circle
-                                                    x={currentLine[currentLine.length - 2]}
-                                                    y={currentLine[currentLine.length - 1]}
-                                                    radius={eraserWidth / 2}
-                                                    fill="rgba(255, 255, 255, 0.08)"
-                                                    stroke="rgba(255, 255, 255, 0.7)"
-                                                    strokeWidth={2 / stageScaleFactor}
-                                                    listening={false}
-                                                />
-                                            ) : null}
-                                        </KonvaLayer>
-                                    </Stage>
-                                </div>
-                                {pendingSlideId && (
-                                    <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm">
-                                        <div className="flex items-center gap-3 rounded-lg bg-card px-5 py-3 shadow-lg">
-                                            <CircleNotchIcon className="h-5 w-5 animate-spin text-muted-foreground" />
-                                            <span className="text-sm font-medium text-muted-foreground">
-                                                Switching slide...
-                                            </span>
-                                        </div>
-                                    </div>
-                                )}
+                                                }
+                                                // Fallback placeholder
+                                                return (
+                                                    <Rect
+                                                        key={`fallback_${layer.numericId}`}
+                                                        x={layer.config.cx}
+                                                        y={layer.config.cy}
+                                                        width={layer.config.width}
+                                                        height={layer.config.height}
+                                                        offsetX={layer.config.width / 2}
+                                                        offsetY={layer.config.height / 2}
+                                                        rotation={layer.config.rotation}
+                                                        fill="#555"
+                                                        listening={false}
+                                                    />
+                                                );
+                                            })}
+                                        {isDrawing && currentLine.length > 3 && (
+                                            <Line
+                                                key="new-line"
+                                                points={currentLine}
+                                                stroke={strokeColor}
+                                                strokeWidth={strokeWidth}
+                                                dash={strokeDash}
+                                                dashEnabled={true}
+                                                tension={0.5}
+                                                lineCap="round"
+                                                lineJoin="round"
+                                                listening={false}
+                                            />
+                                        )}
+                                        {isErasing && currentLine.length > 2 ? (
+                                            <Line
+                                                points={currentLine}
+                                                stroke="rgba(148, 163, 184, 0.4)"
+                                                strokeWidth={eraserWidth}
+                                                lineCap="round"
+                                                lineJoin="round"
+                                                listening={false}
+                                            />
+                                        ) : null}
+                                        {isErasing && currentLine.length >= 2 ? (
+                                            <Circle
+                                                x={currentLine[currentLine.length - 2]}
+                                                y={currentLine[currentLine.length - 1]}
+                                                radius={eraserWidth / 2}
+                                                fill="rgba(255, 255, 255, 0.08)"
+                                                stroke="rgba(255, 255, 255, 0.7)"
+                                                strokeWidth={2 / stageScaleFactor}
+                                                listening={false}
+                                            />
+                                        ) : null}
+                                    </KonvaLayer>
+                                </Stage>
                             </div>
+                            <ControllerToolbar
+                                isDrawing={isDrawing}
+                                isErasing={isErasing}
+                                canDraw={canDraw}
+                                onToggleDrawing={toggleDrawing}
+                                onToggleErasing={() => setErasing(!isErasing)}
+                                eraserWidth={eraserWidth}
+                                setEraserWidth={setEraserWidth}
+                                strokeColor={strokeColor}
+                                setStrokeColor={setStrokeColor}
+                                strokeWidth={strokeWidth}
+                                setStrokeWidth={setStrokeWidth}
+                                strokeDash={strokeDash}
+                                setStrokeDash={setStrokeDash}
+                                hasVideoLayers={videoLayers.length > 0}
+                                onVideoCommand={handleVideoCommand}
+                            />
+                            {pendingSlideId && (
+                                <div className="absolute inset-0 z-50 flex items-center justify-center bg-scrim backdrop-blur-sm">
+                                    <p className="flex items-center gap-3 rounded-box bg-raised px-5 py-3 text-ui text-text-2 shadow-pop">
+                                        <CircleNotchIcon className="size-5 animate-spin" />
+                                        {refreshingSlide ? 'Refreshing slide…' : 'Switching slide…'}
+                                    </p>
+                                </div>
+                            )}
                         </div>
+                        <nav
+                            aria-label="Slides"
+                            className="flex shrink-0 items-center justify-center gap-4"
+                        >
+                            <Button
+                                variant="outline"
+                                size="icon-touch"
+                                className="rounded-full"
+                                aria-label="Previous slide"
+                                disabled={activeIndex <= 0 || pendingSlideId !== null}
+                                onClick={() => handleSlideSelect(sortedSlides[activeIndex - 1].id)}
+                            >
+                                <CaretLeftIcon />
+                            </Button>
+                            <span className="min-w-16 text-center text-body tabular-nums">
+                                {activeIndex >= 0 ? activeIndex + 1 : '–'}
+                                <span className="text-text-3"> / {sortedSlides.length}</span>
+                            </span>
+                            <Button
+                                variant="outline"
+                                size="icon-touch"
+                                className="rounded-full"
+                                aria-label="Next slide"
+                                disabled={
+                                    activeIndex < 0 ||
+                                    activeIndex >= sortedSlides.length - 1 ||
+                                    pendingSlideId !== null
+                                }
+                                onClick={() => handleSlideSelect(sortedSlides[activeIndex + 1].id)}
+                            >
+                                <CaretRightIcon />
+                            </Button>
+                        </nav>
                     </div>
                 </ResizablePanel>
                 <ResizableHandle />
-                <ResizablePanel
-                    defaultSize={300}
-                    minSize={200}
-                    className="min-h-0 overflow-hidden border-t border-border"
-                >
-                    {/* Slide list sidebar */}
-                    <div className="flex h-full min-h-0 w-full flex-col border-l border-border">
-                        <div className="flex h-11 shrink-0 cursor-pointer items-center justify-between border-b border-border bg-muted/50 px-4">
-                            <h2 className="flex items-center gap-2 text-sm font-semibold">
-                                <SlideshowIcon size={18} weight="bold" /> Slides
-                            </h2>
-                        </div>
-                        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-                            {sortedSlides.map((slide) => (
-                                <button
-                                    key={slide.id}
-                                    onClick={() => handleSlideSelect(slide.id)}
-                                    className={`w-full cursor-pointer rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-card/50 ${
-                                        activeSlideId === slide.id || requestedSlideId === slide.id
-                                            ? 'bg-primary/10 text-primary'
-                                            : 'text-muted-foreground hover:bg-hover'
-                                    }`}
-                                >
-                                    <span className="flex items-center justify-between gap-2">
-                                        <span className="font-medium">{slide.name}</span>
-                                        {pendingSlideId === slide.id ? (
-                                            <CircleNotchIcon
-                                                size={14}
-                                                className="shrink-0 animate-spin"
-                                            />
-                                        ) : null}
-                                    </span>
-                                </button>
-                            ))}
-                        </div>
-                    </div>
+                <ResizablePanel defaultSize={300} minSize={200} className="min-h-0 overflow-hidden">
+                    <aside className="h-full border-l border-line">
+                        <ControllerSideBar
+                            slides={slideList}
+                            activeSlideId={activeSlideId}
+                            requestedSlideId={requestedSlideId}
+                            pendingSlideId={pendingSlideId}
+                            onSelect={handleSlideSelect}
+                            gallery={gallery}
+                        />
+                    </aside>
                 </ResizablePanel>
             </ResizablePanelGroup>
         </div>
