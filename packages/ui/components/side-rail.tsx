@@ -12,7 +12,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
 /**
  * Side rail (prototype `.siderail`): the Studio project menu and the Operations navigation.
  * 232 px with icons and labels; `compact` shows icons only with tooltips, at one fixed width, so
- * the work area does not shift between editing modes (decision 58). Below 1024 px it is always
+ * the work area does not shift between editing modes (decision 58). Open and compact share the
+ * padding, icon box and row height, so icons stay exactly in place and only the labels go:
+ * compact width = padding + item padding + icon + item padding + padding (64 px). Below 1024 px it is always
  * compact; below 768 px it becomes a horizontal strip above the page (labels, no icons, unless
  * compact).
  *
@@ -47,8 +49,9 @@ function SideRail({
             data-compact={iconsOnly || undefined}
             data-strip={strip || undefined}
             className={cn(
-                'group/rail flex w-rail shrink-0 flex-col gap-0.5 overflow-auto border-r border-line bg-panel px-4 py-6',
-                'data-compact:w-rail-compact data-compact:px-3 data-compact:py-4',
+                // The same padding open and compact: icons keep their place, only labels go.
+                'group/rail flex w-rail shrink-0 flex-col gap-0.5 overflow-x-hidden overflow-y-auto border-r border-line bg-panel px-3 py-6',
+                'data-compact:w-rail-compact',
                 'data-strip:w-auto data-strip:flex-row data-strip:gap-1 data-strip:overflow-x-auto data-strip:border-r-0 data-strip:border-b data-strip:px-4 data-strip:py-2',
                 className
             )}
@@ -67,7 +70,7 @@ function AttentionCount({ count, tone }: Attention) {
             className={cn(
                 'inline-flex shrink-0 items-center gap-1.5 font-medium',
                 tone === 'err' ? 'text-err' : 'text-warn',
-                'group-data-compact/rail:absolute group-data-compact/rail:top-0.5 group-data-compact/rail:right-0.5'
+                'group-data-compact/rail:absolute group-data-compact/rail:top-0.5 group-data-compact/rail:right-0'
             )}
             aria-label={`${count} need attention`}
         >
@@ -99,8 +102,7 @@ function SideRailItem({
             {
                 className: cn(
                     'relative flex h-9 w-full shrink-0 items-center gap-2.5 rounded-ctl px-3 font-medium text-text-2 transition-colors hover:bg-hover hover:text-text aria-[current=page]:bg-press aria-[current=page]:text-text touch-only:min-h-touch',
-                    'group-data-compact/rail:justify-center group-data-compact/rail:px-0',
-                    'group-data-strip/rail:w-auto group-data-strip/rail:px-3 group-data-compact/rail:group-data-strip/rail:w-11 group-data-compact/rail:group-data-strip/rail:px-0',
+                    'group-data-strip/rail:w-auto group-data-strip/rail:px-3 group-data-compact/rail:group-data-strip/rail:w-11 group-data-compact/rail:group-data-strip/rail:justify-center group-data-compact/rail:group-data-strip/rail:px-0',
                     className
                 ),
                 'aria-label': compact

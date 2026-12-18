@@ -79,6 +79,17 @@ Left: _Download full notice file_ (a download, not a page); the area tabs in the
 Removed: the third-party notices page's subtitle ("Generated from the dependencies…").
 Kept: the privacy notice's "Last updated" date (a legal fact).
 
+## Side rail keeps its icons in place (18 Dec 2026)
+
+Open and compact share one padding (12 px), the item padding (12 px), the 16 px icon box and the
+36 px row, so compact = 12 + 12 + 16 + 12 + 12 = 64 px and only the labels go; items are no
+longer re-centred and the vertical padding no longer changes. Measured with
+`getBoundingClientRect` in the built-in browser: the project menu's six icons sit at x 24 and
+y 146, 184, 222, 260, 298, 336 both on Overview (open, 232 px) and in the editor (compact, 64 px),
+at 1440 and at 1024 px wide; row left edges (12) and heights (36) match too. The Operations menu
+has the same x (24) open at 1440 and 1024 and compact below 1024; rows below the open group move
+up there because its sub-items (which have no icon) are hidden when compact.
+
 ## Prototype references checked
 
 - F01 identity-and-tokens (palette, type, sizes, logo and glyph): tokens and `Logo`, `WallGlyph` (`boxed` fits it in the fixed list box, decision 70).
