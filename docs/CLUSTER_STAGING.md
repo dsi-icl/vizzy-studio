@@ -43,7 +43,7 @@ Phase 12 separates history by authenticated account and editor tab. Studio keeps
 1. Use a dedicated staging database on a replica set. The service needs transaction support and permission to create membership, Portal expiry, Yjs scope and signage target indexes. Use the same application secrets across the deployment.
 2. Deploy the same release on three hosts with mutually reachable private network addresses. The production image builds with `NITRO_PRESET=bun`. Keep the internal peer listener off the public load balancers. Peer connections use a shared-key challenge over **unencrypted WebSockets**. Use a private network with encrypted transport underneath when confidentiality is required.
 3. Set the variables below if the automatic hostnames and dynamically allocated ports are unsuitable. A fixed private port per host simplifies firewall rules. On a shared host use different ports per process.
-4. Make an HTTP request to **each** instance directly or through individual health checks. Open **Admin → Stats → Cluster**. Confirm one local row and two connected peers with round-trip times. The local gateway can change as the load balancer routes requests. Instance identity includes a fresh boot ID for each restart.
+4. Make an HTTP request to **each** instance directly or through individual health checks. Open **Operations → Capacity** and read **Gateways and tile delivery**. Confirm one local row and two connected peers with round-trip times. The local gateway can change as the load balancer routes requests. Instance identity includes a fresh boot ID for each restart.
 5. Check that changing the published project list on one instance invalidates the list on the other connected instances. Notifications are best effort. Reload after a disconnection. The dashboard counts connected screen sockets, not unique physical devices. Counts are sampled and can lag connects and disconnects.
 
 | Variable             | Default             | Meaning                                                                                         |
@@ -107,7 +107,7 @@ The [workspace staging guide](./WORKSPACE_STAGING.md) covers project migration, 
 
 ## Load and observability
 
-Use the [staging wall load harness](./WALL_LOAD.md) to compare per-screen HTTP completion times with the gateway counters in Admin → Stats → Cluster.
+Use the [staging wall load harness](./WALL_LOAD.md) to compare per-screen HTTP completion times with the gateway counters in Operations → Capacity → Gateways and tile delivery.
 
 ## Shared storage
 

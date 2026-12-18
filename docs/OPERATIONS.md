@@ -68,7 +68,7 @@ sudo vizzy doctor
 
 Expect Studio, the image worker and supervisor to be active and a fresh guest to respond. If checks fail, leave the node out of rotation. Use `sudo vizzy logs` to inspect service startup. If setup already wrote configuration, correct it and run `sudo vizzy activate` to retry.
 
-On a fresh database, open the public URL at `/bootstrap`. Keep `sudo vizzy logs` open in a second terminal, request the setup code and enter the code from Studio in the wizard. Complete the first administrator account and keep the code out of shared logs and tickets. On an existing installation, an unexpected setup screen is a reason to stop and check the database selection. Under **Admin → Stats → Cluster**, compare the list with your node inventory. Check [roles and device assignments](PERMISSIONS.md) before allowing users onto the installation.
+On a fresh database, open the public URL at `/bootstrap`. Keep `sudo vizzy logs` open in a second terminal, request the setup code and enter the code from Studio in the wizard. Complete the first administrator account and keep the code out of shared logs and tickets. On an existing installation, an unexpected setup screen is a reason to stop and check the database selection. Under **Operations → Capacity → Gateways and tile delivery**, compare the list with your node inventory. Check [roles and device assignments](PERMISSIONS.md) before allowing users onto the installation.
 
 ## First upgrade to programmable Studio
 

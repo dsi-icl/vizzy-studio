@@ -12,7 +12,7 @@ Use it to answer three questions.
 
 1. Use a dedicated, published staging fixture accessible without credentials. Check that its root tile and selected rectangle exist. Copy the asset ID, source and zoom from a working `/api/image-tiles/<asset>/<source>/<zoom>/<x>/<y>` URL. Requests follow no redirects. The tool checks status, media type and WebP header.
 2. Copy [the example](../apps/web/tools/wall-load.example.json) to a local file called `stage.json`. Replace the reserved example origins and asset details. Use HTTPS origins without paths or trailing slashes. Loopback HTTP is supported. The tool cannot determine whether an origin is production. Confirm the destinations before using `--run`.
-3. Start each staging gateway and verify discovery in Admin → Stats → Cluster. For optional automatic metrics, supply `VIZZY_LOAD_MONGO` through the environment with a database name and read-only find permission on that database's `vizzyClusterMembers` collection. Do not use application write credentials. Without it, use the dashboard alongside the client report.
+3. Start each staging gateway and verify discovery in Operations → Capacity → Gateways and tile delivery. For optional automatic metrics, supply `VIZZY_LOAD_MONGO` through the environment with a database name and read-only find permission on that database's `vizzyClusterMembers` collection. Do not use application write credentials. Without it, use the dashboard alongside the client report.
 4. From the repository root, review the expanded plan, then run from a separate host on the screen network. Save the plan and report together. Round summaries go to stderr.
 
 ```sh
