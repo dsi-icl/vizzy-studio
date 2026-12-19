@@ -74,12 +74,14 @@ export interface HarnessManifest {
 const manifestPath = resolve(process.cwd(), 'apps/web/tests/.fixtures/seed-manifest.json');
 
 /**
- * The open file's editor on Source. The Review file changes dialog keeps its own read-only
- * CodeMirror panes mounted while closed, so `.cm-content` alone can match them too; a role query
- * inside the Source region sees only the visible, editable one.
+ * The open file's editor on Source, by its name. Closed or open review and conflict dialogs
+ * keep their own CodeMirror panes and textareas inside the Source region, and an open modal
+ * makes this editor inert, so the name both singles it out and waits for the dialog to close.
  */
 export function sourceEditor(page: Page) {
-    return page.getByRole('region', { name: /^Source of / }).getByRole('textbox');
+    return page
+        .getByRole('region', { name: /^Source of / })
+        .getByRole('textbox', { name: /^Code editor, / });
 }
 
 export function readHarnessManifest(): HarnessManifest {
