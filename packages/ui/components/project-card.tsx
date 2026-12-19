@@ -357,7 +357,7 @@ function ProjectCardDialogBody({
                                 ref={nativeFrame}
                                 title={`Controller for ${project.name}`}
                                 src={controllerUrl}
-                                className="h-full w-full border-0 bg-background"
+                                className="h-full w-full border-0 bg-bg"
                             />
                         ) : (
                             <div className="grid h-full place-items-center p-8 text-center">

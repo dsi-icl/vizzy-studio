@@ -958,7 +958,7 @@ function Controller() {
     const notice = (content: React.ReactNode, locked = false) => (
         <div
             className={cn(
-                'flex h-full max-h-full min-h-0 w-full overflow-hidden bg-background text-text',
+                'flex h-full max-h-full min-h-0 w-full overflow-hidden bg-bg text-text',
                 gallery && 'fixed inset-0 z-1000!'
             )}
         >
@@ -1332,7 +1332,7 @@ function Controller() {
     return (
         <div
             className={cn(
-                'flex h-full max-h-full min-h-0 w-full flex-col overflow-hidden bg-background text-text',
+                'flex h-full max-h-full min-h-0 w-full flex-col overflow-hidden bg-bg text-text',
                 gallery && 'fixed inset-0 z-1000!'
             )}
         >
@@ -1341,7 +1341,7 @@ function Controller() {
                     className={cn(
                         'relative hidden w-full shrink-0 flex-col has-[iframe]:flex [&>iframe]:min-h-0 [&>iframe]:flex-1',
                         expanded
-                            ? 'fixed inset-0 z-[1000002] bg-background'
+                            ? 'fixed inset-0 z-[1000002] bg-bg'
                             : 'h-[min(38dvh,22rem)] border-b border-line'
                     )}
                 >

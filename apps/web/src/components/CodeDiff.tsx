@@ -123,11 +123,9 @@ export function CodeDiff({
         <section ref={frame} className="min-w-0">
             <h4 className="mb-2 font-medium">{label}</h4>
             {same ? (
-                <p className="rounded border px-3 py-2 text-xs text-muted-foreground">
-                    No text changes
-                </p>
+                <p className="rounded border px-3 py-2 text-xs text-text-2">No text changes</p>
             ) : tooLarge ? (
-                <p role="note" className="rounded border px-3 py-2 text-xs text-muted-foreground">
+                <p role="note" className="rounded border px-3 py-2 text-xs text-text-2">
                     Diff too large to show: the file has {tooLarge}. Compare it locally with Git.
                 </p>
             ) : (
@@ -136,7 +134,7 @@ export function CodeDiff({
                     className="max-h-[40vh] overflow-auto rounded border text-xs"
                 >
                     {state !== 'ready' && (
-                        <p className="px-3 py-2 text-muted-foreground">
+                        <p className="px-3 py-2 text-text-2">
                             {state === 'failed'
                                 ? 'Could not load the difference view.'
                                 : 'Loading differences…'}

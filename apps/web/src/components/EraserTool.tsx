@@ -23,7 +23,7 @@ export function EraserTool({ eraserWidth, setEraserWidth, showIcon = true }: Era
                 setEraserWidth(adjustEraserWidth(eraserWidth, event.deltaY));
             }}
         >
-            {showIcon ? <EraserIcon className="size-4 shrink-0 text-muted-foreground" /> : null}
+            {showIcon ? <EraserIcon className="size-4 shrink-0 text-text-2" /> : null}
             <Slider
                 aria-label="Eraser size"
                 value={[eraserWidth]}
@@ -33,9 +33,7 @@ export function EraserTool({ eraserWidth, setEraserWidth, showIcon = true }: Era
                 step={ERASER_WHEEL_STEP}
                 className="w-52"
             />
-            <span className="w-12 text-right font-mono text-xs text-muted-foreground">
-                {eraserWidth}px
-            </span>
+            <span className="w-12 text-right font-mono text-xs text-text-2">{eraserWidth}px</span>
         </div>
     );
 }

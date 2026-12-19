@@ -59,7 +59,7 @@ export function WorkspaceDebug({
                 <label>
                     Sample JSON
                     <textarea
-                        className="block w-full rounded border bg-background p-2 font-mono text-xs"
+                        className="block w-full rounded border bg-bg p-2 font-mono text-xs"
                         rows={10}
                         value={sample}
                         onChange={(e) => setSample(e.target.value)}
@@ -70,7 +70,7 @@ export function WorkspaceDebug({
                     Output and console
                     <pre
                         aria-live="polite"
-                        className="max-h-72 overflow-auto rounded border bg-background p-2 text-xs break-all whitespace-pre-wrap"
+                        className="max-h-72 overflow-auto rounded border bg-bg p-2 text-xs break-all whitespace-pre-wrap"
                     >
                         {result || 'Run a test to inspect this build.'}
                     </pre>

@@ -209,11 +209,11 @@ function PlaygroundAnima() {
     }, [isInteracting, tiles]);
 
     return (
-        <main className="min-h-screen bg-background text-foreground">
-            <div className="sticky top-0 z-10 border-b border-border bg-card/95 px-4 py-3 backdrop-blur">
+        <main className="min-h-screen bg-bg text-text">
+            <div className="sticky top-0 z-10 border-b border-line bg-panel/95 px-4 py-3 backdrop-blur">
                 <div className="mb-2 flex items-center justify-between">
                     <h1 className="text-sm font-semibold">Background Anima Playground (16 x 4)</h1>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs text-text-2">
                         {readyCount}/{tiles.length} frames drawn
                     </span>
                 </div>
@@ -226,13 +226,13 @@ function PlaygroundAnima() {
                     onFocus={bumpInteraction}
                 >
                     <label className="space-y-1 text-xs">
-                        <span className="text-muted-foreground">Background style</span>
+                        <span className="text-text-2">Background style</span>
                         <select
                             value={pattern}
                             onChange={(event) =>
                                 setPattern(event.target.value as BackgroundPattern)
                             }
-                            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                            className="h-8 w-full rounded-md border border-line-2 bg-bg px-2 text-xs"
                         >
                             <option value="i-pattern">I pattern</option>
                             <option value="waves">Waves</option>
@@ -241,7 +241,7 @@ function PlaygroundAnima() {
                     </label>
 
                     <label className="space-y-1 text-xs">
-                        <span className="text-muted-foreground">r (row offset)</span>
+                        <span className="text-text-2">r (row offset)</span>
                         <input
                             type="number"
                             min={0}
@@ -251,12 +251,12 @@ function PlaygroundAnima() {
                                 const next = clampRow(parseIntParam(event.target.value, 0));
                                 setRowOffset(next);
                             }}
-                            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                            className="h-8 w-full rounded-md border border-line-2 bg-bg px-2 text-xs"
                         />
                     </label>
 
                     <label className="space-y-1 text-xs">
-                        <span className="text-muted-foreground">s (speed)</span>
+                        <span className="text-text-2">s (speed)</span>
                         <input
                             type="number"
                             min={0}
@@ -266,19 +266,19 @@ function PlaygroundAnima() {
                             onChange={(event) =>
                                 setSpeed(Math.max(0, parseFloatParam(event.target.value, 1)))
                             }
-                            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                            className="h-8 w-full rounded-md border border-line-2 bg-bg px-2 text-xs"
                         />
                     </label>
 
                     <label className="space-y-1 text-xs">
-                        <span className="text-muted-foreground">Seed</span>
+                        <span className="text-text-2">Seed</span>
                         <input
                             type="number"
                             min={0}
                             max={9999}
                             value={seed}
                             onChange={(event) => setSeed(parseIntParam(event.target.value, 0))}
-                            className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                            className="h-8 w-full rounded-md border border-line-2 bg-bg px-2 text-xs"
                         />
                     </label>
 
@@ -307,7 +307,7 @@ function PlaygroundAnima() {
                     />
 
                     <label className="space-y-1 text-xs">
-                        <span className="text-muted-foreground">Open current config</span>
+                        <span className="text-text-2">Open current config</span>
                         <a
                             href={`/playground/bg?${new URLSearchParams({
                                 c: '0',
@@ -323,7 +323,7 @@ function PlaygroundAnima() {
                             }).toString()}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="flex h-8 items-center justify-center rounded-md border border-input bg-background px-2 text-xs"
+                            className="flex h-8 items-center justify-center rounded-md border border-line-2 bg-bg px-2 text-xs"
                         >
                             /playground/bg
                         </a>
@@ -339,7 +339,7 @@ function PlaygroundAnima() {
                     {tiles.map((tile, index) => (
                         <article
                             key={tile.id}
-                            className="group relative overflow-hidden rounded-none border border-black bg-card"
+                            className="group relative overflow-hidden rounded-none border border-black bg-panel"
                         >
                             <button
                                 type="button"
@@ -403,8 +403,8 @@ function ColorControl({ label, value, onColorChange }: ColorControlProps) {
 
     return (
         <label className="space-y-1 text-xs">
-            <span className="text-muted-foreground">{label}</span>
-            <div className="flex h-8 items-center gap-1 rounded-md border border-input bg-background px-1">
+            <span className="text-text-2">{label}</span>
+            <div className="flex h-8 items-center gap-1 rounded-md border border-line-2 bg-bg px-1">
                 <input
                     type="color"
                     value={value}

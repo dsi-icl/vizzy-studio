@@ -73,7 +73,7 @@ export function MultiFilter({
                             >
                                 <input
                                     type="checkbox"
-                                    className="accent-foreground"
+                                    className="accent-text"
                                     disabled={!checked && selection.length >= 100}
                                     checked={checked}
                                     onChange={() =>

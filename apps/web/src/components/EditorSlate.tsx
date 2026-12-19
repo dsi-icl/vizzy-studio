@@ -2440,7 +2440,7 @@ export function EditorSlate() {
                                 : undefined
                     }}
                     /* Reserve the horizontal gutter. Auto toggles it when scaling to clientHeight changes whether the stage fits. */
-                    className="relative min-h-0 min-w-0 flex-1 overflow-x-scroll overflow-y-hidden border-b border-border bg-black"
+                    className="relative min-h-0 min-w-0 flex-1 overflow-x-scroll overflow-y-hidden border-b border-line bg-black"
                 >
                     <div
                         style={{

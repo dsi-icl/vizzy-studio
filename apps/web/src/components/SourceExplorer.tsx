@@ -76,7 +76,7 @@ export function NewSource({
     return (
         <form
             aria-label="New file"
-            className="space-y-1.5 border-b bg-background p-2 text-xs"
+            className="space-y-1.5 border-b bg-bg p-2 text-xs"
             onSubmit={(e) => {
                 e.preventDefault();
                 void submit();
@@ -90,7 +90,7 @@ export function NewSource({
         >
             {!folder && (
                 <select
-                    className="w-full rounded border bg-background p-1"
+                    className="w-full rounded border bg-bg p-1"
                     aria-label="File type"
                     value={kind}
                     disabled={blocked}
@@ -106,14 +106,14 @@ export function NewSource({
                     ))}
                 </select>
             )}
-            {folder && <div className="font-mono break-all text-muted-foreground">{folder}</div>}
+            {folder && <div className="font-mono break-all text-text-2">{folder}</div>}
             <div className="flex items-center gap-1">
                 {fixed ? (
                     <code className="min-w-0 flex-1 break-all">{example}</code>
                 ) : (
                     <input
                         ref={input}
-                        className="min-w-0 flex-1 rounded border bg-background px-1.5 py-1 font-mono focus:outline-primary"
+                        className="min-w-0 flex-1 rounded border bg-bg px-1.5 py-1 font-mono focus:outline-primary-bg"
                         aria-label={kind === 'file' ? 'File path' : 'Entry name'}
                         placeholder={kind === 'file' ? 'name.ts or dir/name.ts' : 'Entry name'}
                         autoComplete="off"
@@ -148,12 +148,12 @@ export function NewSource({
                 </Button>
             </div>
             {!fixed && kind !== 'file' && (
-                <code className="block break-all text-muted-foreground">
+                <code className="block break-all text-text-2">
                     {example.replace('Name', () => filename || 'Name')}
                 </code>
             )}
             {error && (
-                <p role="alert" className="break-words text-destructive">
+                <p role="alert" className="break-words text-err">
                     {error}
                 </p>
             )}
@@ -270,7 +270,7 @@ export function SourceExplorer({
                         const expanded = !!filter || !folded.includes(folder);
                         return (
                             <div key={folder}>
-                                <div className="group flex items-center rounded hover:bg-muted">
+                                <div className="group flex items-center rounded hover:bg-raised">
                                     <button
                                         data-node={folder}
                                         aria-expanded={expanded}
@@ -299,7 +299,7 @@ export function SourceExplorer({
                                         size="icon-xs"
                                         variant="ghost"
                                         disabled={blocked || adding !== undefined}
-                                        className="size-7 text-muted-foreground group-hover:text-foreground focus-visible:text-foreground [&_svg]:size-4"
+                                        className="size-7 text-text-2 group-hover:text-text focus-visible:text-text [&_svg]:size-4"
                                         aria-label={'New file in ' + folder}
                                         title={'New file in ' + folder}
                                         onClick={() => begin(folder)}
@@ -337,7 +337,7 @@ export function SourceExplorer({
                                           : '')
                                 }
                                 style={{ paddingLeft: paddingLeft + 18 }}
-                                className="flex w-full items-center gap-1.5 rounded py-1 pr-1 text-left hover:bg-muted disabled:opacity-60 aria-pressed:bg-primary/10 aria-pressed:font-medium"
+                                className="flex w-full items-center gap-1.5 rounded py-1 pr-1 text-left hover:bg-raised disabled:opacity-60 aria-pressed:bg-primary-bg/10 aria-pressed:font-medium"
                             >
                                 {/\.[jt]sx?$/.test(file.path) ? (
                                     <FileCodeIcon
@@ -345,10 +345,7 @@ export function SourceExplorer({
                                         className="shrink-0 text-sky-600 dark:text-sky-400"
                                     />
                                 ) : (
-                                    <FileIcon
-                                        size={16}
-                                        className="shrink-0 text-muted-foreground"
-                                    />
+                                    <FileIcon size={16} className="shrink-0 text-text-2" />
                                 )}
                                 <span className="min-w-0 flex-1 truncate">
                                     {file.path.slice(prefix.length)}
@@ -358,7 +355,7 @@ export function SourceExplorer({
                                 ) : users.length ? (
                                     <People list={users.slice(0, 1)} />
                                 ) : entry ? (
-                                    <small className="truncate text-muted-foreground">
+                                    <small className="truncate text-text-2">
                                         {labels[entry.kind]}
                                     </small>
                                 ) : null}
@@ -394,8 +391,8 @@ export function SourceExplorer({
                     <ArrowsInLineVerticalIcon />
                 </Button>
             </div>
-            <label className="mx-2 my-1.5 flex items-center gap-1.5 rounded border bg-background px-2 focus-within:ring-1 focus-within:ring-ring">
-                <MagnifyingGlassIcon className="shrink-0 text-muted-foreground" />
+            <label className="mx-2 my-1.5 flex items-center gap-1.5 rounded border bg-bg px-2 focus-within:ring-1 focus-within:ring-accent">
+                <MagnifyingGlassIcon className="shrink-0 text-text-2" />
                 <input
                     aria-label="Filter files"
                     placeholder="Filter files"
@@ -415,7 +412,7 @@ export function SourceExplorer({
             <div ref={list} className="min-h-0 flex-1 overflow-auto px-1 pb-2 text-sm">
                 {rows(root)}
                 {filter && !root.files.length && !root.folders.size && (
-                    <p className="p-2 text-muted-foreground">No matching files</p>
+                    <p className="p-2 text-text-2">No matching files</p>
                 )}
             </div>
         </>

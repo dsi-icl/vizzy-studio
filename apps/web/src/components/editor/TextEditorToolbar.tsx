@@ -364,7 +364,7 @@ export default function TextEditorToolbar() {
 
     return (
         <div
-            className="flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-muted/50 p-1"
+            className="flex flex-wrap items-center gap-0.5 rounded-lg border border-line bg-raised/50 p-1"
             ref={toolbarRef}
         >
             <TipButton
@@ -498,7 +498,7 @@ export default function TextEditorToolbar() {
             </ColorPickerPopover>
             <Separator orientation="vertical" className="mx-1 my-1 h-6" />
             <div className="flex min-w-56 items-center gap-2 px-1">
-                <span className="text-xs text-muted-foreground">Size</span>
+                <span className="text-xs text-text-2">Size</span>
                 <input
                     type="number"
                     min={FONT_SIZE_MIN}
@@ -506,7 +506,7 @@ export default function TextEditorToolbar() {
                     value={fontSizeMixed ? '' : fontSizeInput}
                     placeholder={fontSizeMixed ? 'Mixed' : undefined}
                     aria-invalid={isFontSizeInputInvalid || undefined}
-                    className="h-7 w-18 rounded border border-border bg-background px-2 text-xs"
+                    className="h-7 w-18 rounded border border-line bg-bg px-2 text-xs"
                     onFocus={() => {
                         setIsFontSizeInputEditing(true);
                         setIsFontSizeInputInvalid(false);
@@ -593,14 +593,14 @@ export default function TextEditorToolbar() {
             </div>
             <Separator orientation="vertical" className="mx-1 my-1 h-6" />
             <div className="flex items-center gap-2 px-1">
-                <span className="text-xs text-muted-foreground">Font</span>
+                <span className="text-xs text-text-2">Font</span>
                 <Select
                     items={fontFamilyItems}
                     value={fontFamilyOptionId}
                     onValueChange={applyFontFamilyOption}
                     onOpenChange={() => editor.focus()}
                 >
-                    <SelectTrigger size="sm" className="w-44 rounded border-border bg-background">
+                    <SelectTrigger size="sm" className="w-44 rounded border-line bg-bg">
                         <SelectValue>
                             {fontFamilyMixed ? (
                                 'Mixed'

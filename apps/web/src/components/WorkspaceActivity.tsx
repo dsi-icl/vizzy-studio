@@ -37,7 +37,7 @@ export function WorkspaceActivity({ id, version }: { id: string; version: number
                                 pushed <code>{event.commit.slice(0, 8)}</code>
                             </>
                         )}
-                        <time className="block text-xs text-muted-foreground" dateTime={event.at}>
+                        <time className="block text-xs text-text-2" dateTime={event.at}>
                             {new Date(event.at).toLocaleString()}
                         </time>
                     </li>

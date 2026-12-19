@@ -142,8 +142,8 @@ export function TagInput({
             ref={containerRef}
             htmlFor={inputId}
             className={cn(
-                'relative border border-input bg-input/30 px-2 py-2',
-                isFocused && 'border-ring ring-3 ring-ring/50',
+                'relative border border-line-2 bg-line-2/30 px-2 py-2',
+                isFocused && 'border-accent ring-3 ring-accent/50',
                 disabled && 'pointer-events-none opacity-50',
                 className
             )}
@@ -155,7 +155,7 @@ export function TagInput({
                         <button
                             type="button"
                             aria-label={`Remove ${tag}`}
-                            className="rounded-full p-0.5 hover:bg-foreground/10"
+                            className="rounded-full p-0.5 hover:bg-text/10"
                             onClick={(e) => {
                                 e.stopPropagation();
                                 removeTag(tag);
@@ -177,7 +177,7 @@ export function TagInput({
                     }}
                     onKeyDown={onKeyDown}
                     placeholder={value.length === 0 ? placeholder : ''}
-                    className="h-6 min-w-24 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground"
+                    className="h-6 min-w-24 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-text-2"
                 />
             </div>
 

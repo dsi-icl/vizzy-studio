@@ -250,21 +250,21 @@ export function AssetLibrary({
     };
 
     const uploadTrigger = (
-        <button className="group relative flex aspect-square w-full max-w-25 cursor-pointer flex-col justify-center overflow-hidden rounded-md border border-border bg-background text-center align-middle transition-colors hover:border-primary">
+        <button className="group relative flex aspect-square w-full max-w-25 cursor-pointer flex-col justify-center overflow-hidden rounded-md border border-line bg-bg text-center align-middle transition-colors hover:border-primary-bg">
             <UploadSimpleIcon size={16} className="w-full" />
             <span className="text-xs">Upload</span>
         </button>
     );
 
     const emptyTrigger = (
-        <button className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border p-4 text-muted-foreground transition-colors hover:border-primary hover:text-primary">
+        <button className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-line p-4 text-text-2 transition-colors hover:border-primary-bg hover:text-primary-bg">
             <UploadSimpleIcon size={24} />
             <span className="text-xs">Drop files or click to upload</span>
         </button>
     );
 
     return (
-        <div className="flex h-full flex-col overflow-hidden bg-muted/30">
+        <div className="flex h-full flex-col overflow-hidden bg-raised/30">
             <div className="flex flex-1 flex-col overflow-y-auto p-2">
                 {!isPicker ? (
                     <div className="mb-2 flex flex-col gap-1">
@@ -296,7 +296,7 @@ export function AssetLibrary({
                 ) : null}
                 {sortedAssets.length === 0 &&
                     (isPicker ? (
-                        <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border text-xs text-muted-foreground">
+                        <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-line text-xs text-text-2">
                             No assets available
                         </div>
                     ) : (
@@ -356,8 +356,8 @@ export function AssetLibrary({
                                 const cardContent = (
                                     <>
                                         {isFont || isData ? (
-                                            <div className="flex aspect-square flex-col items-center justify-center gap-1 bg-muted text-muted-foreground [--checker-size:10px]">
-                                                <span className="rounded bg-background px-1.5 py-0.5 text-[9px] font-semibold tracking-wide">
+                                            <div className="flex aspect-square flex-col items-center justify-center gap-1 bg-raised text-text-2 [--checker-size:10px]">
+                                                <span className="rounded bg-bg px-1.5 py-0.5 text-[9px] font-semibold tracking-wide">
                                                     {isData ? 'DATA' : 'WOFF2'}
                                                 </span>
                                                 <span className="max-w-[90%] truncate text-[10px]">
@@ -375,11 +375,8 @@ export function AssetLibrary({
                                                 imgClassName="object-cover"
                                             />
                                         ) : (
-                                            <div className="flex aspect-square items-center justify-center bg-muted">
-                                                <ImageIcon
-                                                    size={24}
-                                                    className="text-muted-foreground"
-                                                />
+                                            <div className="flex aspect-square items-center justify-center bg-raised">
+                                                <ImageIcon size={24} className="text-text-2" />
                                             </div>
                                         )}
                                         {processingLabel ? (
@@ -394,7 +391,7 @@ export function AssetLibrary({
                                         </div>
                                         {isPicker ? (
                                             isSelected ? (
-                                                <span className="absolute top-0.5 right-0.5 z-20 rounded-full bg-primary p-1 text-primary-foreground">
+                                                <span className="absolute top-0.5 right-0.5 z-20 rounded-full bg-primary-bg p-1 text-primary-fg">
                                                     <CheckIcon size={11} />
                                                 </span>
                                             ) : null
@@ -462,7 +459,7 @@ export function AssetLibrary({
                                                             e.stopPropagation();
                                                             handleDeleteClick(asset);
                                                         }}
-                                                        className="flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-black/60 text-white hover:bg-destructive"
+                                                        className="flex h-5 w-5 cursor-pointer items-center justify-center rounded bg-black/60 text-white hover:bg-err"
                                                         title="Delete asset"
                                                         aria-label={'Delete ' + asset.name}
                                                     >
@@ -478,7 +475,7 @@ export function AssetLibrary({
                                     return (
                                         <div
                                             key={asset.id}
-                                            className="bg-checkerboard group relative max-w-25 cursor-default overflow-hidden rounded-md border border-border bg-background opacity-90"
+                                            className="bg-checkerboard group relative max-w-25 cursor-default overflow-hidden rounded-md border border-line bg-bg opacity-90"
                                             title={asset.name}
                                             tabIndex={idx}
                                         >
@@ -500,12 +497,12 @@ export function AssetLibrary({
                                                 if (canPlace || isSelected) onSelectAsset?.(asset);
                                             }
                                         }}
-                                        className={`bg-checkerboard group relative max-w-25 cursor-pointer overflow-hidden rounded-md border bg-background transition-colors hover:border-primary ${
+                                        className={`bg-checkerboard group relative max-w-25 cursor-pointer overflow-hidden rounded-md border bg-bg transition-colors hover:border-primary-bg ${
                                             isSelected
-                                                ? 'border-primary ring-2 ring-primary/40'
+                                                ? 'border-primary-bg ring-2 ring-primary-bg/40'
                                                 : revealed?.asset === asset.id
                                                   ? 'border-accent ring-2 ring-accent'
-                                                  : 'border-border'
+                                                  : 'border-line'
                                         }`}
                                         title={
                                             asset.deepZoom?.status === 'failed'

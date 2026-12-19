@@ -171,10 +171,7 @@ function ControllerActions({
                     type="button"
                     aria-label={studioLive ? 'Hide' : 'Minimise'}
                     onClick={onMinimise}
-                    className={cn(
-                        round,
-                        'border-transparent bg-text text-background hover:opacity-90'
-                    )}
+                    className={cn(round, 'border-transparent bg-text text-bg hover:opacity-90')}
                 >
                     <ArrowsInSimpleIcon />
                 </button>

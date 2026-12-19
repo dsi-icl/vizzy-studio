@@ -86,12 +86,12 @@ function SortableEntry({
                 transition,
                 opacity: isDragging ? 0.55 : 1
             }}
-            className="grid items-center gap-2 rounded-lg border bg-card p-3 shadow-xs md:grid-cols-[auto_1fr_150px_150px_auto]"
+            className="grid items-center gap-2 rounded-lg border bg-panel p-3 shadow-xs md:grid-cols-[auto_1fr_150px_150px_auto]"
         >
             <button
                 type="button"
                 disabled={readOnly}
-                className="cursor-grab rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground active:cursor-grabbing disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+                className="cursor-grab rounded-md p-1.5 text-text-2 hover:bg-raised hover:text-text active:cursor-grabbing disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
                 aria-label={`Reorder ${status?.slideName ?? entry.slideId}`}
                 {...attributes}
                 {...listeners}
@@ -103,7 +103,7 @@ function SortableEntry({
                 <div className="truncate text-sm font-medium">
                     {status?.slideName ?? entry.slideId}
                 </div>
-                <div className="truncate text-xs text-muted-foreground">
+                <div className="truncate text-xs text-text-2">
                     {status?.projectName ?? entry.projectId}
                     {status?.stageName ? ` · ${status.stageName}` : ''}
                 </div>
@@ -113,9 +113,7 @@ function SortableEntry({
                     </div>
                 )}
                 {!status && (
-                    <div className="mt-1 text-xs text-muted-foreground">
-                        Save to validate this new entry.
-                    </div>
+                    <div className="mt-1 text-xs text-text-2">Save to validate this new entry.</div>
                 )}
             </div>
 

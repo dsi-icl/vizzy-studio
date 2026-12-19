@@ -43,20 +43,18 @@ function WallList({
     if (isLoading) {
         return (
             <div className="flex items-center justify-center py-4">
-                <CircleNotchIcon size={20} className="animate-spin text-muted-foreground" />
+                <CircleNotchIcon size={20} className="animate-spin text-text-2" />
             </div>
         );
     }
 
     if (walls.length === 0) {
-        return (
-            <div className="py-4 text-center text-xs text-muted-foreground">No walls available</div>
-        );
+        return <div className="py-4 text-center text-xs text-text-2">No walls available</div>;
     }
 
     return (
         <div className="flex flex-col gap-1">
-            <div className="px-2 py-1 text-xs text-muted-foreground">
+            <div className="px-2 py-1 text-xs text-text-2">
                 Current stage · {describeLayout(layout ?? stageLayout)}
             </div>
             {walls.map((wall) => {
@@ -79,7 +77,7 @@ function WallList({
                     >
                         <div>
                             <div className="font-medium">{wall.name}</div>
-                            <div className="text-xs text-muted-foreground">
+                            <div className="text-xs text-text-2">
                                 {status}
                                 {wall.boundProjectId && ' · bound'}
                                 {reason && <div>{reason}</div>}
@@ -96,9 +94,7 @@ function WallList({
                         <MonitorIcon
                             size={16}
                             weight={connectedNodes > 0 ? 'fill' : 'regular'}
-                            className={
-                                connectedNodes > 0 ? 'text-green-500' : 'text-muted-foreground'
-                            }
+                            className={connectedNodes > 0 ? 'text-green-500' : 'text-text-2'}
                         />
                     </button>
                 );
@@ -156,12 +152,12 @@ export function WallPicker({ onSelect, onClose }: WallPickerOverlayProps) {
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-            <div className="w-72 rounded-xl border border-border bg-card p-4 shadow-lg">
+            <div className="w-72 rounded-xl border border-line bg-panel p-4 shadow-lg">
                 <div className="mb-3 flex items-center justify-between">
                     <h3 className="text-sm font-semibold">Select a wall</h3>
                     <button
                         onClick={onClose}
-                        className="cursor-pointer text-muted-foreground hover:text-foreground"
+                        className="cursor-pointer text-text-2 hover:text-text"
                     >
                         <XIcon size={16} />
                     </button>

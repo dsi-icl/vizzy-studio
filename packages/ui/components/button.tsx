@@ -17,7 +17,7 @@ const buttonVariants = cva(
         variants: {
             variant: {
                 default:
-                    'border-transparent bg-primary text-primary-foreground hover:opacity-90 active:opacity-80',
+                    'border-transparent bg-primary-bg text-primary-fg hover:opacity-90 active:opacity-80',
                 outline:
                     'border-line-2 bg-transparent text-text hover:border-line-3 hover:bg-hover active:bg-press aria-expanded:bg-press',
                 secondary:

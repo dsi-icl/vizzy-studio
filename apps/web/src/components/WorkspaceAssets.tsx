@@ -132,7 +132,7 @@ function LocalPreview({ id }: { id: string }) {
                 ) : (
                     <>
                         <input
-                            className="rounded border bg-background p-2"
+                            className="rounded border bg-bg p-2"
                             aria-label="Local preview URL"
                             value={url}
                             onChange={(e) => setUrl(e.target.value)}
@@ -206,7 +206,7 @@ export function WorkspaceAssets({
         }
     }
     return (
-        <section aria-label="Code assets" className="space-y-4 rounded-xl border bg-card p-5">
+        <section aria-label="Code assets" className="space-y-4 rounded-xl border bg-panel p-5">
             <div className="space-y-2">
                 <h3 className="font-semibold">Library · {tree.refName ?? 'main'}</h3>
                 <p>
@@ -278,7 +278,7 @@ export function WorkspaceAssets({
                     <label>
                         library/
                         <input
-                            className="rounded border bg-background p-2"
+                            className="rounded border bg-bg p-2"
                             aria-label="Library path"
                             required
                             maxLength={152}
@@ -290,7 +290,7 @@ export function WorkspaceAssets({
                         />
                     </label>
                     <select
-                        className="max-w-full rounded border bg-background p-2"
+                        className="max-w-full rounded border bg-bg p-2"
                         aria-label="Project upload"
                         required
                         value={selected}

@@ -106,7 +106,7 @@ export function StudioPreview({
     );
     if (!toolbar && !wall && !controller) return frame;
     return (
-        <section aria-label="Draft preview" className="flex h-full min-h-0 flex-col bg-muted/30">
+        <section aria-label="Draft preview" className="flex h-full min-h-0 flex-col bg-raised/30">
             <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-line bg-panel px-3 py-1.5 text-xs">
                 {toolbar ? (
                     toolbar.status
@@ -178,7 +178,7 @@ export function StudioPreview({
                 )}
             </div>
             {wall && (
-                <div className="border-t px-3 py-2 text-xs text-muted-foreground">
+                <div className="border-t px-3 py-2 text-xs text-text-2">
                     {screenWidth} × {screenHeight} px · {columns} × {rows} screens
                 </div>
             )}

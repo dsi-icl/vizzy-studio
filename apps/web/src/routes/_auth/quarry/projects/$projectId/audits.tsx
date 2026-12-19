@@ -245,10 +245,7 @@ function AuditsTab() {
                                     )
                                 }
                             >
-                                <SelectTrigger
-                                    size="sm"
-                                    className="w-40 justify-start bg-background"
-                                >
+                                <SelectTrigger size="sm" className="w-40 justify-start bg-bg">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -274,10 +271,7 @@ function AuditsTab() {
                                     )
                                 }
                             >
-                                <SelectTrigger
-                                    size="sm"
-                                    className="w-40 justify-start bg-background"
-                                >
+                                <SelectTrigger size="sm" className="w-40 justify-start bg-bg">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>

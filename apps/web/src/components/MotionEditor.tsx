@@ -145,9 +145,9 @@ export function MotionEditor({
                         </Button>
                         {pose && (
                             <div>
-                                <div className="grid h-16 place-items-center overflow-hidden rounded bg-muted">
+                                <div className="grid h-16 place-items-center overflow-hidden rounded bg-raised">
                                     <div
-                                        className="rounded bg-primary px-2 py-1 text-primary-foreground"
+                                        className="rounded bg-primary-bg px-2 py-1 text-primary-fg"
                                         style={{
                                             opacity: pose.opacity,
                                             transform:

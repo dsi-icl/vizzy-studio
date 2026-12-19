@@ -119,7 +119,7 @@ function ComposedPreview({
             <div className="flex flex-wrap gap-1">
                 <select
                     aria-label="Review screen"
-                    className="rounded border bg-background px-2 text-xs"
+                    className="rounded border bg-bg px-2 text-xs"
                     value={panel}
                     onChange={(e) => setPanel(Number(e.target.value))}
                 >
@@ -440,7 +440,7 @@ export function ReleaseReview({
                                 <h3 className="font-medium">
                                     Changes from published revision {plan.published?.slice(-8)}
                                 </h3>
-                                <p className="text-xs text-muted-foreground">
+                                <p className="text-xs text-text-2">
                                     {plan.comparison.artifact
                                         ? 'Source ' +
                                           plan.comparison.source?.slice(0, 10) +
@@ -481,7 +481,7 @@ export function ReleaseReview({
                         {targets.length > 0 && (
                             <div className="flex flex-wrap items-center gap-2">
                                 <select
-                                    className="rounded border bg-background p-1 text-sm"
+                                    className="rounded border bg-bg p-1 text-sm"
                                     aria-label="Preview wall"
                                     disabled={!!step || !!token}
                                     value={wall}
@@ -599,7 +599,7 @@ export function ReleaseReview({
                     </div>
                 )}
                 {error && (
-                    <p role="alert" className="text-sm text-destructive">
+                    <p role="alert" className="text-sm text-err">
                         {error}
                     </p>
                 )}

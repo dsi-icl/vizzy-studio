@@ -135,7 +135,7 @@ export function WorkspaceChanges({
     }
     return (
         <>
-            <output className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-2 text-xs">
+            <output className="flex flex-wrap items-center gap-2 border-b bg-raised/40 px-3 py-2 text-xs">
                 <span className="min-w-0 flex-1 break-words">
                     <strong>{path}</strong>{' '}
                     {conflict
@@ -174,7 +174,7 @@ export function WorkspaceChanges({
             <dialog
                 ref={dialog}
                 aria-label="Review file changes"
-                className="fixed inset-0 m-auto max-h-[92dvh] w-[95vw] max-w-6xl space-y-4 overflow-y-auto rounded-xl border bg-background p-5 text-sm text-foreground shadow-xl backdrop:bg-black/40"
+                className="fixed inset-0 m-auto max-h-[92dvh] w-[95vw] max-w-6xl space-y-4 overflow-y-auto rounded-xl border bg-bg p-5 text-sm text-text shadow-xl backdrop:bg-black/40"
             >
                 <div className="flex items-center justify-between gap-2">
                     <h3 className="text-base font-semibold break-all">{target}</h3>
@@ -235,12 +235,12 @@ export function WorkspaceChanges({
                         Combined result
                         <textarea
                             spellCheck={false}
-                            className="mt-2 block h-44 w-full resize-y rounded border bg-background p-3 font-mono text-xs"
+                            className="mt-2 block h-44 w-full resize-y rounded border bg-bg p-3 font-mono text-xs"
                             value={result}
                             disabled={saving}
                             onChange={(e) => setResult(e.target.value)}
                         />
-                        <span className="text-xs font-normal text-muted-foreground">
+                        <span className="text-xs font-normal text-text-2">
                             {deleted
                                 ? 'Restoring creates a shared draft at the original path.'
                                 : 'Saving replaces the shared file with this text. Check that it includes everyone’s changes.'}

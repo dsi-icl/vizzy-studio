@@ -168,11 +168,11 @@ function CommitViewer() {
         >
             <ResizablePanelGroup
                 orientation="horizontal"
-                className="h-full min-h-0 w-full overflow-hidden font-sans text-foreground"
+                className="h-full min-h-0 w-full overflow-hidden font-sans text-text"
             >
                 <ResizablePanel className="min-h-0 overflow-hidden">
                     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-                        <div className="flex items-center justify-between border-b border-border bg-card px-4 py-2">
+                        <div className="flex items-center justify-between border-b border-line bg-panel px-4 py-2">
                             <div className="flex items-center gap-3">
                                 <Button
                                     render={
@@ -190,12 +190,12 @@ function CommitViewer() {
                                 <Separator orientation="vertical" className="mr-2" />
                                 <div className="flex items-center gap-2">
                                     <h2 className="font-medium">{commit.message}</h2>
-                                    <p className="text-xs text-muted-foreground">
+                                    <p className="text-xs text-text-2">
                                         Read-only view ·{' '}
                                         <DateDisplay
                                             value={commit.createdAt}
                                             fallback="-"
-                                            className="text-xs text-muted-foreground"
+                                            className="text-xs text-text-2"
                                         />
                                     </p>
                                 </div>
@@ -253,10 +253,10 @@ function CommitViewer() {
                                     </Stage>
                                 </div>
                                 {!activeSlideId && slides.length > 0 && (
-                                    <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm">
-                                        <div className="flex items-center gap-3 rounded-lg bg-card px-5 py-3 shadow-lg">
-                                            <CircleNotchIcon className="h-5 w-5 animate-spin text-muted-foreground" />
-                                            <span className="text-sm font-medium text-muted-foreground">
+                                    <div className="absolute inset-0 z-50 flex items-center justify-center bg-bg/60 backdrop-blur-sm">
+                                        <div className="flex items-center gap-3 rounded-lg bg-panel px-5 py-3 shadow-lg">
+                                            <CircleNotchIcon className="h-5 w-5 animate-spin text-text-2" />
+                                            <span className="text-sm font-medium text-text-2">
                                                 Loading slide...
                                             </span>
                                         </div>
@@ -270,11 +270,11 @@ function CommitViewer() {
                 <ResizablePanel
                     defaultSize={300}
                     minSize={200}
-                    className="min-h-0 overflow-hidden border-t border-border"
+                    className="min-h-0 overflow-hidden border-t border-line"
                 >
                     {/* Slide list sidebar */}
-                    <div className="flex h-full min-h-0 w-full flex-col border-l border-border">
-                        <div className="flex h-11 shrink-0 cursor-pointer items-center justify-between border-b border-border bg-muted/50 px-4">
+                    <div className="flex h-full min-h-0 w-full flex-col border-l border-line">
+                        <div className="flex h-11 shrink-0 cursor-pointer items-center justify-between border-b border-line bg-raised/50 px-4">
                             <h2 className="flex items-center gap-2 text-sm font-semibold">
                                 <SlideshowIcon size={18} weight="bold" /> Slides
                             </h2>
@@ -289,10 +289,10 @@ function CommitViewer() {
                                             activeSlideId === slide.id ? 'true' : undefined
                                         }
                                         onClick={() => setActiveSlideId(slide.id)}
-                                        className={`w-full cursor-pointer rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-card/50 ${
+                                        className={`w-full cursor-pointer rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-panel/50 ${
                                             activeSlideId === slide.id
-                                                ? 'bg-primary/10 text-primary'
-                                                : 'text-muted-foreground hover:bg-hover'
+                                                ? 'bg-primary-bg/10 text-primary-bg'
+                                                : 'text-text-2 hover:bg-hover'
                                         }`}
                                     >
                                         <span className="font-medium">Slide {idx + 1}</span>

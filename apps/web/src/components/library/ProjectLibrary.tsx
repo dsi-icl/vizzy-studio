@@ -225,7 +225,7 @@ export function ProjectLibrary<T extends ProjectRow>({
             minSize: 96,
             header: 'Owners',
             cell: ({ row }) => (
-                <div className="max-w-48 wrap-anywhere text-muted-foreground">
+                <div className="max-w-48 wrap-anywhere text-text-2">
                     {row.original.owners.join(', ') || 'Unassigned'}
                 </div>
             )
@@ -249,9 +249,7 @@ export function ProjectLibrary<T extends ProjectRow>({
         size: 145,
         minSize: 114,
         header: () => sort('Updated', 'updatedAt'),
-        cell: ({ row }) => (
-            <DateDisplay className="text-muted-foreground" value={row.original.updatedAt} />
-        )
+        cell: ({ row }) => <DateDisplay className="text-text-2" value={row.original.updatedAt} />
     });
     const selected = selectedFacets(f);
     const groups = [
@@ -324,7 +322,7 @@ export function ProjectLibrary<T extends ProjectRow>({
                             <label className="flex items-center gap-2 border-t border-line pt-2 text-ui">
                                 <input
                                     type="checkbox"
-                                    className="accent-foreground"
+                                    className="accent-text"
                                     checked={!!f.everyTag}
                                     onChange={(e) => onFilter({ everyTag: e.target.checked })}
                                 />

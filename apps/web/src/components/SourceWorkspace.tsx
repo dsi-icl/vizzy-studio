@@ -349,9 +349,7 @@ function Editor({
             doc.destroy();
         };
     }, [id, path, status, link, scope, vault, draftKey]);
-    return (
-        <div ref={host} className="min-h-48 flex-1 overflow-hidden bg-background text-foreground" />
-    );
+    return <div ref={host} className="min-h-48 flex-1 overflow-hidden bg-bg text-text" />;
 }
 
 const SYNC_WORDS: Record<Sync, string> = {
@@ -884,7 +882,7 @@ function CodeWorkspace({
             </StudioFiles>
             <section
                 aria-label={'Source of ' + current}
-                className="flex h-full min-h-0 min-w-0 flex-col bg-background"
+                className="flex h-full min-h-0 min-w-0 flex-col bg-bg"
             >
                 {error}
                 {recoveryProblem && (

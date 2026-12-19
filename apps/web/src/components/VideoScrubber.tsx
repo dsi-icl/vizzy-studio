@@ -75,10 +75,7 @@ export function VideoScrubber({
 
     return (
         <div className="flex w-48 items-center gap-2">
-            <span
-                ref={spanRef}
-                className="w-10 font-mono text-xs text-muted-foreground tabular-nums"
-            >
+            <span ref={spanRef} className="w-10 font-mono text-xs text-text-2 tabular-nums">
                 {safeTime.toFixed(1)}s
             </span>
             <input
@@ -93,7 +90,7 @@ export function VideoScrubber({
                 }}
                 onInput={handleInput}
                 onPointerUp={handleSeek}
-                className="h-1.5 flex-1 cursor-pointer accent-primary"
+                className="h-1.5 flex-1 cursor-pointer accent-primary-bg"
             />
         </div>
     );

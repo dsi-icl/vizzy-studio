@@ -127,7 +127,7 @@ export function PreviewRuntime({
                 if (next) void runtime.refetch();
             }}
         >
-            <PopoverTrigger className="cursor-pointer rounded border bg-background px-2 py-1.5 text-xs">
+            <PopoverTrigger className="cursor-pointer rounded border bg-bg px-2 py-1.5 text-xs">
                 {title}
             </PopoverTrigger>
             <PopoverContent
@@ -189,7 +189,7 @@ export function PreviewRuntime({
                         )}
                         {data.canControl && (
                             <>
-                                <p className="text-xs text-muted-foreground">
+                                <p className="text-xs text-text-2">
                                     Reset clears test data for everyone. Stopping ends the shared
                                     test.{data.automatic && ' A live wall can start it again.'}
                                 </p>
@@ -227,7 +227,7 @@ export function PreviewRuntime({
                                     {options.map((key) => (
                                         <label
                                             key={key}
-                                            className="flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 has-checked:border-primary has-checked:bg-muted/50"
+                                            className="flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 has-checked:border-primary-bg has-checked:bg-raised/50"
                                         >
                                             <input
                                                 type="radio"
@@ -244,7 +244,7 @@ export function PreviewRuntime({
                                                 <span className="block font-medium">
                                                     {choices[key][0]}
                                                 </span>
-                                                <span className="text-xs text-muted-foreground">
+                                                <span className="text-xs text-text-2">
                                                     {choices[key][1]}
                                                     {key === 'live' &&
                                                         ' Services include ' +
@@ -264,14 +264,14 @@ export function PreviewRuntime({
                                     <summary className="cursor-pointer font-medium">
                                         Use sample data (optional)
                                     </summary>
-                                    <p className="my-2 text-xs text-muted-foreground">
+                                    <p className="my-2 text-xs text-text-2">
                                         Close this section or leave it empty to test without
                                         external data. To simulate a feed, replace price with your
                                         feed name.
                                     </p>
                                     <textarea
                                         aria-label="Sample data (JSON)"
-                                        className="w-full rounded border bg-background p-2 font-mono text-xs"
+                                        className="w-full rounded border bg-bg p-2 font-mono text-xs"
                                         rows={4}
                                         placeholder={
                                             '{"price":{"updated":1,"messages":[{"sequence":1,"data":42}]}}'
@@ -304,7 +304,7 @@ export function PreviewRuntime({
                     </p>
                 )}
                 {error && (
-                    <p role="alert" className="text-destructive">
+                    <p role="alert" className="text-err">
                         {error}
                     </p>
                 )}

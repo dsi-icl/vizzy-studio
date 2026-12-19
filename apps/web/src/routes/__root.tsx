@@ -92,7 +92,7 @@ function RootDocument({ children }: { readonly children: React.ReactNode }) {
         <html
             lang="en"
             suppressHydrationWarning
-            className="h-full min-h-full min-w-full overflow-hidden bg-background"
+            className="h-full min-h-full min-w-full overflow-hidden bg-bg"
         >
             <head>
                 <HeadContent />

@@ -528,7 +528,7 @@ function BranchHistory({
                                     className={cn(
                                         'mt-1.5 size-2.5 border-2',
                                         v.working
-                                            ? 'rounded-full border-text-2 bg-background'
+                                            ? 'rounded-full border-text-2 bg-bg'
                                             : v.pinnedBuild
                                               ? 'border-text bg-text'
                                               : 'rounded-full border-text bg-text'

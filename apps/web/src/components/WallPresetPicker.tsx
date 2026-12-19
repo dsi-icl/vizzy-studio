@@ -15,7 +15,7 @@ export interface WallLayoutPreset {
 const CUSTOM_OPTION = '__custom__';
 
 const SELECT_CLASS =
-    'h-8 w-full rounded-md border border-input bg-input/30 px-2 text-sm disabled:opacity-50';
+    'h-8 w-full rounded-md border border-line-2 bg-line-2/30 px-2 text-sm disabled:opacity-50';
 
 function describeLayout(layout: StageLayout): string {
     return `${layout.columns}×${layout.rows} · ${layout.screenWidth}×${layout.screenHeight}px`;
@@ -70,9 +70,7 @@ export function WallPresetPicker({
         return (
             <div className={className}>
                 <Label>{label}</Label>
-                <p className="mt-1 text-xs text-muted-foreground">
-                    No wall templates are configured yet.
-                </p>
+                <p className="mt-1 text-xs text-text-2">No wall templates are configured yet.</p>
                 {value && (
                     <LayoutFields
                         idPrefix={idPrefix}
@@ -119,7 +117,7 @@ export function WallPresetPicker({
                         onChange={updateDimension}
                         disabled={disabled}
                     />
-                    <p className="mt-2 text-xs text-muted-foreground">
+                    <p className="mt-2 text-xs text-text-2">
                         A custom size will not match any wall, so this content cannot be shown on
                         one until a wall is configured with the same grid.
                     </p>

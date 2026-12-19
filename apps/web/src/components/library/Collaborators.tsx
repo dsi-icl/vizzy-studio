@@ -119,14 +119,14 @@ export function Collaborators({
                     </Button>
                 </div>
                 <DialogDescription className="flex items-center gap-2">
-                    <span className="font-medium text-foreground">
+                    <span className="font-medium text-text">
                         {editingProject?.name ?? 'Project'}
                     </span>
                     <Badge variant="outline">{editingProject?.createdBy ?? ''}</Badge>
                 </DialogDescription>
 
                 <div className="mt-2 grid gap-4">
-                    <div className="rounded-xl border bg-muted/20 p-3">
+                    <div className="rounded-xl border bg-raised/20 p-3">
                         <div className="flex items-center gap-2">
                             <Input
                                 type="email"
@@ -220,7 +220,7 @@ export function Collaborators({
                                                 <button
                                                     type="button"
                                                     onClick={() => removeCollaborator(entry.email)}
-                                                    className="rounded-full p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                                    className="rounded-full p-1 text-text-2 hover:bg-err/10 hover:text-err"
                                                 >
                                                     <XIcon className="size-3" />
                                                 </button>

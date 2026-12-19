@@ -833,7 +833,7 @@ function WallApp() {
                                 iframe.src = fallback;
                             }
                         }}
-                        className="bg-background"
+                        className="bg-bg"
                     />
                 );
             }

@@ -100,7 +100,7 @@ export function ElementSettings({
                                     />
                                 ) : (
                                     <input
-                                        className="rounded border bg-background p-2"
+                                        className="rounded border bg-bg p-2"
                                         type={typeof field.default === 'number' ? 'number' : 'text'}
                                         maxLength={4096}
                                         min={field.min}

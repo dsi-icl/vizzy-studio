@@ -13,7 +13,7 @@ export function RecentColourSwatches({
     if (recentColours.length === 0) return null;
 
     return (
-        <div className="flex flex-wrap gap-1 border-t border-border pt-2">
+        <div className="flex flex-wrap gap-1 border-t border-line pt-2">
             {recentColours.map((colour) => (
                 <button
                     key={colour}
@@ -23,7 +23,7 @@ export function RecentColourSwatches({
                     aria-label={`Use colour ${colour}`}
                     title={colour}
                     onClick={() => onPick(colour)}
-                    className="size-5 rounded-sm border border-border/60 transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="size-5 rounded-sm border border-line/60 transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
                     style={{ backgroundColor: colour }}
                 />
             ))}

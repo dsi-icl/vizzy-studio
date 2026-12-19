@@ -629,7 +629,7 @@ function HomePage() {
 
     if (galleryEnrollmentGateActive) {
         return (
-            <div className="flex h-full flex-col items-center justify-center gap-8 bg-background px-6 text-center">
+            <div className="flex h-full flex-col items-center justify-center gap-8 bg-bg px-6 text-center">
                 <QrCode
                     value={enrollmentPayload}
                     alt="Enrolment code"
@@ -657,7 +657,7 @@ function HomePage() {
         'h-control justify-center rounded-ctl px-3 text-ui touch-only:h-touch aria-pressed:border-line-3 aria-pressed:bg-press aria-pressed:text-text';
 
     return (
-        <div className="flex h-full flex-col overflow-hidden bg-background text-text">
+        <div className="flex h-full flex-col overflow-hidden bg-bg text-text">
             {device ? (
                 <GalleryRoomHeader
                     wallName={wallName}
@@ -722,7 +722,7 @@ function HomePage() {
                         ))}
                     </div>
                     <div className="relative border-t border-line md:min-h-0 md:flex-1">
-                        <div className="gallery-gradient pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-3 bg-linear-to-b from-background to-transparent md:block" />
+                        <div className="gallery-gradient pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-3 bg-linear-to-b from-bg to-transparent md:block" />
                         <div className="flex scrollbar-none gap-1 overflow-x-auto py-2 md:h-full md:flex-col md:overflow-x-visible md:overflow-y-auto md:py-3">
                             <AnimatePresence mode="popLayout" initial={false}>
                                 {visibleTags.map((tag) => (
@@ -755,11 +755,11 @@ function HomePage() {
                                 ))}
                             </AnimatePresence>
                         </div>
-                        <div className="gallery-gradient pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden h-4 bg-linear-to-t from-background to-transparent md:block" />
+                        <div className="gallery-gradient pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden h-4 bg-linear-to-t from-bg to-transparent md:block" />
                     </div>
                 </aside>
                 <main className="relative min-h-0 w-full flex-1">
-                    <div className="gallery-gradient pointer-events-none absolute inset-x-0 top-0 z-10 h-4 bg-linear-to-b from-background to-transparent" />
+                    <div className="gallery-gradient pointer-events-none absolute inset-x-0 top-0 z-10 h-4 bg-linear-to-b from-bg to-transparent" />
                     <div className="h-full scrollbar-none overflow-y-auto pt-2 pb-6">
                         {filteredProjects.length === 0 ? (
                             <EmptyState
@@ -819,7 +819,7 @@ function HomePage() {
                             </div>
                         )}
                     </div>
-                    <div className="gallery-gradient pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-linear-to-t from-background to-transparent" />
+                    <div className="gallery-gradient pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-linear-to-t from-bg to-transparent" />
                 </main>
             </div>
             {device ? <GalleryFooterLine onAbout={() => setAboutOpen(true)} /> : null}

@@ -116,7 +116,7 @@ export function TextEditor({
                 <TextEditorToolbar />
             </div>
             <div
-                className="relative overflow-auto rounded-lg border border-border bg-black"
+                className="relative overflow-auto rounded-lg border border-line bg-black"
                 style={{
                     width: `${viewportWidth}px`,
                     height: `${viewportHeight}px`
