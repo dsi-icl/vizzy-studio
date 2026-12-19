@@ -21,23 +21,13 @@ type WallScreens = {
 
 /**
  * A wall whose screens are not all connected, counted across the cluster (decision 95). While a
- * gateway has not reported, the count is a lower bound and says so rather than calling screens
- * disconnected. The Facility filter and this list use this one rule.
+ * gateway has not reported, the count is only a lower bound, so no wall is called disconnected:
+ * `partialCounts` says so once instead. The Facility filter and the attention list share this rule.
  */
 export function wallAttention(wall: WallScreens): AttentionItem | null {
     const { total, connected, complete } = wall.screens;
-    if (!total || connected >= total) return null;
+    if (!complete || !total || connected >= total) return null;
     const name = wall.name || wall.wallId;
-    const to = { to: '/admin/walls/$wallId', params: { wallId: wall.wallId } };
-    if (!complete)
-        return {
-            id: 'wall:' + wall.wallId,
-            level: 'warn',
-            title: `${name}: ${connected}+ of ${total} screens connected so far`,
-            body: 'A server has not reported yet, so more may be connected.',
-            to,
-            action: 'Investigate'
-        };
     const missing = total - connected;
     return {
         id: 'wall:' + wall.wallId,
@@ -47,7 +37,20 @@ export function wallAttention(wall: WallScreens): AttentionItem | null {
                 ? `${name}: no screens connected`
                 : `${name}: ${missing} ${missing === 1 ? 'screen' : 'screens'} not connected`,
         body: `${connected} of ${total} screens are connected.${wall.boundProjectId ? ' Something is showing on this wall.' : ''}`,
-        to,
+        to: { to: '/admin/walls/$wallId', params: { wallId: wall.wallId } },
+        action: 'Investigate'
+    };
+}
+
+/** One item while some gateway has not reported, instead of a guess for every wall. */
+export function partialCounts(walls: readonly WallScreens[]): AttentionItem | null {
+    if (walls.every((wall) => wall.screens.complete)) return null;
+    return {
+        id: 'walls:partial',
+        level: 'warn',
+        title: 'Screen counts are incomplete',
+        body: 'A server has not reported its screens yet, so walls may have more connected than shown.',
+        to: { to: '/admin/capacity' },
         action: 'Investigate'
     };
 }

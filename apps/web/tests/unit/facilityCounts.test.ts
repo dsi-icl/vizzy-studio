@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { wallAttention } from '../../src/components/operations/wallAttention';
+import { partialCounts, wallAttention } from '../../src/components/operations/wallAttention';
 import { mergeWallPresence, wallScreenCounts } from '../../src/server/cluster/presence';
 
 const screen = (col: number, row: number, deviceId: string | null) => ({ col, row, deviceId });
@@ -63,8 +63,12 @@ describe('Facility counts across the cluster (decision 95; OPS-02, OPS-13, OPS-1
             4,
             assigned
         );
-        const item = wallAttention({ wallId: 'lab', boundProjectId: 'p', screens: counts });
-        expect(item?.level).toBe('warn');
-        expect(item?.title).toBe('lab: 1+ of 4 screens connected so far');
+        expect(counts.connected).toBe(1);
+        // No wall is called disconnected on a partial count; one item says the counts are partial.
+        expect(wallAttention({ wallId: 'lab', boundProjectId: 'p', screens: counts })).toBeNull();
+        expect(partialCounts([{ wallId: 'lab', screens: counts }])?.title).toBe(
+            'Screen counts are incomplete'
+        );
+        expect(partialCounts([])).toBeNull();
     });
 });

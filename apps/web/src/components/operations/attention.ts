@@ -3,7 +3,7 @@ import { queryOptions, useQuery } from '@tanstack/react-query';
 import { adminDevicesQueryOptions, adminWallsQueryOptions } from '~/server/admin.queries';
 import { $programHealth } from '~/server/operations.fns';
 
-import { wallAttention, type AttentionItem } from './wallAttention';
+import { partialCounts, wallAttention, type AttentionItem } from './wallAttention';
 
 export const programHealthQueryOptions = () =>
     queryOptions({
@@ -65,6 +65,8 @@ export function useFacilityAttention() {
             to: { to: '/admin/capacity' },
             action: 'Investigate'
         });
+    const partial = partialCounts(walls.data ?? []);
+    if (partial) items.push(partial);
     for (const wall of walls.data ?? []) {
         const item = wallAttention(wall);
         if (item) items.push(item);
