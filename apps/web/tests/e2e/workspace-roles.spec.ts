@@ -79,7 +79,7 @@ test('a role change propagates across gateways while editing and enrolled displa
         await expect(studio.locator('.konvajs-content canvas').first()).toBeAttached();
         await openLayer(studio, 'Editable harness layer');
         await studio.getByRole('button', { name: 'Edit text' }).click();
-        const dialog = studio.getByRole('dialog', { name: 'Edit Text Layer' });
+        const dialog = studio.getByRole('dialog', { name: 'Edit text' });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByText('Loading text…')).toBeHidden({ timeout: 14000 });
         expect(opened.has('yjs')).toBe(true);

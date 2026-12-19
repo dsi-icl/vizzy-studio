@@ -24,7 +24,7 @@ async function openSlide(page: Page, path: string): Promise<void> {
 }
 
 function textEditorDialog(page: Page): Locator {
-    return page.getByRole('dialog', { name: 'Edit Text Layer' });
+    return page.getByRole('dialog', { name: 'Edit text' });
 }
 
 /** Wait for the overlay to clear, which only happens once the document syncs. */

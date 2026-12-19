@@ -1,6 +1,13 @@
 'use client';
 
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@repo/ui/components/dialog';
+import { Button } from '@repo/ui/components/button';
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogTitle
+} from '@repo/ui/components/dialog';
 import { useRef } from 'react';
 
 import { growTextLayer } from '~/lib/textLayerFit';
@@ -37,8 +44,10 @@ export function TextEditorDialog({ layerId, open, onOpenChange }: TextEditorDial
             }}
         >
             <DialogContent className="flex max-h-[95vh] max-w-fit flex-col gap-3 overflow-hidden p-4">
-                <DialogTitle className="text-sm font-medium">Edit Text Layer</DialogTitle>
-                <DialogDescription className="sr-only">Text Edit</DialogDescription>
+                <DialogTitle className="text-sm font-medium">Edit text</DialogTitle>
+                <DialogDescription className="sr-only">
+                    Changes reach the slide as you type.
+                </DialogDescription>
                 {open && (
                     <CollaborativeEditor
                         layerId={layerId}
@@ -51,6 +60,9 @@ export function TextEditorDialog({ layerId, open, onOpenChange }: TextEditorDial
                         }}
                     />
                 )}
+                <div className="flex justify-end">
+                    <DialogClose render={<Button size="sm">Done</Button>} />
+                </div>
             </DialogContent>
         </Dialog>
     );

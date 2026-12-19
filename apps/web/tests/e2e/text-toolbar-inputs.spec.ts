@@ -83,8 +83,9 @@ test('colour and size inputs keep focus until an explicit valid commit @visual',
     await openLayer(page, 'Harness focus text');
     await page.getByRole('button', { name: 'Edit text' }).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Edit Text Layer' });
-    await expect(dialog.getByText('Edit Text Layer')).toBeVisible();
+    const dialog = page.getByRole('dialog', { name: 'Edit text' });
+    await expect(dialog.getByText('Edit text')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible();
     const editor = dialog.locator('[contenteditable="true"]');
     await expect(editor).toContainText('Harness focus text');
     await editor.click();
