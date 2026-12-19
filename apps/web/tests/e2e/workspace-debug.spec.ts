@@ -120,7 +120,11 @@ test('draft backend and service tests restore only their isolated state', async 
     const base = '/api/projects/' + id + '/workspace/';
     const tree = async () => (await page.request.get(base + 'tree')).json();
     const before = await tree();
-    for (const path of ['server/index.ts', 'server/services/Demo.ts']) {
+    // Each entry's dry-run button is named after it; "Test server code" is the live server test.
+    for (const [path, name] of [
+        ['server/index.ts', 'Test Project'],
+        ['server/services/Demo.ts', 'Test Demo']
+    ]) {
         const write = await page.request.put(base + 'files/' + path, {
             headers: { 'x-vizzy-workspace': '1' },
             data: {
@@ -130,7 +134,7 @@ test('draft backend and service tests restore only their isolated state', async 
         });
         expect(write.ok(), await write.text()).toBeTruthy();
         await page.goto('/quarry/projects/' + id + '/source?file=' + path);
-        await page.getByRole('button', { name: /^Test / }).click({ timeout: 20000 });
+        await page.getByRole('button', { name, exact: true }).click({ timeout: 20000 });
         const run = page.getByRole('button', { name: 'Run test' });
         await run.click();
         await page.getByRole('button', { name: 'Load last test state' }).click();
