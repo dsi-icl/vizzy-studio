@@ -20,6 +20,7 @@ import { workspace } from '~/lib/workspaceClient';
 import { $updateProject } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 import type { deployment } from '~/server/workspace/deployment';
+import type { deploymentOverview } from '~/server/workspace/deploymentOverview';
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/')({
     loader: async ({ context, params }) => {
@@ -34,7 +35,7 @@ export const Route = createFileRoute('/_auth/quarry/projects/$projectId/')({
     component: Overview
 });
 
-type Deployment = Awaited<ReturnType<typeof deployment>>;
+type Deployment = ReturnType<typeof deploymentOverview<Awaited<ReturnType<typeof deployment>>>>;
 
 /** S04 Overview (decision 57): details beside what needs attention and recent activity. */
 function Overview() {

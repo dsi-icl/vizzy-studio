@@ -16,6 +16,7 @@ import { actorFromAuthContext, canEditProject, canPublishProject } from '~/serve
 
 import { buildRevision } from './build';
 import { deployment, serviceControl } from './deployment';
+import { runtimeFor } from './deploymentOverview';
 import { document, editFile, merge, resolveFile } from './drafts';
 import {
     validateBranch,
@@ -324,14 +325,15 @@ async function handleRequest(
             const action = z.enum(['publish', 'unpublish']).parse(params.get('action'));
             return json(await publicationImpact(id, stage, action));
         }
-        if (method === 'GET' && path === 'runtime')
-            return json(
-                await deployment(
-                    id,
-                    canPublishProject(actor) && !auth.user?.impersonatedBy,
-                    isAdmin(actor.role)
-                )
+        if (method === 'GET' && path === 'runtime') {
+            const administrator = isAdmin(actor.role);
+            const report = await deployment(
+                id,
+                canPublishProject(actor) && !auth.user?.impersonatedBy,
+                administrator
             );
+            return json(runtimeFor(report, administrator));
+        }
         if (path === 'runtime/services' && method === 'POST') {
             if (!canPublishProject(actor) || auth.user?.impersonatedBy)
                 return json({ error: 'Publisher access required' }, 403);

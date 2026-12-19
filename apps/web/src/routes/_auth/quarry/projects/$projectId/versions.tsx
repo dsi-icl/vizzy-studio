@@ -56,6 +56,7 @@ import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { $createBranchHead } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 import type { deployment } from '~/server/workspace/deployment';
+import type { deploymentOverview } from '~/server/workspace/deploymentOverview';
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/versions')({
     loader: async ({ context, params }) => {
@@ -225,7 +226,7 @@ function History({ projectId }: { projectId: string }) {
     );
 }
 
-type Deployment = Awaited<ReturnType<typeof deployment>>;
+type Deployment = ReturnType<typeof deploymentOverview<Awaited<ReturnType<typeof deployment>>>>;
 
 /** Releases on top (decision 61): each format's release, with Preview, Publish and Unpublish. */
 function Releases({ projectId, versions }: { projectId: string; versions: Version[] }) {
