@@ -4,6 +4,7 @@ import { Window } from 'happy-dom';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import {
+    answeredRequest,
     BindAnnouncer,
     bindOutcomeAnnouncement,
     BindPendingBar,
@@ -54,4 +55,17 @@ test('the start and the outcome are announced once each (takeover countdown anno
     const document = parse(renderToStaticMarkup(<BindAnnouncer message="The room declined." />));
     const region = document.querySelector('[aria-live="polite"]');
     expect(region?.textContent).toBe('The room declined.');
+});
+
+test('an answer the wall binding overtook still says how its request ended (GAL-47)', () => {
+    const asked: { requestId: string; approver?: 'room' } = {
+        requestId: 'bind-1',
+        approver: 'room'
+    };
+    // The binding arrived first and closed the bar: the answer belongs to the closed request.
+    expect(answeredRequest('bind-1', null, asked)).toBe(asked);
+    expect(answeredRequest('bind-1', asked, null)).toBe(asked);
+    // A newer request keeps the bar; an older or unknown answer is not heard over it.
+    expect(answeredRequest('bind-1', { requestId: 'bind-2' }, asked)).toBeNull();
+    expect(answeredRequest('bind-3', null, asked)).toBeNull();
 });

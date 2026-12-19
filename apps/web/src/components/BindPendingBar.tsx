@@ -27,6 +27,20 @@ export function bindStartAnnouncement(wallName: string, approver: BindApprover, 
         : `Waiting up to ${wait} for the room on ${wallName}`;
 }
 
+/**
+ * The request an answer belongs to. The wall's binding can reach Studio a moment before the
+ * answer and close the bar, yet the answer still says how that request ended (GAL-45, GAL-47).
+ * A newer request in progress keeps the bar, so an older answer is not heard over it.
+ */
+export function answeredRequest<T extends { requestId: string }>(
+    requestId: string,
+    pending: T | null,
+    overtaken: T | null
+): T | null {
+    if (pending) return pending.requestId === requestId ? pending : null;
+    return overtaken?.requestId === requestId ? overtaken : null;
+}
+
 export function bindOutcomeAnnouncement(
     outcome: BindOutcome,
     approver: BindApprover,

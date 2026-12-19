@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
+    answeredRequest,
     BindAnnouncer,
     bindOutcomeAnnouncement,
     BindPendingBar,
@@ -62,6 +63,8 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
     /** Heard once when the room is asked and once with the answer, never per second (GAL-45). */
     const [announcement, setAnnouncement] = useState('');
     const ignoredBindRequestIdsRef = useRef<Set<string>>(new Set());
+    /** A request whose bar the wall's binding closed before its answer came. */
+    const overtakenRef = useRef<typeof bindPending>(null);
 
     const handleWallSelect = (wallId: string) => {
         if (!engine) return;
@@ -120,8 +123,10 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         if (!engine) return;
         return engine.onBindOverride((result) => {
             if (ignoredBindRequestIdsRef.current.has(result.requestId)) return;
-            if (!bindPending || bindPending.requestId !== result.requestId) return;
+            const request = answeredRequest(result.requestId, bindPending, overtakenRef.current);
+            if (!request) return;
             if (result.type === 'bind_override_pending') {
+                if (!bindPending) return;
                 const clock = takeoverDeadline(result, Date.now());
                 setAnnouncement(
                     bindStartAnnouncement(
@@ -139,9 +144,10 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                 return;
             }
 
-            const approver = bindPending.approver ?? 'room';
+            overtakenRef.current = null;
+            const approver = request.approver ?? 'room';
             const say = (outcome: Parameters<typeof bindOutcomeAnnouncement>[0]) => {
-                const message = bindOutcomeAnnouncement(outcome, approver, bindPending.loopName);
+                const message = bindOutcomeAnnouncement(outcome, approver, request.loopName);
                 setAnnouncement(message);
                 return message;
             };
@@ -166,6 +172,8 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
 
     useEffect(() => {
         if (boundWallId) {
+            // The answer to this request may still be on its way: keep it to say how it ended.
+            if (bindPending) overtakenRef.current = bindPending;
             setBindPending(null);
             setLastBindAttempt((prev) => (prev ? { ...prev, denied: false } : prev));
         }
