@@ -6,7 +6,8 @@ import { workspaceCollections } from '@repo/db/project-library';
 
 import { JobDocument } from '~/lib/jobs/types';
 import type { PortalGrant } from '~/lib/portalTokens';
-import type { Member, WallMonitor } from '~/server/cluster/registry';
+import { EDITING_HOLDS, type EditingHold } from '~/server/cluster/editingHold';
+import { CLUSTER_MEMBERS, type Member, type WallMonitor } from '~/server/cluster/registry';
 
 import type { Partition } from './workspace/persistence';
 import type { Release, Run } from './workspace/runs';
@@ -38,8 +39,9 @@ export const collections = {
     portalGrants: db.collection<PortalGrant>('vizzyPortalGrants'),
     workspace: workspaceCollections<WorkspaceDocuments>(db),
     cluster: {
-        members: db.collection<Member>('vizzyClusterMembers'),
-        monitors: db.collection<WallMonitor>('vizzyWallMonitors')
+        members: db.collection<Member>(CLUSTER_MEMBERS),
+        monitors: db.collection<WallMonitor>('vizzyWallMonitors'),
+        holds: db.collection<EditingHold>(EDITING_HOLDS)
     },
     users: db.collection<UserDocument>('user'),
     sessions: db.collection<SessionDocument>('session'),

@@ -5,6 +5,11 @@ export type GatewayMetrics = ReturnType<ReturnType<typeof createPeerTiles>['stat
     rssBytes: number;
     cpuMs: number;
     screens: number;
+    /**
+     * Editor sessions open on this gateway (bus scopes and Yjs connections), or null when it
+     * cannot count them. Maintenance that rewrites commits runs only when every gateway reports 0.
+     */
+    editors: number | null;
 };
 export interface Member {
     _id: string; // Fresh boot ID, including on a restart with the same hostname.
@@ -27,6 +32,9 @@ export interface WallMonitor {
 }
 
 const majority = { writeConcern: { w: 'majority' as const } };
+
+/** Where the gateways register; offline tools read it too. */
+export const CLUSTER_MEMBERS = 'vizzyClusterMembers';
 
 export interface ClusterCollections {
     members: Collection<Member>;

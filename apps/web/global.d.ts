@@ -41,6 +41,8 @@ declare global {
             __REBOOT_WALL__?: (wallId: string, node?: { c: number; r: number }) => number;
             __REBOOT_DEVICE__?: (deviceId: string, publicKey?: string, local?: boolean) => number;
             __flushVizzyText?: (commitId?: string) => Promise<boolean>;
+            /** Open Yjs editor connections on this gateway. */
+            __YJS_EDITORS__?: () => number;
             __YJS_UPSERT_LAYER__?: (payload: {
                 projectId: string;
                 commitId: string;

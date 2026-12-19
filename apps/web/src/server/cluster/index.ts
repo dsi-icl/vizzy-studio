@@ -54,12 +54,15 @@ export function startGatewayCluster() {
             if (!policyTimer && !stopped)
                 policyTimer = setInterval(() => void refreshPolicy(), 3000).unref();
             await dbCol.walls.upgradeLegacyBindings();
+            const bus = (await import('../bus/bus.replication')).busHooks;
             state.current = await startCluster({
                 db: collections.cluster,
                 tileNamespace:
                     process.env.VIZZY_S3_ENDPOINT &&
                     JSON.stringify([process.env.VIZZY_S3_ENDPOINT, process.env.VIZZY_S3_BUCKET]),
-                bus: (await import('../bus/bus.replication')).busHooks,
+                bus,
+                // Before the Yjs route first loads, it has no connections to count.
+                editors: () => bus.presence().editors.length + (process.__YJS_EDITORS__?.() ?? 0),
                 node: process.env.VIZZY_NODE_ID || advertise,
                 advertise,
                 host: process.env.VIZZY_CLUSTER_BIND || '0.0.0.0',

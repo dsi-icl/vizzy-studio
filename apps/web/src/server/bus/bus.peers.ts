@@ -25,7 +25,8 @@ import { wallRevisions } from '~/lib/busState.state';
 import { makeScopeLabel, type GSMessage } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
 import { getCluster } from '~/server/cluster/access';
-import { dbCol } from '~/server/collections';
+import { editingHeld } from '~/server/cluster/editingHold';
+import { collections, dbCol } from '~/server/collections';
 import { ensureDeviceByPublicKey } from '~/server/devices';
 import { canEditProject, canViewProject } from '~/server/projectAuthz';
 import { resolveAuthContextFromRequest, type AuthContext } from '~/server/requestAuthContext';
@@ -184,6 +185,13 @@ export async function registerEditorPeer(
         const meta = peers.get(peer.id)?.meta;
         return meta?.specimen === 'editor' && meta.scope?.scopeId === scopeId;
     };
+    // Asked only once the session is registered: a maintenance run that holds editing either sees
+    // this session in the gateway's next heartbeat or this session sees its hold.
+    if (await editingHeld(collections.cluster.holds)) {
+        sendJSON(peer, { type: 'auth_denied', reason: 'editing_held' });
+        peer.close();
+        return false;
+    }
     if (scope.layers.size === 0) {
         try {
             await seedScopeFromDb(scopeId);

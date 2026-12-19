@@ -10,6 +10,7 @@ import * as Y from 'yjs';
 import type { PeerMeta } from '~/lib/busState';
 import { TEXT_FORMAT_VERSION } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
+import { editingHeld } from '~/server/cluster/editingHold';
 import { canEditProject } from '~/server/projectAuthz';
 import { resolveAuthContextFromRequest } from '~/server/requestAuthContext';
 
@@ -247,6 +248,9 @@ export class YCrossws {
                 });
 
                 this.peers.add(peer);
+                // Counted from here on, so a run holding editing sees it or it sees the hold.
+                const { collections } = await import('~/server/collections');
+                if (await editingHeld(collections.cluster.holds)) throw new Error('editing_held');
 
                 const doc = await this.getDoc(peer);
                 if (!this.peers.has(peer) || this.draining) return;
@@ -296,6 +300,8 @@ export class YCrossws {
             const message = error instanceof Error ? error.message : String(error);
             if (message === 'unauthenticated') {
                 console.warn(`[YJS] Rejecting unauthenticated peer ${peer.id}`);
+            } else if (message === 'editing_held') {
+                console.warn(`[YJS] Refusing peer ${peer.id} while editing is held`);
             } else if (message === 'forbidden') {
                 console.warn(`[YJS] Rejecting unauthorized peer ${peer.id}`);
             } else {

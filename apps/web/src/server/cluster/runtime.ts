@@ -20,6 +20,8 @@ export async function startCluster(options: {
     changed: (projectId?: string) => void;
     interval?: number;
     bus?: BusHooks;
+    /** Editor sessions open on this gateway; without it the gateway reports that it cannot count. */
+    editors?: () => number;
     tileNamespace?: string;
 }) {
     const interval = options.interval ?? 1000;
@@ -79,7 +81,8 @@ export async function startCluster(options: {
                 screens: [...wallScreenTotals(options.walls(), []).values()].reduce(
                     (sum, n) => sum + n,
                     0
-                )
+                ),
+                editors: options.editors?.() ?? null
             }
         });
         if (stopped) return;

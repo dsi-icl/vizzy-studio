@@ -260,7 +260,11 @@ export class EditorEngine {
             }
 
             if (data.type === 'auth_denied') {
-                toast.error('Session expired. Reconnect after signing in again.');
+                toast.error(
+                    data.reason === 'editing_held'
+                        ? 'Editing is paused while stored slides are updated. Try again shortly.'
+                        : 'Session expired. Reconnect after signing in again.'
+                );
                 return;
             }
 

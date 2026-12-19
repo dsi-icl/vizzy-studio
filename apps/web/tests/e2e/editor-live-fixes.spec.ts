@@ -1,3 +1,4 @@
+import { MongoClient } from 'mongodb';
 import { expect, test, type Page } from 'playwright/test';
 
 import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
@@ -286,6 +287,34 @@ test('open files keep their tabs, cursor and edits across Source, Split, Slides 
     await check();
     await page.reload();
     await check();
+});
+
+test('an editor opened while editing is held is refused, and opens once it is released', async ({
+    page
+}) => {
+    // The stack's own database (seed.mjs), as a maintenance run would hold editing in it.
+    const uri = new URL(
+        process.env.SERVER_DATABASE_URL ??
+            'mongodb://localhost:37017/vizzy?replicaSet=rs0&directConnection=true'
+    );
+    test.skip(!['127.0.0.1', 'localhost'].includes(uri.hostname), 'Requires the local harness');
+    const client = await MongoClient.connect(uri.href);
+    // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
+    const holds = client.db().collection<{ _id: string; reason: string }>('vizzyEditingHolds');
+    try {
+        await holds.insertOne({ _id: 'editing', reason: 'editor-live-fixes' });
+        const { fixtures } = readHarnessManifest();
+        await page.goto(
+            `/quarry/editor/${fixtures.interactionProjectId}/${fixtures.interactionCommitId}/${fixtures.interactionSlideId}`
+        );
+        await expect(
+            page.getByText('Editing is paused while stored slides are updated').first()
+        ).toBeVisible({ timeout: 20_000 });
+    } finally {
+        await holds.deleteOne({ _id: 'editing', reason: 'editor-live-fixes' });
+        await client.close();
+    }
+    await openInteractionEditor(page);
 });
 
 test('⌘S in Split saves the pane that has focus', async ({ page }) => {

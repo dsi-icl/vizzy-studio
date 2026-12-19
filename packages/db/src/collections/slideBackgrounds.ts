@@ -1,4 +1,4 @@
-import type { Db, Document } from 'mongodb';
+import { type Db, type Document, ObjectId } from 'mongodb';
 
 type Row = Record<string, unknown>;
 
@@ -83,33 +83,125 @@ export type MovedBackgrounds = {
     projectId: string;
     workingCopy: boolean;
     slides: number;
+    /**
+     * `moved`: rewritten in place. `kept`: published, pinned by a workspace release or bound to a
+     * wall, so left exactly as it is. `copied`: a kept format head whose moved slides went into a
+     * new working copy on top of it (`id` is that copy, `from` the kept head).
+     */
+    action: 'moved' | 'kept' | 'copied';
+    from?: string;
 };
 
+/** Ids of commits that are or were published, pinned by a workspace release or bound to a wall. */
+async function protectedCommits(db: Db) {
+    const ids = new Set<string>();
+    const add = (id: unknown) => {
+        if (typeof id === 'string' || id instanceof ObjectId) ids.add(String(id));
+    };
+    for await (const project of db
+        .collection('projects')
+        .find({}, { projection: { 'stages.publishedCommitId': 1 } }))
+        for (const stage of (project.stages ?? []) as Document[]) add(stage.publishedCommitId);
+    for await (const row of db.collection('commits').find(
+        {
+            $or: [{ releaseArtifact: { $exists: true } }, { releaseNumber: { $exists: true } }]
+        },
+        { projection: { _id: 1 } }
+    ))
+        add(row._id);
+    for await (const release of db
+        .collection<{ _id: string }>('workspaceReleases')
+        .find({}, { projection: { _id: 1 } }))
+        add(release._id);
+    for await (const wall of db
+        .collection('walls')
+        .find({ boundCommitId: { $nin: [null, ''] } }, { projection: { boundCommitId: 1 } }))
+        add(wall.boundCommitId);
+    return ids;
+}
+
 /**
- * The one-off move for decision 88, run by `apps/web/tools/move-slide-backgrounds.ts`: every stored
- * commit with background-style layers gets them as slide backgrounds instead. Readers accept only
- * the moved format. Dry run unless `apply`; repeating it finds nothing left to move.
+ * The one-off move for decision 88, run by `apps/web/tools/move-slide-backgrounds.ts`: stored
+ * commits with background-style layers get them as slide backgrounds instead. Readers accept only
+ * the moved format. A commit that is or was published, is pinned by a workspace release or is
+ * bound to a wall is never rewritten. When such a commit is a format's head, the next edit would
+ * copy its old layers, so its moved slides go into a new working copy on top of it instead; other
+ * kept commits are replaced by the next publish from their format's (moved) working copy. Dry run
+ * unless `apply`; repeating it finds nothing left to move.
  */
 export async function moveStoredBackgrounds(db: Db, apply: boolean): Promise<MovedBackgrounds[]> {
     const commits = db.collection('commits');
+    const kept = await protectedCommits(db);
+    const heads = new Map<string, { project: ObjectId; stage: string }>();
+    for await (const project of db
+        .collection('projects')
+        .find({}, { projection: { 'stages.id': 1, 'stages.headCommitId': 1 } }))
+        for (const stage of (project.stages ?? []) as Document[])
+            if (stage.headCommitId)
+                heads.set(String(stage.headCommitId), { project: project._id, stage: stage.id });
     const rows = await commits.find({ 'content.slides.layers.type': 'background' }).toArray();
     const moved: MovedBackgrounds[] = [];
     for (const row of rows) {
         const plan = moveCommitBackgrounds(row);
         if (!plan) continue;
-        // Only while the slides are as read, so an edit in between is not overwritten.
-        if (apply) {
-            const result = await commits.updateOne(
-                { _id: row._id, 'content.slides': row.content.slides },
-                plan.update
-            );
-            if (!result.modifiedCount) continue;
-        }
-        moved.push({
-            id: String(row._id),
+        const id = String(row._id);
+        const result = {
+            id,
             projectId: String(row.projectId),
             workingCopy: row.isMutableHead === true,
             slides: plan.slides
+        };
+        if (!kept.has(id)) {
+            // Only while the slides are as read, so an edit in between is not overwritten.
+            if (apply) {
+                const written = await commits.updateOne(
+                    { _id: row._id, 'content.slides': row.content.slides },
+                    plan.update
+                );
+                if (!written.modifiedCount) continue;
+            }
+            moved.push({ ...result, action: 'moved' });
+            continue;
+        }
+        moved.push({ ...result, action: 'kept' });
+        const head = heads.get(id);
+        if (!head || row.isMutableHead === true) continue;
+        const copy = {
+            _id: new ObjectId(),
+            projectId: row.projectId,
+            stageId: row.stageId,
+            parentId: row._id,
+            ...(row.workspaceBranch ? { workspaceBranch: row.workspaceBranch } : {}),
+            authorEmail: null,
+            message: 'HEAD',
+            content: { ...row.content, slides: plan.update.$set['content.slides'] },
+            isAutoSave: false,
+            isMutableHead: true,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            _version: row._version
+        };
+        if (apply) {
+            await commits.insertOne(copy);
+            // Only while the format still has this head.
+            const pointed = await db.collection('projects').updateOne(
+                {
+                    _id: head.project,
+                    stages: { $elemMatch: { id: head.stage, headCommitId: row._id } }
+                },
+                { $set: { 'stages.$.headCommitId': copy._id, updatedAt: Date.now() } }
+            );
+            if (!pointed.modifiedCount) {
+                await commits.deleteOne({ _id: copy._id });
+                continue;
+            }
+        }
+        moved.push({
+            ...result,
+            id: apply ? String(copy._id) : id,
+            workingCopy: true,
+            action: 'copied',
+            from: id
         });
     }
     return moved;

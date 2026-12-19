@@ -5,6 +5,7 @@ import { YCrossws } from '~/server/yjs/yjs.session';
 
 const yc = new YCrossws();
 process.__flushVizzyText = (commitId) => yc.flushText(commitId);
+process.__YJS_EDITORS__ = () => yc.peers.size;
 
 const hooks = defineHooks({
     async open(peer) {
