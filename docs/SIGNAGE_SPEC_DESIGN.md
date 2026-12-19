@@ -640,10 +640,15 @@ must not invoke generic wall unbinding.
 
 The runner maintains:
 
-- Current queue index.
+- Current queue index and the id of the entry on screen.
 - Current phase (`display` or `gap`).
 - Phase start and end server timestamps.
-- A generation number invalidating stale timers after configuration changes.
+- The configuration revision the checkpoint was planned against.
+
+Saving a loop never restarts it (GAL-63, GAL-69). Renaming, reordering, changing durations or
+adding entries keeps the entry on screen, its phase and its deadline, wherever that entry now sits.
+Only when the entry on screen is removed or changed does the loop move on, to the entry that now
+follows its old position.
 
 All target walls normally follow the same slideshow cursor and phase.
 

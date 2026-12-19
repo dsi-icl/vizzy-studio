@@ -2,7 +2,7 @@ import '@tanstack/react-start/server-only';
 import { randomUUID } from 'node:crypto';
 
 import { db } from '@repo/db';
-import type { PublicDoc, SignagePlayback as Playback } from '@repo/db/collections';
+import type { PublicDoc } from '@repo/db/collections';
 import type { SignageSlideEntry, SignageSlideshowDocument } from '@repo/db/documents';
 import { stageLayoutsEqual } from '@repo/db/schema';
 
@@ -12,6 +12,7 @@ import { wallRevisions } from '~/lib/busState.state';
 import { refreshBinding, releaseBinding, releaseIfVacant } from './bus/bus.binding';
 import { getCluster } from './cluster/access';
 import { dbCol } from './collections';
+import { advance } from './signagePlayback';
 
 type Slideshow = PublicDoc<SignageSlideshowDocument>;
 type Address = { projectId: string; commitId: string; slideId: string };
@@ -60,40 +61,12 @@ async function resolveEntry(
     };
 }
 
-async function advance(
-    show: Slideshow,
-    previous: Playback | undefined,
-    now: number
-): Promise<Playback> {
-    const config = show.updatedAt;
-    const existing = previous?.config === config ? previous : undefined;
-    if (existing && existing.deadline.getTime() > now) return existing;
-    if (existing?.current && existing.phase === 'display') {
-        const gap = show.entries[existing.index].gapDurationMs ?? show.defaultGapDurationMs;
-        if (gap > 0) return { ...existing, phase: 'gap', deadline: new Date(now + gap) };
-    }
-    for (let offset = 1; offset <= show.entries.length; offset++) {
-        const index = ((existing?.index ?? -1) + offset) % show.entries.length;
-        const entry = show.entries[index];
-        const current = await resolveEntry(show, entry);
-        if (current)
-            return {
-                config,
-                current,
-                index,
-                phase: 'display',
-                deadline: new Date(now + (entry.displayDurationMs ?? show.defaultDisplayDurationMs))
-            };
-    }
-    return { config, current: null, index: -1, phase: 'display', deadline: new Date(now + 30000) };
-}
-
 async function plan(show: Slideshow) {
     const start = performance.now();
     const lease = await dbCol.signageSlideshows.claimPlanner(show.id, owner, 10000);
     if (!lease) return pollMs;
     const now = lease.now.getTime();
-    const playback = await advance(show, lease.playback, now);
+    const playback = await advance(show, lease.playback, now, (entry) => resolveEntry(show, entry));
     const desired = playback.phase === 'gap' && show.gapMode === 'blank' ? null : playback.current;
     // Even on recovery the checkpoint and every visible wall change commit together.
     // Reapplying the same phase also restores a wall after a live override ends.
@@ -190,7 +163,7 @@ export async function getSignageRuntimeStatus(show: Slideshow): Promise<SignageR
     const walls = await dbCol.walls.find({ wallId: { $in: show.targetWallIds } });
     return {
         state: !show.enabled ? 'disabled' : !p ? 'starting' : p.current ? 'running' : 'waiting',
-        currentEntryId: p?.current ? (show.entries[p.index]?.id ?? null) : null,
+        currentEntryId: p?.current ? p.entryId : null,
         currentIndex: p?.current ? p.index : null,
         phase: p?.phase ?? null,
         nextTransitionAt: p?.deadline.getTime() ?? null,

@@ -6,6 +6,8 @@ import { BaseCollection, type MigrationMap, type PublicDoc, toEpoch } from './_b
 
 export interface Playback {
     config: number;
+    /** The entry on screen, so a save can find it again wherever it moved (GAL-69). */
+    entryId: string | null;
     index: number;
     phase: 'display' | 'gap';
     current: { projectId: string; commitId: string; slideId: string } | null;
