@@ -61,3 +61,38 @@ test('a project card and its list row show every format on one chip', async ({ p
     await expectChip(row.locator('[data-slot="formats-chip"]'));
     await expect(page.getByRole('columnheader', { name: /Formats/ })).toBeVisible();
 });
+
+for (const colorScheme of ['light', 'dark'] as const) {
+    test.describe(`${colorScheme} theme`, () => {
+        test.use({ colorScheme });
+        test('the formats chip stays above a hero image without hover', async ({ page }) => {
+            const card = await openProjects(page);
+            await page.mouse.move(0, 0);
+            const hero = card.locator('img');
+            await expect
+                .poll(() =>
+                    hero.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)
+                )
+                .toBeGreaterThan(0);
+            await expect(hero).toHaveCSS('opacity', '1');
+            // The chip is the wall glyph's positioned ancestor on the art.
+            const glyph = card.locator('[data-slot="wall-glyph"]');
+            await expect(glyph).toBeVisible();
+            const onTop = await glyph.evaluate((el) => {
+                const chip = el.closest('span.absolute')!;
+                const box = chip.getBoundingClientRect();
+                const hit = document.elementFromPoint(
+                    box.left + box.width / 2,
+                    box.top + box.height / 2
+                );
+                return {
+                    hit: !!hit && chip.contains(hit),
+                    background: getComputedStyle(chip).backgroundColor
+                };
+            });
+            expect(onTop.hit).toBe(true);
+            // Over the art it keeps the dark scrim in both themes, so it reads on bright pictures.
+            expect(onTop.background).toBe('rgba(0, 0, 0, 0.65)');
+        });
+    });
+}

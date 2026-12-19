@@ -548,8 +548,9 @@ function ProjectList() {
 
 /**
  * All of a project's formats on one chip (decision 68, prototype `formatsChip`): the glyph of its
- * own wall, then each format, "16 × 4 · 2 × 2". On a card's art, past the card's budget, it shows
- * the first format and "+N" with every format in its name and tooltip.
+ * own wall, then each format, "16 × 4 · 2 × 2". On a card's art it keeps the dark tokens in both
+ * themes, so it reads over bright pictures, and past the card's budget shows the first format and
+ * "+N" with every format in its name and tooltip.
  */
 function FormatsChip({
     project,
@@ -569,7 +570,7 @@ function FormatsChip({
             className={cn(
                 'inline-flex items-center gap-1.5 rounded-ctl border px-1.5 font-mono whitespace-nowrap',
                 onArt
-                    ? 'border-transparent bg-scrim py-0.5 text-on-stage'
+                    ? 'dark border-line-2 bg-scrim py-0.5 text-on-stage'
                     : 'border-line-2 text-text-2',
                 className
             )}
