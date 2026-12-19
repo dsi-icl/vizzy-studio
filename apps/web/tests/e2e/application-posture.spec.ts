@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Request } from 'playwright/test';
 
+import { returnTo } from '../../src/lib/returnTo';
+
 const loginPostureHeading = /^Welcome to (?:Vizzy Studio|Onboarding)$/;
 
 test.describe('@cross-browser public application posture', () => {
@@ -69,11 +71,20 @@ test.describe('@cross-browser public application posture', () => {
             .toBe(true);
         await waitForServerFunctionsToSettle();
 
+        // Sign in returns to this page (PLT-06): the link carries exactly this page's own path and
+        // search, as a same-origin relative path that the return rules accept unchanged.
         const loginLink = page.getByRole('link', { name: 'Sign in' });
-        await expect(loginLink).toHaveAttribute('href', '/login');
-        if (browserName === 'webkit') await page.goto('/login');
+        const href = await loginLink.getAttribute('href');
+        const here = await page.evaluate(() => location.pathname + location.search);
+        // The router writes the search value with encodeURIComponent, as the sign-in redirect does.
+        expect(href).toBe('/login?redirect=' + encodeURIComponent(here));
+        expect(returnTo(here)).toBe(here);
+        const signIn = new RegExp(
+            '/(?:' + href!.slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '|bootstrap)$'
+        );
+        if (browserName === 'webkit') await page.goto(href!);
         else await loginLink.click();
-        await expect(page).toHaveURL(/\/(?:login|bootstrap)$/);
+        await expect(page).toHaveURL(signIn);
         await expect(page.getByRole('heading', { name: loginPostureHeading })).toBeVisible();
         await waitForServerFunctionsToSettle();
         if (browserName !== 'webkit') {
@@ -90,7 +101,7 @@ test.describe('@cross-browser public application posture', () => {
         // Reusing the same document for a second streamed SSR hydration intermittently
         // races TanStack's bootstrap barrier in this engine; Chromium and Firefox keep
         // the explicit back/forward contract while WebKit retains navigation + reload.
-        await expect(page).toHaveURL(/\/(?:login|bootstrap)$/);
+        await expect(page).toHaveURL(signIn);
         await expect(page.getByRole('heading', { name: loginPostureHeading })).toBeVisible();
         await waitForServerFunctionsToSettle();
         await page.reload();
