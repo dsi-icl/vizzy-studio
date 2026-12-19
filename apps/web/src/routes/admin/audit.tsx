@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyList, Notice } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
 import { FilterSelect } from '~/components/ResourceTable';
+import { activityActor, groupActivity } from '~/lib/activityGroups';
 import {
     adminAuditsInfiniteQueryOptions,
     adminProjectsQueryOptions,
@@ -38,7 +39,7 @@ export const Route = createFileRoute('/admin/audit')({
     },
     component: AdminAudits,
     head: () => ({
-        meta: [{ title: 'Audit · Operations · Vizzy' }]
+        meta: [{ title: 'Activity · Operations · Vizzy Studio' }]
     })
 });
 
@@ -117,39 +118,6 @@ function hasPayload(event: {
     return Boolean(event.changes || event.error || event.authContext || event.executionContext);
 }
 
-function eventCollapseSignature(event: {
-    action?: string | null;
-    outcome?: string | null;
-    resourceType?: string | null;
-    resourceId?: string | null;
-    actorId?: string | null;
-    reasonCode?: string | null;
-    executionContext?: { operation?: string | null } | null;
-    changes?: unknown;
-}) {
-    const deviceKind =
-        event.resourceType === 'device' ? deviceKindFromChanges(event.changes) : null;
-    if (event.action === 'DEVICE_SEEN' && event.outcome === 'success') {
-        return [
-            event.action,
-            event.outcome,
-            event.resourceType ?? 'device',
-            event.executionContext?.operation ?? '',
-            deviceKind ?? ''
-        ].join('|');
-    }
-    return [
-        event.action ?? '',
-        event.outcome ?? '',
-        event.resourceType ?? '',
-        event.resourceId ?? '',
-        event.actorId ?? '',
-        event.reasonCode ?? '',
-        event.executionContext?.operation ?? '',
-        deviceKind ?? ''
-    ].join('|');
-}
-
 function AdminAudits() {
     const queryClient = useQueryClient();
     const { resource } = Route.useSearch();
@@ -213,27 +181,7 @@ function AdminAudits() {
     }, [adminProjects]);
     const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(new Set());
     const sentinelRef = useRef<HTMLDivElement | null>(null);
-    const groupedItems = useMemo(() => {
-        const groups: Array<{
-            id: string;
-            events: typeof items;
-            signature: string;
-        }> = [];
-        for (const event of items) {
-            const signature = eventCollapseSignature(event);
-            const previous = groups[groups.length - 1];
-            if (previous && previous.signature === signature && event.outcome === 'success') {
-                previous.events.push(event);
-                continue;
-            }
-            groups.push({
-                id: `${event.id}:${signature}`,
-                events: [event],
-                signature
-            });
-        }
-        return groups;
-    }, [items]);
+    const groupedItems = useMemo(() => groupActivity(items), [items]);
 
     useEffect(() => {
         const node = sentinelRef.current;
@@ -270,7 +218,7 @@ function AdminAudits() {
     return (
         <>
             <PageHead
-                title="Audit"
+                title="Activity"
                 actions={
                     <Button
                         variant="outline"
@@ -353,7 +301,7 @@ function AdminAudits() {
 
             {isRefetchError && (
                 <Notice state="delayed" retry={() => void refetch()}>
-                    The audit feed could not refresh. Showing the last available events.
+                    The activity log could not refresh. Showing the last available events.
                 </Notice>
             )}
             {!items.length && !isRefetchError && (
@@ -374,7 +322,7 @@ function AdminAudits() {
                         event.resourceType === 'device'
                             ? deviceKindFromChanges(event.changes)
                             : null;
-                    const isCollapsedGroup = event.outcome === 'success' && group.events.length > 1;
+                    const isCollapsedGroup = group.events.length > 1;
                     const isExpanded = expandedGroupIds.has(group.id);
                     const project = event.projectId
                         ? projectNamesById.get(event.projectId)
@@ -403,7 +351,7 @@ function AdminAudits() {
                                 {event.actorId && (
                                     <div>
                                         <dt>Person</dt>
-                                        <dd>{event.actorId}</dd>
+                                        <dd>{activityActor(event.actorId)}</dd>
                                     </div>
                                 )}
                                 {event.projectId && (
@@ -417,29 +365,13 @@ function AdminAudits() {
                                         </dd>
                                     </div>
                                 )}
-                                {(
-                                    [
-                                        ['Operation', event.executionContext?.operation],
-                                        ['Method', event.executionContext?.method],
-                                        ['Path', event.executionContext?.path],
-                                        ['Request', event.executionContext?.requestId],
-                                        ['Peer', event.executionContext?.peerId],
-                                        [
-                                            'Reason',
-                                            event.reasonCode ? labelize(event.reasonCode) : null
-                                        ],
-                                        ['Surface', event.executionContext?.surface],
-                                        ['Build', event.buildCommitSha]
-                                    ] as const
-                                ).map(
-                                    ([term, value]) =>
-                                        value && (
-                                            <div key={term}>
-                                                <dt>{term}</dt>
-                                                <dd className="font-mono">{value}</dd>
-                                            </div>
-                                        )
-                                )}
+                                {/* Routes, requests and builds stay in the payload below. */}
+                                {event.reasonCode ? (
+                                    <div>
+                                        <dt>Reason</dt>
+                                        <dd>{labelize(event.reasonCode)}</dd>
+                                    </div>
+                                ) : null}
                             </dl>
 
                             {hasPayload(event) && (
@@ -493,8 +425,9 @@ function AdminAudits() {
                                                 >
                                                     <div className="flex items-center justify-between gap-2">
                                                         <span className="truncate">
-                                                            {repeatEvent.actorId ??
-                                                                'Unknown person'}
+                                                            {repeatEvent.actorId
+                                                                ? activityActor(repeatEvent.actorId)
+                                                                : 'Unknown person'}
                                                         </span>
                                                         <DateDisplay
                                                             value={repeatEvent.createdAt}
@@ -556,7 +489,7 @@ function AdminAudits() {
                             ? 'Loading more events…'
                             : hasNextPage
                               ? 'Scroll for more'
-                              : 'End of audit stream'}
+                              : 'End of activity'}
                     </div>
                 )
             )}

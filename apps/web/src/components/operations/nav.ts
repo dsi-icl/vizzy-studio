@@ -69,7 +69,7 @@ export const OPS_GROUPS: OpsGroup[] = [
         label: 'Activity',
         icon: ClockIcon,
         admin: true,
-        links: [{ to: '/admin/audit', label: 'Audit' }]
+        links: [{ to: '/admin/audit', label: 'Activity' }]
     },
     {
         id: 'settings',
