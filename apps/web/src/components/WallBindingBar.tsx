@@ -9,10 +9,16 @@ import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import {
+    BindAnnouncer,
+    bindOutcomeAnnouncement,
+    BindPendingBar,
+    bindStartAnnouncement
+} from '~/components/BindPendingBar';
 import { useWalls, WallPickerPopover } from '~/components/WallPicker';
 import type { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
-import { takeoverDeadline, takeoverLeft } from '~/lib/takeoverClock';
+import { takeoverDeadline } from '~/lib/takeoverClock';
 
 interface WallBindingBarProps {
     engine:
@@ -53,6 +59,8 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         at?: string;
     } | null>(null);
     const [stopping, setStopping] = useState(false);
+    /** Heard once when the room is asked and once with the answer, never per second (GAL-45). */
+    const [announcement, setAnnouncement] = useState('');
     const ignoredBindRequestIdsRef = useRef<Set<string>>(new Set());
 
     const handleWallSelect = (wallId: string) => {
@@ -100,6 +108,10 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         if (bindPending) {
             ignoredBindRequestIdsRef.current.add(bindPending.requestId);
             engine?.withdrawBindRequest(bindPending.requestId, bindPending.wallId);
+            if (bindPending.clock)
+                setAnnouncement(
+                    bindOutcomeAnnouncement('cancelled', bindPending.approver ?? 'room')
+                );
         }
         setBindPending(null);
     };
@@ -111,6 +123,14 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
             if (!bindPending || bindPending.requestId !== result.requestId) return;
             if (result.type === 'bind_override_pending') {
                 const clock = takeoverDeadline(result, Date.now());
+                setAnnouncement(
+                    bindStartAnnouncement(
+                        walls.find((w) => w.wallId === bindPending.wallId)?.name ??
+                            bindPending.wallId,
+                        result.approver,
+                        clock.window
+                    )
+                );
                 setBindPending((prev) =>
                     prev?.requestId === result.requestId
                         ? { ...prev, clock, approver: result.approver, loopName: result.loopName }
@@ -119,44 +139,29 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                 return;
             }
 
-            const operator = bindPending.approver === 'operator';
+            const approver = bindPending.approver ?? 'room';
+            const say = (outcome: Parameters<typeof bindOutcomeAnnouncement>[0]) => {
+                const message = bindOutcomeAnnouncement(outcome, approver, bindPending.loopName);
+                setAnnouncement(message);
+                return message;
+            };
             if (result.allow) {
                 setBindPending(null);
                 setLastBindAttempt((prev) => (prev ? { ...prev, denied: false } : prev));
-                if (result.reason === 'approved') {
-                    toast.success(
-                        operator
-                            ? 'An operator approved. You are live.'
-                            : 'The room said yes. You are live.'
-                    );
-                }
+                if (result.reason === 'approved') toast.success(say('approved'));
                 return;
             }
 
             setBindPending(null);
             const at = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             setLastBindAttempt((prev) => (prev ? { ...prev, denied: true, at } : prev));
-            if (result.reason === 'timeout') {
-                toast.error(
-                    operator
-                        ? `No operator answered in 30 minutes. ${bindPending.loopName ? `The ${bindPending.loopName} loop` : 'The loop'} keeps playing.`
-                        : 'Nobody in the room answered within 20 seconds.'
-                );
-            } else if (result.reason === 'denied') {
-                toast.error(
-                    operator
-                        ? 'An operator declined. The loop keeps playing.'
-                        : 'The room declined.'
-                );
-            } else if (result.reason === 'withdrawn') {
-                toast.error('A newer request for this wall replaced yours.');
-            } else if (result.reason === 'unknown_wall') {
-                toast.error('This wall no longer exists.');
-            } else {
-                toast.error('Could not ask the room. Try again.');
-            }
+            if (result.reason === 'timeout') toast.error(say('timeout'));
+            else if (result.reason === 'denied') toast.error(say('denied'));
+            else if (result.reason === 'withdrawn') toast.error(say('withdrawn'));
+            else if (result.reason === 'unknown_wall') toast.error('This wall no longer exists.');
+            else toast.error(say('failed'));
         });
-    }, [engine, bindPending]);
+    }, [engine, bindPending, walls]);
 
     useEffect(() => {
         if (boundWallId) {
@@ -170,10 +175,12 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
     // appear and then vanish on every reconnect.
     if (wallsLoading || walls.length === 0) return null;
     const wallName = (id: string) => walls.find((w) => w.wallId === id)?.name ?? id;
+    const announcer = <BindAnnouncer message={announcement} />;
 
     if (boundWallId) {
         return (
             <>
+                {announcer}
                 <div
                     role="status"
                     className="flex min-w-0 items-center gap-2 rounded-ctl border border-signal-frame bg-signal-bg py-1 pr-1 pl-3 text-signal"
@@ -207,27 +214,26 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
 
     if (bindPending) {
         return (
-            <div
-                role="status"
-                className="flex min-w-0 items-center gap-2 rounded-ctl border border-line-2 py-1 pr-1 pl-3"
-            >
-                {bindPending.clock ? <Countdown clock={bindPending.clock} /> : null}
-                <span className="truncate">
-                    {!bindPending.clock
-                        ? 'Connecting to ' + wallName(bindPending.wallId) + '…'
-                        : bindPending.approver === 'operator'
-                          ? 'Waiting for an operator to approve ' + wallName(bindPending.wallId)
-                          : 'Asking the room on ' + wallName(bindPending.wallId)}
-                </span>
-                <Button variant="ghost" size="sm" className="shrink-0" onClick={cancelPendingBind}>
-                    Cancel
-                </Button>
-            </div>
+            <>
+                {announcer}
+                <BindPendingBar
+                    clock={bindPending.clock}
+                    onCancel={cancelPendingBind}
+                    label={
+                        !bindPending.clock
+                            ? 'Connecting to ' + wallName(bindPending.wallId) + '…'
+                            : bindPending.approver === 'operator'
+                              ? 'Waiting for an operator to approve ' + wallName(bindPending.wallId)
+                              : 'Asking the room on ' + wallName(bindPending.wallId)
+                    }
+                />
+            </>
         );
     }
 
     return (
         <div className="flex min-w-0 items-center gap-2">
+            {announcer}
             {lastBindAttempt?.denied ? (
                 <span role="status" className="flex min-w-0 items-center gap-1.5 text-warn">
                     <WarningCircleIcon className="size-4 shrink-0" aria-hidden />
@@ -252,52 +258,5 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                 }
             />
         </div>
-    );
-}
-
-/**
- * The time left on the server's request (decisions 25, 38, 93), as a shrinking ring. Drawn from
- * the server's expiry, so it lapses when the server lapses the request.
- */
-function Countdown({ clock }: { clock: { deadline: number; window: number } }) {
-    const [now, setNow] = useState(() => Date.now());
-    useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 250);
-        return () => clearInterval(timer);
-    }, []);
-    const { seconds: left, fraction } = takeoverLeft(clock, now);
-    // An operator has 30 minutes (decision 24): count those in minutes.
-    const minutes = clock.window > 120_000 ? Math.ceil(left / 60) : null;
-    const c = 2 * Math.PI * 8;
-    return (
-        <span
-            role="timer"
-            aria-label={
-                minutes === null ? `Lapses in ${left} seconds` : `Lapses in ${minutes} minutes`
-            }
-            className="relative inline-flex size-6 shrink-0 items-center justify-center"
-        >
-            <svg viewBox="0 0 20 20" className="absolute inset-0 size-6 -rotate-90" aria-hidden>
-                <circle
-                    cx="10"
-                    cy="10"
-                    r="8"
-                    fill="none"
-                    className="stroke-line-2"
-                    strokeWidth="2"
-                />
-                <circle
-                    cx="10"
-                    cy="10"
-                    r="8"
-                    fill="none"
-                    className="stroke-accent transition-[stroke-dashoffset] duration-250 ease-linear"
-                    strokeWidth="2"
-                    strokeDasharray={c}
-                    strokeDashoffset={c * (1 - fraction)}
-                />
-            </svg>
-            <span className="font-mono text-[10px]">{minutes === null ? left : minutes + 'm'}</span>
-        </span>
     );
 }
