@@ -192,6 +192,31 @@ test.describe('wall administration form', () => {
         await expect(page.getByText('2 × 1 · 1920 × 1080')).toBeVisible();
     });
 
+    test('Needs attention shows the services check as the server answers it', async ({ page }) => {
+        // Unmocked: whatever this stack's compiler answers is what the page must say.
+        const answered = page.waitForResponse(async (response) =>
+            /\/_serverFn\//.test(response.url())
+                ? /"(Linux Bubblewrap|Development Docker|Supervisor)"/.test(await response.text())
+                : false
+        );
+        await page.goto('/admin/walls');
+        // The serialised answer carries its state as a string value, as the visual spec relies on.
+        const body = await (await answered).text();
+        const state = /"unavailable"/.test(body)
+            ? 'unavailable'
+            : /"busy"/.test(body)
+              ? 'busy'
+              : 'ready';
+        const attention = page.getByRole('region', { name: /Needs attention/ });
+        await expect(attention.locator('[data-slot="skeleton"]')).toHaveCount(0);
+        await expect(attention.getByText('Preview compiler unavailable')).toHaveCount(
+            state === 'unavailable' ? 1 : 0
+        );
+        await expect(attention.getByText('No free runtime slots')).toHaveCount(
+            state === 'busy' ? 1 : 0
+        );
+    });
+
     test('marks Facility in the rail when the walls cannot be checked', async ({ page }) => {
         // Only the rail's list of walls fails; the page is another Operations page.
         await page.route(/\/_serverFn\//, async (route) => {

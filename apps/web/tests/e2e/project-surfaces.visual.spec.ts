@@ -22,10 +22,30 @@ test('Gallery project details @visual', async ({ page }) => {
 test.describe('Project management', () => {
     test.use({ storageState: actorStorageState('user_admin') });
     test('Administration wall list and filters @visual', async ({ page }) => {
+        // Whether the stack's preview compiler answers depends on the runner, so the programmable
+        // services check is held at ready: the image does not change with it. The real answer is
+        // covered by "Needs attention shows the services check as the server answers it" in
+        // project-admin-regressions.spec.ts.
+        let healthChecks = 0;
+        await page.route('**/_serverFn/**', async (route) => {
+            const response = await route.fetch();
+            const body = await response.text();
+            if (!/"(Linux Bubblewrap|Development Docker|Supervisor)"/.test(body))
+                return route.fulfill({ response, body });
+            healthChecks++;
+            await route.fulfill({
+                response,
+                body: body.replace(/"(unavailable|busy)"/g, '"ready"')
+            });
+        });
         await page.goto('/admin/walls');
         await page.getByPlaceholder('Search walls or what they show').fill('Test Wall 1');
         await expect(page.getByRole('link', { name: 'Test Wall 1', exact: true })).toHaveCount(1);
         await expect(page.getByText('Test Wall 1', { exact: true })).toBeVisible();
+        await expect.poll(() => healthChecks).toBeGreaterThan(0);
+        const attention = page.getByRole('region', { name: /Needs attention/ });
+        await expect(attention.locator('[data-slot="skeleton"]')).toHaveCount(0);
+        await expect(attention.getByText('Preview compiler unavailable')).toHaveCount(0);
         await waitForFonts(page);
         await expect(page).toHaveScreenshot('admin-walls.png', { stylePath });
     });
