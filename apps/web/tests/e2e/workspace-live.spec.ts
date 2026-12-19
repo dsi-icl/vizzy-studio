@@ -271,10 +271,12 @@ test('live code survives a bad edit and follows two gateways without publishing'
         const color = () => keyword.evaluate((node) => getComputedStyle(node).color);
         let light = '';
         for (const theme of ['Light', 'Dark', 'Light']) {
-            await page.locator('button[title="Theme"]').click();
-            await page.getByRole('menuitemcheckbox', { name: theme }).click();
+            await page.getByRole('button', { name: 'Theme', exact: true }).click();
+            await page.getByRole('menuitemradio', { name: theme, exact: true }).click();
             await page.keyboard.press('Escape');
-            await expect(page.getByRole('menuitemcheckbox', { name: theme })).toBeHidden();
+            await expect(
+                page.getByRole('menuitemradio', { name: theme, exact: true })
+            ).toBeHidden();
             await expect(page.locator('html')).toHaveClass(new RegExp(theme.toLowerCase()));
             if (theme === 'Dark') await expect.poll(color).not.toBe(light);
             else if (light) await expect.poll(color).toBe(light);
