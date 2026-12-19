@@ -12,7 +12,8 @@ import {
     DialogTitle
 } from '@repo/ui/components/dialog';
 import { WallGlyph, type WallGeometry } from '@repo/ui/components/wall-glyph';
-import { Link } from '@tanstack/react-router';
+
+import type { GalleryLegalNotice } from '~/components/gallery/GalleryLegalDialog';
 
 const CONTACT = 'mailto:f.guitton@imperial.ac.uk';
 
@@ -24,10 +25,13 @@ export function AboutScreenDialog({
     open,
     onOpenChange,
     wallName,
-    layout
+    layout,
+    onNotice
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    /** The notices open over the Gallery, so the screen stays on its wall. */
+    onNotice: (notice: GalleryLegalNotice) => void;
     wallName: string | null;
     layout: WallGeometry | null;
 }) {
@@ -46,16 +50,16 @@ export function AboutScreenDialog({
                             {wallName ? `Gallery for the ${wallName}` : 'Gallery'}
                         </span>
                     </div>
-                    <Link to="/legal/privacy" className={row}>
+                    <button type="button" className={row} onClick={() => onNotice('privacy')}>
                         <ShieldCheckIcon className="size-5 text-text-2" />
                         <span className="flex-1">Privacy notice</span>
                         <CaretRightIcon className="size-4 text-text-3" />
-                    </Link>
-                    <Link to="/legal/notices" className={row}>
+                    </button>
+                    <button type="button" className={row} onClick={() => onNotice('notices')}>
                         <FileTextIcon className="size-5 text-text-2" />
                         <span className="flex-1">Third-party notices</span>
                         <CaretRightIcon className="size-4 text-text-3" />
-                    </Link>
+                    </button>
                     <a href={CONTACT} className={row}>
                         <EnvelopeSimpleIcon className="size-5 text-text-2" />
                         <span className="flex-1">Contact</span>

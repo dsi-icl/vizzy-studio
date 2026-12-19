@@ -458,7 +458,8 @@ async function seed() {
             name: 'Gallery Alpha 2',
             authorOrganisation: 'Harness Org',
             description: 'Published fixture for numeric gallery ordering',
-            tags: ['order-regression'],
+            // `alpha` filters the Gallery to a feed without Harness Public Project.
+            tags: ['order-regression', 'alpha'],
             visibility: 'public',
             heroImages: [],
             collaborators: [{ email: actors.user_editor.email, role: 'owner' }],

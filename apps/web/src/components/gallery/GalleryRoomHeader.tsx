@@ -23,7 +23,7 @@ import {
 import { Logo } from '@repo/ui/components/logo';
 import { Switch } from '@repo/ui/components/switch';
 import { WallGlyph, type WallGeometry } from '@repo/ui/components/wall-glyph';
-import { useNavigate } from '@tanstack/react-router';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
@@ -31,6 +31,7 @@ import { initials } from '~/components/GlobalBar';
 import { refreshPage, useFullscreen, useOnScreenKeyboard } from '~/components/KioskTools';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { useGalleryStore } from '~/lib/galleryStore';
+import { signInPath } from '~/lib/returnTo';
 import { useSignOut } from '~/lib/signOut';
 
 import { useLongPress } from './useLongPress';
@@ -52,6 +53,7 @@ export function GalleryRoomHeader({
 }) {
     const { user } = useAuth();
     const navigate = useNavigate();
+    const here = useLocation({ select: (location) => location.href });
     const isEnrolledDevice = useGalleryStore((s) => s.isEnrolledDevice);
     const wallId = useGalleryStore((s) => s.wallId);
     // The server reloads only the wall this Gallery is bound to; a wall-less Gallery has none.
@@ -93,7 +95,10 @@ export function GalleryRoomHeader({
                             aria-label={`${wallName ?? 'This wall'}. Press and hold for the device menu`}
                             className="flex h-touch min-w-0 touch-none items-center gap-3 rounded-ctl px-2 text-body font-medium text-text select-none [-webkit-touch-callout:none]"
                             onKeyDown={(event) => {
+                                // A tap does nothing, but Enter and Space open it from the keyboard.
                                 if (
+                                    event.key === 'Enter' ||
+                                    event.key === ' ' ||
                                     event.key === 'ContextMenu' ||
                                     (event.shiftKey && event.key === 'F10')
                                 ) {
@@ -181,12 +186,8 @@ export function GalleryRoomHeader({
                     ) : (
                         <DropdownMenuItem
                             className="h-touch"
-                            onClick={() =>
-                                void navigate({
-                                    to: '/login',
-                                    search: { redirect: location.pathname + location.search }
-                                })
-                            }
+                            // Back to this very screen, wall and all, once signed in.
+                            onClick={() => void navigate({ href: signInPath(here) })}
                         >
                             <SignInIcon />
                             Sign in

@@ -22,3 +22,8 @@ export function returnTo(value: unknown): string {
     // both, so only a plain path on this site is followed.
     return /^\/[/\\]/.test(path) || /%2f|%5c/i.test(url.pathname) ? fallback : path;
 }
+
+/** Sign in, then come back here: a Gallery screen keeps its full address, wall and all. */
+export function signInPath(here: string) {
+    return '/login?' + new URLSearchParams({ redirect: here });
+}

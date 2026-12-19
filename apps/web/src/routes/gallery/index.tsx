@@ -15,6 +15,10 @@ import { toast } from 'sonner';
 
 import { AboutScreenDialog } from '~/components/gallery/AboutScreenDialog';
 import { GalleryFooterLine } from '~/components/gallery/GalleryFooterLine';
+import {
+    GalleryLegalDialog,
+    type GalleryLegalNotice
+} from '~/components/gallery/GalleryLegalDialog';
 import { GalleryRoomHeader } from '~/components/gallery/GalleryRoomHeader';
 import { TakeoverRequest } from '~/components/gallery/TakeoverRequest';
 import { useDarkRoom } from '~/components/gallery/useDarkRoom';
@@ -106,6 +110,11 @@ function HomePage() {
     } | null>(null);
     const pendingOverrideIdRef = useRef<string | null>(null);
     const [aboutOpen, setAboutOpen] = useState(false);
+    const [legalNotice, setLegalNotice] = useState<GalleryLegalNotice | null>(null);
+    const openNotice = (notice: GalleryLegalNotice) => {
+        setAboutOpen(false);
+        setLegalNotice(notice);
+    };
     const filtersAsideRef = useRef<HTMLElement | null>(null);
     const liveBoundForTargetRef = useRef(false);
     const lastGalleryBoundProjectRef = useRef<string | null>(null);
@@ -578,14 +587,18 @@ function HomePage() {
         return targetWall.boundProjectId;
     }, [wallId, walls]);
 
+    const presentingProjectId =
+        walls.find((wall) => wall.wallId === wallId && wall.boundSource === 'gallery')
+            ?.boundProjectId ?? null;
+    // A filter never unmounts the running presentation's card, nor its orb (decision 75).
     const filteredProjects = useMemo(() => {
         const list = activeTag
-            ? projectsData.filter((p) => p.tags.includes(activeTag))
+            ? projectsData.filter((p) => p.tags.includes(activeTag) || p.id === presentingProjectId)
             : projectsData;
         return [...list].sort((a, b) =>
             a.name.localeCompare(b.name, 'en-GB', { sensitivity: 'base', numeric: true })
         );
-    }, [activeTag, projectsData]);
+    }, [activeTag, projectsData, presentingProjectId]);
 
     const liveWall = walls.find((w) => w.wallId === wallId && w.boundSource === 'live');
     const autoOpenBindingSignature = useMemo(() => {
@@ -626,9 +639,6 @@ function HomePage() {
         const bound = walls.find((wall) => wall.wallId === wallId)?.boundProjectId;
         return bound ? (publishedProjects.find((p) => p.id === bound)?.name ?? null) : null;
     }, [walls, wallId, publishedProjects]);
-    const presentingProjectId =
-        walls.find((wall) => wall.wallId === wallId && wall.boundSource === 'gallery')
-            ?.boundProjectId ?? null;
 
     if (galleryEnrollmentGateActive) {
         return (
@@ -822,13 +832,17 @@ function HomePage() {
                     <div className="gallery-gradient pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-linear-to-t from-bg to-transparent" />
                 </main>
             </div>
-            {device ? <GalleryFooterLine onAbout={() => setAboutOpen(true)} /> : null}
+            {device ? (
+                <GalleryFooterLine onAbout={() => setAboutOpen(true)} onNotice={openNotice} />
+            ) : null}
             <AboutScreenDialog
                 open={aboutOpen}
                 onOpenChange={setAboutOpen}
                 wallName={wallName}
                 layout={assignedWallLayout}
+                onNotice={openNotice}
             />
+            <GalleryLegalDialog notice={legalNotice} onClose={() => setLegalNotice(null)} />
         </div>
     );
 }

@@ -1,12 +1,18 @@
-import { Link } from '@tanstack/react-router';
-
+import type { GalleryLegalNotice } from '~/components/gallery/GalleryLegalDialog';
 import { buildInfo } from '~/lib/buildInfo';
 
 /**
  * The Gallery device's quiet footer line (decision 81, GAL-P113): copyright, the build, the legal
- * notices and About this screen, small and dim at the foot of the room.
+ * notices and About this screen, small and dim at the foot of the room. The notices open over the
+ * Gallery, so the screen stays on its wall.
  */
-export function GalleryFooterLine({ onAbout }: { onAbout: () => void }) {
+export function GalleryFooterLine({
+    onAbout,
+    onNotice
+}: {
+    onAbout: () => void;
+    onNotice: (notice: GalleryLegalNotice) => void;
+}) {
     const link = 'rounded-sm underline-offset-2 hover:text-text-2 hover:underline';
     return (
         // On a phone the line wraps rather than clipping its links.
@@ -17,13 +23,13 @@ export function GalleryFooterLine({ onAbout }: { onAbout: () => void }) {
                 Build <code>{buildInfo.commitSha}</code>
             </span>
             <span aria-hidden>·</span>
-            <Link to="/legal/privacy" className={link}>
+            <button type="button" className={link} onClick={() => onNotice('privacy')}>
                 Privacy notice
-            </Link>
+            </button>
             <span aria-hidden>·</span>
-            <Link to="/legal/notices" className={link}>
+            <button type="button" className={link} onClick={() => onNotice('notices')}>
                 Third-party notices
-            </Link>
+            </button>
             <span aria-hidden>·</span>
             <button type="button" className={link} onClick={onAbout}>
                 About this screen
