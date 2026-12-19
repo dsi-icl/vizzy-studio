@@ -36,6 +36,8 @@ test('a new project shows its missing fields, opens in the editor and can branch
     await expect(format).toBeFocused();
     await expect(page.getByText('Choose a wall format.')).toBeVisible();
     await expect(page).toHaveURL('/quarry/projects/new');
+    // Only the facility's displays are offered, to everyone; none can be given a size of its own.
+    await expect(format.locator('option', { hasText: 'Custom size' })).toHaveCount(0);
     await format.selectOption({ index: 1 });
     await expect(page.getByText('Choose a wall format.')).toHaveCount(0);
     await create.click();

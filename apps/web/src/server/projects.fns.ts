@@ -17,6 +17,7 @@ import { createUploadToken, validateUploadToken } from '~/lib/uploadTokens';
 import { z } from '~/lib/zod';
 import { logAuditDenied, logAuditSuccess } from '~/server/audit';
 import { dbCol } from '~/server/collections';
+import { listWallLayoutTemplates } from '~/server/displayLayouts';
 import {
     actorFromAuthContext,
     canEditProject,
@@ -49,7 +50,6 @@ import {
     listAssets,
     listAssetsByUrlsForPicker,
     listKnownTags,
-    listWallLayoutTemplates,
     listProjects,
     listPublishedProjects,
     publishCommit,

@@ -16,6 +16,7 @@ import {
 import '@tanstack/react-start/server-only';
 import type { ClientSession } from 'mongodb';
 
+import { requireDisplayLayout } from '~/lib/displayLayout';
 import { formatNameFor } from '~/lib/projectRole';
 import { requiresPrograms } from '~/lib/releaseChecks';
 import type { AuditExecutionContextInput } from '~/server/audit';
@@ -93,6 +94,7 @@ import { isSnapGridFor } from '~/lib/snapGrid';
 import { revokeUploadToken, uploadOwnerForRevocation } from '~/lib/uploadTokens';
 import { logAuditSuccess } from '~/server/audit';
 import { dbCol, collections } from '~/server/collections';
+import { listWallLayoutTemplates } from '~/server/displayLayouts';
 
 export interface ProjectAuditContext {
     authContext?: AuthContext | null;
@@ -156,17 +158,6 @@ export async function getStageLayoutLimits(): Promise<StageLayoutLimits> {
                 ? configuredRows
                 : 4
     };
-}
-
-export async function listWallLayoutTemplates() {
-    const walls = await dbCol.walls.find({ layoutTemplate: { $ne: null } }, { sort: { name: 1 } });
-    return walls
-        .filter((wall) => wall.layoutTemplate)
-        .map((wall) => ({
-            wallId: wall.wallId,
-            name: wall.name,
-            layout: wall.layoutTemplate!
-        }));
 }
 
 async function validateStageLayout(
@@ -320,6 +311,8 @@ export async function createProject(
     auditContext?: ProjectAuditContext
 ) {
     const { layout: requested, ...fields } = input;
+    const walls = await listWallLayoutTemplates();
+    requireDisplayLayout(requested, walls);
     const layout = await validateStageLayout(requested);
     const created = await dbCol.projects.insert({
         ...fields,
@@ -329,7 +322,7 @@ export async function createProject(
         stages: [
             {
                 id: 'main',
-                name: formatNameFor(layout, await listWallLayoutTemplates()),
+                name: formatNameFor(layout, walls),
                 order: 0,
                 layout,
                 headCommitId: null,
@@ -422,6 +415,7 @@ async function createStageSerialized(
 ) {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
+    requireDisplayLayout(input.layout, await listWallLayoutTemplates());
     const layout = await validateStageLayout(input.layout);
     const duplicate = project.stages.some(
         (stage) => !stage.archivedAt && stageLayoutsEqual(stage.layout, layout)
@@ -471,6 +465,8 @@ async function updateStageSerialized(
     const existingStage = getProjectStage(project, stageId);
     if (existingStage.archivedAt) throw new Error('Archived stages cannot be edited');
 
+    if (input.layout)
+        requireDisplayLayout(input.layout, await listWallLayoutTemplates(), existingStage.layout);
     const layout = input.layout
         ? await validateStageLayout(input.layout, existingStage.layout)
         : existingStage.layout;

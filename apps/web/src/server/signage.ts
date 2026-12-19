@@ -3,10 +3,12 @@ import type { PublicDoc } from '@repo/db/collections';
 import type { AuthContext, SignageSlideEntry, SignageSlideshowDocument } from '@repo/db/documents';
 import { stageLayoutsEqual, type StageLayout } from '@repo/db/schema';
 
+import { requireDisplayLayout } from '~/lib/displayLayout';
 import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
 import { STALE_LOOP_MESSAGE } from '~/lib/signageAutosave';
 import { logAuditSuccess } from '~/server/audit';
 import { collections, dbCol } from '~/server/collections';
+import { listWallLayoutTemplates } from '~/server/displayLayouts';
 import { getStageLayoutLimits } from '~/server/projects';
 
 type Slideshow = PublicDoc<SignageSlideshowDocument>;
@@ -134,6 +136,7 @@ export async function createSignageSlideshow(
         owner?: string;
     }
 ): Promise<Slideshow> {
+    requireDisplayLayout(input.layout, await listWallLayoutTemplates());
     await assertLayoutWithinConfiguredGrid(input.layout);
     const owner = input.owner?.trim().toLowerCase() || actor.email;
     if (owner !== actor.email) {
@@ -199,6 +202,7 @@ export async function updateSignageSlideshow(
             'Only the slideshow creator, admins and operators can change collaborators'
         );
     }
+    requireDisplayLayout(input.layout, await listWallLayoutTemplates(), current.layout);
     await assertLayoutWithinConfiguredGrid(input.layout);
     if (new Set(input.entries.map(({ id: entryId }) => entryId)).size !== input.entries.length) {
         throw new Error('Slideshow entry IDs must be unique');
