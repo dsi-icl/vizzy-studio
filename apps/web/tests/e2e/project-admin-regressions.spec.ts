@@ -135,7 +135,13 @@ test.describe('wall administration form', () => {
         await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
         await page.goto('/admin/walls');
         await page.getByPlaceholder('Search walls or what they show').fill(wallSlug);
-        await expect(page.getByRole('listitem').filter({ hasText: wallSlug })).toHaveCount(1);
+        // A new wall's screens have not joined yet, so Needs attention names it too.
+        await expect(
+            page
+                .getByRole('region', { name: 'Walls' })
+                .getByRole('listitem')
+                .filter({ hasText: wallSlug })
+        ).toHaveCount(1);
     });
 
     test('renames a wall without giving it a screen layout', async ({ page }) => {
@@ -143,6 +149,11 @@ test.describe('wall administration form', () => {
         const dialog = await openAddWall(page, wallSlug);
         await dialog.getByRole('button', { name: 'Add wall' }).click();
         await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
+        await expect(page.getByRole('heading', { name: wallSlug, level: 1 })).toBeVisible();
+        // A new wall starts with the dialog's grid; clearing it leaves the wall without one.
+        await page.getByRole('button', { name: `Actions for ${wallSlug}` }).click();
+        await page.getByRole('menuitem', { name: 'Set up wall' }).click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Clear layout' }).click();
         await expect(page.getByText('No screen layout yet')).toBeVisible();
         await page.getByRole('button', { name: `Actions for ${wallSlug}` }).click();
         await page.getByRole('menuitem', { name: 'Set up wall' }).click();
@@ -173,13 +184,12 @@ test.describe('wall administration form', () => {
         // The refused layout kept the name too.
         await page.reload();
         await expect(page.getByRole('heading', { name: wallSlug, level: 1 })).toBeVisible();
-        await expect(page.getByText('No screen layout yet')).toBeVisible();
+        await expect(page.getByText('4 × 2 · 1920 × 1080')).toBeVisible();
     });
 
     test('adds a wall with its layout in one step, or not at all', async ({ page }) => {
         const wallSlug = `harness-layout-${Date.now().toString(36)}`;
         const dialog = await openAddWall(page, wallSlug);
-        await dialog.getByRole('switch', { name: /Set the screen layout/ }).click();
         await dialog.getByRole('spinbutton', { name: 'Columns' }).fill('99');
         await dialog.getByRole('button', { name: 'Add wall' }).click();
         await expect(page.getByText(/cannot exceed/).last()).toBeVisible();
@@ -195,7 +205,6 @@ test.describe('wall administration form', () => {
     test('names each screen that is not connected to assistive technology', async ({ page }) => {
         const wallSlug = `harness-screens-${Date.now().toString(36)}`;
         const dialog = await openAddWall(page, wallSlug);
-        await dialog.getByRole('switch', { name: /Set the screen layout/ }).click();
         await dialog.getByRole('spinbutton', { name: 'Columns' }).fill('2');
         await dialog.getByRole('spinbutton', { name: 'Rows' }).fill('1');
         await dialog.getByRole('button', { name: 'Add wall' }).click();

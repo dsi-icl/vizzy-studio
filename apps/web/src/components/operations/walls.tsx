@@ -115,8 +115,8 @@ function LayoutFields({
                 [
                     ['columns', 'Columns'],
                     ['rows', 'Rows'],
-                    ['screenWidth', 'Screen width (px)'],
-                    ['screenHeight', 'Screen height (px)']
+                    ['screenWidth', 'Screen width'],
+                    ['screenHeight', 'Screen height']
                 ] as const
             ).map(([key, label]) => (
                 <Field key={key} id={`${prefix}-${key}`} label={label}>
@@ -155,7 +155,6 @@ export function AddWallDialog({
     const [name, setName] = useState('');
     const [site, setSite] = useState('');
     const [drafts, setDrafts] = useState(false);
-    const [withLayout, setWithLayout] = useState(false);
     const [layout, setLayout] = useState<Layout>({ columns: 4, rows: 2, ...DEFAULT_SCREEN });
     const create = useMutation({
         mutationFn: async () => {
@@ -166,7 +165,7 @@ export function AddWallDialog({
                     name: name.trim() || null,
                     site,
                     allowLivePreview: drafts,
-                    layout: withLayout ? layout : null
+                    layout
                 }
             });
             return wallId;
@@ -179,7 +178,6 @@ export function AddWallDialog({
             setName('');
             setSite('');
             setDrafts(false);
-            setWithLayout(false);
             void navigate({ to: '/admin/walls/$wallId', params: { wallId } });
         },
         onError: (e: Error) => toast.error(e.message || 'Could not add the wall')
@@ -205,7 +203,7 @@ export function AddWallDialog({
                         <Field
                             id={`${id}-slug`}
                             label="Address"
-                            help="The wall's slug in screen links. It cannot change later."
+                            help="Screens join the wall at this address. It cannot change later."
                         >
                             <Input
                                 id={`${id}-slug`}
@@ -242,18 +240,15 @@ export function AddWallDialog({
                             </span>
                             <Switch checked={drafts} onCheckedChange={setDrafts} />
                         </label>
-                        <label className="flex items-center justify-between gap-4">
-                            <span className="flex flex-col">
-                                <span className="font-medium">Set the screen layout</span>
-                                <span className="text-text-2">
-                                    Used when authors make a project for this wall.
-                                </span>
-                            </span>
-                            <Switch checked={withLayout} onCheckedChange={setWithLayout} />
-                        </label>
-                        {withLayout ? (
+                        <section aria-labelledby={`${id}-screens`} className="flex flex-col gap-3">
+                            <h3 id={`${id}-screens`} className="font-medium">
+                                Screens
+                            </h3>
                             <LayoutFields layout={layout} change={setLayout} prefix={id} />
-                        ) : null}
+                            <p className="text-text-2">
+                                New projects for this wall start from this grid.
+                            </p>
+                        </section>
                     </DialogBody>
                     <DialogFooter>
                         <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
