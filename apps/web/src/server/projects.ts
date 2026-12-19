@@ -836,7 +836,8 @@ export async function createBranchHead(
 
 /**
  * A paired branch's working copy in a format (decision 2): its own mutable head, made on first
- * use from the format's main working copy when the branch so far has only code.
+ * use from the format's main working copy when the branch so far has only code. Two openings at
+ * once (two tabs or two gateways) get the same copy: the commits index allows only one.
  */
 export async function openBranchHead(
     projectId: string,
@@ -863,7 +864,7 @@ export async function openBranchHead(
     )
         throw new Error('Unknown project branch');
     const main = stage.headCommitId ? await dbCol.commits.findById(stage.headCommitId) : null;
-    const head = await dbCol.commits.insert({
+    const { commit: head, created } = await dbCol.commits.insertBranchWorkingCopy({
         workspaceBranch,
         projectId,
         stageId,
@@ -874,6 +875,7 @@ export async function openBranchHead(
         isAutoSave: false,
         isMutableHead: true
     });
+    if (!created) return head.id;
     await logAuditSuccess({
         action: 'BRANCH_HEAD_CREATED',
         actorId: userEmail,

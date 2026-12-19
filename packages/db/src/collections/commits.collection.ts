@@ -191,6 +191,108 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
         return this.find({ projectId: new OID(projectId), ...stageFilter }, options);
     }
 
+    private workingCopyIndex?: Promise<string>;
+    /**
+     * Archives duplicate branch working copies so the unique index can be built: per project,
+     * format and branch the copy its format points at is kept, else the most recently updated one.
+     * The others stay as plain saved commits whose message says why, so no content is lost.
+     */
+    async archiveDuplicateWorkingCopies() {
+        const groups = await this.raw
+            .aggregate<{ _id: Document; ids: OID[] }>([
+                { $match: { isMutableHead: true, workspaceBranch: { $type: 'string' } } },
+                { $sort: { updatedAt: -1, createdAt: -1, _id: -1 } },
+                {
+                    $group: {
+                        _id: {
+                            projectId: '$projectId',
+                            stageId: '$stageId',
+                            workspaceBranch: '$workspaceBranch'
+                        },
+                        ids: { $push: '$_id' }
+                    }
+                },
+                { $match: { 'ids.1': { $exists: true } } }
+            ])
+            .toArray();
+        const archived: { id: string; kept: string }[] = [];
+        for (const group of groups) {
+            const project = await this.database
+                .collection('projects')
+                .findOne(
+                    { _id: group._id.projectId },
+                    { projection: { 'stages.headCommitId': 1 } }
+                );
+            const heads = new Set(
+                ((project?.stages ?? []) as Document[]).map((stage) => String(stage.headCommitId))
+            );
+            const kept = group.ids.find((id) => heads.has(String(id))) ?? group.ids[0]!;
+            for (const id of group.ids) {
+                if (id.equals(kept)) continue;
+                await this.raw.updateOne(
+                    { _id: id, isMutableHead: true },
+                    {
+                        $set: {
+                            isMutableHead: false,
+                            message: `Archived duplicate working copy (kept ${String(kept)})`,
+                            updatedAt: Date.now()
+                        }
+                    }
+                );
+                console.warn(
+                    `[Commits] Archived duplicate working copy ${String(id)} of project ` +
+                        `${String(group._id.projectId)}, format ${String(group._id.stageId)}, ` +
+                        `branch ${String(group._id.workspaceBranch)}; kept ${String(kept)}`
+                );
+                archived.push({ id: String(id), kept: String(kept) });
+            }
+        }
+        return archived;
+    }
+
+    /**
+     * Inserts a branch's working copy in a format, or returns the one already there: a unique
+     * index keeps one per project, format and branch, so two gateways opening it at once cannot
+     * both create one. `created` is false when another opening made it first. The index is built
+     * on first use, after archiving duplicates; if it cannot be built, this opening fails (and the
+     * next one tries again) rather than risk another duplicate.
+     */
+    async insertBranchWorkingCopy(data: CommitInsertData & { workspaceBranch: string }) {
+        this.workingCopyIndex ??= this.archiveDuplicateWorkingCopies()
+            .then(() =>
+                this.raw.createIndex(
+                    { projectId: 1, stageId: 1, workspaceBranch: 1 },
+                    {
+                        unique: true,
+                        partialFilterExpression: {
+                            isMutableHead: true,
+                            workspaceBranch: { $type: 'string' }
+                        },
+                        name: 'one_working_copy_per_branch'
+                    }
+                )
+            )
+            .catch((error) => {
+                this.workingCopyIndex = undefined;
+                console.error('[Commits] Could not build the working-copy index', error);
+                throw error;
+            });
+        await this.workingCopyIndex;
+        try {
+            return { commit: await this.insert(data), created: true };
+        } catch (error) {
+            if ((error as { code?: number }).code !== 11000) throw error;
+            const existing = await this.findOne({
+                projectId: new OID(data.projectId),
+                stageId: data.stageId,
+                workspaceBranch: data.workspaceBranch,
+                isMutableHead: true
+            });
+            if (!existing) throw error;
+            return { commit: existing, created: false };
+        }
+    }
+
     async findMutableHead(
         projectId: string | ObjectId,
         stageId: string

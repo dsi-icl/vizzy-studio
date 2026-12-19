@@ -9,7 +9,9 @@ import { $ensureMutableHead, $getCommit, $openBranchHead } from '~/server/projec
  * edited in that format in this tab, or on the first slide.
  */
 export const Route = createFileRoute('/_auth/quarry/editor/$projectId/')({
-    beforeLoad: async ({ params, search }) => {
+    beforeLoad: async ({ params, search, preload }) => {
+        // Opening makes the working copy, so a hover's preload must not: only a visit opens it.
+        if (preload) return;
         const { projectId } = params;
         const headCommitId = search.branch
             ? await $openBranchHead({
