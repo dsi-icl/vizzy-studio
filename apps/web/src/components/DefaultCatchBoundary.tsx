@@ -1,13 +1,8 @@
-import { WarningCircleIcon } from '@phosphor-icons/react';
+import { LockIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
-import {
-    ErrorComponent,
-    type ErrorComponentProps,
-    Link,
-    rootRouteId,
-    useMatch,
-    useRouter
-} from '@tanstack/react-router';
+import { type ErrorComponentProps, useRouter } from '@tanstack/react-router';
+
+import { BackButton, HomeButton, StatusPage } from './StatusPage';
 
 function coerceStatus(value: unknown): number | null {
     if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -32,94 +27,59 @@ function getHttpStatus(error: unknown): number | null {
     );
 }
 
+/** The page shown when a route fails to load (PLT-41): no access, a server problem, or an error. */
 export function DefaultCatchBoundary({ error }: Readonly<ErrorComponentProps>) {
     const router = useRouter();
-    const isRoot = useMatch({
-        strict: false,
-        select: (state) => state.id === rootRouteId
-    });
     const status = getHttpStatus(error);
-    const isServer5xx = status !== null && status >= 500 && status <= 599;
-
+    const message = error instanceof Error ? error.message : String(error);
     console.error(error);
 
-    if (isServer5xx) {
+    const retry = (
+        <Button
+            onClick={async () => {
+                await router.invalidate();
+            }}
+        >
+            Try again
+        </Button>
+    );
+
+    if (status === 403 || message === 'Forbidden')
         return (
-            <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-neutral-900 p-6 text-center text-neutral-300">
-                <WarningCircleIcon size={64} weight="thin" />
-                <p className="text-xl">Temporary server issue</p>
-                <p className="max-w-xl text-sm text-neutral-400">
-                    We could not complete this request right now. Please try again in a moment.
-                </p>
-                <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-                    <Button
-                        type="button"
-                        onClick={async () => {
-                            await router.invalidate();
-                        }}
-                    >
-                        Try Again
-                    </Button>
-                    {isRoot ? (
-                        <Button render={<Link to="/" />} variant="secondary" nativeButton={false}>
-                            Home
-                        </Button>
-                    ) : (
-                        <Button
-                            render={
-                                <Link
-                                    to="/"
-                                    onClick={(e) => {
-                                        e.preventDefault();
-                                        window.history.back();
-                                    }}
-                                />
-                            }
-                            variant="secondary"
-                            nativeButton={false}
-                        >
-                            Go Back
-                        </Button>
-                    )}
-                </div>
-            </div>
+            <StatusPage
+                icon={LockIcon}
+                code="403"
+                title="You do not have access to this page"
+                body="Your role does not include it. Ask an administrator if you need it."
+            >
+                <BackButton variant="default" />
+                <HomeButton />
+            </StatusPage>
         );
-    }
+
+    if (status !== null && status >= 500 && status <= 599)
+        return (
+            <StatusPage
+                icon={WarningCircleIcon}
+                code={String(status)}
+                title="Vizzy could not load this page"
+                body="The server had a temporary problem. Try again in a moment."
+            >
+                {retry}
+                <BackButton />
+            </StatusPage>
+        );
 
     return (
-        <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-6 p-4">
-            <ErrorComponent error={error} />
-            <div className="flex flex-wrap items-center gap-2">
-                <Button
-                    type="button"
-                    onClick={async () => {
-                        await router.invalidate();
-                    }}
-                >
-                    Try Again
-                </Button>
-                {isRoot ? (
-                    <Button render={<Link to="/" />} variant="secondary" nativeButton={false}>
-                        Home
-                    </Button>
-                ) : (
-                    <Button
-                        render={
-                            <Link
-                                to="/"
-                                onClick={(e) => {
-                                    e.preventDefault();
-                                    window.history.back();
-                                }}
-                            />
-                        }
-                        variant="secondary"
-                        nativeButton={false}
-                    >
-                        Go Back
-                    </Button>
-                )}
-            </div>
-        </div>
+        <StatusPage
+            icon={WarningCircleIcon}
+            title="Something went wrong"
+            body="This page stopped working. Try again; if it keeps failing, tell an administrator what you were doing."
+            detail={message}
+        >
+            {retry}
+            <BackButton />
+            <HomeButton />
+        </StatusPage>
     );
 }
