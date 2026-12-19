@@ -7,12 +7,14 @@ import {
     layerConfig,
     DEFAULT_HARNESS_STAGE_LAYOUT,
     MULTI_WALL_STAGE_LAYOUT,
+    SLIDE_RAIL_STAGE_LAYOUT,
     createMainStage,
     createToolbarTextLayers,
     createRenderingLayers,
     createEditorWorkflowLayers,
     createGalleryAlternateLayers,
     createMultiWallLayers,
+    createSlideRailSlides,
     editorWorkflowBackground,
     galleryAlternateBackground,
     multiWallBackground,
@@ -245,6 +247,7 @@ async function seed() {
     const formatsProjectId = new ObjectId('000000000000000000000114');
     const galleryAlpha2ProjectId = new ObjectId('000000000000000000000111');
     const galleryAlpha10ProjectId = new ObjectId('000000000000000000000112');
+    const slideRailProjectId = new ObjectId('000000000000000000000115');
     const privateCommitId = new ObjectId('000000000000000000000201');
     const publicCommitId = new ObjectId('000000000000000000000202');
     const renderingCommitId = new ObjectId('000000000000000000000203');
@@ -260,6 +263,7 @@ async function seed() {
     const formatsLabCommitId = new ObjectId('000000000000000000000215');
     const galleryAlpha2CommitId = new ObjectId('000000000000000000000211');
     const galleryAlpha10CommitId = new ObjectId('000000000000000000000212');
+    const slideRailCommitId = new ObjectId('000000000000000000000216');
 
     await db.collection('projects').insertMany([
         {
@@ -530,10 +534,40 @@ async function seed() {
             createdAt: now,
             updatedAt: now,
             _version: 2
+        },
+        {
+            _id: slideRailProjectId,
+            name: 'Harness Slide Rail Project',
+            authorOrganisation: 'Harness Org',
+            description:
+                'Read-only 2 × 1 fixture with many slides for the slide rail and canvas fit',
+            tags: ['harness', 'slide-rail'],
+            visibility: 'private',
+            heroImages: [],
+            collaborators: [{ email: actors.user_editor.email, role: 'owner' }],
+            defaultStageId: 'main',
+            stages: [createMainStage(slideRailCommitId, null, SLIDE_RAIL_STAGE_LAYOUT)],
+            createdBy: actors.user_editor.email,
+            createdAt: now,
+            updatedAt: now,
+            _version: 2
         }
     ]);
 
     await db.collection('commits').insertMany([
+        {
+            _id: slideRailCommitId,
+            projectId: slideRailProjectId,
+            stageId: 'main',
+            parentId: null,
+            authorId: new ObjectId(),
+            message: 'Harness slide rail head',
+            content: { slides: createSlideRailSlides() },
+            isAutoSave: false,
+            isMutableHead: true,
+            createdAt: now,
+            _version: 3
+        },
         {
             _id: privateCommitId,
             projectId: privateProjectId,
@@ -1185,6 +1219,9 @@ async function seed() {
             interactionCommitId: interactionCommitId.toHexString(),
             interactionSlideId: 'slide-interaction-1',
             customRenderProjectId: customRenderProjectId.toHexString(),
+            slideRailProjectId: slideRailProjectId.toHexString(),
+            slideRailCommitId: slideRailCommitId.toHexString(),
+            slideRailSlideId: 'slide-rail-1',
             multiWallId: 'test-wall-grid',
             multiWallProjectId: multiWallProjectId.toHexString(),
             multiWallCommitId: multiWallCommitId.toHexString(),

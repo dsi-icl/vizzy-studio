@@ -316,3 +316,61 @@ export function createMultiWallLayers() {
         }
     ];
 }
+
+/** The slide rail fixture's format: two screens side by side, a 2 × 1 wall. */
+export const SLIDE_RAIL_STAGE_LAYOUT = {
+    columns: 2,
+    rows: 1,
+    screenWidth: 1920,
+    screenHeight: 1080
+};
+
+const SLIDE_RAIL_TITLES = [
+    'Twelve capitals, one question',
+    'Measuring surface heat',
+    'Reading the maps',
+    'London: surface heat',
+    'London: night-time heat',
+    'Paris: surface heat',
+    'Paris: night-time heat',
+    'Berlin: surface heat',
+    'Berlin: night-time heat',
+    'Madrid: surface heat',
+    'Madrid: night-time heat',
+    'Rome: surface heat',
+    'Rome: night-time heat',
+    'Vienna: surface heat',
+    'Warsaw: surface heat',
+    'Athens: surface heat',
+    'Lisbon: surface heat',
+    'What cities can do'
+];
+
+/**
+ * The slide rail fixture's slides: enough to scroll, each with its own colour and a block, the
+ * third running a screen program from code as its background.
+ */
+export function createSlideRailSlides() {
+    const colours = ['#0f172a', '#7c2d12', '#14532d', '#1e3a8a', '#581c87', '#713f12'];
+    return SLIDE_RAIL_TITLES.map((name, order) => ({
+        id: 'slide-rail-' + (order + 1),
+        order,
+        name,
+        program:
+            order === 2
+                ? { kind: 'slide', name: 'HeatMap', cue: 'night', parameters: {} }
+                : solidBackground(colours[order % colours.length], order),
+        layers: [
+            {
+                numericId: 1,
+                type: 'shape',
+                shape: 'rectangle',
+                config: layerConfig(600 + order * 140, 540, 640, 420, 1),
+                fill: '#f97316',
+                strokeColor: '#fed7aa',
+                strokeDash: [],
+                strokeWidth: 8
+            }
+        ]
+    }));
+}
