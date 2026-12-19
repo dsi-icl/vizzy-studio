@@ -65,6 +65,12 @@ test('ending a presentation restores its card and tells the other Gallery', asyn
         await expect(other.getByText('Presenting', { exact: true }).first()).toBeVisible({
             timeout: 20_000
         });
+        // Flow review 14: the Gallery that follows opens straight to full screen, titled at once.
+        const otherTitle = other.getByRole('heading', { name: PROJECT });
+        await expect(otherTitle).toBeVisible({ timeout: 20_000 });
+        await expect
+            .poll(() => otherTitle.evaluate((title) => getComputedStyle(title).opacity))
+            .toBe('1');
 
         await endGalleryPresentation(here);
         await expect(here.getByText('Presentation ended', { exact: true })).toBeVisible();

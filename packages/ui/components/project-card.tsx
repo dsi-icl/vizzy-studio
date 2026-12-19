@@ -346,9 +346,9 @@ function ProjectCardDialogBody({
         return (
             <div className="flex h-full min-h-0 flex-col">
                 <header className="flex h-16 shrink-0 items-center gap-2 pr-4 pl-6">
-                    <MorphingDialogTitle className="min-w-0 truncate text-title font-semibold">
-                        {project.name}
-                    </MorphingDialogTitle>
+                    {/* Not a shared element: a card opened straight to full screen (a takeover)
+                        would leave a morphing title transparent until the next render. */}
+                    <h2 className="min-w-0 truncate text-title font-semibold">{project.name}</h2>
                     <Button
                         variant="ghost"
                         size="icon-touch"
