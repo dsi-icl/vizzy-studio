@@ -36,6 +36,26 @@ test('roles are a fixed ladder, shown read-only, and People changes a person’s
     await expect(page.getByRole('menuitemradio', { name: 'Viewer', exact: true })).toBeChecked();
     await expect(page.getByRole('menuitemradio', { name: 'Editor', exact: true })).toBeVisible();
     await expect(page.getByRole('menuitemradio', { name: 'Operator', exact: true })).toBeVisible();
+
+    // People moves a person up to Editor and back down to Viewer, each after confirming.
+    const row = page.getByRole('row', { name: /viewer@test\.local/ });
+    const changeTo = async (role: 'Editor' | 'Viewer') => {
+        if (!(await page.getByRole('menuitemradio', { name: role, exact: true }).isVisible())) {
+            await row.getByRole('button', { name: /^Actions for / }).click();
+            await page.getByRole('menuitem', { name: 'Change role' }).press('ArrowRight');
+        }
+        await page.getByRole('menuitemradio', { name: role, exact: true }).click();
+        await page
+            .getByRole('alertdialog', { name: `Make Viewer Test ${role}?` })
+            .getByRole('button', { name: 'Change role' })
+            .click();
+        await expect(page.getByText(`Viewer Test is now ${role}`)).toBeVisible();
+        await page.reload();
+        await page.getByRole('searchbox').fill('viewer@test.local');
+        await expect(row.getByRole('cell').nth(1)).toHaveText(role);
+    };
+    await changeTo('Editor');
+    await changeTo('Viewer');
 });
 
 test('People grants and removes the trusted-publisher grant per person (OPS-P-62)', async ({

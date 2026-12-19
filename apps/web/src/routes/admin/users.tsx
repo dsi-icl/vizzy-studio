@@ -7,6 +7,7 @@ import {
     UserGearIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
+import { isAccountRole } from '@repo/db/permissions';
 import { Button } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { DateDisplay } from '@repo/ui/components/date-display';
@@ -271,8 +272,7 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
         },
         onError: (e: Error) => toast.error(e.message || 'Could not act as this person')
     });
-    const nextRole =
-        confirm === 'user' || confirm === 'operator' || confirm === 'admin' ? confirm : null;
+    const nextRole = isAccountRole(confirm) ? confirm : null;
     return (
         <>
             <DropdownMenu>
