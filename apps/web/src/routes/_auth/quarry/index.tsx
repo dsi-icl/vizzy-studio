@@ -302,7 +302,7 @@ function ProjectList() {
                     value={[scope]}
                     onValueChange={([next]) => next && setScope(next as Scope)}
                 >
-                    <SegmentedControlItem value="all">All</SegmentedControlItem>
+                    <SegmentedControlItem value="all">Mine and shared</SegmentedControlItem>
                     <SegmentedControlItem value="mine">Mine</SegmentedControlItem>
                     <SegmentedControlItem value="shared">Shared with me</SegmentedControlItem>
                 </SegmentedControl>
