@@ -70,7 +70,7 @@ export function WorkspaceDebug({
                     Output and console
                     <pre
                         aria-live="polite"
-                        className="max-h-72 overflow-auto rounded bg-muted p-2 text-xs break-all whitespace-pre-wrap"
+                        className="max-h-72 overflow-auto rounded border bg-background p-2 text-xs break-all whitespace-pre-wrap"
                     >
                         {result || 'Run a test to inspect this build.'}
                     </pre>
