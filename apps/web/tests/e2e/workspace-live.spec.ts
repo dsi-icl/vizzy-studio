@@ -106,10 +106,10 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await expect(second.locator('.cm-content')).toContainText('Blue ocean');
         await expect(page.getByLabel('Presentation and slide for live editing')).toBeVisible();
         await expect(page.getByRole('link', { name: /Show in presentation/ })).toBeVisible();
-        await expect(visual.getByRole('link', { name: 'Code', exact: true })).toHaveAttribute(
-            'href',
-            '/quarry/projects/' + id + '/source'
-        );
+        // The editing-mode switch's Source item links to the Source page.
+        await expect(
+            visual.getByLabel('Editing mode').getByText('Source', { exact: true })
+        ).toHaveAttribute('href', '/quarry/projects/' + id + '/source');
         await page.getByLabel('Launch live preview', { exact: true }).click();
         await page.getByRole('button', { name: /Test Grid Wall/ }).click();
         await expect(second.getByText('Live · ' + wall)).toBeVisible({ timeout: 14000 });
@@ -289,13 +289,18 @@ test('live code survives a bad edit and follows two gateways without publishing'
         await editor.click();
         await page.keyboard.press('Control+End');
         await page.keyboard.insertText('\nconst broken = ; defineElement(ctx=>{ctx.layout?.');
-        await expect(page.getByText('Showing last working preview')).toBeVisible({
+        // The preview status keeps the last good build and toggles the build error.
+        const lastGood = page.getByRole('button', {
+            name: 'Showing the last good build',
+            exact: true
+        });
+        await expect(lastGood).toBeVisible({
             timeout: 15000
         });
         expect(await top()).toBe(before);
-        await page.getByRole('button', { name: 'Dismiss compiler error' }).click();
+        await page.getByRole('button', { name: 'Dismiss the build error', exact: true }).click();
         await expect(page.getByRole('button', { name: 'Retry preview' })).toBeHidden();
-        await page.getByRole('button', { name: 'Showing last working preview' }).click();
+        await lastGood.click();
         await expect(page.getByRole('button', { name: 'Retry preview' })).toBeVisible();
         await editor.focus();
         await page.keyboard.press('Control+End');

@@ -283,9 +283,27 @@ test('author a background, review a Linux build and publish a frozen stage', asy
             data: { version: later.version, stageCommit: String(published) }
         });
         expect((await pinned.json()).source).toBe((await committed.json()).commit);
-        page.once('dialog', (dialog) => void dialog.accept());
-        await page.getByRole('button', { name: 'Unpublish', exact: true }).click();
-        await expect(page.getByRole('button', { name: 'Unpublish', exact: true })).toBeHidden();
+        // Unpublish… on the format's release row asks for confirmation before the release leaves.
+        const release = page
+            .getByRole('region', { name: 'Releases' })
+            .getByRole('listitem')
+            .filter({ has: page.getByRole('button', { name: 'Publish…', exact: true }) })
+            .first();
+        await release.getByRole('button', { name: 'Unpublish…', exact: true }).click();
+        const confirm = page.getByRole('alertdialog', { name: /^Unpublish / });
+        await confirm.getByRole('button', { name: 'Unpublish', exact: true }).click();
+        await expect(confirm).toBeHidden();
+        await expect(release.getByRole('button', { name: 'Unpublish…', exact: true })).toBeHidden();
+        await expect
+            .poll(
+                async () =>
+                    (
+                        await fixtureCollection(db, 'projects').findOne({
+                            _id: new ObjectId(project)
+                        })
+                    )?.stages[0].publishedCommitId ?? null
+            )
+            .toBeNull();
         await page.goto('/quarry/view/' + project + '/' + String(published));
         await page.getByRole('button', { name: 'Edit from this version' }).click();
         await expect(page).toHaveURL(/quarry\/editor\//, { timeout: 15000 });

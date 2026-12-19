@@ -237,8 +237,11 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await second.getByLabel('Combined result').fill('third Alice Bob');
         await second.getByRole('button', { name: 'Save shared draft' }).click();
         await expect(page.locator('.cm-content')).toContainText('third Alice Bob');
-        await page.getByRole('button', { name: 'History', exact: true }).click();
-        await expect(page.getByText(/editor@test.local resolved edits/)).toBeVisible();
+        // The branch's code history and its resolved edits live on Versions.
+        await page.goto('/quarry/projects/' + id + '/versions?branch=' + branch);
+        await expect(
+            page.getByRole('listitem').filter({ hasText: /editor@test.local resolved edits/ })
+        ).toBeVisible();
         const events = await (await page.request.get(branchApi + 'activity')).json();
         expect(events.slice(0, 2).map((row: { by: string }) => row.by)).toEqual([
             'editor@test.local',
