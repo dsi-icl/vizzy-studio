@@ -1,6 +1,6 @@
 import { expect, test } from 'playwright/test';
 
-import { actorStorageState } from '../support/harness';
+import { actorStorageState, readHarnessManifest } from '../support/harness';
 
 test.use({ storageState: actorStorageState('user_editor') });
 
@@ -45,4 +45,17 @@ test('a new project shows its missing fields, opens in the editor and can branch
     await expect(page.getByRole('region', { name: 'History of flow-check/topic' })).toBeVisible({
         timeout: 30_000
     });
+});
+
+test('an editor who may not publish is offered Ask to publish', async ({ page }) => {
+    const { editorProjectId } = readHarnessManifest().fixtures;
+    await page.goto('/quarry/projects/' + editorProjectId + '/versions');
+    await page.getByRole('button', { name: 'Publish…' }).first().click();
+    const dialog = page.getByRole('dialog', { name: /^Publish / });
+    await expect(
+        dialog.getByText('Operators, administrators and trusted publishers publish releases.')
+    ).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Ask to publish' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Publish', exact: true })).toHaveCount(0);
+    await expect(dialog.getByText('Ask the project owner')).toHaveCount(0);
 });

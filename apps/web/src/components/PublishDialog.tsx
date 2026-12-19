@@ -25,7 +25,11 @@ import { publishStep, requiresPrograms } from '~/lib/releaseChecks';
 import { useActingAs } from '~/lib/signOut';
 import { releaseName, versionName, versionsOf, type Version } from '~/lib/versions';
 import { workspace } from '~/lib/workspaceClient';
-import { $publishCommit, $publishCustomRenderProject } from '~/server/projects.fns';
+import {
+    $publishCommit,
+    $publishCustomRenderProject,
+    $requestPublish
+} from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
 import { ReleaseReview } from './ReleaseReview';
@@ -59,6 +63,21 @@ export function PublishDialog({
         enabled: !project.customRenderUrl
     });
     const mayPublish = useMayPublish();
+    const acting = useActingAs().actingFor !== null;
+    const ask = useMutation({
+        mutationFn: (version: string | null) =>
+            $requestPublish({ data: { projectId, stageId, version } }),
+        onSuccess: ({ asked }) => {
+            toast.success(
+                'Asked ' +
+                    asked +
+                    (asked === 1 ? ' person' : ' people') +
+                    ' who may publish. They get an email.'
+            );
+            onClose();
+        },
+        onError: (e) => toast.error(e.message)
+    });
     const [chosen, setChosen] = useState<string>();
     const [showAll, setShowAll] = useState(false);
     const [review, setReview] = useState<Version>();
@@ -135,8 +154,9 @@ export function PublishDialog({
                         </p>
                         {!mayPublish && (
                             <p className="text-text-2">
-                                Only people who may publish can change the release. Ask the project
-                                owner.
+                                {acting
+                                    ? 'Stop acting as someone else to publish.'
+                                    : 'Operators, administrators and trusted publishers publish releases. Choose a version and ask them to publish it.'}
                             </p>
                         )}
                         {!custom &&
@@ -149,7 +169,7 @@ export function PublishDialog({
                                     bare
                                 />
                             ) : (
-                                <fieldset className="flex flex-col gap-1" disabled={!mayPublish}>
+                                <fieldset className="flex flex-col gap-1" disabled={acting}>
                                     <legend className="mb-1 font-medium">Version</legend>
                                     {shown.map((v) => (
                                         <label
@@ -213,40 +233,55 @@ export function PublishDialog({
                         <Button variant="outline" onClick={onClose}>
                             Cancel
                         </Button>
-                        <Button
-                            disabled={
-                                !mayPublish ||
-                                publish.isPending ||
-                                (custom
-                                    ? !!stage.publishedCommitId
-                                    : step !== 'review' && step !== 'publish')
-                            }
-                            onClick={() => {
-                                if (custom)
-                                    return publish.mutate(
+                        {!mayPublish && !acting ? (
+                            <Button
+                                disabled={ask.isPending || (!custom && !selected)}
+                                onClick={() =>
+                                    ask.mutate(custom || !selected ? null : versionName(selected))
+                                }
+                            >
+                                {ask.isPending ? (
+                                    <CircleNotchIcon className="animate-spin" />
+                                ) : null}
+                                Ask to publish
+                            </Button>
+                        ) : (
+                            <Button
+                                disabled={
+                                    !mayPublish ||
+                                    publish.isPending ||
+                                    (custom
+                                        ? !!stage.publishedCommitId
+                                        : step !== 'review' && step !== 'publish')
+                                }
+                                onClick={() => {
+                                    if (custom)
+                                        return publish.mutate(
+                                            {
+                                                custom: true,
+                                                primary: stage.id === project.defaultStageId
+                                            },
+                                            { onSuccess: onClose }
+                                        );
+                                    if (!selected || (step !== 'review' && step !== 'publish'))
+                                        return;
+                                    if (reviewed) return setReview(selected);
+                                    publish.mutate(
                                         {
-                                            custom: true,
-                                            primary: stage.id === project.defaultStageId
+                                            commitId: selected.id,
+                                            primary: stage.id === project.defaultStageId,
+                                            expected: stage.publishedCommitId ?? null
                                         },
                                         { onSuccess: onClose }
                                     );
-                                if (!selected || (step !== 'review' && step !== 'publish')) return;
-                                if (reviewed) return setReview(selected);
-                                publish.mutate(
-                                    {
-                                        commitId: selected.id,
-                                        primary: stage.id === project.defaultStageId,
-                                        expected: stage.publishedCommitId ?? null
-                                    },
-                                    { onSuccess: onClose }
-                                );
-                            }}
-                        >
-                            {publish.isPending ? (
-                                <CircleNotchIcon className="animate-spin" />
-                            ) : null}
-                            {reviewed ? 'Review and publish…' : 'Publish'}
-                        </Button>
+                                }}
+                            >
+                                {publish.isPending ? (
+                                    <CircleNotchIcon className="animate-spin" />
+                                ) : null}
+                                {reviewed ? 'Review and publish…' : 'Publish'}
+                            </Button>
+                        )}
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

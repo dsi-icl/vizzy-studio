@@ -9,6 +9,7 @@ import { env } from '@repo/env';
 import { createServerFn } from '@tanstack/react-start';
 import { getRequest } from '@tanstack/react-start/server';
 
+import { formatLabel } from '~/lib/projectRole';
 import { readImageUploadPolicy } from '~/lib/serverAssetUtils';
 import { createUploadToken, validateUploadToken } from '~/lib/uploadTokens';
 import { z } from '~/lib/zod';
@@ -694,6 +695,52 @@ export const $publishCustomRenderProject = createServerFn({ method: 'POST' })
             context.user.email,
             buildProjectFnAuditContext(context, '$publishCustomRenderProject')
         );
+    });
+
+/** *Ask to publish*: an editor who may not publish asks the people who may (decision 40). */
+export const $requestPublish = createServerFn({ method: 'POST' })
+    .validator(
+        z.object({
+            projectId: z.string(),
+            stageId: z.string().min(1),
+            version: z.string().max(200).nullable()
+        })
+    )
+    .middleware([freshAuthMiddleware])
+    .handler(async ({ context, data }) => {
+        const actor = actorFromAuthContext(context);
+        if (!actor || !(await canEditProject(actor, data.projectId))) {
+            await denyProjectFn({
+                context,
+                operation: '$requestPublish',
+                reasonCode: actor ? 'PROJECT_EDIT_FORBIDDEN' : 'MISSING_ACTOR',
+                projectId: data.projectId,
+                resourceType: 'project',
+                resourceId: data.projectId
+            });
+            throw new Error('Access denied');
+        }
+        const project = await getProject(data.projectId);
+        const stage = project?.stages.find((s) => s.id === data.stageId);
+        if (!project || !stage) throw new Error('This format no longer exists.');
+        const { sendPublishRequest } = await import('~/server/publishRequests');
+        const result = await sendPublishRequest({
+            projectId: data.projectId,
+            projectName: project.name,
+            format: formatLabel(stage.layout),
+            version: data.version,
+            from: { email: context.user.email, name: context.user.name }
+        });
+        await logAuditSuccess({
+            action: 'PROJECT_PUBLISH_REQUESTED',
+            actorId: context.user.email,
+            projectId: data.projectId,
+            resourceType: 'project',
+            resourceId: data.projectId,
+            changes: { stageId: data.stageId, version: data.version, asked: result.asked },
+            ...buildProjectFnAuditContext(context, '$requestPublish')
+        });
+        return result;
     });
 
 export const $getAudits = createServerFn({ method: 'GET' })
