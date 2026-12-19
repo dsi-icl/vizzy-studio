@@ -144,7 +144,9 @@ test('live code survives a bad edit and follows two gateways without publishing'
         const admin = await page.context().newPage();
         await expect(tile.getByText(/shadow moves/)).toHaveCount(0);
         await admin.goto('/admin/walls/' + wall);
+        // The button is enabled once hydrated; the saved probe turns it into Stop.
         await admin.getByRole('button', { name: 'Show timing for 5 minutes' }).click();
+        await expect(admin.getByRole('button', { name: 'Stop timing overlay' })).toBeVisible();
         for (const screen of displays)
             await expect(screen.getByText(/shadow moves/)).toBeVisible({ timeout: 12000 });
         const width = await tile.evaluate(
