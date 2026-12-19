@@ -56,7 +56,8 @@ test('People grants and removes the trusted-publisher grant per person (OPS-P-62
         return page.getByRole('menuitemcheckbox', { name: /^Trusted publisher/ });
     };
     await page.goto('/admin/users');
-    await expect(row().getByRole('cell').nth(1)).toHaveText('Editor');
+    // The harness viewer account holds the Viewer role (flow review #43); the grant is per person.
+    await expect(row().getByRole('cell').nth(1)).toHaveText('Viewer');
     const grant = await menu();
     await expect(grant).not.toBeChecked();
     await grant.click();
@@ -64,14 +65,14 @@ test('People grants and removes the trusted-publisher grant per person (OPS-P-62
     await expect(page.getByText('Viewer Test is a trusted publisher')).toBeVisible();
     // The grant is stored: it is still shown after a fresh load.
     await page.reload();
-    await expect(row().getByRole('cell').nth(1)).toHaveText('EditorTrusted publisher');
+    await expect(row().getByRole('cell').nth(1)).toHaveText('ViewerTrusted publisher');
     const revoke = await menu();
     await expect(revoke).toBeChecked();
     await revoke.click();
     await page.getByRole('button', { name: 'Remove grant', exact: true }).click();
     await expect(page.getByText('Viewer Test is no longer a trusted publisher')).toBeVisible();
     await page.reload();
-    await expect(row().getByRole('cell').nth(1)).toHaveText('Editor');
+    await expect(row().getByRole('cell').nth(1)).toHaveText('Viewer');
 
     // The server allows operators as well as administrators, and refuses Editors.
     expect(calls).toHaveLength(2);
@@ -99,14 +100,14 @@ test('People grants and removes the trusted-publisher grant per person (OPS-P-62
     expect(refused.status).toBe(403);
     expect(refused.text).toContain('Forbidden');
     await page.reload();
-    await expect(row().getByRole('cell').nth(1)).toHaveText('Editor');
+    await expect(row().getByRole('cell').nth(1)).toHaveText('Viewer');
     const granted = await replay('user_operator', grantCall!);
     expect(granted.status, granted.text).toBe(200);
     expect(granted.text).not.toContain('error');
     await page.reload();
-    await expect(row().getByRole('cell').nth(1)).toHaveText('EditorTrusted publisher');
+    await expect(row().getByRole('cell').nth(1)).toHaveText('ViewerTrusted publisher');
     const removed = await replay('user_operator', revokeCall!);
     expect(removed.status, removed.text).toBe(200);
     await page.reload();
-    await expect(row().getByRole('cell').nth(1)).toHaveText('Editor');
+    await expect(row().getByRole('cell').nth(1)).toHaveText('Viewer');
 });
