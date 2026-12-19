@@ -24,7 +24,7 @@ import { logAuditSuccess } from '~/server/audit';
 import { broadcastGalleryStateSnapshot, releaseBinding } from '~/server/bus/bus.binding';
 import { rebootAcrossGateways } from '~/server/bus/bus.control';
 import { getCluster } from '~/server/cluster';
-import { clusterWallPresence, wallScreenCounts } from '~/server/cluster/presence';
+import { clusterWallPresence, distinctScreens, wallScreenCounts } from '~/server/cluster/presence';
 import { dbCol, collections } from '~/server/collections';
 import { adminEnrollDeviceBySignature, adminListDevices } from '~/server/devices';
 import { getStageLayoutLimits } from '~/server/projects';
@@ -227,7 +227,7 @@ export async function adminGetStats() {
     const wallIds = await dbCol.walls.listWallIds();
     const wallSummary: Record<string, number> = {};
     for (const wallId of wallIds) {
-        wallSummary[wallId] = clusterWallPresence(wallId).screens.length;
+        wallSummary[wallId] = distinctScreens(clusterWallPresence(wallId).screens).length;
     }
 
     const mem = process.memoryUsage();

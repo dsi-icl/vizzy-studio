@@ -32,7 +32,7 @@ import {
 } from '~/lib/busState.state';
 import { makeScopeLabel, type GSMessage, type SlideProgram } from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
-import { clusterWallPresence, wallVacant } from '~/server/cluster/presence';
+import { clusterWallPresence, distinctScreens, wallVacant } from '~/server/cluster/presence';
 import { dbCol } from '~/server/collections';
 
 import {
@@ -44,7 +44,7 @@ import {
 const wallBindQueues = new Map<string, Promise<unknown>>();
 
 export function clusterWallCount(wallId: string) {
-    return clusterWallPresence(wallId).screens.length;
+    return distinctScreens(clusterWallPresence(wallId).screens).length;
 }
 
 export function broadcastWallNodeCountToEditors(wallId: string) {

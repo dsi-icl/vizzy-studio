@@ -4,7 +4,7 @@ import { buildInfo } from '~/lib/buildInfo';
 import { createTileCache } from '~/lib/tileCache';
 
 import { openMesh } from './mesh';
-import { reportingPeers, type WallPresence } from './presence';
+import { reportingPeers, wallScreenTotals, type WallPresence } from './presence';
 import type { BusHooks } from './protocol';
 import { clusterRegistry, type Member, type ClusterCollections } from './registry';
 
@@ -76,7 +76,10 @@ export async function startCluster(options: {
                 cpuMs: Math.round(
                     process.cpuUsage().user / 1000 + process.cpuUsage().system / 1000
                 ),
-                screens: [...options.walls().values()].reduce((sum, w) => sum + w.screens.length, 0)
+                screens: [...wallScreenTotals(options.walls(), []).values()].reduce(
+                    (sum, n) => sum + n,
+                    0
+                )
             }
         });
         if (stopped) return;
@@ -85,11 +88,10 @@ export async function startCluster(options: {
             members.filter((m) => m.protocol === identity.protocol),
             walls
         );
-        const counts = new Map([...walls].map(([wall, w]) => [wall, w.screens.length]));
-        for (const link of mesh.peers.values()) {
-            for (const [wall, w] of link.walls)
-                counts.set(wall, (counts.get(wall) ?? 0) + w.screens.length);
-        }
+        const counts = wallScreenTotals(
+            walls,
+            [...mesh.peers.values()].map((link) => link.walls)
+        );
         const current = await registry.active();
         const owners = new Map(current.map((m) => [m._id, m]));
         // First consumer of fenced ownership is a diagnostic rollup per wall.

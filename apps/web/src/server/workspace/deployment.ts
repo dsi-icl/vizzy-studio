@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { ClientSession, Collection } from 'mongodb';
 
-import { clusterWallPresence } from '~/server/cluster/presence';
+import { clusterWallPresence, distinctScreens } from '~/server/cluster/presence';
 import { collections, dbCol } from '~/server/collections';
 
 import { diagnostics } from './diagnostics';
@@ -40,7 +40,7 @@ export async function deployment(id: string, detail: ReportDetail) {
             name: w.name,
             commit: w.boundCommitId!,
             source: w.boundSource,
-            screens: presence.screens.length,
+            screens: distinctScreens(presence.screens).length,
             controllers: presence.controllers,
             // False while a gateway has not reported: the counts may be low.
             complete: presence.complete

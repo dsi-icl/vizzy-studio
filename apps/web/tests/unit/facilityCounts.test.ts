@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
 import { partialCounts, wallAttention } from '../../src/components/operations/wallAttention';
-import { mergeWallPresence, wallScreenCounts } from '../../src/server/cluster/presence';
+import {
+    distinctScreens,
+    mergeWallPresence,
+    wallScreenTotals,
+    wallScreenCounts
+} from '../../src/server/cluster/presence';
 
 const screen = (col: number, row: number, deviceId: string | null) => ({ col, row, deviceId });
 const lab = { columns: 2, rows: 2 };
@@ -70,5 +75,39 @@ describe('Facility counts across the cluster (decision 95; OPS-02, OPS-13, OPS-1
             'Screen counts are incomplete'
         );
         expect(partialCounts([])).toBeNull();
+    });
+    test('one count of distinct devices everywhere: duplicates once, shared positions each', () => {
+        // Device a reported by two gateways, b and c at the same position on a wall with no layout,
+        // and one browser that is not enrolled.
+        const screens = [
+            screen(0, 0, 'a'),
+            screen(0, 0, 'a'),
+            screen(1, 0, 'b'),
+            screen(1, 0, 'c'),
+            screen(0, 0, null)
+        ];
+        // Run's Walls table and the editors' wall count.
+        expect(distinctScreens(screens)).toHaveLength(4);
+        // Facility, with no layout: three enrolled devices connected, one waiting.
+        expect(wallScreenCounts('lab', { screens, complete: true }, null, 3, assigned)).toEqual({
+            total: 3,
+            connected: 3,
+            waiting: 1,
+            complete: true
+        });
+    });
+    test('the monitor count Capacity shows takes each device once across gateways', () => {
+        // Device a reported here and by a peer, b only by the peer, one browser not enrolled.
+        const totals = wallScreenTotals(
+            new Map([
+                ['lab', { screens: [screen(0, 0, 'a'), screen(0, 0, null)], controllers: 0 }]
+            ]),
+            [
+                new Map([
+                    ['lab', { screens: [screen(0, 0, 'a'), screen(1, 0, 'b')], controllers: 1 }]
+                ])
+            ]
+        );
+        expect(totals.get('lab')).toBe(3);
     });
 });

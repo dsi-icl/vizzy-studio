@@ -107,6 +107,36 @@ export function mergeWallPresence(
     };
 }
 
+/**
+ * How many screens a wall has connected: one per device, however many tabs or gateways report it.
+ * A screen without a device (a browser not enrolled) counts on its own. Facility, Run and the
+ * editors' wall counts all use this one count.
+ */
+export function distinctScreens<S extends { deviceId: string | null }>(screens: readonly S[]) {
+    const seen = new Set<string>();
+    return screens.filter((s) => {
+        if (s.deviceId === null) return true;
+        if (seen.has(s.deviceId)) return false;
+        seen.add(s.deviceId);
+        return true;
+    });
+}
+
+/**
+ * Each wall's connected screens across this gateway and its peers' reports, once per device: the
+ * per-wall count a monitor publishes and Capacity shows.
+ */
+export function wallScreenTotals(
+    local: ReadonlyMap<string, WallPresence>,
+    peers: Iterable<ReadonlyMap<string, WallPresence>>
+) {
+    const screens = new Map<string, WallPresence['screens']>();
+    for (const walls of [local, ...peers])
+        for (const [wall, w] of walls)
+            screens.set(wall, [...(screens.get(wall) ?? []), ...w.screens]);
+    return new Map([...screens].map(([wall, list]) => [wall, distinctScreens(list).length]));
+}
+
 /** A wall is vacant only when every gateway has reported it has no screens. */
 export function wallVacant(presence: { screens: unknown[]; complete: boolean }) {
     return presence.complete && presence.screens.length === 0;
@@ -126,8 +156,8 @@ export function clusterWallPresence(wallId: string) {
 /**
  * One wall's screens for Facility, from its presence on every gateway (decision 95). `total` is the
  * wall's screen positions when it has a layout, else its enrolled screens. `connected` counts the
- * positions where an enrolled screen of this wall is connected, so a duplicated tab counts once.
- * `waiting` counts connected screens that are not enrolled on this wall. While `complete` is false
+ * distinct devices enrolled on this wall that are connected (inside its layout, when it has one),
+ * so a duplicated tab counts once. `waiting` counts connected screens not enrolled on this wall. While `complete` is false
  * a gateway has not reported, and `connected` and `waiting` may be low.
  */
 export function wallScreenCounts(
@@ -141,16 +171,15 @@ export function wallScreenCounts(
     assignedWallOf: ReadonlyMap<string, string>
 ) {
     const total = layout ? layout.columns * layout.rows : enrolled;
-    const positions = new Set<string>();
+    let connected = 0;
     let waiting = 0;
-    for (const screen of presence.screens) {
+    for (const screen of distinctScreens(presence.screens)) {
         if (!screen.deviceId || assignedWallOf.get(screen.deviceId) !== wallId) waiting++;
-        else if (!layout || (screen.col < layout.columns && screen.row < layout.rows))
-            positions.add(screen.col + ':' + screen.row);
+        else if (!layout || (screen.col < layout.columns && screen.row < layout.rows)) connected++;
     }
     return {
         total,
-        connected: Math.min(positions.size, total),
+        connected,
         waiting,
         complete: presence.complete
     };
