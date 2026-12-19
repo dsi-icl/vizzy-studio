@@ -288,6 +288,26 @@ test('open files keep their tabs, cursor and edits across Source, Split, Slides 
     await check();
 });
 
+test('⌘S in Split saves the pane that has focus', async ({ page }) => {
+    await openInteractionEditor(page, '?mode=slides');
+    // An unsaved change in the shared code, so the code has something to save.
+    const marker = 'save-pane-' + Date.now().toString(36);
+    await writeElement(page, 'ProbeTwo', marker);
+    await openInteractionEditor(page, '?mode=split&entry=element%2FProbeTwo');
+    await expectSourceOpen(page, 'ProbeTwo', marker);
+    const dialog = page.getByRole('dialog', { name: 'Save version' });
+
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect(dialog).toContainText('Saves the shared code on');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    await page.locator('#slate').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect(dialog).toContainText('Keeps the slides and settings');
+});
+
 test('the Split divider lets the code take most of the height', async ({ page }) => {
     await openInteractionEditor(page, '?mode=split');
     const divider = page.getByRole('separator', { name: 'Resize slide and source' });

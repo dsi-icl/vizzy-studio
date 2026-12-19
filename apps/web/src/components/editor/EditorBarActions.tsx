@@ -14,6 +14,7 @@ import { Input } from '@repo/ui/components/input';
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
+import { focusInCodePane } from '~/lib/codePane';
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 
@@ -43,6 +44,8 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
         if (!canEdit) return;
         const onKey = (e: KeyboardEvent) => {
             if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
+            // In Split, the code under the slide saves itself when it has focus.
+            if (focusInCodePane()) return;
             e.preventDefault();
             if (useEditorStore.getState().saveStatus !== 'saving') setOpen(true);
         };

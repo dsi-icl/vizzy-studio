@@ -50,6 +50,7 @@ import { WorkspaceAssets } from '~/components/WorkspaceAssets';
 import { WorkspaceChanges, snapshot, type Change } from '~/components/WorkspaceChanges';
 import { WorkspaceDebug } from '~/components/WorkspaceDebug';
 import { isAdmin } from '~/lib/authz';
+import { focusInCodePane } from '~/lib/codePane';
 import { DraftVault } from '~/lib/draftVault';
 import {
     keepDraft,
@@ -664,11 +665,11 @@ function CodeWorkspace({
     }
 
     const mainBranch = !branch;
-    // ⌘S opens Save version, as in the slide editor.
+    // ⌘S opens Save version, as in the slide editor; in Split, only while the code has focus.
     useEffect(() => {
-        if (embedded) return;
         const onKey = (event: KeyboardEvent) => {
             if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return;
+            if (embedded && !focusInCodePane()) return;
             event.preventDefault();
             if (tree?.dirty && !blocked) setPanel('commit');
         };

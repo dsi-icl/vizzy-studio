@@ -246,7 +246,9 @@ function SlideEditorInner({
                         </ResizablePanel>
                         <ResizableHandle aria-label="Resize slide and source" />
                         <ResizablePanel id="split-source" minSize={160}>
-                            <SourceWorkspace projectId={projectId} branch={branch} embedded />
+                            <div data-code-pane className="contents">
+                                <SourceWorkspace projectId={projectId} branch={branch} embedded />
+                            </div>
                         </ResizablePanel>
                     </ResizablePanelGroup>
                 ) : (
