@@ -752,7 +752,7 @@ function HomePage() {
                 </aside>
                 <main className="relative min-h-0 w-full flex-1">
                     <div className="gallery-gradient pointer-events-none absolute inset-x-0 top-0 z-10 h-4 bg-linear-to-b from-bg to-transparent" />
-                    <div className="h-full scrollbar-none overflow-y-auto pt-2 pb-6">
+                    <div className="h-full scrollbar-none overflow-y-auto pt-2 pb-12">
                         {filteredProjects.length === 0 ? (
                             <EmptyState
                                 icon={ImagesIcon}

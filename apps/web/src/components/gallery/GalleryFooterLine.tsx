@@ -9,7 +9,8 @@ import { buildInfo } from '~/lib/buildInfo';
 export function GalleryFooterLine({ onAbout }: { onAbout: () => void }) {
     const link = 'rounded-sm underline-offset-2 hover:text-text-2 hover:underline';
     return (
-        <footer className="flex h-8 shrink-0 scrollbar-none items-center gap-1.5 overflow-x-auto px-gutter text-xs whitespace-nowrap text-text-3">
+        // On a phone the line wraps rather than clipping its links.
+        <footer className="flex shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-gutter py-2 text-xs whitespace-nowrap text-text-3 max-sm:justify-center sm:h-8 sm:py-0">
             <span>© 2026 Data Science Imperial</span>
             <span aria-hidden>·</span>
             <span>
