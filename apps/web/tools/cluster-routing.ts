@@ -212,9 +212,16 @@ async function gateway() {
             const grant = await validatePortalToken(action);
             state.grant = !!grant && grant.scopeId === id;
         }
-        if (action === 'vacated') releaseIfVacant(wall, 1, 'editor');
+        if (action === 'vacated') releaseIfVacant(wall, 1);
         if (action === 'next')
-            invoke({ type: 'bind_wall', wallId: wall, projectId, commitId, slideId: 'second' });
+            invoke({
+                type: 'bind_wall',
+                requestId: 'next',
+                wallId: wall,
+                projectId,
+                commitId,
+                slideId: 'second'
+            });
         if (action === 'stale') {
             state.result = await releaseBinding(wall, 1);
             cluster.relay({
