@@ -13,7 +13,7 @@ import { Fragment, Suspense, useRef, type ComponentProps } from 'react';
 
 import { ConnectionStatus } from '~/components/library/AdminFeedback';
 import { AdminMemory, useAdminScroll } from '~/components/library/AdminMemory';
-import { useFacilityAttention } from '~/components/operations/attention';
+import { ATTENTION_FAILED, useFacilityAttention } from '~/components/operations/attention';
 import { opsGroupsFor, opsLinkFor } from '~/components/operations/nav';
 import { $finalizeFirstAdminForCurrentUser } from '~/server/bootstrap.fns';
 
@@ -93,12 +93,14 @@ function OperationsLayout() {
                                     attention={
                                         group.id !== 'facility'
                                             ? undefined
-                                            : attention.count
-                                              ? {
-                                                    count: attention.count,
-                                                    tone: attention.errors ? 'err' : 'warn'
-                                                }
-                                              : undefined
+                                            : attention.state === 'error'
+                                              ? { failed: ATTENTION_FAILED }
+                                              : attention.count
+                                                ? {
+                                                      count: attention.count,
+                                                      tone: attention.errors ? 'err' : 'warn'
+                                                  }
+                                                : undefined
                                     }
                                     aria-current={open && single ? 'page' : undefined}
                                     data-open={open || undefined}

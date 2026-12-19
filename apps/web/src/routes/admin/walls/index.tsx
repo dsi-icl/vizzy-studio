@@ -1,7 +1,7 @@
 import { ArrowClockwiseIcon, CheckIcon, PlusIcon } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Button } from '@repo/ui/components/button';
-import { EmptyState } from '@repo/ui/components/feedback';
+import { EmptyState, ErrorNotice } from '@repo/ui/components/feedback';
 import { PageHead, SectionHead } from '@repo/ui/components/page-head';
 import { SegmentedControl, SegmentedControlItem } from '@repo/ui/components/segmented-control';
 import { Skeleton } from '@repo/ui/components/skeleton';
@@ -13,7 +13,7 @@ import { useState } from 'react';
 
 import { EmptyList } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
-import { useFacilityAttention } from '~/components/operations/attention';
+import { ATTENTION_FAILED, useFacilityAttention } from '~/components/operations/attention';
 import { wallAttention, type AttentionItem } from '~/components/operations/wallAttention';
 import {
     AddWallDialog,
@@ -50,9 +50,9 @@ function Facility() {
         refetchInterval: 15000
     });
     const [adding, setAdding] = useState(false);
-    const [state, setState] = useAdminState<State>('walls:state', 'all');
     // A click on the server-rendered button would be lost before hydration; it opens once live.
     const hydrated = useHydrated();
+    const [state, setState] = useAdminState<State>('walls:state', 'all');
     const { rows, toolbar, reset } = useAdminRows(
         walls,
         'Search walls or what they show',
@@ -181,29 +181,40 @@ function AttentionSection() {
                     ) : null
                 }
             />
-            <ul className="flex flex-col divide-y divide-line border-y border-line">
-                {attention.loading ? (
-                    <li className="py-3">
-                        <Skeleton className="h-5 w-1/2" />
-                    </li>
-                ) : attention.items.length ? (
-                    attention.items.map((item) => (
+            {attention.state === 'error' ? (
+                <ErrorNotice
+                    className="mb-3"
+                    title={ATTENTION_FAILED}
+                    body="Screens that are not connected and devices awaiting enrolment may be missing below."
+                    onRetry={attention.retry}
+                    retrying={attention.retrying}
+                />
+            ) : null}
+            {attention.state === 'error' && !attention.items.length ? null : (
+                <ul className="flex flex-col divide-y divide-line border-y border-line">
+                    {attention.items.map((item) => (
                         <AttentionRow
                             key={item.id}
                             item={item}
                             recheck={attention.recheck}
                             rechecking={attention.rechecking}
                         />
-                    ))
-                ) : (
-                    <li className="flex items-center gap-3 py-3">
-                        <Status icon={CheckIcon}>All clear</Status>
-                        <span className="text-text-2">
-                            Every enrolled screen is connected and programmable services are ready.
-                        </span>
-                    </li>
-                )}
-            </ul>
+                    ))}
+                    {attention.state === 'loading' ? (
+                        <li className="py-3">
+                            <Skeleton className="h-5 w-1/2" />
+                        </li>
+                    ) : attention.state === 'ready' && !attention.items.length ? (
+                        <li className="flex items-center gap-3 py-3">
+                            <Status icon={CheckIcon}>All clear</Status>
+                            <span className="text-text-2">
+                                Every enrolled screen is connected and programmable services are
+                                ready.
+                            </span>
+                        </li>
+                    ) : null}
+                </ul>
+            )}
         </section>
     );
 }

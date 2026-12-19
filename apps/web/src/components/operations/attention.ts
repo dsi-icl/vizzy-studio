@@ -1,5 +1,6 @@
 import { queryOptions, useQuery } from '@tanstack/react-query';
 
+import type { $adminDevicesList, $adminListWalls } from '~/server/admin.fns';
 import { adminDevicesQueryOptions, adminWallsQueryOptions } from '~/server/admin.queries';
 import { $programHealth } from '~/server/operations.fns';
 
@@ -13,15 +14,26 @@ export const programHealthQueryOptions = () =>
         retry: false
     });
 
+type Source<T> = { data?: T; isPending: boolean; isError: boolean };
+type Wall = Awaited<ReturnType<typeof $adminListWalls>>[number];
+type Device = Awaited<ReturnType<typeof $adminDevicesList>>[number];
+type Health = Awaited<ReturnType<typeof $programHealth>>;
+
 /**
  * What needs attention in the facility (decision 56), from the data Vizzy holds today: screens
  * enrolled on a wall that are not connected, devices waiting for enrolment, and the programmable
  * services check. Hardware state from OVE-HWM needs the facility API (decisions 17 to 20).
+ * `state` is `ready` only once every check answered: a pending check is `loading`, and walls or
+ * devices that could not be read are an `error`, never "all clear".
  */
-export function useFacilityAttention() {
-    const walls = useQuery({ ...adminWallsQueryOptions(), refetchInterval: 30000 });
-    const devices = useQuery({ ...adminDevicesQueryOptions(), refetchInterval: 30000 });
-    const health = useQuery(programHealthQueryOptions());
+/** Shown on the Facility page and named by the rail's marker when walls or devices fail to load. */
+export const ATTENTION_FAILED = 'Could not check the walls and devices';
+
+export function facilityAttention(
+    walls: Source<Wall[]>,
+    devices: Source<Device[]>,
+    health: Source<Health>
+) {
     const items: AttentionItem[] = [];
     if (health.isError)
         items.push({
@@ -83,14 +95,34 @@ export function useFacilityAttention() {
         });
     const order = { error: 0, warn: 1, info: 2 } as const;
     items.sort((a, b) => order[a.level] - order[b.level]);
+    const state: 'loading' | 'error' | 'ready' =
+        walls.isError || devices.isError
+            ? 'error'
+            : walls.isPending || devices.isPending || health.isPending
+              ? 'loading'
+              : 'ready';
     return {
         items,
         /** One count for the rail badge and the list: every item shown under Needs attention. */
         count: items.length,
+        state,
         errors: items.filter((i) => i.level === 'error').length,
-        warnings: items.filter((i) => i.level === 'warn').length,
-        loading: walls.isPending,
+        warnings: items.filter((i) => i.level === 'warn').length
+    };
+}
+
+export function useFacilityAttention() {
+    const walls = useQuery({ ...adminWallsQueryOptions(), refetchInterval: 30000 });
+    const devices = useQuery({ ...adminDevicesQueryOptions(), refetchInterval: 30000 });
+    const health = useQuery(programHealthQueryOptions());
+    return {
+        ...facilityAttention(walls, devices, health),
         recheck: () => void health.refetch(),
-        rechecking: health.isFetching
+        rechecking: health.isFetching,
+        retry: () => {
+            void walls.refetch();
+            void devices.refetch();
+        },
+        retrying: walls.isFetching || devices.isFetching
     };
 }

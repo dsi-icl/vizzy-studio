@@ -24,6 +24,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
  *   <SideRail label="Project" compact={editing}>
  *       <SideRailItem icon={EyeIcon} label="Overview" render={<Link to="..." />} />
  *       <SideRailItem icon={FolderIcon} label="Media" attention={{ count: 2, tone: 'err' }} ... />
+ *       <SideRailItem icon={MonitorIcon} label="Facility" attention={{ failed: 'Could not check' }} ... />
  *   </SideRail>
  */
 const RailCompact = React.createContext(false);
@@ -61,9 +62,13 @@ function SideRail({
     );
 }
 
-type Attention = { count: number; tone: 'warn' | 'err' };
+/** A count of items that need attention, or a check that failed, named by `failed`. */
+type Attention = { count: number; tone: 'warn' | 'err' } | { failed: string };
+const attentionName = (attention: Attention) =>
+    'failed' in attention ? attention.failed : `${attention.count} need attention`;
 
-function AttentionCount({ count, tone }: Attention) {
+function AttentionCount(attention: Attention) {
+    const tone = 'failed' in attention ? 'err' : attention.tone;
     const IconComponent = tone === 'err' ? WarningCircleIcon : WarningIcon;
     return (
         <span
@@ -72,12 +77,15 @@ function AttentionCount({ count, tone }: Attention) {
                 tone === 'err' ? 'text-err' : 'text-warn',
                 'group-data-compact/rail:absolute group-data-compact/rail:top-0.5 group-data-compact/rail:right-0'
             )}
-            aria-label={`${count} need attention`}
+            role="img"
+            aria-label={attentionName(attention)}
         >
             <IconComponent className="size-3.5" aria-hidden />
-            <span className="group-data-compact/rail:hidden" aria-hidden>
-                {count}
-            </span>
+            {'failed' in attention ? null : (
+                <span className="group-data-compact/rail:hidden" aria-hidden>
+                    {attention.count}
+                </span>
+            )}
         </span>
     );
 }
@@ -106,7 +114,7 @@ function SideRailItem({
                     className
                 ),
                 'aria-label': compact
-                    ? `${label}${attention ? `, ${attention.count} need attention` : ''}`
+                    ? `${label}${attention ? `, ${attentionName(attention)}` : ''}`
                     : undefined,
                 children: (
                     <>
@@ -117,7 +125,7 @@ function SideRailItem({
                         <span className="min-w-0 flex-1 truncate group-data-compact/rail:hidden">
                             {label}
                         </span>
-                        {attention && attention.count > 0 ? (
+                        {attention && ('failed' in attention || attention.count > 0) ? (
                             <AttentionCount {...attention} />
                         ) : null}
                     </>

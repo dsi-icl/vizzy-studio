@@ -155,4 +155,22 @@ test.describe('wall administration form', () => {
         ).toBeVisible();
         await expect(page.getByText('No screen layout yet')).toBeVisible();
     });
+
+    test('marks Facility in the rail when the walls cannot be checked', async ({ page }) => {
+        // Only the rail's list of walls fails; the page is another Operations page.
+        await page.route(/\/_serverFn\//, async (route) => {
+            if (route.request().method() !== 'GET') return route.continue();
+            const response = await route.fetch();
+            const body = await response.text();
+            if (/allowLivePreview/.test(body) && /lastSeen/.test(body))
+                return route.abort('failed');
+            await route.fulfill({ response, body });
+        });
+        await page.goto('/admin/projects');
+        await expect(
+            page
+                .getByRole('navigation', { name: 'Operations' })
+                .getByRole('img', { name: 'Could not check the walls and devices' })
+        ).toBeVisible({ timeout: 20000 });
+    });
 });
