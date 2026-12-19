@@ -40,3 +40,16 @@ export async function workspace<T>(
         });
     return data;
 }
+
+/**
+ * Renames, archives or restores a branch against the tree version the person loaded, so a change
+ * someone made since then conflicts instead of being overwritten.
+ */
+export function changeBranchRef(
+    id: string,
+    loaded: Pick<Tree, 'version'> | undefined,
+    change: { name: string } | { hidden: boolean }
+) {
+    if (!loaded) return Promise.reject(Error('The branch has not loaded yet'));
+    return workspace<Tree>(id, 'branch-ref', 'PUT', { version: loaded.version, ...change });
+}

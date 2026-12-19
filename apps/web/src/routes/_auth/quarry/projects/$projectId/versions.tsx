@@ -53,7 +53,7 @@ import { branchState } from '~/lib/branchState';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { editLink } from '~/lib/studioLinks';
 import { releaseName, versionName, versionsOf, type Version } from '~/lib/versions';
-import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
+import { changeBranchRef, workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { $createBranchHead } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 import type { deployment } from '~/server/workspace/deployment';
@@ -371,10 +371,8 @@ function BranchHistory({
         retry: false
     });
     const changeRef = useMutation({
-        mutationFn: async (change: { name: string } | { hidden: boolean }) => {
-            const base = await workspace<Tree>(id, 'tree');
-            return workspace<Tree>(id, 'branch-ref', 'PUT', { version: base.version, ...change });
-        },
+        mutationFn: (change: { name: string } | { hidden: boolean }) =>
+            changeBranchRef(id, tree.data, change),
         onSuccess: (_next, change) => {
             void queryClient.invalidateQueries({ queryKey: ['workspace-branches', projectId] });
             void queryClient.invalidateQueries({ queryKey: ['workspace-tree', id] });
