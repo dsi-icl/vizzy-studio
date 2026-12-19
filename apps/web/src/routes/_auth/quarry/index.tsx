@@ -241,7 +241,11 @@ function ProjectList() {
     const badges = (project: Project) => (
         <>
             {project.deletedAt && <Badge variant="secondary">Archived</Badge>}
-            {project.visibility === 'public' && <Badge variant="outline">Listed</Badge>}
+            {/* Listing shows in the Gallery only once a release exists. */}
+            {project.visibility === 'public' &&
+                project.stages.some((stage) => stage.publishedCommitId) && (
+                    <Badge variant="outline">Listed</Badge>
+                )}
         </>
     );
 
