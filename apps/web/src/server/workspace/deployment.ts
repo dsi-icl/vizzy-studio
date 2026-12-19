@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { ClientSession, Collection } from 'mongodb';
 
+import { revisionProblem } from '~/lib/releaseChecks';
 import { clusterWallPresence, distinctScreens } from '~/server/cluster/presence';
 import { collections, dbCol } from '~/server/collections';
 
@@ -60,14 +61,7 @@ export async function deployment(id: string, detail: ReportDetail) {
     const revisions = ids.map((commit) => {
         const seal = seals.get(commit);
         const pin = pins.find((p) => p._id === commit);
-        const problem =
-            seal === undefined
-                ? 'Presentation revision unavailable'
-                : !pin && seal
-                  ? 'Missing code release'
-                  : pin && seal && seal !== pin.artifact
-                    ? 'Build differs from sealed revision'
-                    : null;
+        const problem = revisionProblem(seal, pin);
         return { commit, problem };
     });
     const primary = stages.find((s) => s.primary);

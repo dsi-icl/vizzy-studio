@@ -1,3 +1,4 @@
+import { ErrorNotice } from '@repo/ui/components/feedback';
 import { Status } from '@repo/ui/components/status';
 import type { ReactNode } from 'react';
 
@@ -160,5 +161,30 @@ export function Leases({ runs }: { runs: Run[] }) {
                 </tr>
             ))}
         </Table>
+    );
+}
+
+/**
+ * A published revision's problem (S17). It names its release: with several problems, each notice
+ * says which revision it is about.
+ */
+export function RevisionProblem({
+    revision,
+    className
+}: {
+    revision: { commit: string; problem: string | null };
+    className?: string;
+}) {
+    return (
+        <ErrorNotice
+            className={className}
+            title={revision.problem}
+            body={
+                <>
+                    Release <span className="font-mono">{revision.commit.slice(-8)}</span>. Check
+                    the published version’s code in Source, then publish it again from Versions.
+                </>
+            }
+        />
     );
 }

@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
 
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { Leases, ServiceDetails } from '../../src/components/RunDetails';
+import { Leases, RevisionProblem, ServiceDetails } from '../../src/components/RunDetails';
 import { deploymentOverview } from '../../src/server/workspace/deploymentOverview';
 import { routing } from '../../src/server/workspace/routing';
 import type { Release } from '../../src/server/workspace/runs';
@@ -105,4 +105,14 @@ describe('Run leases table (OPS-P-177)', () => {
             expect(shown).toContain(fact);
         expect(text(renderToStaticMarkup(<Leases runs={[]} />))).toBe('No leases recorded yet.');
     });
+});
+
+test('a revision problem names its release, so each notice says which it is about', () => {
+    const html = renderToStaticMarkup(
+        <RevisionProblem
+            revision={{ commit: 'c'.repeat(16) + '1234abcd', problem: 'Missing code release' }}
+        />
+    );
+    expect(html).toContain('Missing code release');
+    expect(html).toContain('1234abcd');
 });

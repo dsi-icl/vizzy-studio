@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { checkPrograms, requiresPrograms } from '../../src/lib/releaseChecks';
+import { checkPrograms, requiresPrograms, revisionProblem } from '../../src/lib/releaseChecks';
 import type { Bundle } from '../../src/server/workspace/build';
 import { compareRevision, describePrograms } from '../../src/server/workspace/comparison';
 test('a release requires every placement, correct program types and matching controls', () => {
@@ -90,4 +90,15 @@ test('release comparison distinguishes slide edits, executable changes and task 
         'Removed',
         'Removed'
     ]);
+});
+
+test('a slides-only release has no code to miss', () => {
+    expect(revisionProblem('canvas', undefined)).toBeNull();
+    expect(revisionProblem(null, undefined)).toBeNull();
+    expect(revisionProblem(undefined, undefined)).toBe('Presentation revision unavailable');
+    expect(revisionProblem('bundle-a', undefined)).toBe('Missing code release');
+    expect(revisionProblem('bundle-a', { artifact: 'bundle-b' })).toBe(
+        'Build differs from sealed revision'
+    );
+    expect(revisionProblem('bundle-a', { artifact: 'bundle-a' })).toBeNull();
 });

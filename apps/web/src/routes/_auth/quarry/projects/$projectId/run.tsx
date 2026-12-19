@@ -34,6 +34,7 @@ import { toast } from 'sonner';
 import { PartialCount } from '~/components/operations/walls';
 import {
     Leases,
+    RevisionProblem,
     ServiceDetails,
     Table,
     time,
@@ -171,17 +172,7 @@ function Runtime() {
                 />
             )}
             {problems.map((p) => (
-                <ErrorNotice
-                    key={p.commit}
-                    className="mt-6"
-                    title={p.problem}
-                    body={
-                        <>
-                            Release <span className="font-mono">{p.commit.slice(-8)}</span>. Check
-                            its archived source in Files before publishing again.
-                        </>
-                    }
-                />
+                <RevisionProblem key={p.commit} className="mt-6" revision={p} />
             ))}
             <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="mt-8">
                 <TabsList className="max-w-full overflow-x-auto">

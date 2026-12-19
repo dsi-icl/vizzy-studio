@@ -73,3 +73,20 @@ export function checkPrograms(content: StageContent, entries: ProgramInfo[]) {
     }
     if (errors.length) throw Error(errors.join(' · '));
 }
+
+/** A sealed revision with no server code: its slides are the whole release. */
+export const CANVAS_SEAL = 'canvas';
+
+/**
+ * What is wrong with a published revision, from its seal (`undefined` when the revision is gone,
+ * `canvas` for slides only, else the code artifact it was paired with) and its code release pin.
+ */
+export function revisionProblem(
+    seal: string | null | undefined,
+    pin: { artifact: string } | undefined
+): string | null {
+    if (seal === undefined) return 'Presentation revision unavailable';
+    if (!seal || seal === CANVAS_SEAL) return null;
+    if (!pin) return 'Missing code release';
+    return seal !== pin.artifact ? 'Build differs from sealed revision' : null;
+}
