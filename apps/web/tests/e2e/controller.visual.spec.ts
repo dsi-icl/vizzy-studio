@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 
-import { expect, test, type BrowserContext } from 'playwright/test';
+import { expect, test, type BrowserContext, type Page } from 'playwright/test';
 
 import {
     endGalleryPresentation,
@@ -19,6 +19,9 @@ test('controller renders the canonical bound composition @visual', async ({ brow
     test.setTimeout(90_000);
     const manifest = readHarnessManifest();
     const contexts: BrowserContext[] = [];
+    // Set while the Gallery presents on the shared controller wall, so a failure cannot leave
+    // the wall bound for a retry or a later spec.
+    let presenting: { gallery: Page; wall: Page } | null = null;
 
     const createContext = async () => {
         const context = await browser.newContext({
@@ -77,6 +80,7 @@ test('controller renders the canonical bound composition @visual', async ({ brow
             .filter({ hasText: 'Harness Public Project' })
             .click();
         await galleryPage.getByRole('button', { name: 'Show on wall' }).click();
+        presenting = { gallery: galleryPage, wall: wallPage };
 
         await waitForWallHydrated(wallPage, { source: 'gallery', foregroundLayerCount: 6 });
         const canonicalSlide = controllerPage.getByRole('button', {
@@ -92,11 +96,19 @@ test('controller renders the canonical bound composition @visual', async ({ brow
         });
 
         await endGalleryPresentation(galleryPage);
+        presenting = null;
         await expect(controllerPage.getByText('Nothing to control just yet')).toBeVisible({
             timeout: 20_000
         });
         await waitForWallCleared(wallPage);
     } finally {
+        // Cleanup only: the test has already failed, and that error is the one reported.
+        if (presenting) {
+            const { gallery, wall } = presenting;
+            await endGalleryPresentation(gallery)
+                .then(() => waitForWallCleared(wall))
+                .catch(() => {});
+        }
         await Promise.all(contexts.map((context) => context.close()));
     }
 });
