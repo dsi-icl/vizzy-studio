@@ -1,4 +1,4 @@
-import { expect, test } from 'playwright/test';
+import { expect, test, type Page } from 'playwright/test';
 
 import { actorStorageState, holdHydration, readHarnessManifest } from '../support/harness';
 
@@ -97,6 +97,16 @@ test.describe('wall administration form', () => {
         }
     });
 
+    /** Opens Add wall; the button waits for hydration, so a click is never lost. */
+    async function openAddWall(page: Page, slug: string) {
+        added.push(slug);
+        await page.goto('/admin/walls');
+        await page.getByRole('button', { name: 'Add wall' }).first().click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByRole('textbox', { name: 'Address' }).fill(slug);
+        return dialog;
+    }
+
     test('reacts to trimmed input, creates one wall and opens it', async ({ page }) => {
         const wallSlug = `harness-created-${Date.now().toString(36)}`;
         added.push(wallSlug);
@@ -126,5 +136,23 @@ test.describe('wall administration form', () => {
         await page.goto('/admin/walls');
         await page.getByPlaceholder('Search walls or what they show').fill(wallSlug);
         await expect(page.getByRole('listitem').filter({ hasText: wallSlug })).toHaveCount(1);
+    });
+
+    test('renames a wall without giving it a screen layout', async ({ page }) => {
+        const wallSlug = `harness-renamed-${Date.now().toString(36)}`;
+        const dialog = await openAddWall(page, wallSlug);
+        await dialog.getByRole('button', { name: 'Add wall' }).click();
+        await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
+        await expect(page.getByText('No screen layout yet')).toBeVisible();
+        await page.getByRole('button', { name: `Actions for ${wallSlug}` }).click();
+        await page.getByRole('menuitem', { name: 'Set up wall' }).click();
+        const setup = page.getByRole('dialog');
+        await setup.getByRole('textbox', { name: 'Name' }).fill('Harness renamed wall');
+        await setup.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(setup).toBeHidden();
+        await expect(
+            page.getByRole('heading', { name: 'Harness renamed wall', level: 1 })
+        ).toBeVisible();
+        await expect(page.getByText('No screen layout yet')).toBeVisible();
     });
 });

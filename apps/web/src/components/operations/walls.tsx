@@ -278,6 +278,12 @@ export function WallSetupDialog({
                   ...DEFAULT_SCREEN
               }
     );
+    // The template is written only when the person changed it: a rename keeps the wall as it is.
+    const [layoutEdited, setLayoutEdited] = useState(false);
+    const changeLayout = (next: Layout) => {
+        setLayout(next);
+        setLayoutEdited(true);
+    };
     const save = useMutation({
         mutationFn: (template: Layout | null | undefined) =>
             Promise.all([
@@ -307,7 +313,7 @@ export function WallSetupDialog({
                     className="contents"
                     onSubmit={(event) => {
                         event.preventDefault();
-                        save.mutate(layout);
+                        save.mutate(layoutEdited ? layout : undefined);
                     }}
                 >
                     <DialogBody>
@@ -357,14 +363,14 @@ export function WallSetupDialog({
                                         : ''}
                                 </p>
                             </div>
-                            <LayoutFields layout={layout} change={setLayout} prefix={id} />
+                            <LayoutFields layout={layout} change={changeLayout} prefix={id} />
                             <div className="flex flex-wrap gap-2">
                                 {wall.observedLayout ? (
                                     <Button
                                         type="button"
                                         variant="outline"
                                         onClick={() =>
-                                            setLayout({
+                                            changeLayout({
                                                 ...layout,
                                                 columns: wall.observedLayout!.columns,
                                                 rows: wall.observedLayout!.rows
