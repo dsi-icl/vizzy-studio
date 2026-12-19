@@ -84,6 +84,7 @@ function BarFallback() {
 function BarContent({ area, signingIn }: { area: Area; signingIn: boolean }) {
     const { user } = useAuthSuspense();
     const operations = operationsHref(user);
+    const here = useLocation({ select: (location) => location.href });
     return (
         <>
             <nav aria-label="Product" className="flex h-full min-w-0">
@@ -111,7 +112,11 @@ function BarContent({ area, signingIn }: { area: Area; signingIn: boolean }) {
                     <>
                         <ThemeMenu />
                         {signingIn ? null : (
-                            <Link to="/login" className={buttonVariants({ variant: 'outline' })}>
+                            <Link
+                                to="/login"
+                                search={{ redirect: here }}
+                                className={buttonVariants({ variant: 'outline' })}
+                            >
                                 Sign in
                             </Link>
                         )}

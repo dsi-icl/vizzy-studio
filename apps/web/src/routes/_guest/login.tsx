@@ -15,10 +15,12 @@ import { toast } from 'sonner';
 
 import { CodeBoxes, GuestHead, GuestStep } from '~/components/GuestHead';
 import { KeyboardToggle } from '~/components/KioskTools';
+import { returnTo } from '~/lib/returnTo';
 import { z } from '~/lib/zod';
 import { $bootstrapStatus } from '~/server/bootstrap.fns';
 
 export const Route = createFileRoute('/_guest/login')({
+    validateSearch: z.object({ redirect: z.string().max(2048).optional() }),
     beforeLoad: async () => {
         const status = await $bootstrapStatus();
         if (status.requiresBootstrap) {
@@ -226,6 +228,7 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
     const [digits, setDigits] = useState('');
     const queryClient = useQueryClient();
     const navigate = useNavigate();
+    const { redirect: back } = Route.useSearch();
 
     const { mutate: verifyOtp, isPending } = useMutation({
         mutationFn: async (otp: string) =>
@@ -238,7 +241,7 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
                     },
                     onSuccess: async () => {
                         await queryClient.invalidateQueries(authQueryOptions());
-                        await navigate({ to: '/quarry' });
+                        await navigate({ href: returnTo(back) });
                     }
                 }
             )

@@ -23,7 +23,7 @@ export const Route = createFileRoute('/admin')({
             ...authQueryOptions(),
             revalidateIfStale: true
         });
-        if (!user) throw redirect({ to: '/login' });
+        if (!user) throw redirect({ to: '/login', search: { redirect: location.href } });
         const promotion = await $finalizeFirstAdminForCurrentUser();
         if (promotion.promoted) {
             await context.queryClient.invalidateQueries({ queryKey: authQueryOptions().queryKey });

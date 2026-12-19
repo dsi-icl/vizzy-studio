@@ -181,7 +181,12 @@ export function GalleryRoomHeader({
                     ) : (
                         <DropdownMenuItem
                             className="h-touch"
-                            onClick={() => void navigate({ to: '/login' })}
+                            onClick={() =>
+                                void navigate({
+                                    to: '/login',
+                                    search: { redirect: location.pathname + location.search }
+                                })
+                            }
                         >
                             <SignInIcon />
                             Sign in

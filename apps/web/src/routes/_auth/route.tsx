@@ -4,13 +4,13 @@ import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 import { $finalizeFirstAdminForCurrentUser } from '~/server/bootstrap.fns';
 
 export const Route = createFileRoute('/_auth')({
-    beforeLoad: async ({ context }) => {
+    beforeLoad: async ({ context, location }) => {
         let user = await context.queryClient.ensureQueryData({
             ...authQueryOptions(),
             revalidateIfStale: true
         });
         if (!user) {
-            throw redirect({ to: '/login' });
+            throw redirect({ to: '/login', search: { redirect: location.href } });
         }
 
         const promotion = await $finalizeFirstAdminForCurrentUser();
