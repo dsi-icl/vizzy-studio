@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type Browser } from 'playwright/test';
 
-import { actorStorageState } from './harness';
+import { actorStorageState, sourceEditor } from './harness';
 
 // One browser profile, two different project members. The disposable owner's
 // logout must not consume the normal admin session used by other suites.
@@ -150,7 +150,7 @@ export async function checkRecovery(
             expect((await key).status()).toBe(200);
         }
         await login('user_editor');
-        await expect(editor.locator('.cm-content')).toContainText('first');
+        await expect(sourceEditor(editor)).toContainText('first');
         expect(
             await editor.evaluate(
                 async ({ api, scope }) =>

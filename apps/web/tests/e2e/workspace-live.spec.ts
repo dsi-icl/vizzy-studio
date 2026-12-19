@@ -1,6 +1,11 @@
 import { test, expect } from 'playwright/test';
 
-import { actorStorageState, readHarnessManifest, installDeviceIdentity } from '../support/harness';
+import {
+    actorStorageState,
+    readHarnessManifest,
+    installDeviceIdentity,
+    sourceEditor
+} from '../support/harness';
 test.use({ storageState: actorStorageState('user_admin') });
 test('live code survives a bad edit and follows two gateways without publishing', async ({
     page,
@@ -98,12 +103,12 @@ test('live code survives a bad edit and follows two gateways without publishing'
             second.goto(url),
             visual.goto('/quarry/editor/' + id + '/' + commit + '/' + slide)
         ]);
-        const editor = page.locator('.cm-content');
+        const editor = sourceEditor(page);
         const frame = 'iframe[title="application/Project"]';
         await expect(page.frameLocator(frame).getByText('Blue ocean')).toBeVisible({
             timeout: 20000
         });
-        await expect(second.locator('.cm-content')).toContainText('Blue ocean');
+        await expect(sourceEditor(second)).toContainText('Blue ocean');
         await expect(page.getByLabel('Presentation and slide for live editing')).toBeVisible();
         await expect(page.getByRole('link', { name: /Show in presentation/ })).toBeVisible();
         // The editing-mode switch's Source item links to the Source page.
@@ -310,7 +315,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
         });
         await page.keyboard.press('Escape');
         expect(socketWrites).toBeGreaterThan(0);
-        await expect(second.locator('.cm-content')).toContainText('broken');
+        await expect(sourceEditor(second)).toContainText('broken');
         await expect(second.locator('.cm-ySelectionCaret').first()).toBeAttached();
         for (const screen of displays)
             await expect(
@@ -367,7 +372,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
             if ((await screen.locator('body').getAttribute('data-activated')) === 'yes')
                 activations++;
         expect(activations).toBe(2);
-        await second.locator('.cm-content').click();
+        await sourceEditor(second).click();
         // The application returns asynchronously on tile two, beyond the wall deadline.
         await second.keyboard.press('Control+a');
         await second.keyboard.insertText(

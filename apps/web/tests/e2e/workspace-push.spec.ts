@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { test, expect, type Page } from 'playwright/test';
 
 import { STUDIO_EDIT } from '../../src/lib/studioWire';
-import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { actorStorageState, readHarnessManifest, sourceEditor } from '../support/harness';
 import { checkRecovery } from '../support/recovery';
 
 test.use({ storageState: actorStorageState('user_admin') });
@@ -125,12 +125,12 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await expect(page.getByLabel('Combined result')).toHaveValue('from legacy');
         page.once('dialog', (dialog) => dialog.accept());
         await page.getByRole('button', { name: 'Discard my edits' }).click();
-        await expect(page.locator('.cm-content')).toContainText('first');
+        await expect(sourceEditor(page)).toContainText('first');
         await second.goto(url);
-        await expect(second.locator('.cm-content')).toContainText('first');
+        await expect(sourceEditor(second)).toContainText('first');
         await save('second');
         await git('push', 'origin', name);
-        await expect(second.locator('.cm-content')).toContainText('second');
+        await expect(sourceEditor(second)).toContainText('second');
         await expect(
             second.getByText(/updated automatically.*admin@test.local pushed/)
         ).toBeVisible();
@@ -141,7 +141,7 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await review.getByRole('button', { name: 'Close' }).click();
 
         // An untouched file keeps its editor, selection and undo history.
-        const existing = await second.locator('.cm-content').elementHandle();
+        const existing = await sourceEditor(second).elementHandle();
         await writeFile(join(dir, 'notes.ts'), 'notes');
         await git('add', 'notes.ts');
         await git('commit', '--no-gpg-sign', '-m', 'Add notes');
@@ -152,12 +152,12 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await git('commit', '--no-gpg-sign', '-m', 'Move sample');
         await git('push', 'origin', name);
         await second.getByRole('button', { name: 'Open renamed.ts' }).click();
-        await expect(second.locator('.cm-content')).toContainText('second');
+        await expect(sourceEditor(second)).toContainText('second');
         await git('rm', 'renamed.ts');
         await git('commit', '--no-gpg-sign', '-m', 'Remove sample');
         await git('push', 'origin', name);
         await expect(second.getByText(/was deleted.*admin@test.local pushed/)).toBeVisible();
-        await expect(second.locator('.cm-content')).toHaveCount(0);
+        await expect(sourceEditor(second)).toHaveCount(0);
         await save('second');
         await git('push', 'origin', name);
 
@@ -191,7 +191,7 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
                 await route.continue();
             });
             await client.goto(url + '&edit=1');
-            const editor = client.locator('.cm-content');
+            const editor = sourceEditor(client);
             await expect(editor).toContainText('second');
             if (client === page) await expect.poll(() => connected).toBe(true);
             await editor.click();
@@ -226,7 +226,7 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         });
         expect(otherWrite.ok()).toBe(true);
         await page.getByRole('button', { name: 'Save shared draft' }).click();
-        await expect(page.locator('.cm-content')).toContainText('third Alice');
+        await expect(sourceEditor(page)).toContainText('third Alice');
         const retry = second.getByRole('button', { name: 'Review latest' });
         if (!(await retry.isVisible()))
             await second.getByRole('button', { name: 'Save shared draft' }).click();
@@ -236,7 +236,7 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
         await expect(second.getByLabel('Combined result')).toHaveValue('third Bob');
         await second.getByLabel('Combined result').fill('third Alice Bob');
         await second.getByRole('button', { name: 'Save shared draft' }).click();
-        await expect(page.locator('.cm-content')).toContainText('third Alice Bob');
+        await expect(sourceEditor(page)).toContainText('third Alice Bob');
         // The branch's code history and its resolved edits live on Versions.
         await page.goto('/quarry/projects/' + id + '/versions?branch=' + branch);
         await expect(

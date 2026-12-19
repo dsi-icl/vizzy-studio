@@ -73,6 +73,15 @@ export interface HarnessManifest {
 
 const manifestPath = resolve(process.cwd(), 'apps/web/tests/.fixtures/seed-manifest.json');
 
+/**
+ * The open file's editor on Source. The Review file changes dialog keeps its own read-only
+ * CodeMirror panes mounted while closed, so `.cm-content` alone can match them too; a role query
+ * inside the Source region sees only the visible, editable one.
+ */
+export function sourceEditor(page: Page) {
+    return page.getByRole('region', { name: /^Source of / }).getByRole('textbox');
+}
+
 export function readHarnessManifest(): HarnessManifest {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as HarnessManifest;
     return {
