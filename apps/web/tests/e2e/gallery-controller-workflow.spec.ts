@@ -104,6 +104,10 @@ test('gallery binding converges across the wall and enrolled controller while po
         });
         await expect(firstSlide).toBeVisible({ timeout: 20_000 });
         await waitForCanvasReady(controllerPage, '.konvajs-content canvas');
+        // The standalone controller page names what it controls (D07).
+        await expect(
+            controllerPage.getByRole('heading', { name: 'Harness Public Project', level: 1 })
+        ).toBeVisible();
 
         const embeddedController = galleryPage.locator(
             'iframe[title="Controller for Harness Public Project"]'

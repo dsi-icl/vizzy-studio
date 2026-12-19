@@ -9,6 +9,7 @@ import {
     PlugsIcon,
     ProhibitIcon
 } from '@phosphor-icons/react';
+import { useAuth } from '@repo/auth/tanstack/hooks';
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
 import { Button } from '@repo/ui/components/button';
 import {
@@ -18,6 +19,7 @@ import {
 } from '@repo/ui/components/resizable';
 import { useMediaQuery } from '@repo/ui/hooks/use-media-query';
 import { cn } from '@repo/ui/lib/utils';
+import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -34,6 +36,7 @@ import { ReadOnlyMediaLayer, ReadOnlyTextLayer } from '~/components/ReadOnlyLaye
 import { ViewerSlatePreview } from '~/components/ViewerSlatePreview';
 import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { ControllerEngine } from '~/lib/controllerEngine';
+import { controllerStageScale } from '~/lib/controllerStageScale';
 import { useControllerStore } from '~/lib/controllerStore';
 import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { adjustEraserWidth } from '~/lib/eraser';
@@ -48,6 +51,7 @@ import {
     type LayerWithEditorState,
     type SlideProgram
 } from '~/lib/types';
+import { publishedProjectsQueryOptions } from '~/server/projects.queries';
 
 const DEFAULT_STAGE_SCALE_FACTOR = 0.15;
 const HYDRATE_TIMEOUT_MS = 2000;
@@ -164,6 +168,7 @@ function Controller() {
 
     const stageSlot = useRef<HTMLDivElement>(null);
     const [stageScaleFactor, setStageScaleFactor] = useState(DEFAULT_STAGE_SCALE_FACTOR);
+    const [wholeWall, setWholeWall] = useState(false);
     const [stageLayout, setStageLayout] = useState<StageLayout>({ ...DEFAULT_STAGE_LAYOUT });
     const { columns, rows, screenWidth, screenHeight } = stageLayout;
     const [activeSlideId, setActiveSlideId] = useState<string | null>(null);
@@ -221,6 +226,13 @@ function Controller() {
     );
     const [expanded, setExpanded] = useState(false);
     const [binding, setBinding] = useState<BindingStatus>({ bound: false });
+    // The standalone page names what it controls (D07); inside the Gallery the card does.
+    const { user } = useAuth();
+    const { data: published } = useQuery({
+        ...publishedProjectsQueryOptions(user?.email ?? null),
+        enabled: !gallery && Boolean(binding.projectId)
+    });
+    const projectName = published?.find((p) => p.id === binding.projectId)?.name ?? null;
     const [deviceEnrollmentId, setDeviceEnrollmentId] = useState<string | null>(null);
     const [enrollmentPayload, setEnrollmentPayload] = useState<string | null>(null);
     const [renderState, setRenderState] = useState<RenderState>({ hydrationReady: false });
@@ -913,16 +925,14 @@ function Controller() {
         const slot = stageSlot.current;
         if (!slot) return;
 
-        const logicalHeight = screenHeight * rows;
-        const minScale = 0.01;
-
         const recomputeScale = () => {
-            const availableHeight = slot.clientHeight;
-            if (availableHeight <= 0) return;
-            const maxVerticalScale = Math.max(minScale, availableHeight / logicalHeight);
-            setStageScaleFactor((prev) =>
-                Math.abs(prev - maxVerticalScale) < 0.0005 ? prev : maxVerticalScale
+            if (slot.clientHeight <= 0 || slot.clientWidth <= 0) return;
+            const { scale, whole } = controllerStageScale(
+                { width: slot.clientWidth, height: slot.clientHeight },
+                { width: screenWidth * columns, height: screenHeight * rows }
             );
+            setWholeWall(whole);
+            setStageScaleFactor((prev) => (Math.abs(prev - scale) < 0.0005 ? prev : scale));
         };
 
         recomputeScale();
@@ -930,7 +940,7 @@ function Controller() {
         observer.observe(slot);
 
         return () => observer.disconnect();
-    }, [rows, screenHeight]);
+    }, [columns, rows, screenWidth, screenHeight]);
 
     const codeLayer = slides
         .find((s) => s.id === activeSlideId)
@@ -1069,14 +1079,23 @@ function Controller() {
     const wallView = (
         <div className="flex h-full min-h-0 flex-col gap-2 p-3">
             <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-box bg-stage">
-                <ViewerSlatePreview
-                    stageSlot={stageSlot}
-                    stageScaleFactor={stageScaleFactor}
-                    background={builtIn}
-                    layers={sortedLayers}
-                    layout={stageLayout}
-                />
-                <div ref={stageSlot} className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
+                {/* The overview steers a wall wider than the slot; a whole wall needs none. */}
+                {wholeWall ? null : (
+                    <ViewerSlatePreview
+                        stageSlot={stageSlot}
+                        stageScaleFactor={stageScaleFactor}
+                        background={builtIn}
+                        layers={sortedLayers}
+                        layout={stageLayout}
+                    />
+                )}
+                <div
+                    ref={stageSlot}
+                    className={cn(
+                        'min-h-0 flex-1 overflow-x-auto overflow-y-hidden',
+                        wholeWall && 'grid place-items-center'
+                    )}
+                >
                     <Stage
                         width={columns * screenWidth * stageScaleFactor}
                         height={rows * screenHeight * stageScaleFactor}
@@ -1258,6 +1277,7 @@ function Controller() {
                     </Stage>
                 </div>
                 <ControllerToolbar
+                    floating={wide}
                     isDrawing={isDrawing}
                     isErasing={isErasing}
                     canDraw={canDraw}
@@ -1376,6 +1396,11 @@ function Controller() {
                     </Button>
                 </div>
             )}
+            {!gallery && projectName ? (
+                <header className="flex h-12 shrink-0 items-center border-b border-line px-4">
+                    <h1 className="min-w-0 truncate text-body font-semibold">{projectName}</h1>
+                </header>
+            ) : null}
             {wide ? (
                 <ResizablePanelGroup
                     orientation="horizontal"
