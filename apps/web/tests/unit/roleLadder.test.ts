@@ -1,18 +1,18 @@
 import { describe, expect, mock, test } from 'bun:test';
 
-import { accountRole, accountRoles, hasPermission } from '@repo/db/permissions';
+import { accountRole, accountRoles, hasPermission, permissions } from '@repo/db/permissions';
 
 import { canEditIn } from '../../src/lib/projectRole';
 import { canBindWall, canEditSlideshow, canManageSlideshow } from '../../src/lib/signageAccess';
 import { collectionsStub } from './serverStubs';
 
-// A project that lists both people as its editors: only the platform role differs.
+// Two Users on one project: what each may do there comes from their project role.
 const project = {
     _id: 'p1',
     createdBy: 'owner@example.test',
     collaborators: [
         { email: 'owner@example.test', role: 'owner' as const },
-        { email: 'viewer@example.test', role: 'editor' as const },
+        { email: 'viewer@example.test', role: 'viewer' as const },
         { email: 'editor@example.test', role: 'editor' as const }
     ]
 };
@@ -28,42 +28,48 @@ mock.module('../../src/server/wallMediaCookie', () => ({
 }));
 const { canEditProject, ownsProject } = await import('../../src/server/projectAuthz');
 
-const viewer = { email: 'viewer@example.test', role: 'viewer' };
-const editor = { email: 'editor@example.test', role: 'user' };
+const projectViewer = { email: 'viewer@example.test', role: 'user' };
+const projectEditor = { email: 'editor@example.test', role: 'user' };
+const unknown = { email: 'editor@example.test', role: 'superuser' };
 
-describe('the Viewer rung (PLT-10)', () => {
-    test('is its own account role, and the lowest', () => {
-        expect(accountRole('viewer')).toBe('viewer');
+describe('the account roles (decision 107)', () => {
+    test('are User, Operator and Administrator, and a new or unset account is a User', () => {
         expect(accountRole(undefined)).toBe('user');
         expect(accountRole(null)).toBe('user');
-        // An unknown stored role fails closed: it reads as Viewer and resolves no permission.
-        expect(accountRole('superuser')).toBe('viewer');
-        expect(accountRole('ADMIN')).toBe('viewer');
-        expect(() => accountRoles({ role: 'superuser' })).toThrow();
-        expect(accountRoles({ role: 'viewer' })).toEqual(['viewer']);
-        expect(hasPermission(viewer, 'projects.edit')).toBe(false);
-        for (const role of ['user', 'operator', 'admin'])
+        for (const role of ['user', 'operator', 'admin'] as const) {
+            expect(accountRole(role)).toBe(role);
             expect(hasPermission({ role }, 'projects.edit')).toBe(true);
+        }
     });
-    test('the server refuses a Viewer project edits even where the project makes them its editor', async () => {
-        expect(await canEditProject(viewer, 'p1')).toBe(false);
-        expect(await canEditProject(editor, 'p1')).toBe(true);
-        expect(await ownsProject({ email: 'owner@example.test', role: 'viewer' }, 'p1')).toBe(
+    test('an unknown stored role, the retired Viewer and Editor included, holds no capability', () => {
+        for (const role of ['superuser', 'ADMIN', 'viewer', 'editor']) {
+            expect(accountRole(role)).toBeNull();
+            expect(accountRoles({ role })).toEqual([]);
+            for (const key of permissions) expect(hasPermission({ role }, key)).toBe(false);
+        }
+    });
+    test('the server lets a project editor edit and a project viewer only view', async () => {
+        expect(await canEditProject(projectViewer, 'p1')).toBe(false);
+        expect(await canEditProject(projectEditor, 'p1')).toBe(true);
+        expect(await canEditProject(unknown, 'p1')).toBe(false);
+        expect(await ownsProject({ email: 'owner@example.test', role: 'user' }, 'p1')).toBe(true);
+        expect(await ownsProject({ email: 'owner@example.test', role: 'superuser' }, 'p1')).toBe(
             false
         );
-        expect(await ownsProject({ email: 'owner@example.test', role: 'user' }, 'p1')).toBe(true);
     });
-    test('Studio hides editing from a Viewer as the server refuses it', () => {
-        expect(canEditIn(project, viewer)).toBe(false);
-        expect(canEditIn(project, editor)).toBe(true);
+    test('Studio opens the read-only editor for a project viewer, and editing for a project editor', () => {
+        // The editor route is read-only exactly when canEditIn is false (decision 100).
+        expect(canEditIn(project, projectViewer)).toBe(false);
+        expect(canEditIn(project, projectEditor)).toBe(true);
+        expect(canEditIn(project, unknown)).toBe(false);
     });
-    test('a Viewer neither shows drafts nor builds signage loops', () => {
+    test('an unknown role neither shows drafts nor builds signage loops', () => {
         const wall = { allowLivePreview: true };
-        expect(canBindWall(viewer, wall)).toBe(false);
-        expect(canBindWall(editor, wall)).toBe(true);
-        const own = { createdBy: viewer.email, collaborators: [] };
-        expect(canEditSlideshow(viewer, own)).toBe(false);
-        expect(canManageSlideshow(viewer, own)).toBe(false);
-        expect(canEditSlideshow(editor, { ...own, createdBy: editor.email })).toBe(true);
+        expect(canBindWall(unknown, wall)).toBe(false);
+        expect(canBindWall(projectEditor, wall)).toBe(true);
+        const own = { createdBy: unknown.email, collaborators: [] };
+        expect(canEditSlideshow(unknown, own)).toBe(false);
+        expect(canManageSlideshow(unknown, own)).toBe(false);
+        expect(canEditSlideshow(projectEditor, own)).toBe(true);
     });
 });

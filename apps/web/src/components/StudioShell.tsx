@@ -280,7 +280,7 @@ export function StudioShell({
                     }
                 />
             ) : (
-                // A Viewer looks at the slides in the editor, read-only (decision 100).
+                // A project viewer looks at the slides in the editor, read-only (decision 100).
                 <SideRailItem
                     icon={PresentationIcon}
                     label="Slides"

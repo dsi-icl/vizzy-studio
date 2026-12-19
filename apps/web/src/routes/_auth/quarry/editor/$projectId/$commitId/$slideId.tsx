@@ -159,7 +159,7 @@ function SlideEditorInner({
     const { data: commit } = useSuspenseQuery(commitQueryOptions(commitId));
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const { data: user } = useSuspenseQuery(authQueryOptions());
-    // A Viewer looks at the slides only: no inspector, no code (decision 100).
+    // A project viewer looks at the slides only: no inspector, no code (decision 100).
     const readOnly = !canEditIn(project, user);
     const mode = readOnly
         ? 'slides'

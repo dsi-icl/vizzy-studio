@@ -103,7 +103,7 @@ function Overview() {
                             {draft?.updatedAt ? 'Resume editing' : 'Open editor'}
                         </Button>
                     ) : (
-                        // A Viewer looks at the slides in a read-only editor (decision 100).
+                        // A project viewer looks at the slides in a read-only editor (decision 100).
                         <Button
                             size="lg"
                             variant="outline"

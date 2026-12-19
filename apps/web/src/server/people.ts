@@ -12,7 +12,7 @@ export type PersonForGrant = {
     id: string;
     name: string;
     email: string;
-    role: AccountRole;
+    role: AccountRole | null;
     trustedPublisher: boolean;
 };
 

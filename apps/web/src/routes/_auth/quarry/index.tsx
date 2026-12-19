@@ -85,7 +85,7 @@ function screensOf(project: Project) {
 /** S01: every project the person can open, as art-led cards or as a table. */
 function ProjectList() {
     const { data: user } = useSuspenseQuery(authQueryOptions());
-    // Viewers open projects shared with them; creating one needs the Editor rung (PLT-10).
+    // Every User creates projects; an unknown stored role does not (decision 107).
     const creates = hasPermission(user, 'projects.edit');
     const viewKey = `studio-projects-view:${user?.id ?? 'anyone'}`;
     const [view, setViewState] = useState<View>('grid');

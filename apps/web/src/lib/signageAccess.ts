@@ -6,7 +6,7 @@ export function managesAllSignage(user: Account | null | undefined): boolean {
     return hasPermission(user, 'signage.manage');
 }
 
-/** Editors and up build loops and show drafts; a Viewer does neither (PLT-10). */
+/** Users and up build loops and show drafts; an unknown stored role does neither (decision 107). */
 function edits(user: Account | null | undefined): boolean {
     return hasPermission(user, 'projects.edit');
 }

@@ -36,7 +36,7 @@ function TrustedPublishers() {
         <>
             <PageHead
                 title="Trusted publishers"
-                description="A grant, not a role: an Editor holding it publishes projects they own or edit."
+                description="A grant, not a role: a User holding it publishes projects they own or edit."
             />
             <form
                 aria-label="Find a person"

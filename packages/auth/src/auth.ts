@@ -5,10 +5,11 @@ import { OtpEmail } from '@repo/emails/OtpEmail';
 import { env, splitCsv } from '@repo/env';
 import { mongodbAdapter } from 'better-auth/adapters/mongodb';
 import { betterAuth } from 'better-auth/minimal';
-import { admin, createAccessControl, emailOTP, testUtils } from 'better-auth/plugins';
+import { admin, emailOTP, testUtils } from 'better-auth/plugins';
 import { tanstackStartCookies } from 'better-auth/tanstack-start';
 import { render } from 'react-email';
 
+import { accountAdmin } from './accountRoles';
 import { buildAllowedHosts, buildTrustedOrigins } from './origins';
 import { createSmtpTransport } from './smtp';
 
@@ -26,52 +27,6 @@ function toOrigin(value: string): string | null {
 const development = env.NODE_ENV !== 'production';
 const safeAllowedHosts = buildAllowedHosts(allowedHosts, env.VITE_BASE_URL, development);
 const trustedOriginSeeds = buildTrustedOrigins(trustedOrigins, env.VITE_BASE_URL, development);
-
-const adminAc = createAccessControl({
-    user: [
-        'create',
-        'list',
-        'set-role',
-        'ban',
-        'impersonate',
-        'impersonate-admins',
-        'delete',
-        'set-password',
-        'get',
-        'update'
-    ],
-    session: ['list', 'revoke', 'delete']
-});
-
-const adminRole = adminAc.newRole({
-    user: [
-        'create',
-        'list',
-        'set-role',
-        'ban',
-        'impersonate',
-        'delete',
-        'set-password',
-        'get',
-        'update'
-    ],
-    session: ['list', 'revoke', 'delete']
-});
-
-const operatorRole = adminAc.newRole({
-    user: ['update'],
-    session: []
-});
-
-const userRole = adminAc.newRole({
-    user: [],
-    session: []
-});
-
-const viewerRole = adminAc.newRole({
-    user: [],
-    session: []
-});
 
 async function sendAuthEmail(input: {
     to: string;
@@ -268,16 +223,7 @@ export const auth = betterAuth({
 
     // https://www.better-auth.com/docs/integrations/tanstack#usage-tips
     plugins: [
-        admin({
-            ac: adminAc,
-            roles: {
-                admin: adminRole,
-                operator: operatorRole,
-                user: userRole,
-                viewer: viewerRole
-            },
-            adminRoles: ['admin']
-        }),
+        admin(accountAdmin),
         ...(env.NODE_ENV === 'test' ? [testUtils()] : []),
         emailOTP({
             sendVerificationOTP: async ({ email, otp, type }, ctx) => {

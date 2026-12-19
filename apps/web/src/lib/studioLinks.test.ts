@@ -59,8 +59,8 @@ describe('editLink', () => {
     });
 });
 
-// Decision 100: a Viewer's editor opens what exists and makes nothing.
-test('a Viewer opens the format’s shared draft, else its release, else nothing', () => {
+// Decision 100: a project viewer's editor opens what exists and makes nothing.
+test('a project viewer opens the format’s shared draft, else its release, else nothing', () => {
     const project = {
         defaultStageId: 'main',
         stages: [

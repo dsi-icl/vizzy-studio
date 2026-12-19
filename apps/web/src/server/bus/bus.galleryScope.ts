@@ -6,7 +6,7 @@ import { rebootAcrossGateways } from './bus.control';
 // from the client's ?w=. An administrator signed in on a Gallery acts on that Gallery's wall.
 type GalleryActor =
     | {
-          user?: { role?: string };
+          user?: { role?: string | null };
           device?: { kind?: string; wallId?: string };
           portal?: unknown;
       }

@@ -13,7 +13,7 @@ test('Trusted publishers is in Operations for operators and administrators only'
     const links = (role: string) =>
         opsGroupsFor({ role }).flatMap((group) => group.links.map((link) => link.to));
     for (const role of ['operator', 'admin']) expect(links(role)).toContain('/admin/publishers');
-    for (const role of ['user', 'viewer']) expect(links(role)).toEqual([]);
+    for (const role of ['user', 'superuser']) expect(links(role)).toEqual([]);
     expect(links('operator')).not.toContain('/admin/users');
     expect(links('admin')).toContain('/admin/users');
 });

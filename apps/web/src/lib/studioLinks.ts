@@ -48,7 +48,7 @@ export function editLink(
 }
 
 /**
- * What a Viewer's editor opens (decision 100): the format's shared draft, else its release. A
+ * What a project viewer's editor opens (decision 100): the format's shared draft, else its release. A
  * Viewer makes no working copy, so a format with neither has nothing to show.
  */
 export function viewerCommit(

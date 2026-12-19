@@ -81,7 +81,7 @@ function People() {
         <>
             <PageHead
                 title="People"
-                description={`${active} active${suspended ? `, ${suspended} suspended` : ''}. Roles add up from Editor to Administrator.`}
+                description={`${active} active${suspended ? `, ${suspended} suspended` : ''}. Roles add up from User to Administrator.`}
             />
             <PeopleTabs current="users" people={users.length} />
             <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -114,7 +114,7 @@ function People() {
                             <span className="font-normal text-text-2">{trusted}</span>
                         </span>
                         <span className="text-text-2">
-                            A grant, not a role: an Editor holding it publishes projects they own or
+                            A grant, not a role: a User holding it publishes projects they own or
                             edit.
                         </span>
                     </p>
@@ -320,9 +320,9 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                             <span className="text-text-2">
                                 {role === 'user'
                                     ? 'Publishes projects they own or edit.'
-                                    : role === 'viewer'
-                                      ? 'No effect while a Viewer: it applies once they are an Editor.'
-                                      : `${roleName(role)}s already publish. Kept if the role becomes Editor.`}
+                                    : role === null
+                                      ? 'No effect without a role: it applies once they are a User.'
+                                      : `${roleName(role)}s already publish. Kept if the role becomes User.`}
                             </span>
                         </span>
                     </DropdownMenuCheckboxItem>
@@ -379,11 +379,11 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                 }
                 description={
                     confirm === 'grant'
-                        ? role === 'viewer'
-                            ? 'Viewers cannot edit, so the grant has no effect until they are an Editor. Then they publish projects they own or edit. Recorded in Activity.'
+                        ? role === null
+                            ? 'With no role they hold nothing, so the grant has no effect until they are a User. Recorded in Activity.'
                             : 'They can publish projects they own or edit, from the next request. Recorded in Activity.'
-                        : role === 'viewer'
-                          ? 'As a Viewer they could not publish with it. Recorded in Activity.'
+                        : role === null
+                          ? 'With no role they could not publish with it. Recorded in Activity.'
                           : role === 'user'
                             ? 'They keep editing but can no longer publish. Releases already published stay. Recorded in Activity.'
                             : `Their ${roleName(role)} role still publishes. Recorded in Activity.`

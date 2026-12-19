@@ -100,7 +100,7 @@ test('a role change propagates across gateways while editing and enrolled displa
                 .click();
             await page.getByRole('menuitem', { name: 'Change role' }).press('ArrowRight'); // opens the role submenu
             await page
-                .getByRole('menuitemradio', { name: grant ? 'Operator' : 'Editor', exact: true })
+                .getByRole('menuitemradio', { name: grant ? 'Operator' : 'User', exact: true })
                 .click();
             await page
                 .getByRole('alertdialog')

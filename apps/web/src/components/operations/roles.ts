@@ -2,15 +2,24 @@ import {
     ACCOUNT_ROLES,
     accountRole,
     builtins,
+    roleName as storedRoleName,
     type AccountRole,
     type Permission
 } from '@repo/db/permissions';
 
 /**
- * The fixed role ladder (decision 33): Viewer, Editor, Operator, Administrator. Each role adds to
- * the one below. Editor is the `user` account role.
+ * The platform roles (decision 107): Public, User, Operator, Administrator. Each adds to the one
+ * below. Public is anyone not signed in and has no account; the other three are account roles,
+ * and a person changes between them in People. What someone may do inside a project comes from
+ * their project role (owner, editor, viewer).
  */
 export type PlatformRole = AccountRole;
+export type LadderRole = 'public' | AccountRole;
+export const PUBLIC_ROLE = {
+    id: 'public' as const,
+    name: 'Public',
+    summary: 'Anyone not signed in, such as a visitor at the Gallery.'
+};
 
 export const ROLE_LADDER: { id: PlatformRole; name: string; summary: string }[] = [
     {
@@ -26,23 +35,17 @@ export const ROLE_LADDER: { id: PlatformRole; name: string; summary: string }[] 
     },
     {
         id: 'user',
-        name: 'Editor',
+        name: builtins.user.name,
         summary:
-            'Creates projects, edits slides and source and shows drafts on walls that allow them.'
-    },
-    {
-        id: 'viewer',
-        name: 'Viewer',
-        summary: 'Opens the Gallery and the projects shared with them, and uses controllers.'
+            'Creates projects, and in the projects they own or edit, edits slides and source and shows drafts on walls that allow them.'
     }
 ];
 
 export const roleOf = accountRole;
 /** Position on the ladder, lowest first: a role holds every row of the roles below it. */
-export const roleRank = (role: PlatformRole) => ACCOUNT_ROLES.indexOf(role);
-export function roleName(role: unknown) {
-    return ROLE_LADDER.find((r) => r.id === roleOf(role))!.name;
-}
+export const roleRank = (role: LadderRole) => ['public', ...ACCOUNT_ROLES].indexOf(role);
+/** A stored role that is not one of the three reads as no role (decision 107). */
+export const roleName = (role: unknown) => storedRoleName(roleOf(role));
 
 const grants = (id: keyof typeof builtins, permission: Permission) =>
     (builtins[id].permissions as readonly Permission[]).includes(permission);
@@ -58,12 +61,13 @@ export const PUBLISHERS = new Intl.ListFormat('en-GB').format([
 ]);
 
 /** What each role can do (A04/role-matrix), lowest role first. */
-export const ROLE_MATRIX: { area: string; rows: [string, PlatformRole][] }[] = [
+export const ROLE_MATRIX: { area: string; rows: [string, LadderRole][] }[] = [
     {
         area: 'Gallery',
         rows: [
-            ['Browse and view presentations', 'viewer'],
-            ['Use controllers in the room', 'viewer']
+            ['Browse public presentations', 'public'],
+            ['Open projects shared with them', 'user'],
+            ['Use controllers in the room', 'user']
         ]
     },
     {

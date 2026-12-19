@@ -17,8 +17,8 @@ test('only a wall that accepts drafts takes a draft from Studio, except from an 
     }
     for (const role of ['admin', 'operator', 'user'] as const)
         expect(canBindWall({ role }, null)).toBe(false);
-    // PLT-10: a Viewer shows no drafts, even on a wall that accepts them.
-    expect(canBindWall({ role: 'viewer' }, { allowLivePreview: true })).toBe(false);
+    // Decision 107: an unknown stored role shows no drafts, even on a wall that accepts them.
+    expect(canBindWall({ role: 'superuser' }, { allowLivePreview: true })).toBe(false);
 });
 
 test('the wall picker gives the reason on a wall that refuses drafts', () => {

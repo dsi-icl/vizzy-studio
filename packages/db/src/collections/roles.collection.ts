@@ -2,7 +2,16 @@ import '@tanstack/react-start/server-only';
 import type { Db } from 'mongodb';
 
 import type { UserDocument } from '../documents';
-import { accountRole, accountRoles, effective, type Account } from '../permissions';
+import {
+    NEW_ACCOUNT_ROLE,
+    accountRole,
+    accountRoles,
+    effective,
+    type Account
+} from '../permissions';
+
+/** Stored roles that decision 107 retired; `migrate` rewrites them as User. */
+const RETIRED_ROLES = ['viewer', 'editor'];
 
 // The role ladder is fixed (decision 33): permissions come from the built-in roles only.
 export const assigned = (u: UserDocument) => accountRoles(u);
@@ -32,7 +41,7 @@ export class RolesCollection {
             { $setOnInsert: { revision: 0 } },
             { upsert: true }
         );
-        let changed = 0;
+        let changed = await this.retireRoles();
         for await (const u of this.users.find(
             { permissionsVersion: { $exists: false } },
             { projection: { role: 1, trustedPublisher: 1 } }
@@ -54,6 +63,37 @@ export class RolesCollection {
             );
             changed += result.modifiedCount;
         }
+        return changed;
+    }
+    /**
+     * Decision 107: the platform Viewer is gone and User replaces Editor, so a stored `viewer` or
+     * `editor` becomes `user`. What they may do in a project stays with their project role.
+     */
+    private async retireRoles() {
+        let changed = 0;
+        for await (const u of this.users.find(
+            { role: { $in: RETIRED_ROLES } },
+            { projection: { role: 1, trustedPublisher: 1, permissionsVersion: 1 } }
+        )) {
+            const next = { ...u, role: NEW_ACCOUNT_ROLE };
+            const result = await this.users.updateOne(
+                { _id: u._id, role: u.role },
+                {
+                    $set: {
+                        role: NEW_ACCOUNT_ROLE,
+                        ...(u.permissionsVersion ? { roleIds: assigned(next) } : {})
+                    }
+                },
+                { writeConcern: { w: 'majority' } }
+            );
+            changed += result.modifiedCount;
+        }
+        if (changed)
+            await this.state.updateOne(
+                { _id: 'global' },
+                { $inc: { revision: 1 } },
+                { upsert: true }
+            );
         return changed;
     }
     async resolve<T extends Account & { email: string }>(user: T) {

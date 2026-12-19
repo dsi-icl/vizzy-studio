@@ -256,7 +256,8 @@ export interface AuthContext {
     guest?: boolean;
     user?: {
         email: string;
-        role: import('./permissions').AccountRole;
+        /** Null when the stored role is unknown: no capability (decision 107). */
+        role: import('./permissions').AccountRole | null;
         permissions?: import('./permissions').Permission[];
         trustedPublisher?: boolean;
         impersonatedBy?: string;

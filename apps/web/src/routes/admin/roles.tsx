@@ -7,6 +7,7 @@ import { Fragment } from 'react';
 import { PeopleTabs } from '~/components/operations/PeopleTabs';
 import {
     PUBLISHERS,
+    PUBLIC_ROLE,
     ROLE_LADDER,
     ROLE_MATRIX,
     roleOf,
@@ -23,12 +24,12 @@ export const Route = createFileRoute('/admin/roles')({
 /** A04/role-matrix: the fixed ladder, read only (decision 33). */
 function Roles() {
     const { data: users } = useSuspenseQuery(adminUsersQueryOptions());
-    const ladder = [...ROLE_LADDER].reverse();
+    const ladder = [PUBLIC_ROLE, ...[...ROLE_LADDER].reverse()];
     return (
         <>
             <PageHead
                 title="People"
-                description="Roles are fixed and add up from Viewer to Administrator. Change a person's role from People."
+                description="Roles are fixed and add up from Public to Administrator. Change a person's role from People."
             />
             <PeopleTabs current="roles" people={users.length} />
             <div className="overflow-x-auto">
@@ -43,8 +44,9 @@ function Roles() {
                                 >
                                     {role.name}
                                     <span className="block font-normal">
-                                        {users.filter((u) => roleOf(u.role) === role.id).length}{' '}
-                                        people
+                                        {role.id === 'public'
+                                            ? 'Not signed in'
+                                            : `${users.filter((u) => roleOf(u.role) === role.id).length} people`}
                                     </span>
                                 </th>
                             ))}
@@ -89,10 +91,10 @@ function Roles() {
                 </table>
             </div>
             <p className="max-w-160 text-text-2">
-                Only {PUBLISHERS} publish, and only projects they own or edit. Project access
-                (owner, editor, viewer) is set on each project; a Viewer only views, whatever their
-                project access. Acting on wall hardware happens in the hardware manager with the
-                person’s own account.
+                Only {PUBLISHERS} publish, and only projects they own or edit. What someone may do
+                inside a project comes from their project role (owner, editor, viewer), set on each
+                project: a project viewer looks at the slides and changes nothing. Acting on wall
+                hardware happens in the hardware manager with the person’s own account.
             </p>
         </>
     );

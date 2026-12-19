@@ -2,31 +2,33 @@
 
 ## Scope
 
-Better Auth continues to own identity, sessions and the primary account role. Roles are fixed (decision 33):
-each person has one platform role, and there are no custom roles or groups (decision 42). Operations shows the
+Better Auth continues to own identity, sessions and the primary account role. Roles are fixed (decisions 33 and
+107): Public, User, Operator and Administrator. Public is anyone not signed in, such as a visitor at the Gallery; each
+account has one of the other three, and there are no custom roles or groups (decision 42). Operations shows the
 ladder read-only under **People → Roles**.
 
 | Role          | Account role | Adds                                                                                                                 |
 | ------------- | ------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Viewer        | `viewer`     | Opens the Gallery, the projects shared with them and released presentations, and uses controllers                    |
-| Editor        | `user`       | Create projects, edit slides and source, show drafts on walls that allow them, build signage loops (`projects.edit`) |
+| Public        | none         | Opens the Gallery and public presentations, without signing in                                                       |
+| User          | `user`       | Create projects, edit slides and source, show drafts on walls that allow them, build signage loops (`projects.edit`) |
 | Operator      | `operator`   | Operations: Facility, Content and Execution (walls, devices, signage, project library, media, processing, capacity)  |
 | Administrator | `admin`      | People, Activity (audit log) and Settings, and acting as another person                                              |
 
-Project access (owner, editor, viewer) stays per project and intersects with the platform role: changing a project
-needs both the Editor rung and the project's owner or editor role, so a Viewer only views, even on a project that lists
-them as its editor. The server checks this in `canEditProject`, `ownsProject`, project and loop creation, drafts on
+What someone may do inside a project comes from their project role (owner, editor, viewer): changing a project needs
+the project's owner or editor role, and a project viewer opens the slides read-only (decision 100). The server checks this in `canEditProject`, `ownsProject`, project and loop creation, drafts on
 walls and loop editing; Studio hides what the server would refuse. Publishing still needs Operator, Administrator or the
 `trustedPublisher` flag (below).
 
 ## New and existing accounts
 
-Adding the Viewer rung changes no one's role (decision 48): new accounts start as **Editor** (`user`), existing
-accounts keep their role, and an account with no stored role is an Editor, as before. Viewer is a role that is assigned
-on **People**, under the same rule as any other role change.
+New accounts start as **User** (`user`), and an account with no stored role is a User, as before (decision 48). The
+platform Viewer is gone and Editor is now User (decision 107): on startup the migration stores every `viewer` or
+`editor` account as `user`, with no alias for either name. Their access to each project is unchanged, since it comes
+from their project role. Any other stored role fails closed: the account holds no capability, not even a grant, and
+People shows **No role** until an administrator sets one.
 
 Signage belongs to Operators and Administrators; the old per-account signage flag is gone. The account grant
-`trustedPublisher` lets an Editor publish projects they own or edit (decision 40). A Viewer may hold it, but it has no effect until they are an Editor: publishing needs edit rights, and the server and Studio check both. The server lets Operators and
+`trustedPublisher` lets a User publish projects they own or edit (decision 40). Publishing needs edit rights, and the server and Studio check both. The server lets Operators and
 Administrators give or remove it, as before the redesign (decision 48), and refuses everyone else
 (`$adminSetUserTrustedPublisher`). Administrators set it with **Trusted publisher** in the person's menu on
 **People → Users**, which stays Administrators only. Operators and Administrators also set it on **Operations →

@@ -36,7 +36,7 @@ On a new Compose installation, `dev:local` configures local mail, creates the fi
 | admin@example.test        | Administrator on a fresh installation |
 | editor@example.test       | Owner of the examples                 |
 | collaborator@example.test | Editor                                |
-| viewer@example.test       | Viewer                                |
+| viewer@example.test       | User, viewer of the examples          |
 
 Choose **Launch wall** on Dual display. Open **Wall gallery**, wait for the 2 × 1 layout, choose **Dual panorama**, then **Load project**. The two independent screens and the controller share the same wall. Laboratory has four screens. Data Observatory launches eight screens at a time, with column selection. The seed inserts zero device keys. Launching Laboratory through /dev registers four screen identities and one controller. Wall gallery adds a sixth identity. The managed Vite plugin accepts same-origin requests to /dev/device on loopback for seeded walls only. The browser generates P-256 keys and keeps them in local storage by role, wall, display and position. The plugin registers only the public key. Reopening the same simulator reuses its identity. Revoked or reassigned devices stay blocked. Ordinary connections to localhost receive no automatic approval. Keep this trusted, loopback-only setup separate from production. Clearing browser storage creates new identities. The dashboard is a Vite serve plugin, excluded from production builds.
 

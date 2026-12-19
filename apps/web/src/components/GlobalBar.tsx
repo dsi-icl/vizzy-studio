@@ -1,6 +1,6 @@
 import { SignOutIcon, UserSwitchIcon } from '@phosphor-icons/react';
 import { useAuthSuspense } from '@repo/auth/tanstack/hooks';
-import { accountRole, builtins } from '@repo/db/permissions';
+import { accountRole, roleName } from '@repo/db/permissions';
 import { buttonVariants } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import {
@@ -169,7 +169,7 @@ function AccountMenu({ user }: { user: User }) {
     const { pending, signOut, stopActing } = useSignOut();
     const [confirming, setConfirming] = useState(false);
     const name = user.name?.trim() || user.email;
-    const role = builtins[accountRole(user.role)].name;
+    const role = roleName(accountRole(user.role));
     const first = name.split(/\s+/)[0];
 
     return (

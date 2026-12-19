@@ -20,8 +20,8 @@ export function projectRoleOf(
 }
 
 /**
- * Owners, editors and administrators may change the project, and only from the Editor rung up: a
- * Viewer only views (as `canEditProject` checks on the server).
+ * Owners, editors and administrators may change the project; a project viewer only views (decision
+ * 107), and an unknown stored role changes nothing (as `canEditProject` checks on the server).
  */
 export function canEditIn(project: { collaborators: Member[] }, person: Person) {
     if (!hasPermission(person, 'projects.edit')) return false;

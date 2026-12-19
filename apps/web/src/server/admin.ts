@@ -767,7 +767,7 @@ export async function adminSetUserRole(input: {
     });
 }
 
-/** The trusted-publisher grant: an Editor holding it publishes projects they own or edit (decision 40). */
+/** The trusted-publisher grant: a User holding it publishes projects they own or edit (decision 40). */
 export async function adminSetUserTrustedPublisher(input: {
     userId: string;
     trustedPublisher: boolean;

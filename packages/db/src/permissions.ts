@@ -16,24 +16,29 @@ export const catalogue = {
 export type Permission = keyof typeof catalogue;
 export const permissions = Object.keys(catalogue) as Permission[];
 /**
- * The account roles of the fixed ladder (decision 33), lowest first: Viewer, Editor (`user`),
- * Operator, Administrator. New accounts start as Editors, Better Auth's default role, and an
- * account with no stored role is an Editor too (decision 48).
+ * The account roles (decision 107), lowest first: User, Operator, Administrator. Public is anyone
+ * not signed in and holds no account. What someone may do inside a project comes from their
+ * project role (owner, editor, viewer). New accounts start as Users, Better Auth's default role,
+ * and an account with no stored role is a User too (decision 48).
  */
-export const ACCOUNT_ROLES = ['viewer', 'user', 'operator', 'admin'] as const;
+export const ACCOUNT_ROLES = ['user', 'operator', 'admin'] as const;
 export type AccountRole = (typeof ACCOUNT_ROLES)[number];
+/** The role a new account is given. */
+export const NEW_ACCOUNT_ROLE: AccountRole = 'user';
 export function isAccountRole(role: unknown): role is AccountRole {
     return (ACCOUNT_ROLES as readonly unknown[]).includes(role);
 }
 /**
- * The account's rung. An account with no stored role is an Editor (`user`), as it always was. A
- * stored role that is not on the ladder grants nothing: it reads as Viewer, whose built-in role
- * holds no permission, so every page and the People list still render and an administrator can
- * set a real role (`accountRoles` still refuses it when permissions are resolved).
+ * The account's role. An account with no stored role is a User, as it always was. A stored role
+ * that is not one of the three fails closed: it is no role, and grants no capability.
  */
-export function accountRole(role: unknown): AccountRole {
-    if (role === null || role === undefined || role === '') return 'user';
-    return isAccountRole(role) ? role : 'viewer';
+export function accountRole(role: unknown): AccountRole | null {
+    if (role === null || role === undefined || role === '') return NEW_ACCOUNT_ROLE;
+    return isAccountRole(role) ? role : null;
+}
+/** How People and the account menu name a role, or an unknown stored one. */
+export function roleName(role: AccountRole | null) {
+    return role ? builtins[role].name : 'No role';
 }
 export const builtins = {
     admin: { name: 'Administrator', permissions },
@@ -52,8 +57,7 @@ export const builtins = {
             'cluster.view'
         ]
     },
-    user: { name: 'Editor', permissions: ['projects.edit'] },
-    viewer: { name: 'Viewer', permissions: [] },
+    user: { name: 'User', permissions: ['projects.edit'] },
     publisher: { name: 'Publisher', permissions: ['project.publish'] }
 } satisfies Record<string, { name: string; permissions: Permission[] }>;
 export type Account = {
@@ -61,9 +65,11 @@ export type Account = {
     trustedPublisher?: boolean | null;
     permissions?: readonly Permission[];
 };
-export function accountRoles(user: Account) {
-    if (user.role && !isAccountRole(user.role)) throw Error('Unknown primary account role');
-    return [accountRole(user.role), ...(user.trustedPublisher === true ? ['publisher'] : [])];
+/** The built-in roles an account holds. An unknown stored role holds none, not even a grant. */
+export function accountRoles(user: Account): string[] {
+    const role = accountRole(user.role);
+    if (!role) return [];
+    return [role, ...(user.trustedPublisher === true ? ['publisher'] : [])];
 }
 export function effective(ids: readonly string[]) {
     const values = new Set<Permission>();

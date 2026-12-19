@@ -299,12 +299,8 @@ export async function seed(
                         _id: id(email),
                         email,
                         emailVerified: true,
-                        role:
-                            email === admin
-                                ? 'admin'
-                                : email.startsWith('viewer@')
-                                  ? 'viewer'
-                                  : 'user',
+                        // The viewer account is a User who views the demo projects (decision 107).
+                        role: email === admin ? 'admin' : 'user',
                         name: 'Demo ' + email.split('@')[0],
                         createdAt: new Date(),
                         updatedAt: new Date(),

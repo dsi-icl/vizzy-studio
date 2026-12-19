@@ -26,8 +26,7 @@ export function canViewProjectAudits(actor: RoleHolder | null | undefined): bool
 
 /**
  * Publishing (decision 40): Operators, Administrators and trusted publishers, for projects they can
- * edit. A Viewer holding the trusted-publisher grant cannot edit, so the grant has no effect until
- * they are an Editor.
+ * edit. An account whose stored role is unknown holds no capability, the grant included (decision 107).
  */
 export function canPublishProject(actor: PublisherRoleHolder | null | undefined): boolean {
     return hasPermission(actor, 'project.publish') && hasPermission(actor, 'projects.edit');

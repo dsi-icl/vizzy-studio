@@ -9,7 +9,7 @@ import { projectQueryOptions } from '~/server/projects.queries';
 /**
  * Opens a format's working copy on a branch: main's, or the branch's own. Either is made on
  * first use; a branch with only code so far starts from main's slides. It opens on the slide last
- * edited in that format in this tab, or on the first slide. A Viewer makes nothing: they look at
+ * edited in that format in this tab, or on the first slide. A project viewer makes nothing: they look at
  * the format's shared draft, or its release when there is no draft yet (decision 100).
  */
 export const Route = createFileRoute('/_auth/quarry/editor/$projectId/')({

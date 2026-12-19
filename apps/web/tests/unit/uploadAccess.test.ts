@@ -34,10 +34,10 @@ const { PUBLIC_ASSET_PROJECT_ID } = await import('../../src/lib/constants');
 const token = { projectId: 'p1', userEmail: 'editor@example.test' };
 
 describe('upload tokens follow the uploader’s current rights', () => {
-    test('a demotion to Viewer between issue and use stops the upload', async () => {
+    test('a role the platform does not know, between issue and use, stops the upload', async () => {
         account.role = 'user';
         expect(await uploaderMayUse(token)).toBe(true);
-        account.role = 'viewer';
+        account.role = 'superuser';
         expect(await uploaderMayUse(token)).toBe(false);
         account.role = 'user';
     });

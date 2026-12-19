@@ -6,7 +6,7 @@ import { serviceState } from '../../src/server/workspace/serviceState';
 describe('the Run page (OPS-59)', () => {
     test('is for administrators only, whatever publishing access says (decision 60)', () => {
         expect(runsProjectCode({ user: { email: 'a@example.test', role: 'admin' } })).toBe(true);
-        for (const role of ['operator', 'user', 'viewer'] as const)
+        for (const role of ['operator', 'user'] as const)
             expect(
                 runsProjectCode({ user: { email: 'p@example.test', role, trustedPublisher: true } })
             ).toBe(false);

@@ -31,9 +31,9 @@ function accounts(records: Document[]) {
 
 // Decision 97: operators find a person for the trusted-publisher grant; People stays admin-only.
 describe('the operators’ person lookup', () => {
-    test('editors, viewers and the signed-out are refused; operators and admins search', async () => {
+    test('users, unknown roles and the signed-out are refused; operators and admins search', async () => {
         const { source, calls } = accounts([]);
-        for (const actor of [{ role: 'user' }, { role: 'viewer' }, {}, null])
+        for (const actor of [{ role: 'user' }, { role: 'superuser' }, {}, null])
             expect(await refused(findPeople(actor, 'ada', source))).toBe(true);
         expect(calls).toHaveLength(0);
         for (const actor of [operator, { role: 'admin' }])

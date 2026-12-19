@@ -26,7 +26,7 @@ const time = (at: Date) => at.toLocaleTimeString([], { hour: '2-digit', minute: 
 /**
  * The editor's part of the Studio bar (prototype `VK.studioBar`): the save note ("Saved 14:02",
  * "Unsaved changes"), *Show on wall* or the LIVE state (S15, decision 8) and *Save version* with
- * its note, which ⌘S opens too (STU-P-46, decision 2). A Viewer's editor says *View only* instead
+ * its note, which ⌘S opens too (STU-P-46, decision 2). A project viewer's editor says *View only* instead
  * (decision 100), and shows no *Show on wall*: the server takes wall requests from editors only.
  */
 export function EditorBarActions({ canEdit }: { canEdit: boolean }) {

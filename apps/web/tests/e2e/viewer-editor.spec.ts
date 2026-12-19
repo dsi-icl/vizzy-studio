@@ -2,10 +2,11 @@ import { expect, test, type Request } from 'playwright/test';
 
 import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
 
-// Decision 100: a Viewer opens the editor to look at the slides, with every editing control gone
-// and the server still refusing their changes.
+// Decisions 100 and 107: a User who is a project viewer opens the editor to look at the slides,
+// with every editing control gone and the server still refusing their changes; a User who owns
+// the project edits it.
 
-test('a Viewer opens the editor read-only, and the server still refuses their changes', async ({
+test('a project viewer opens the editor read-only, and the server still refuses their changes', async ({
     browser
 }) => {
     const manifest = readHarnessManifest();
@@ -57,7 +58,7 @@ test('a Viewer opens the editor read-only, and the server still refuses their ch
         await second.click();
         await expect(viewer).not.toHaveURL(first);
 
-        // The editor's own request to open a working copy, replayed by the Viewer, is refused.
+        // The owner's own request to open a working copy, replayed by the project viewer, is refused.
         const editor = await editorContext.newPage();
         // Opened from the overview, so the editor's route asks the server from the browser.
         await editor.goto(`/quarry/projects/${privateProjectId}`);
@@ -70,6 +71,9 @@ test('a Viewer opens the editor read-only, and the server still refuses their ch
         await editor.getByRole('button', { name: /^(Open editor|Resume editing)$/ }).click();
         const request = await opening;
         await waitForCanvasReady(editor, '#slate canvas');
+        // The same platform role edits where the project role allows it.
+        await expect(editor.getByRole('button', { name: 'Add slide' })).toBeVisible();
+        await expect(editor.getByText('View only')).toHaveCount(0);
         // The replay carries the request's own headers and the project viewer's session, so only
         // the project role can refuse it.
         const headers = Object.fromEntries(

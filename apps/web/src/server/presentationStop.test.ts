@@ -12,7 +12,7 @@ import {
 const operator = { email: 'operator@example.test', role: 'operator' };
 const admin = { email: 'admin@example.test', role: 'admin' };
 const editor = { email: 'editor@example.test', role: 'user' };
-const viewer = { email: 'viewer@example.test', role: 'viewer' };
+const unknown = { email: 'unknown@example.test', role: 'superuser' };
 
 function walls(wall: WallForStop, options: { signage?: boolean } = {}) {
     const released: Array<[string, number]> = [];
@@ -56,9 +56,9 @@ test('the wall page is for whoever manages walls; Studio’s stop is for adminis
     expect(mayStopPresentation(operator, 'wall')).toBe(true);
     expect(mayStopPresentation(admin, 'wall')).toBe(true);
     expect(mayStopPresentation(admin, 'studio')).toBe(true);
-    for (const actor of [operator, editor, viewer, null])
+    for (const actor of [operator, editor, unknown, null])
         expect(mayStopPresentation(actor, 'studio')).toBe(false);
-    for (const actor of [editor, viewer, null])
+    for (const actor of [editor, unknown, null])
         expect(mayStopPresentation(actor, 'wall')).toBe(false);
 
     for (const actor of [editor, operator]) {

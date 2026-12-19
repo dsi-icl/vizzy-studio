@@ -11,7 +11,7 @@ import { resolveWallMediaCookieAuthContext } from '~/server/wallMediaCookie';
 
 type Actor = {
     email: string;
-    role?: string;
+    role?: string | null;
     permissions?: NonNullable<AuthContext['user']>['permissions'];
     trustedPublisher?: boolean;
 };
@@ -26,8 +26,8 @@ export async function canViewProject(actor: Actor, projectId: string): Promise<b
 }
 
 /**
- * Changing a project needs both the Editor rung (`projects.edit`) and the project's owner or editor
- * role: the platform role and the project role intersect (PLT-10), so a Viewer only views.
+ * Changing a project needs both an account role that edits (`projects.edit`) and the project's owner
+ * or editor role. A project viewer only views, and an unknown stored role edits nothing (decision 107).
  */
 export async function canEditProject(actor: Actor, projectId: string): Promise<boolean> {
     if (!projectId || !hasPermission(actor, 'projects.edit')) return false;
