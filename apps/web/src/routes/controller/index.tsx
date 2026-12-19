@@ -336,7 +336,9 @@ function Controller() {
         if (!engine) return;
         setHasBindingSignal(false);
         return engine.onSnapshot((snapshot) => {
-            setHasBindingSignal(true);
+            // Before the wall's state arrives, the page waits rather than call the wall idle.
+            setHasBindingSignal(snapshot.bindingKnown);
+            if (!snapshot.bindingKnown) return;
             setStageLayout(snapshot.layout);
             boundSlideIdRef.current = snapshot.binding.slideId ?? null;
             setBinding((prev) => {

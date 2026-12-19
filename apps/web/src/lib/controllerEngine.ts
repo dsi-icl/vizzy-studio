@@ -40,6 +40,8 @@ export interface ControllerSnapshotSlide {
 }
 
 export interface ControllerSnapshot {
+    /** The wall's state has arrived since the socket last connected; until then it is unknown. */
+    bindingKnown: boolean;
     binding: BindingStatus;
     hasHydration: boolean;
     slides: ControllerSnapshotSlide[];
@@ -64,6 +66,7 @@ export class ControllerEngine {
     private lastBindSignature: string | null = null;
 
     private reconciledBinding: BindingStatus = { bound: false };
+    private bindingKnown = false;
     private hydratedSlideId: string | null = null;
     private hasHydration = false;
     private layersBySlideId = new Map<string, HydrateLayer[]>();
@@ -140,6 +143,7 @@ export class ControllerEngine {
             if (bus !== this.bus) return;
             if (status === 'reconnecting' || status === 'disconnected') {
                 this.reconciledBinding = { bound: false };
+                this.bindingKnown = false;
                 this.bindingCallbacks.forEach((cb) => cb({ bound: false }));
                 this.scheduleEmit();
             }
@@ -250,6 +254,7 @@ export class ControllerEngine {
         }
 
         if (data.type === 'wall_binding_status') {
+            this.bindingKnown = true;
             this.reconciledBinding = {
                 bound: data.bound,
                 projectId: data.projectId,
@@ -387,6 +392,7 @@ export class ControllerEngine {
             this.emitScheduled = false;
             const snapshot = this.buildSnapshot();
             const signature = JSON.stringify({
+                bindingKnown: snapshot.bindingKnown,
                 binding: snapshot.binding,
                 hasHydration: snapshot.hasHydration,
                 commitId: snapshot.commitId,
@@ -427,6 +433,7 @@ export class ControllerEngine {
             .sort((a, b) => a.order - b.order);
 
         return {
+            bindingKnown: this.bindingKnown,
             binding: this.reconciledBinding,
             hasHydration: this.hasHydration,
             slides,
