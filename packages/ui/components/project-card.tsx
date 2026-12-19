@@ -558,6 +558,10 @@ export function ProjectCard({
         undefined
     );
     const lastExternalCloseSignalRef = useRef<string | number | null | undefined>(undefined);
+    // A presentation's card closes from full screen or the orb with no shared element to morph
+    // back from, which strands the card's title and organisation hidden. Remount them then.
+    const [cardEpoch, setCardEpoch] = useState(0);
+    const presentedRef = useRef(false);
 
     useEffect(() => {
         if (forceCloseMinimizedSignal === null || forceCloseMinimizedSignal === undefined) {
@@ -597,6 +601,11 @@ export function ProjectCard({
             const prev = prevDialogStateRef.current;
             prevDialogStateRef.current = state;
 
+            if (state === 'fullscreen' || state === 'minimized') presentedRef.current = true;
+            else if (state === 'closed' && presentedRef.current) {
+                presentedRef.current = false;
+                setCardEpoch((epoch) => epoch + 1);
+            }
             if (state !== 'closed' || prev === 'closed') return;
             const activeWallId = activeWallIdRef.current;
             activeWallIdRef.current = null;
@@ -651,10 +660,16 @@ export function ProjectCard({
                     {presenting ? <PresentingChip overImage /> : null}
                 </div>
                 <div className="flex w-full flex-col gap-1 px-0.5">
-                    <MorphingDialogTitle className="text-body font-semibold text-text">
+                    <MorphingDialogTitle
+                        key={`title-${cardEpoch}`}
+                        className="text-body font-semibold text-text"
+                    >
                         {project.name}
                     </MorphingDialogTitle>
-                    <MorphingDialogSubtitle className="text-ui text-text-2">
+                    <MorphingDialogSubtitle
+                        key={`subtitle-${cardEpoch}`}
+                        className="text-ui text-text-2"
+                    >
                         {project.author}
                     </MorphingDialogSubtitle>
                     {project.tags.length > 0 ? (

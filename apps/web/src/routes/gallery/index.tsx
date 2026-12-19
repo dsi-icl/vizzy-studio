@@ -162,6 +162,11 @@ function HomePage() {
             setSyncedCloseProjectId(projectId);
             setSyncedCloseRevision((v) => v + 1);
         };
+        // Another Gallery or Operations ended what this room was presenting.
+        const noticeEndedElsewhere = (endedWallId: string) => {
+            if (!lastGalleryBoundProjectRef.current || galleryEngine.endedHere(endedWallId)) return;
+            toast('Presentation ended elsewhere', { id: 'presentation-ended-elsewhere' });
+        };
         const updateCurrentGalleryBoundProject = (nextProjectId: string | null) => {
             const previousProjectId = lastGalleryBoundProjectRef.current;
             if (previousProjectId && nextProjectId && previousProjectId !== nextProjectId) {
@@ -340,6 +345,7 @@ function HomePage() {
                     if (event.bound && event.source === 'gallery' && event.projectId) {
                         updateCurrentGalleryBoundProject(event.projectId);
                     } else if (!event.bound) {
+                        noticeEndedElsewhere(event.wallId);
                         const previouslyBoundProject = lastGalleryBoundProjectRef.current;
                         if (previouslyBoundProject) triggerSyncedCardClose(previouslyBoundProject);
                         updateCurrentGalleryBoundProject(null);
@@ -362,6 +368,7 @@ function HomePage() {
                 });
                 if (wallId && event.wallId === wallId) {
                     setAutoOpenRevision((v) => v + 1);
+                    noticeEndedElsewhere(event.wallId);
                     const previouslyBoundProject = lastGalleryBoundProjectRef.current;
                     if (previouslyBoundProject) triggerSyncedCardClose(previouslyBoundProject);
                     updateCurrentGalleryBoundProject(null);

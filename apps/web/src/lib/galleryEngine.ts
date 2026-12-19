@@ -26,6 +26,9 @@ type BindOverrideResultCallback = (data: BindOverrideResult) => void;
 type BindWallResultCallback = (data: BindWallResult) => void;
 type GalleryStateCallback = (state: GalleryState) => void;
 
+/** How long after this Gallery ends a presentation its unbinding still counts as its own. */
+const ENDED_HERE_MS = 10_000;
+
 export class GalleryEngine {
     private bus: BusClient;
     public wallId: string | null;
@@ -40,6 +43,7 @@ export class GalleryEngine {
         (data: BindOverridePending | BindOverrideResult) => void
     >();
     private galleryStateCallbacks = new Set<GalleryStateCallback>();
+    private endedHereAt = new Map<string, number>();
 
     private constructor() {
         this.wallId = useGalleryStore.getState().wallId;
@@ -180,10 +184,16 @@ export class GalleryEngine {
     }
 
     public unbindWall(wallId: string) {
+        this.endedHereAt.set(wallId, Date.now());
         this.sendJSON({
             type: 'unbind_wall',
             wallId
         });
+    }
+
+    /** This Gallery ended the wall's presentation just now, so the room needs no notice. */
+    public endedHere(wallId: string) {
+        return Date.now() - (this.endedHereAt.get(wallId) ?? 0) < ENDED_HERE_MS;
     }
 
     public onGalleryState(cb: GalleryStateCallback) {
