@@ -197,7 +197,7 @@ test('Git push refreshes connected editors and fences concurrent resolutions', a
             await editor.click();
             await client.keyboard.press('Control+End');
             await client.keyboard.insertText(text);
-            await expect(client.getByText('Saving', { exact: true })).toBeVisible();
+            await expect(client.getByText('Saving…', { exact: true })).toBeVisible();
         };
         try {
             await Promise.all([edit(page, ' Alice'), edit(second, ' Bob')]);
