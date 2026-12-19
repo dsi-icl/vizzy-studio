@@ -61,6 +61,12 @@ test('revealing a placed file keeps a view that lists it and opens its folder ot
     await move.getByLabel('Find or name a folder').fill(folder);
     await move.getByLabel('Find or name a folder').press('Enter');
     await expect(move).toHaveCount(0);
+    // The panel knows the folder: it lists the file there, and All media lists both again.
+    await show(page, folder);
+    await expect(tile(filed)).toBeVisible();
+    await expect(tile(loose)).toHaveCount(0);
+    await show(page, 'All media');
+    await expect(tile(loose)).toBeVisible();
 
     // Place it: the selection's name tag then offers to show it in Media.
     await expect(view(page)).toHaveText('All media');

@@ -221,7 +221,9 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         const slidesPanel = secondPage.getByRole('button', { name: 'Slides panel' });
         if ((await slidesPanel.getAttribute('aria-pressed')) === 'false') await slidesPanel.click();
         await firstPage.getByRole('button', { name: 'Add slide', exact: true }).click();
-        await expect(secondPage.getByText('New Slide', { exact: true })).toBeVisible();
+        await expect(
+            secondPage.getByRole('button', { name: /^Slide \d+: New Slide$/ })
+        ).toBeVisible();
         // A load balancer preserves origin. The local harness uses different ports, so carry
         // the same tab identifier across origins for this reload only.
         const tab = await firstPage.evaluate(() =>
@@ -240,11 +242,17 @@ test('two editors converge bidirectionally on authoritative layer updates', asyn
         await firstPage.getByRole('button', { name: 'Undo', exact: true }).click();
         await expect(reassigned.x).toHaveValue('550');
         await firstPage.getByRole('button', { name: 'Undo slide change' }).click();
-        await expect(secondPage.getByText('New Slide', { exact: true })).toHaveCount(0);
+        await expect(
+            secondPage.getByRole('button', { name: /^Slide \d+: New Slide$/ })
+        ).toHaveCount(0);
         await firstPage.getByRole('button', { name: 'Redo slide change' }).click();
-        await expect(secondPage.getByText('New Slide', { exact: true })).toBeVisible();
+        await expect(
+            secondPage.getByRole('button', { name: /^Slide \d+: New Slide$/ })
+        ).toBeVisible();
         await firstPage.getByRole('button', { name: 'Undo slide change' }).click();
-        await expect(secondPage.getByText('New Slide', { exact: true })).toHaveCount(0);
+        await expect(
+            secondPage.getByRole('button', { name: /^Slide \d+: New Slide$/ })
+        ).toHaveCount(0);
     } finally {
         await Promise.all(contexts.map((context) => context.close()));
     }
@@ -362,7 +370,10 @@ test('slide copy and deletion can be replayed from another connection', async ({
         };
         await expand();
         const source = page.getByText('Convergence workflow', { exact: true });
-        const duplicate = page.getByText('Convergence workflow (Copy)', { exact: true });
+        // Other slides show their titles as a tooltip; the rail row carries it in its name.
+        const duplicate = page.getByRole('button', {
+            name: /^Slide \d+: Convergence workflow \(Copy\)$/
+        });
         const undo = page.getByRole('button', { name: 'Undo slide change' });
         const redo = page.getByRole('button', { name: 'Redo slide change' });
         // Each row's actions menu has Duplicate and, when the slide can be removed, Delete.

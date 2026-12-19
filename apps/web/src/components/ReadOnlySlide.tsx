@@ -16,12 +16,15 @@ export function ReadOnlySlideLayer({
     layers,
     background,
     layout,
-    grid = true
+    grid = true,
+    previewScale = 1
 }: {
     layers: readonly unknown[];
     background?: SlideProgram;
     layout: StageLayout;
     grid?: boolean;
+    /** Screen pixels per wall pixel, so the background's still is painted at the size shown. */
+    previewScale?: number;
 }) {
     const sortedLayers = useMemo(
         () =>
@@ -33,7 +36,7 @@ export function ReadOnlySlideLayer({
     return (
         <Layer listening={false}>
             {background?.kind === 'builtin' && (
-                <BuiltInStill background={background} previewScale={1} layout={layout} />
+                <BuiltInStill background={background} previewScale={previewScale} layout={layout} />
             )}
             {sortedLayers
                 .filter((layer) => layer.config.visible)
@@ -167,6 +170,7 @@ export function ReadOnlySlide({
                 background={background}
                 layout={layout}
                 grid={grid}
+                previewScale={scale}
             />
         </Stage>
     );

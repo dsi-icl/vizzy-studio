@@ -33,6 +33,8 @@ interface DraggableListProps<T extends DraggableItem> {
     onItemDoubleClick?: (item: T) => void;
     onItemHover?: (item: T | null) => void;
     isItemDisabled?: (item: T) => boolean;
+    /** The row's accessible name, when its visible content does not say it all. */
+    itemLabel?: (item: T) => string;
     itemRenderer: (item: T, props: { isSelected: boolean }) => React.ReactNode;
     overlayRenderer: (item: T) => React.ReactNode;
     multiDragLabel?: (count: number) => React.ReactNode;
@@ -45,6 +47,7 @@ function SortableItem<T extends DraggableItem>({
     onItemDoubleClick,
     onItemHover,
     isItemDisabled,
+    itemLabel,
     itemRenderer
 }: {
     item: T;
@@ -53,6 +56,7 @@ function SortableItem<T extends DraggableItem>({
     onItemDoubleClick?: (item: T) => void;
     onItemHover?: (item: T | null) => void;
     isItemDisabled?: (item: T) => boolean;
+    itemLabel?: (item: T) => string;
     itemRenderer: (item: T, props: { isSelected: boolean }) => React.ReactNode;
 }) {
     const isDisabled = isItemDisabled?.(item) ?? false;
@@ -104,6 +108,7 @@ function SortableItem<T extends DraggableItem>({
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
             role="button"
             tabIndex={0}
+            aria-label={itemLabel?.(item)}
             className={cn(
                 'rounded-ctl outline-accent focus-visible:outline-2 focus-visible:-outline-offset-2',
                 isDisabled ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
@@ -122,6 +127,7 @@ export function DraggableList<T extends DraggableItem>({
     onItemDoubleClick,
     onItemHover,
     isItemDisabled,
+    itemLabel,
     itemRenderer,
     overlayRenderer,
     multiDragLabel
@@ -209,6 +215,7 @@ export function DraggableList<T extends DraggableItem>({
                         onItemDoubleClick={onItemDoubleClick}
                         onItemHover={onItemHover}
                         isItemDisabled={isItemDisabled}
+                        itemLabel={itemLabel}
                         itemRenderer={itemRenderer}
                     />
                 ))}
