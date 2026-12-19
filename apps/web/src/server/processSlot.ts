@@ -1,5 +1,12 @@
+type Halt = () => Promise<void>;
 /** A long-lived server part held once per process, with the stop of its current holder. */
-export type ProcessSlot<T> = { current?: T; stop: () => Promise<void> };
+export type ProcessSlot<T> = {
+    current?: T;
+    stop: Halt;
+    /** The start function of a part held through `holdProcessSlot`, and its outcome. */
+    start?: unknown;
+    started?: Promise<Halt | undefined>;
+};
 /** Every process slot by key. Tests set and clear slots here directly. */
 export const processSlots = process as unknown as Record<string, ProcessSlot<unknown> | undefined>;
 
@@ -14,7 +21,7 @@ export function processSlot<T>(key: string) {
  * it and replace it. `retired` settles once the earlier holder's stop has finished, so the new
  * holder starts only after the earlier one released what it held.
  */
-export function claimProcessSlot<T>(key: string, name: string, stop: () => Promise<void>) {
+export function claimProcessSlot<T>(key: string, name: string, stop: Halt) {
     const previous = processSlots[key];
     const slot: ProcessSlot<T> = { stop };
     processSlots[key] = slot;
@@ -22,4 +29,25 @@ export function claimProcessSlot<T>(key: string, name: string, stop: () => Promi
         console.warn('[' + name + '] Earlier instance did not stop cleanly', error)
     );
     return { slot, retired };
+}
+
+/**
+ * Run a server part's loops once per process. `start` runs only after the earlier holder fully
+ * stopped, and returns the part's own stop. A repeated call with the same `start`, from the same
+ * module evaluation, keeps the running part; a reloaded module's `start` replaces it. The
+ * returned stop is idempotent and settles once the part has stopped.
+ */
+export function holdProcessSlot(
+    key: string,
+    name: string,
+    start: () => Halt | undefined | Promise<Halt | undefined>
+) {
+    const held = processSlots[key];
+    if (held?.start === start && held.started) return { stop: held.stop, started: held.started };
+    let stopping: Promise<void> | undefined;
+    const stop = (): Promise<void> => (stopping ??= started.then((halt) => halt?.()));
+    const { slot, retired } = claimProcessSlot(key, name, stop);
+    const started = retired.then(() => (stopping ? undefined : start()));
+    Object.assign(slot, { start, started });
+    return { stop, started };
 }

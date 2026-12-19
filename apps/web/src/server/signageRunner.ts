@@ -12,6 +12,7 @@ import { wallRevisions } from '~/lib/busState.state';
 import { refreshBinding, releaseBinding, releaseIfVacant } from './bus/bus.binding';
 import { getCluster } from './cluster/access';
 import { dbCol } from './collections';
+import { holdProcessSlot } from './processSlot';
 import { advance } from './signagePlayback';
 
 type Slideshow = PublicDoc<SignageSlideshowDocument>;
@@ -32,6 +33,8 @@ export interface SignageRuntimeStatus {
 
 const owner = randomUUID();
 const targets = new Set<string>();
+/** Slideshows whose planner lease this runner claimed. */
+const planned = new Set<string>();
 const liveSince = new Map<string, { revision: number; at: number }>();
 let started = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -65,6 +68,7 @@ async function plan(show: Slideshow) {
     const start = performance.now();
     const lease = await dbCol.signageSlideshows.claimPlanner(show.id, owner, 10000);
     if (!lease) return pollMs;
+    planned.add(show.id);
     const now = lease.now.getTime();
     const playback = await advance(show, lease.playback, now, (entry) => resolveEntry(show, entry));
     const desired = playback.phase === 'gap' && show.gapMode === 'blank' ? null : playback.current;
@@ -178,8 +182,16 @@ export async function getSignageRuntimeStatus(show: Slideshow): Promise<SignageR
     };
 }
 
+/**
+ * Run this gateway's signage planner, one per process. A dev server reload replaces the runner
+ * from freshly evaluated modules only after the earlier one stopped and handed back its planner
+ * leases.
+ */
 export function startSignageRunner() {
-    if (started) return;
+    return holdProcessSlot('__vizzySignageRunner', 'Signage', runSignageRunner).stop;
+}
+
+function runSignageRunner() {
     started = true;
     process.__SIGNAGE_CONFIG_CHANGED__ = () => void reconcileSignageRuntimes();
     process.__SIGNAGE_IS_TARGET_WALL__ = (id) => targets.has(id);
@@ -192,5 +204,14 @@ export function startSignageRunner() {
         clearTimeout(timer);
         process.__SIGNAGE_CONFIG_CHANGED__ = undefined;
         while (busy) await new Promise((resolve) => setTimeout(resolve, 25));
+        // The next planner, here after a reload or on another gateway, need not wait for expiry.
+        await Promise.all(
+            [...planned].map((id) =>
+                dbCol.signageSlideshows
+                    .releasePlanner(id, owner)
+                    .catch(() => console.warn('[Signage] Planner lease left to expire', id))
+            )
+        );
+        planned.clear();
     };
 }

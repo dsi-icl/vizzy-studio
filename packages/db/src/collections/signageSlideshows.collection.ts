@@ -116,6 +116,15 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
         return (row?.planner as Planner | undefined) ?? null;
     }
 
+    /** Hand back this owner's planner lease so that the next planner claims it at once. */
+    async releasePlanner(id: string, owner: string) {
+        await this.raw.updateOne(
+            { _id: new ObjectId(id), 'planner.owner': owner },
+            [{ $set: { 'planner.until': '$$NOW' } }],
+            { writeConcern: { w: 'majority' } }
+        );
+    }
+
     async readPlanner(id: string) {
         const row = await this.raw.findOne(
             { _id: new ObjectId(id), $expr: { $gt: ['$planner.until', '$$NOW'] } },

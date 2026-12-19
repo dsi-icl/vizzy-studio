@@ -15,6 +15,7 @@ import { startLibraryMaintenance } from '~/server/libraryMaintenance';
 import { libraryReader } from '~/server/libraryStorage';
 
 import { settleCleanup } from '../../server/drain';
+import { holdProcessSlot } from '../../server/processSlot';
 import { objectStore, videoKey } from '../assetStorage';
 import { SharedUploads } from '../sharedUploads';
 import { drainImageTextQueue } from './imageTextWorker';
@@ -41,7 +42,8 @@ let workerNodeId: string;
 
 let draining = false;
 let shouldDrainAgain = false;
-const shutdown = new AbortController();
+/** Aborted when the current worker stops; each start gets its own. */
+let shutdown = new AbortController();
 const pending = new Set<Promise<unknown>>();
 function track(task: Promise<unknown>) {
     pending.add(task);
@@ -362,12 +364,21 @@ function startSignalWatcher() {
     return stream;
 }
 
+/**
+ * Run this gateway's media worker, one per process. A dev server reload replaces the worker from
+ * freshly evaluated modules only after the earlier one stopped claiming jobs and settled the jobs
+ * it had claimed. Resolves once the worker runs.
+ */
 export async function startMediaWorker() {
-    if (process.__MEDIA_WORKER_STARTED__) return;
+    const { stop, started } = holdProcessSlot('__vizzyMediaWorker', 'MediaWorker', runMediaWorker);
+    await started;
+    return stop;
+}
+
+async function runMediaWorker() {
+    shutdown = new AbortController();
     await ensureJobIndexes();
     workerNodeId = await mediaPool();
-    if (process.__MEDIA_WORKER_STARTED__) return;
-    process.__MEDIA_WORKER_STARTED__ = true;
     const leave = startWorkerPresence('media', workerNodeId);
     const timers: ReturnType<typeof setInterval>[] = [];
     const stopLibrary = startLibraryMaintenance(db, workerNodeId, libraryReader(ASSET_DIR));

@@ -6,7 +6,7 @@ import { objectStore } from '~/lib/assetStorage';
 import { navigateSlide, type Placement, type SlideEvent } from '~/lib/slideNavigation';
 import { getCluster } from '~/server/cluster/access';
 import { collections, dbCol } from '~/server/collections';
-import { claimProcessSlot } from '~/server/processSlot';
+import { holdProcessSlot } from '~/server/processSlot';
 
 import { limits, defaults, budgetKeys, validBudget } from './budget';
 import { feedBroker, type FeedSamples } from './feed';
@@ -26,13 +26,7 @@ import { observe } from './trace';
  * does this one start its loops. Resolves the returned stop once this runtime has stopped.
  */
 export function startWorkspaceRuntime() {
-    let stopping: Promise<void> | undefined;
-    const stop = (): Promise<void> => (stopping ??= running.then((halt) => halt?.()));
-    const { retired } = claimProcessSlot('__vizzyWorkspaceRuntime', 'Workspace', stop);
-    const running: Promise<(() => Promise<void>) | undefined> = retired.then(() =>
-        stopping ? undefined : runWorkspaceRuntime()
-    );
-    return stop;
+    return holdProcessSlot('__vizzyWorkspaceRuntime', 'Workspace', runWorkspaceRuntime).stop;
 }
 
 function runWorkspaceRuntime() {

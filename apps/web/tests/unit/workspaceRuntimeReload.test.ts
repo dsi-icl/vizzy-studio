@@ -63,8 +63,12 @@ test('a reloaded gateway runs one workspace runtime, started after the earlier o
     expect(open).toBe(1);
     expect(pulses.mock.calls.length).toBeGreaterThan(0);
 
+    // Starting it again from the same modules keeps the running runtime.
+    expect(startWorkspaceRuntime()).toBe(earlier);
     // The dev server reloads its modules and starts the runtime again.
-    const reloaded = startWorkspaceRuntime();
+    const path = '../../src/server/workspace/runtime.ts?reload';
+    const copy = (await import(path)) as typeof import('../../src/server/workspace/runtime');
+    const reloaded = copy.startWorkspaceRuntime();
     await advance(400);
     // The earlier runtime's stop finished, change stream included, before the new one started.
     expect(events).toEqual(['stream opened', 'stream closed', 'stream opened']);
