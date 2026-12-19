@@ -97,13 +97,15 @@ test('server dry run maps an exception and keeps test logs out of live history',
     await expect(page.getByRole('tab', { name: /^Services/ })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('tab', { name: /^Walls/ }).click();
-    await expect(page.getByRole('tabpanel')).toBeVisible();
+    // The panel being left stays mounted while it animates out, so name the one shown.
+    await expect(page.getByRole('tabpanel', { name: /^Walls/ })).toBeVisible();
     await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
         .toBeLessThanOrEqual(0);
     await page.getByRole('tab', { name: 'Activity', exact: true }).click();
-    await expect(page.getByRole('tabpanel')).toBeVisible();
-    await expect(page.getByRole('tabpanel')).not.toContainText('test only');
+    const activity = page.getByRole('tabpanel', { name: 'Activity', exact: true });
+    await expect(activity).toBeVisible();
+    await expect(activity).not.toContainText('test only');
 });
 
 test('draft backend and service tests restore only their isolated state', async ({ page }) => {

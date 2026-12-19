@@ -432,7 +432,8 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await expect(summary).toContainText('On 2 walls');
         await summary.getByRole('link', { name: 'Run', exact: true }).click();
         await overview.getByRole('tab', { name: /^Walls/ }).click();
-        await expect(overview.getByRole('tabpanel')).toContainText(
+        // The panel being left stays mounted while it animates out, so name the one shown.
+        await expect(overview.getByRole('tabpanel', { name: /^Walls/ })).toContainText(
             'release ' + live.published.slice(-8)
         );
         await overview.close();
@@ -536,10 +537,9 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             .first()
             .click();
         const chooser = page.getByRole('dialog', { name: /^Publish / });
-        await chooser
-            .getByRole('radio', { name: /feat\/chart/ })
-            .first()
-            .check();
+        // The earlier release is the one saved feat/chart version not live now; the branch's
+        // latest edits are listed too, and are not a pinned release.
+        await chooser.getByRole('radio', { name: /^Version \d+ · from feat\/chart/ }).check();
         await chooser.getByRole('button', { name: 'Review and publish…' }).click();
         const restoring = page.getByRole('dialog', { name: /^Review and publish/ });
         await expect(restoring).toContainText('Changes from published revision');
