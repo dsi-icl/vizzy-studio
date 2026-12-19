@@ -1,7 +1,12 @@
 import type { Peer } from 'crossws';
 
-import { scopedState, wallBindings, wallBindingSources, type PeerEntry } from '~/lib/busState';
-import { wallRevisions } from '~/lib/busState.state';
+import {
+    scopedState,
+    wallBindings,
+    wallBindingSources,
+    wallRevisions,
+    type PeerEntry
+} from '~/lib/busState.state';
 import { logAuditDenied } from '~/server/audit';
 import {
     buildRateLimitSubjectKey,
@@ -9,7 +14,7 @@ import {
     getClientIpFromHeaders
 } from '~/server/rateLimit';
 
-import { galleryMayActOnWall, galleryMayRefreshWall } from './bus.galleryScope';
+import { galleryMayActOnWall } from './bus.galleryScope';
 
 export const editorProjectPermissions = new Map<
     string,
@@ -113,10 +118,6 @@ export function isControllerPortal(entry: PeerEntry): boolean {
     return Boolean(entry.meta.authContext?.portal?.wallId);
 }
 
-export function isGalleryDevice(entry: PeerEntry): boolean {
-    return entry.meta.authContext?.device?.kind === 'gallery';
-}
-
 export function hasAnyAuthenticatedActor(entry: PeerEntry): boolean {
     return Boolean(
         entry.meta.authContext?.user ||
@@ -185,7 +186,7 @@ export function isWsMessageAuthorized(
         return entry.meta.specimen === 'editor';
     }
     if (type === 'bind_override_decision') {
-        return entry.meta.specimen === 'gallery' && (isAdminUser(entry) || isGalleryDevice(entry));
+        return galleryMayActOnWall(entry.meta, data.wallId);
     }
     if (type === 'bind_wall') {
         if (entry.meta.specimen === 'controller') {
@@ -196,9 +197,9 @@ export function isWsMessageAuthorized(
             }
             return isControllerDevice(entry) || isAdminUser(entry);
         }
-        if (entry.meta.specimen === 'gallery')
-            return galleryMayActOnWall(entry.meta.authContext, type, data.wallId);
-        return isAdminUser(entry);
+        if (entry.meta.specimen === 'gallery') return galleryMayActOnWall(entry.meta, data.wallId);
+        // Studio asks through request_bind_wall; no role binds a wall from the editor (PLT-82).
+        return false;
     }
     if (type === 'unbind_wall' || type === 'reboot') {
         if (type === 'reboot' && entry.meta.specimen === 'controller') {
@@ -209,10 +210,7 @@ export function isWsMessageAuthorized(
             }
             return isControllerDevice(entry) || isAdminUser(entry);
         }
-        if (entry.meta.specimen === 'gallery')
-            return type === 'reboot'
-                ? galleryMayRefreshWall(entry.meta, data.wallId)
-                : galleryMayActOnWall(entry.meta.authContext, type, data.wallId);
+        if (entry.meta.specimen === 'gallery') return galleryMayActOnWall(entry.meta, data.wallId);
         if (
             type === 'unbind_wall' &&
             entry.meta.specimen === 'editor' &&
