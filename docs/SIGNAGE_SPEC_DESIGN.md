@@ -268,8 +268,8 @@ No document migration is required for:
 - Devices: screen observations are runtime peer data in the MVP.
 - Audits: new stage/signage actions and resource types are additive values.
 
-Better Auth users are not managed by `BaseCollection`. `canManageSignage` is optional and missing
-values are treated as `false`; existing users do not require an application collection migration.
+Better Auth users are not managed by `BaseCollection`. Signage access comes from the role ladder
+(Operator and Administrator, decisions 4 and 33); there is no per-account signage flag.
 
 ### Project migration
 
@@ -572,12 +572,8 @@ Project visibility and stage publication have separate purposes:
 - A wall may receive a private project's assets only while it is authorized for the project
   currently bound by the server.
 
-`canManageSignage` automatically grants `canPublishProject`. Signage resolves
-`stage.publishedCommitId` rather than `headCommitId`, so that a wall never shows a half-finished
-slide left by an autosaved draft. A signage manager would need to publish a commit to see the
-slides in signage slide source. The two roles stay separate: the grant is derived inside
-`canPublishProject`, never written onto the user, so withdrawing signage access withdraws
-publishing with it.
+Signage resolves `stage.publishedCommitId` rather than `headCommitId`, so that a wall never shows
+a half-finished slide left by an autosaved draft.
 
 Slide entry permissions are checked only for newly referenced slides, not for every entry already
 in the loop. Slideshows are collaborative across projects, so re-validating the whole list would
@@ -644,10 +640,15 @@ must not invoke generic wall unbinding.
 
 The runner maintains:
 
-- Current queue index.
+- Current queue index and the id of the entry on screen.
 - Current phase (`display` or `gap`).
 - Phase start and end server timestamps.
-- A generation number invalidating stale timers after configuration changes.
+- The configuration revision the checkpoint was planned against.
+
+Saving a loop never restarts it (GAL-63, GAL-69). Renaming, reordering, changing durations or
+adding entries keeps the entry on screen, its phase and its deadline, wherever that entry now sits.
+Only when the entry on screen is removed or changed does the loop move on, to the entry that now
+follows its old position.
 
 All target walls normally follow the same slideshow cursor and phase.
 
@@ -819,29 +820,13 @@ for arbitrary `screenWidth` and `screenHeight`.
 The current Better Auth integration stores and checks one exact role string. Application
 middleware does not safely support comma-separated combined roles.
 
-The MVP adds a feature capability following the existing trusted-publisher pattern:
+Authorization rules (decisions 4 and 33):
 
-```ts
-canManageSignage: boolean;
-```
-
-Authorization rules:
-
-- Admin: manage all slideshows, collaborators, targets, and activation.
-- Operator: manage all slideshows, collaborators, targets, and activation.
-- User with `canManageSignage`: access the signage console and manage slideshows shared with them.
-- Ordinary user: no signage-console access.
-- Only admin/operator: change `targetWallIds` or `enabled`.
-
-Per-slideshow collaborators determine which configurations a signage-capable user may view or
-edit.
-
-A separate `/signage` management surface is preferable to broadening access to the existing
-`/admin` area.
+- Administrator and Operator: manage all slideshows, collaborators, targets and activation in
+  Operations → Signage.
+- Everyone else: no signage access.
 
 Editing an enabled slideshow takes effect on live playback at the next resolution/phase boundary.
-This applies to authorized shared signage managers as well as admins and operators. Target-wall
-changes and enable/disable remain admin/operator-only.
 
 ## Administrator-Configurable Layout Limits
 

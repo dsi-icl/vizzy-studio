@@ -1,6 +1,7 @@
 import type { Peer } from 'crossws';
 
-import { cancelWallUnbindGrace } from './busState.binding';
+import { releaseCanvasHistory } from '~/server/yjs/canvas';
+
 import { cancelScopeCleanup, scheduleScopeCleanup } from './busState.persistence';
 import {
     addToIndex,
@@ -8,7 +9,7 @@ import {
     allGalleries,
     controllersByWallId,
     editorsByScope,
-    galleriesByWallId,
+    indexGallery,
     lastPingSeen,
     peerCounts,
     peers,
@@ -16,10 +17,10 @@ import {
     wallBindings,
     signageBlankWalls,
     wallPeersByScope,
-    wallsByIntendedWallSlug,
     wallsByWallId,
     type PeerEntry,
-    type PeerMeta
+    type PeerMeta,
+    unindexGallery
 } from './busState.state';
 
 export function registerPeer(peer: Peer, meta: PeerMeta): PeerEntry {
@@ -42,11 +43,7 @@ export function registerPeer(peer: Peer, meta: PeerMeta): PeerEntry {
             }
             break;
         case 'wall': {
-            cancelWallUnbindGrace(meta.wallId);
             addToIndex(wallsByWallId, meta.wallId, entry);
-            if (meta.intendedWallSlug) {
-                addToIndex(wallsByIntendedWallSlug, meta.intendedWallSlug, entry);
-            }
             const boundScopeId = wallBindings.get(meta.wallId);
             if (boundScopeId !== undefined && !signageBlankWalls.has(meta.wallId)) {
                 addToIndex(wallPeersByScope, boundScopeId, entry);
@@ -58,7 +55,7 @@ export function registerPeer(peer: Peer, meta: PeerMeta): PeerEntry {
             break;
         case 'gallery':
             allGalleries.add(entry);
-            if (meta.wallId) addToIndex(galleriesByWallId, meta.wallId, entry);
+            if (meta.wallId) indexGallery(meta.wallId, entry);
             break;
     }
 
@@ -71,6 +68,7 @@ export function unregisterPeer(peerId: string): PeerMeta | null {
     if (!entry) return null;
 
     const { meta } = entry;
+    if (meta.specimen === 'editor') releaseCanvasHistory(meta.scope);
     switch (meta.specimen) {
         case 'editor':
             if (meta.scope) {
@@ -81,9 +79,6 @@ export function unregisterPeer(peerId: string): PeerMeta | null {
             break;
         case 'wall': {
             removeFromIndex(wallsByWallId, meta.wallId, entry);
-            if (meta.intendedWallSlug) {
-                removeFromIndex(wallsByIntendedWallSlug, meta.intendedWallSlug, entry);
-            }
             const boundScopeId = wallBindings.get(meta.wallId);
             if (boundScopeId !== undefined) {
                 removeFromIndex(wallPeersByScope, boundScopeId, entry);
@@ -95,7 +90,7 @@ export function unregisterPeer(peerId: string): PeerMeta | null {
             break;
         case 'gallery':
             allGalleries.delete(entry);
-            if (meta.wallId) removeFromIndex(galleriesByWallId, meta.wallId, entry);
+            if (meta.wallId) unindexGallery(meta.wallId, entry);
             break;
     }
 

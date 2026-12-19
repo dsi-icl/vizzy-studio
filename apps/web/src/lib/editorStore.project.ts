@@ -12,6 +12,19 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
     const set: SliceSet = _set;
     return {
         loadProject: async (projectId: string, commitId: string, slideId: string) => {
+            const kept = get();
+            if (
+                !kept.loading &&
+                kept.projectId === projectId &&
+                kept.commitId === commitId &&
+                kept.activeSlideId &&
+                EditorEngine.getInstance().holds(projectId, commitId)
+            ) {
+                // Back from Source: the slide is still live here, so show it as it is.
+                if (kept.activeSlideId !== slideId && kept.slides.some((s) => s.id === slideId))
+                    await kept.switchSlide(slideId);
+                return;
+            }
             helpers.flushMapViewUpdate();
             set({
                 loading: true,
@@ -20,6 +33,7 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
                 stageId: null,
                 stageName: null,
                 layers: new Map(),
+                selectedLayerIds: [],
                 hoveredLayerId: null,
                 slides: [],
                 activeSlideId: null,
@@ -40,18 +54,12 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
             if (stage.archivedAt) throw new Error('Archived stages cannot be edited');
             set({
                 projectName: project.name,
+                workspaceBranch: commit.workspaceBranch,
                 stageId: stage.id,
                 stageName: stage.name,
                 stageLayout: stage.layout,
-                headCommitId: stage.headCommitId,
-                insertionCenter: {
-                    x: (stage.layout.columns * stage.layout.screenWidth) / 2,
-                    y: (stage.layout.rows * stage.layout.screenHeight) / 2
-                },
-                insertionViewport: {
-                    width: stage.layout.screenWidth,
-                    height: stage.layout.screenHeight
-                }
+                stageSnapGrid: stage.snapGrid,
+                headCommitId: stage.headCommitId
             });
 
             const engine = EditorEngine.getInstance();
@@ -64,10 +72,12 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
                     id: string;
                     order: number;
                     name?: string;
+                    program?: Slide['program'];
                     layers: LayerWithEditorState[];
                 }>;
                 const slides: Slide[] = commitSlides.map((s, i) => ({
                     id: s.id,
+                    program: s.program,
                     order: s.order ?? i,
                     name: s.name || `Slide ${(s.order ?? i) + 1}`
                 }));
@@ -96,6 +106,7 @@ export function createProjectSlice(_set: SliceSet, get: SliceGet, helpers: Slice
                 loading: true,
                 saveStatus: 'idle',
                 layers: new Map(),
+                selectedLayerIds: [],
                 hoveredLayerId: null,
                 activeSlideId: slideId
             });

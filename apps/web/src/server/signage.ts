@@ -3,9 +3,12 @@ import type { PublicDoc } from '@repo/db/collections';
 import type { AuthContext, SignageSlideEntry, SignageSlideshowDocument } from '@repo/db/documents';
 import { stageLayoutsEqual, type StageLayout } from '@repo/db/schema';
 
-import { canEditSlideshow, canManageSlideshow, isGlobalManager } from '~/lib/signageAccess';
+import { requireDisplayLayout } from '~/lib/displayLayout';
+import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
+import { STALE_LOOP_MESSAGE } from '~/lib/signageAutosave';
 import { logAuditSuccess } from '~/server/audit';
-import { dbCol } from '~/server/collections';
+import { collections, dbCol } from '~/server/collections';
+import { listWallLayoutTemplates } from '~/server/displayLayouts';
 import { getStageLayoutLimits } from '~/server/projects';
 
 type Slideshow = PublicDoc<SignageSlideshowDocument>;
@@ -22,7 +25,7 @@ export interface ResolvedSignageEntry {
 }
 
 function canViewSlideshow(actor: SignageActor, slideshow: Slideshow): boolean {
-    if (isGlobalManager(actor)) return true;
+    if (managesAllSignage(actor)) return true;
     if (slideshow.createdBy === actor.email) return true;
     return slideshow.collaborators.some(({ email }) => email === actor.email);
 }
@@ -61,7 +64,7 @@ async function assertAddedEntryProjectsPermitted(
     currentEntries: SignageSlideEntry[],
     nextEntries: SignageSlideEntry[]
 ) {
-    if (isGlobalManager(actor)) return;
+    if (managesAllSignage(actor)) return;
     const alreadyReferenced = new Set(currentEntries.map(slideReference));
     const addedProjectIds = new Set(
         nextEntries
@@ -70,13 +73,11 @@ async function assertAddedEntryProjectsPermitted(
     );
     if (addedProjectIds.size === 0) return;
     const permitted = new Set(
-        (await dbCol.projects.findManageableByUser(actor.email)).map(({ id }) => id)
+        (await dbCol.projects.findOwnedByUser(actor.email)).map(({ id }) => id)
     );
     const denied = Array.from(addedProjectIds).filter((projectId) => !permitted.has(projectId));
     if (denied.length > 0) {
-        throw new Error(
-            `Cannot add slides from project(s) you cannot manage: ${denied.join(', ')}`
-        );
+        throw new Error(`Only slides from projects you own can be added: ${denied.join(', ')}`);
     }
 }
 
@@ -113,7 +114,7 @@ async function assertTargetsAvailable(slideshowId: string | null, wallIds: strin
 }
 
 export async function listSignageSlideshows(actor: SignageActor): Promise<Slideshow[]> {
-    return dbCol.signageSlideshows.findAccessible(actor.email, isGlobalManager(actor));
+    return dbCol.signageSlideshows.findAccessible(actor.email, managesAllSignage(actor));
 }
 
 export async function getSignageSlideshow(actor: SignageActor, id: string): Promise<Slideshow> {
@@ -131,9 +132,19 @@ export async function createSignageSlideshow(
         defaultDisplayDurationMs: number;
         defaultGapDurationMs: number;
         gapMode: 'hold' | 'blank';
+        /** Operations may create a loop for its owner (decision 4); everyone else owns what they create. */
+        owner?: string;
     }
 ): Promise<Slideshow> {
+    requireDisplayLayout(input.layout, await listWallLayoutTemplates());
     await assertLayoutWithinConfiguredGrid(input.layout);
+    const owner = input.owner?.trim().toLowerCase() || actor.email;
+    if (owner !== actor.email) {
+        if (!managesAllSignage(actor))
+            throw new Error('Only Operations can create a loop for someone else');
+        if (!(await collections.users.findOne({ email: owner }, { projection: { _id: 1 } })))
+            throw new Error(`No account for ${owner}`);
+    }
     const slideshow = await dbCol.signageSlideshows.insert({
         name: input.name.trim(),
         layout: input.layout,
@@ -143,7 +154,7 @@ export async function createSignageSlideshow(
         entries: [],
         targetWallIds: [],
         enabled: false,
-        createdBy: actor.email,
+        createdBy: owner,
         collaborators: []
     });
     await logAuditSuccess({
@@ -151,7 +162,7 @@ export async function createSignageSlideshow(
         actorId: actor.email,
         resourceType: 'signage_slideshow',
         resourceId: slideshow.id,
-        changes: { name: slideshow.name, layout: slideshow.layout }
+        changes: { name: slideshow.name, layout: slideshow.layout, owner }
     });
     return slideshow;
 }
@@ -169,14 +180,17 @@ export async function updateSignageSlideshow(
         targetWallIds: string[];
         enabled: boolean;
         collaborators: Slideshow['collaborators'];
+        /** The version the editor holds; a write from an older copy is refused (GAL-63). */
+        expectedUpdatedAt: number;
     }
 ): Promise<Slideshow> {
     const current = await getSignageSlideshow(actor, id);
     if (!canEditSlideshow(actor, current)) throw new Error('Forbidden');
+    if (current.updatedAt !== input.expectedUpdatedAt) throw new Error(STALE_LOOP_MESSAGE);
     const changesTargets =
         current.enabled !== input.enabled ||
         current.targetWallIds.join('\0') !== input.targetWallIds.join('\0');
-    if (changesTargets && !isGlobalManager(actor)) {
+    if (changesTargets && !managesAllSignage(actor)) {
         throw new Error('Only admins and operators can change targets or activation');
     }
     const nextCollaborators = sanitizeCollaborators(input.collaborators, current.createdBy);
@@ -188,6 +202,7 @@ export async function updateSignageSlideshow(
             'Only the slideshow creator, admins and operators can change collaborators'
         );
     }
+    requireDisplayLayout(input.layout, await listWallLayoutTemplates(), current.layout);
     await assertLayoutWithinConfiguredGrid(input.layout);
     if (new Set(input.entries.map(({ id: entryId }) => entryId)).size !== input.entries.length) {
         throw new Error('Slideshow entry IDs must be unique');
@@ -199,7 +214,7 @@ export async function updateSignageSlideshow(
         : Array.from(new Set(input.targetWallIds.map((wallId) => wallId.trim()).filter(Boolean)));
     let updated;
     try {
-        updated = await dbCol.signageSlideshows.update(id, {
+        updated = await dbCol.signageSlideshows.updateIfUnchanged(id, input.expectedUpdatedAt, {
             name: input.name.trim(),
             layout: input.layout,
             defaultDisplayDurationMs: input.defaultDisplayDurationMs,
@@ -216,7 +231,8 @@ export async function updateSignageSlideshow(
         }
         throw error;
     }
-    if (!updated) throw new Error('Slideshow not found');
+    // Changed (or deleted) between the read above and this write.
+    if (!updated) throw new Error(STALE_LOOP_MESSAGE);
     process.__SIGNAGE_CONFIG_CHANGED__?.(updated.id);
     await logAuditSuccess({
         action: 'SIGNAGE_SLIDESHOW_UPDATED',
@@ -238,7 +254,7 @@ export async function deleteSignageSlideshow(actor: SignageActor, id: string): P
     if (!canManageSlideshow(actor, slideshow)) {
         throw new Error('Only the slideshow creator, admins and operators can delete a slideshow');
     }
-    if (slideshow.enabled && !isGlobalManager(actor)) {
+    if (slideshow.enabled && !managesAllSignage(actor)) {
         throw new Error('Only admins and operators can disable an active slideshow');
     }
     await dbCol.signageSlideshows.update(id, { enabled: false });
@@ -312,9 +328,9 @@ export async function resolveSignageEntries(
 }
 
 export async function listSignageSources(actor: SignageActor, layout: StageLayout) {
-    const projects = isGlobalManager(actor)
+    const projects = managesAllSignage(actor)
         ? await dbCol.projects.find({ deletedAt: { $exists: false } }, { sort: { name: 1 } })
-        : await dbCol.projects.findManageableByUser(actor.email);
+        : await dbCol.projects.findOwnedByUser(actor.email);
     const sources = [];
     for (const project of projects) {
         const stages = project.stages.filter(
@@ -330,6 +346,7 @@ export async function listSignageSources(actor: SignageActor, layout: StageLayou
             projectId: project.id,
             projectName: project.name,
             stageName: stage.name,
+            commitId: commit.id,
             slides: commit.content.slides
                 .slice()
                 .sort((left, right) => left.order - right.order)
@@ -337,4 +354,49 @@ export async function listSignageSources(actor: SignageActor, layout: StageLayou
         });
     }
     return sources;
+}
+
+/** The requester's gateway restarted or left: its request ended with it. */
+export const TAKEOVER_ENDED_MESSAGE = 'This request has ended';
+
+function assertOperator(actor: SignageActor) {
+    if (!managesAllSignage(actor)) throw new Error('Only Operations answers signage takeovers');
+}
+
+/** Signage takeovers waiting for an operator (GAL-66, OPS-77): the A09 queue. */
+export async function listSignageTakeovers(actor: SignageActor) {
+    assertOperator(actor);
+    return dbCol.walls.listTakeoverRequests(Date.now());
+}
+
+/**
+ * An operator approves or declines a signage takeover. The request is taken from the queue once,
+ * then whichever gateway holds the requester binds or tells them (decision 5).
+ */
+export async function decideSignageTakeover(
+    actor: SignageActor,
+    input: { wallId: string; requestId: string; allow: boolean }
+) {
+    assertOperator(actor);
+    const request = await dbCol.walls.closeTakeoverRequest(
+        input.wallId,
+        input.requestId,
+        Date.now()
+    );
+    if (!request) throw new Error('This request was withdrawn or has expired');
+    // The request is off the queue either way; say so when nobody can act on the answer.
+    if (!process.__SIGNAGE_TAKEOVER_DECIDED__?.({ ...input, gateway: request.gateway }))
+        throw new Error(TAKEOVER_ENDED_MESSAGE);
+    await logAuditSuccess({
+        action: input.allow ? 'SIGNAGE_TAKEOVER_APPROVED' : 'SIGNAGE_TAKEOVER_DECLINED',
+        actorId: actor.email,
+        resourceType: 'wall',
+        resourceId: input.wallId,
+        executionContext: {
+            surface: 'http',
+            operation: 'decideSignageTakeover',
+            details: { requestId: input.requestId, requester: request.requesterEmail }
+        }
+    });
+    return { ok: true };
 }

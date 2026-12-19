@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
 import { LngLat, Point, type Map as MapLibreMap } from 'maplibre-gl';
-import { MercatorTransform } from 'maplibre-gl/src/geo/projection/mercator_transform';
 
 import {
     clampMapView,
@@ -11,6 +10,7 @@ import {
     mapScrollPitchDelta,
     mapZoomCenterAtLocalPoint
 } from '../../src/lib/mapViewGestures';
+import { testCamera } from './mapCamera';
 
 describe('selected map gestures', () => {
     test('parallel two-finger movement changes pitch despite slight pinch jitter', () => {
@@ -39,24 +39,13 @@ describe('selected map gestures', () => {
     ])(
         'keeps the cursor location fixed with pitch $pitch and bearing $bearing',
         ({ pitch, bearing }) => {
-            const transform = new MercatorTransform({
-                minZoom: 0,
-                maxZoom: 22,
-                minPitch: 0,
-                maxPitch: 80,
-                renderWorldCopies: true
-            });
-            transform.resize(160, 60);
-            transform.setCenter(new LngLat(10, 50));
-            transform.setZoom(4);
-            transform.setPitch(pitch);
-            transform.setBearing(bearing);
+            const camera = testCamera(160, 60, pitch, bearing);
             const map = {
                 getContainer: () => ({ clientWidth: 160, clientHeight: 60 }),
-                transform
-            } as unknown as Pick<MapLibreMap, 'getContainer' | 'transform'>;
+                _camera: camera
+            } as Pick<MapLibreMap, 'getContainer' | '_camera'>;
             const cursor = new Point(120, 30);
-            const originalLocation = transform.screenPointToLocation(cursor);
+            const originalLocation = camera.unproject(cursor);
 
             const center = mapZoomCenterAtLocalPoint(
                 map,
@@ -68,13 +57,17 @@ describe('selected map gestures', () => {
             expect(center).not.toBeNull();
             if (!center) throw new Error('Expected a zoom center');
             expect(center.longitude).not.toBeCloseTo(originalLocation.lng);
-            expect(transform.center.lng).toBe(10);
-            expect(transform.zoom).toBe(4);
+            expect(camera.renderedState.center.lng).toBe(10);
+            expect(camera.renderedState.zoom).toBe(4);
 
-            const result = transform.clone();
-            result.setZoom(5);
-            result.setCenter(new LngLat(center.longitude, center.latitude));
-            const afterLocation = result.screenPointToLocation(cursor);
+            const afterLocation = testCamera(
+                160,
+                60,
+                pitch,
+                bearing,
+                5,
+                new LngLat(center.longitude, center.latitude)
+            ).unproject(cursor);
             expect(afterLocation.lng).toBeCloseTo(originalLocation.lng, 6);
             expect(afterLocation.lat).toBeCloseTo(originalLocation.lat, 6);
 
@@ -89,9 +82,14 @@ describe('selected map gestures', () => {
             );
             expect(nextCenter).not.toBeNull();
             if (!nextCenter) throw new Error('Expected a second zoom center');
-            result.setZoom(5.5);
-            result.setCenter(new LngLat(nextCenter.longitude, nextCenter.latitude));
-            const secondLocation = result.screenPointToLocation(cursor);
+            const secondLocation = testCamera(
+                160,
+                60,
+                pitch,
+                bearing,
+                5.5,
+                new LngLat(nextCenter.longitude, nextCenter.latitude)
+            ).unproject(cursor);
             expect(secondLocation.lng).toBeCloseTo(originalLocation.lng, 6);
             expect(secondLocation.lat).toBeCloseTo(originalLocation.lat, 6);
         }

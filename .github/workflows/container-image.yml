@@ -7,6 +7,7 @@ on:
             - main
         tags:
             - 'v*'
+            - 'rc/*'
     workflow_dispatch:
         inputs:
             include_sourcemaps:
@@ -22,62 +23,108 @@ permissions:
 env:
     FORCE_JAVASCRIPT_ACTIONS_TO_NODE26: 'true'
 
+concurrency:
+    group: oci-${{ startsWith(github.ref, 'refs/tags/v') && 'stable' || github.ref }}
+    cancel-in-progress: false
+
 jobs:
     build-and-push:
         runs-on: ubuntu-latest
+        outputs:
+            stable: ${{ steps.channel.outputs.stable }}
+            studio: ${{ steps.worker.outputs.studio }}
+            worker: ${{ steps.worker.outputs.digest }}
+            runtime: ${{ steps.worker.outputs.runtime }}
+            owner: ${{ steps.prep.outputs.owner_lc }}
         steps:
             - name: Checkout
-              uses: actions/checkout@v6
+              uses: actions/checkout@v7
 
             - name: Normalize image owner
               id: prep
               run: echo "owner_lc=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
 
-            - name: Build metadata
-              id: meta
+            - name: Select publication channel
+              id: channel
+              run: bash deploy/oci-channel.sh >> "$GITHUB_OUTPUT"
+
+            - run: sudo apt-get update && sudo apt-get install -y podman skopeo
+            - name: Build Studio
+              env:
+                  OWNER: ${{ steps.prep.outputs.owner_lc }}
+                  MAPS: ${{ inputs.include_sourcemaps || false }}
+                  CHANNEL: ${{ steps.channel.outputs.channel }}
               run: |
-                  echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
-                  if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-                    echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-                  else
-                    echo "version=sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-                  fi
+                  podman build -t "$OWNER/vizzy-studio:sha-$GITHUB_SHA" \
+                    --build-arg "OCI_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                    --build-arg "OCI_VERSION=${CHANNEL:-sha-$GITHUB_SHA}" \
+                    --build-arg "OCI_REVISION=$GITHUB_SHA" \
+                    --build-arg "OCI_SOURCE=https://github.com/$GITHUB_REPOSITORY" \
+                    --build-arg "BUILD_SOURCEMAPS=$MAPS" --build-arg "KEEP_SOURCE_MAPS=$MAPS" \
+                    --build-arg "VITE_GIT_SHA=$GITHUB_SHA" --build-arg "APP_COMMIT_SHA=$GITHUB_SHA" .
 
-            - name: Resolve sourcemap mode
-              id: sourcemaps
+            - name: Publish matching images
+              id: worker
+              if: github.event_name == 'push' && steps.channel.outputs.channel != ''
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  OWNER: ${{ steps.prep.outputs.owner_lc }}
+                  CHANNEL: ${{ steps.channel.outputs.channel }}
+                  STABLE: ${{ steps.channel.outputs.stable }}
+              run: bash deploy/publish-images.sh
+
+    debian:
+        needs: build-and-push
+        if: github.event_name == 'push' && needs.build-and-push.outputs.stable == 'true' && vars.VIZZY_APT_URL != ''
+        runs-on: ubuntu-26.04
+        environment: apt-release
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.5
+            - run: bun install --frozen-lockfile --ignore-scripts --filter @repo/agent
+            - run: sudo apt-get update && sudo apt-get install -y apt-utils podman
+            - name: Verify signed upgrades and rootless Quadlets
+              run: QUADLET=/usr/libexec/podman/quadlet bash deploy/debian/test.sh
+            - name: Build and sign repository
+              env:
+                  APT_URL: ${{ vars.VIZZY_APT_URL }}
+                  APT_FINGERPRINT: ${{ vars.VIZZY_APT_FINGERPRINT }}
+                  SIGNING_KEY: ${{ secrets.VIZZY_APT_SIGNING_KEY }}
+                  STUDIO: ghcr.io/${{ needs.build-and-push.outputs.owner }}/vizzy-studio@${{ needs.build-and-push.outputs.studio }}
+                  WORKER: ghcr.io/${{ needs.build-and-push.outputs.owner }}/vizzy-image-worker@${{ needs.build-and-push.outputs.worker }}
+                  RUNTIME: ghcr.io/${{ needs.build-and-push.outputs.owner }}/vizzy-runtime@${{ needs.build-and-push.outputs.runtime }}
               run: |
-                  if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.include_sourcemaps }}" == "true" ]]; then
-                    echo "enabled=true" >> "$GITHUB_OUTPUT"
-                  else
-                    echo "enabled=false" >> "$GITHUB_OUTPUT"
-                  fi
-
-            - name: Build OCI image with Buildah
-              id: build
-              uses: redhat-actions/buildah-build@v2
+                  mkdir "$RUNNER_TEMP/repository"
+                  cd "$RUNNER_TEMP/repository"
+                  export GNUPGHOME=$(mktemp -d)
+                  trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT
+                  printf '%s' "$SIGNING_KEY" | gpg --batch --import
+                  unset SIGNING_KEY
+                  VERSION="${GITHUB_REF_NAME#v}" bash "$GITHUB_WORKSPACE/deploy/debian/build.sh"
+            - name: Attach installer
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  gh release view "$GITHUB_REF_NAME" >/dev/null ||
+                    gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+                  gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP"/repository/site/*.deb "$RUNNER_TEMP"/repository/site/SHA256SUMS
+            - uses: actions/upload-pages-artifact@v5
               with:
-                  image: ${{ steps.prep.outputs.owner_lc }}/vizzy-studio
-                  tags: |
-                      sha-${{ github.sha }}
-                      latest
-                  containerfiles: |
-                      ./Dockerfile
-                  build-args: |
-                      OCI_CREATED=${{ steps.meta.outputs.created }}
-                      OCI_VERSION=${{ steps.meta.outputs.version }}
-                      OCI_REVISION=${{ github.sha }}
-                      OCI_SOURCE=https://github.com/${{ github.repository }}
-                      BUILD_SOURCEMAPS=${{ steps.sourcemaps.outputs.enabled }}
-                      KEEP_SOURCE_MAPS=${{ steps.sourcemaps.outputs.enabled }}
-                      VITE_GIT_SHA=${{ github.sha }}
-                      APP_COMMIT_SHA=${{ github.sha }}
-                  oci: true
+                  path: ${{ runner.temp }}/repository/site
 
-            - name: Push image to GHCR
-              uses: redhat-actions/push-to-registry@v3
-              with:
-                  image: ${{ steps.build.outputs.image }}
-                  tags: ${{ steps.build.outputs.tags }}
-                  registry: ghcr.io
-                  username: ${{ github.actor }}
-                  password: ${{ secrets.GITHUB_TOKEN }}
+    apt:
+        needs: debian
+        runs-on: ubuntu-latest
+        permissions:
+            pages: write
+            id-token: write
+        environment: github-pages
+        concurrency: vizzy-apt-pages
+        steps:
+            - uses: actions/deploy-pages@v5

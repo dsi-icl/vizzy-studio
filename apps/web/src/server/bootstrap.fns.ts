@@ -1,5 +1,6 @@
 import { freshAuthMiddleware } from '@repo/auth/tanstack/middleware';
 import type { AuthContext } from '@repo/db/documents';
+import { accountRole } from '@repo/db/permissions';
 import { createServerFn } from '@tanstack/react-start';
 
 import { z } from '~/lib/zod';
@@ -167,12 +168,7 @@ export const $verifyBootstrapOtpAndFinalize = createServerFn({ method: 'POST' })
 export const $finalizeFirstAdminForCurrentUser = createServerFn({ method: 'POST' })
     .middleware([freshAuthMiddleware])
     .handler(async ({ context }) => {
-        const role: NonNullable<AuthContext['user']>['role'] =
-            context.user.role === 'admin'
-                ? 'admin'
-                : context.user.role === 'operator'
-                  ? 'operator'
-                  : 'user';
+        const role = accountRole(context.user.role);
         const authContext: AuthContext = {
             user: {
                 email: context.user.email,

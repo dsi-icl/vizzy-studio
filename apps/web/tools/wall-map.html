@@ -1,0 +1,86 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="icon" href="data:," />
+<title>Wall map projection check</title>
+<body>
+    <script type="module">
+        import { MapLibreMap } from '../src/lib/mapRuntime';
+        import { configureWallMapTransform } from '../src/lib/wallMapTransform';
+
+        async function draw(width, x) {
+            const container = document.body.appendChild(document.createElement('div'));
+            container.style.cssText = 'width:' + width + 'px;height:320px';
+            const map = new MapLibreMap({
+                container,
+                interactive: false,
+                attributionControl: false,
+                fadeDuration: 0,
+                canvasContextAttributes: { preserveDrawingBuffer: true },
+                center: [10, 50],
+                zoom: 10,
+                pitch: 50,
+                bearing: 25,
+                style: {
+                    version: 8,
+                    sources: {
+                        sample: {
+                            type: 'geojson',
+                            data: {
+                                type: 'Feature',
+                                properties: {},
+                                geometry: {
+                                    type: 'LineString',
+                                    coordinates: [
+                                        [9.6, 50],
+                                        [10.4, 50]
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    layers: [
+                        { id: 'base', type: 'background', paint: { 'background-color': '#000' } },
+                        {
+                            id: 'line',
+                            type: 'line',
+                            source: 'sample',
+                            paint: { 'line-width': 16, 'line-color': '#fff' }
+                        }
+                    ]
+                }
+            });
+            map.setVerticalFieldOfView(10);
+            const controller = width < 640 ? configureWallMapTransform(map) : null;
+            controller?.update({
+                fullWidth: 640,
+                fullHeight: 320,
+                crop: { x, y: 0, width, height: 320 }
+            });
+            await new Promise((resolve, reject) => {
+                map.once('error', (event) => reject(event.error));
+                map.once('idle', resolve);
+            });
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = 320;
+            const context = canvas.getContext('2d');
+            context.drawImage(map.getCanvas(), 0, 0);
+            const pixels = context.getImageData(0, 0, width, 320).data;
+            controller?.restore();
+            map.remove();
+            return pixels;
+        }
+        const full = await draw(640, 0);
+        let lit = 0,
+            mismatch = 0;
+        for (const x of [0, 320]) {
+            const half = await draw(320, x);
+            for (let i = 0; i < 320 * 320; i++) {
+                const ref = full[(Math.floor(i / 320) * 640 + x + (i % 320)) * 4];
+                if (ref > 128) lit++;
+                if (Math.abs(ref - half[4 * i]) > 32) mismatch++;
+            }
+        }
+        window.result = { lit, mismatch };
+    </script>
+</body>

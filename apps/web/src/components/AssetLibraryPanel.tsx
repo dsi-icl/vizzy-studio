@@ -1,4 +1,3 @@
-import { CaretDownIcon, ImageIcon } from '@phosphor-icons/react';
 import { useCallback } from 'react';
 import { toast } from 'sonner';
 
@@ -8,21 +7,12 @@ import { $deleteAsset } from '~/server/projects.fns';
 
 import { AssetLibrary, type AssetLibraryAsset } from './AssetLibrary';
 
-interface AssetLibraryPanelProps {
-    projectId: string;
-    titleBarSize?: number;
-    collapsed?: boolean;
-    onCollapse?: () => void;
-    onExpand?: () => void;
-}
-
-export function AssetLibraryPanel({
-    projectId,
-    titleBarSize = 40,
-    collapsed = false,
-    onCollapse,
-    onExpand
-}: AssetLibraryPanelProps) {
+/**
+ * The editor's Media tab (decision 65): click a file to place it in the middle of the view, drag
+ * it onto the slide to place it there, upload here or from a phone, and delete a file, which also
+ * removes it from this slide (STU-P-50).
+ */
+export function AssetLibraryPanel({ projectId }: { projectId: string }) {
     const addAssetAsLayer = useCallback(
         async (asset: AssetLibraryAsset) => {
             try {
@@ -58,37 +48,11 @@ export function AssetLibraryPanel({
         await $deleteAsset({ data: { id: asset.id } });
     }, []);
 
-    const toggleCollapse = () => {
-        if (collapsed) onExpand?.();
-        else onCollapse?.();
-    };
-
     return (
-        <div className="flex h-full flex-col overflow-hidden bg-muted/30">
-            <button
-                onClick={toggleCollapse}
-                className="flex shrink-0 cursor-pointer items-center justify-between border-b border-border bg-muted/50 px-4"
-                style={{ height: titleBarSize }}
-            >
-                <h2 className="flex items-center gap-2 text-sm font-semibold">
-                    <ImageIcon size={18} weight="bold" /> Media
-                </h2>
-                <CaretDownIcon
-                    size={14}
-                    weight="bold"
-                    className={`text-muted-foreground transition-transform ${collapsed ? '' : 'rotate-180'}`}
-                />
-            </button>
-
-            {!collapsed ? (
-                <div className="min-h-0 flex-1">
-                    <AssetLibrary
-                        projectId={projectId}
-                        onSelectAsset={addAssetAsLayer}
-                        onDeleteAsset={deleteAsset}
-                    />
-                </div>
-            ) : null}
-        </div>
+        <AssetLibrary
+            projectId={projectId}
+            onSelectAsset={addAssetAsLayer}
+            onDeleteAsset={deleteAsset}
+        />
     );
 }

@@ -14,6 +14,7 @@ import {
 } from './editorPlacementSession';
 import { useEditorStore } from './editorStore';
 import { fitSizeToViewport } from './fitSizeToViewport';
+import { replaceMediaSource } from './mediaReplace';
 import {
     canPreviewImageLocally,
     canPlaceAsset,
@@ -26,7 +27,7 @@ import {
     type AssetLibraryAsset,
     type MediaDimensions
 } from './mediaUtils';
-import { scrubInsecureTusResumeEntries } from './tusClient';
+import { enableUploadRecovery, scrubInsecureTusResumeEntries } from './tusClient';
 import type { LayerWithEditorState } from './types';
 
 export async function readAvailableAssets(projectId: string) {
@@ -69,6 +70,50 @@ function readMediaDimensions(url: string, isVideo: boolean, signal: AbortSignal)
         if (signal.aborted) abort();
         else media.src = url;
     });
+}
+
+/**
+ * Replace… (decision 86): point a placed image or video at another ready file of the same kind,
+ * keeping its box and everything else, as one update sent like any other.
+ */
+export async function replaceAssetInEditor(input: { numericId: number; assetId: string }) {
+    const session = createEditorPlacementSession(useEditorStore);
+    try {
+        const asset = (
+            await withPlacementAbort(readAvailableAssets(session.projectId), session.signal)
+        ).find((a) => a.id === input.assetId);
+        session.assertCurrent();
+        if (!asset || !canPlaceAsset(asset, { allowProcessing: false }))
+            throw new Error('This file is not ready in Media yet.');
+        const url = `/api/assets/${asset.url}`;
+        const media = await prepareMediaAsset(asset, (isVideo) =>
+            readMediaDimensions(url, isVideo, session.signal)
+        );
+        session.assertCurrent();
+        const store = useEditorStore.getState();
+        const layer = store.layers.get(input.numericId);
+        if (layer?.type !== 'image' && layer?.type !== 'video')
+            throw new Error('The element to replace is gone.');
+        if (layer.config.locked) throw new Error('Unlock this element to replace its file.');
+        const replaced = replaceMediaSource(layer, {
+            kind: media.isVideo ? 'video' : 'image',
+            url: asset.url,
+            blurhash: asset.blurhash,
+            previewUrl: asset.previewUrl,
+            duration: media.duration,
+            deepZoom: media.deepZoom
+        });
+        store.upsertLayer(replaced);
+        EditorEngine.getInstance().sendJSON({
+            type: 'upsert_layer',
+            origin: 'editor:replace_media',
+            layer: replaced
+        });
+        store.markDirty();
+        return replaced;
+    } finally {
+        session.dispose();
+    }
 }
 
 /** Click/drop accept ready resources or an editable processing preview. */
@@ -309,6 +354,7 @@ export async function uploadImageForPlacement(
         storeFingerprintForResuming: false,
         removeFingerprintOnSuccess: true
     });
+    enableUploadRecovery(uppy);
     const toastId = toast.loading(`Uploading ${file.name}`, {
         action: { label: 'Cancel upload', onClick: session.cancel }
     });

@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+if [ "$1" = remove ] && [ -d /var/lib/vizzy/.config/containers/systemd ]; then
+    vizzy uninstall-units
+fi

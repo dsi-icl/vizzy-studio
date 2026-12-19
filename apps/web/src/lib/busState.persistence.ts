@@ -1,3 +1,14 @@
+import { attachCanvas, canvasFor, projectCanvas } from '~/server/yjs/canvasBridge';
+import { discardSlideConflict, recordSlides, replaySlides } from '~/server/yjs/slideHistory';
+import { editIndex } from '~/server/yjs/slideIndex';
+
+import { broadcastToEditorsByCommit, notifyControllersByCommit } from './busState.broadcast';
+import { scopeKeyToId } from './busState.state';
+import type { SlideIntent, SlideProgram } from './types';
+import { makeScopeLabel } from './types';
+type Checkpoint = { slideId: string; fingerprint: string; update: string };
+import { createHash } from 'node:crypto';
+
 import type { CommitDocument } from '@repo/db/documents';
 
 import { captureScopeRevision, KeyedSerialQueue, markScopePersisted } from '~/lib/scopePersistence';
@@ -21,7 +32,6 @@ import {
     wallPeersByScope,
     type ScopeId
 } from './busState.state';
-import { revokePortalTokensForScope } from './portalTokens';
 
 const SCOPE_CLEANUP_GRACE_MS = 5 * 60 * 1000; // 5 minutes
 const PING_TIMEOUT_MS = 60_000; // Force-close peers with no ping for 60s
@@ -50,6 +60,7 @@ export function scheduleScopeCleanup(scopeId: ScopeId) {
         scopeCleanupTimers.delete(scopeId);
         void executeScopeCleanup(scopeId);
     }, SCOPE_CLEANUP_GRACE_MS);
+    timer.unref?.();
     scopeCleanupTimers.set(scopeId, timer);
 }
 
@@ -76,7 +87,6 @@ export async function executeScopeCleanup(scopeId: ScopeId) {
         // Defensive cleanup for orphaned scope IDs (e.g. partial state after HMR).
         clearActiveVideosForScope(scopeId);
         clearControllerTransientForScope(scopeId);
-        revokePortalTokensForScope(scopeId);
 
         editorsByScope.delete(scopeId);
         wallPeersByScope.delete(scopeId);
@@ -106,9 +116,9 @@ export async function executeScopeCleanup(scopeId: ScopeId) {
     // Purge active videos
     clearActiveVideosForScope(scopeId);
     clearControllerTransientForScope(scopeId);
-    revokePortalTokensForScope(scopeId);
 
     // Purge scope state
+    canvasFor(scope)?.doc.destroy();
     scopedState.delete(scopeId);
 
     const scopeIds = commitToScopeIds.get(scope.commitId);
@@ -177,6 +187,36 @@ export function logPeerCounts() {
     );
 }
 
+// Keep a baseline independent of the mutable in-memory layer objects. A
+// revision check alone cannot catch a writer that started editing before
+// another gateway saved but only fetched HEAD after that save committed.
+const slideLists = new WeakMap<ScopeState, string>();
+function syncList(scope: ScopeState, head: Pick<CommitDocument, 'content' | 'contentRevision'>) {
+    const slides = head.content.slides.map(({ id, name, order, program }) => ({
+        id,
+        name,
+        order,
+        program
+    }));
+    const next = JSON.stringify(slides);
+    if (slideLists.has(scope) && slideLists.get(scope) !== next) {
+        const payload = JSON.stringify({
+            type: 'slides_updated',
+            commitId: scope.commitId,
+            slides,
+            revision: head.contentRevision ?? 0
+        });
+        broadcastToEditorsByCommit(scope.commitId, payload);
+        notifyControllersByCommit(scope.commitId, payload);
+    }
+    slideLists.set(scope, next);
+}
+const revisions = new WeakMap<ScopeState, number>();
+const baselines = new WeakMap<ScopeState, string>();
+function fingerprint(layers: unknown) {
+    return createHash('sha256').update(JSON.stringify(layers)).digest('hex');
+}
+
 // ── DB seeding & persistence ──────────────────────────────────────────────────
 
 /**
@@ -185,34 +225,50 @@ export function logPeerCounts() {
  */
 export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
     const scope = scopedState.get(scopeId);
-    if (!scope || scope.dirty || scope.layers.size > 0) return false;
+    if (!scope || scope.dirty || scope.layers.size > 0 || canvasFor(scope)) return false;
     const revision = captureScopeRevision(scope);
 
     return runCommitPersistenceTask(scope.commitId, async () => {
-        const commit = await dbCol.commits.findById(scope.commitId);
+        const commit = await dbCol.commits.readCanvasHead(scope.commitId);
         if (!commit?.content?.slides) throw new Error('Commit unavailable during hydration');
 
-        const slide = (commit.content.slides as Array<{ id: string; layers: any[] }>).find(
-            (s) => s.id === scope.slideId
-        );
+        const slide = (
+            commit.content.slides as Array<{ id: string; layers: any[]; program?: SlideProgram }>
+        ).find((s) => s.id === scope.slideId);
         if (!slide) throw new Error('Slide unavailable during hydration');
         if (
-            !slide.layers?.length ||
             scopedState.get(scopeId) !== scope ||
             scope.dirty ||
             scope.layers.size ||
+            canvasFor(scope) ||
             captureScopeRevision(scope) !== revision
         )
             return false;
 
-        for (const layer of slide.layers) {
-            if (typeof layer?.numericId === 'number') {
-                scope.layers.set(layer.numericId, migrateLegacyLayer(layer) as Layer);
+        scope.program = slide.program;
+        baselines.set(scope, fingerprint(slide.layers ?? []));
+
+        try {
+            for (const layer of slide.layers) {
+                if (typeof layer?.numericId === 'number') {
+                    scope.layers.set(layer.numericId, migrateLegacyLayer(layer) as Layer);
+                }
             }
+            if (commit.isMutableHead) {
+                const record = commit.checkpoints.find((c) => c.slideId === scope.slideId);
+                if (record && record.fingerprint !== fingerprint(slide.layers))
+                    throw Error('Canvas checkpoint does not match HEAD');
+                attachCanvas(scope, record?.update);
+                syncList(scope, commit);
+                revisions.set(scope, commit.contentRevision ?? 0);
+            }
+        } catch (error) {
+            scope.layers.clear();
+            throw error;
         }
         scope.dirty = false;
         invalidateHydrateCache(scopeId);
-        return true;
+        return scope.layers.size > 0;
     });
 }
 
@@ -220,12 +276,14 @@ export async function seedScopeFromDb(scopeId: ScopeId): Promise<boolean> {
 export async function buildSlidesSnapshot(
     scope: ScopeState,
     headCommitId: string | null,
-    checkpoint?: Map<ScopeState, number>
+    checkpoint?: Map<ScopeState, number>,
+    loadedHead?: Pick<CommitDocument, 'content'>,
+    records?: Map<string, Checkpoint>
 ): Promise<Array<{ id: string; order: number; name: string; layers: Layer[] }>> {
     let existingSlides: Array<{ id: string; order: number; name: string; layers: Layer[] }> = [];
 
     if (headCommitId) {
-        const headCommit = await dbCol.commits.findById(headCommitId);
+        const headCommit = loadedHead ?? (await dbCol.commits.findById(headCommitId));
         if (!headCommit?.content?.slides) throw new Error('HEAD commit not found');
         existingSlides = headCommit.content.slides.map((s, i) => ({
             ...s,
@@ -247,7 +305,41 @@ export async function buildSlidesSnapshot(
         const source = live.get(slide.id);
         if (!source) return slide;
         checkpoint?.set(source, captureScopeRevision(source));
-        return { ...slide, layers: structuredClone(Array.from(source.layers.values())) };
+        const canvas = canvasFor(source);
+        const record = records?.get(slide.id);
+        if (
+            !canvas &&
+            (record ||
+                (!baselines.has(source) &&
+                    slide.layers.some((layer) => !source.layers.has(layer.numericId))))
+        ) {
+            throw Error('Cannot replace a slide from an unhydrated scope');
+        }
+        if (canvas && record) {
+            if (record.fingerprint !== fingerprint(slide.layers))
+                throw Error('Slide changed outside the canvas');
+            canvas.merge(record.update);
+            const id = scopeKeyToId.get(
+                makeScopeLabel(source.projectId, source.commitId, source.slideId)
+            );
+            if (id !== undefined) projectCanvas(source, id);
+        }
+        const layers = canvas
+            ? canvas.project(source.layers)
+            : structuredClone(Array.from(source.layers.values()));
+        const baseline = baselines.get(source);
+        if (baseline && !(canvas && record)) {
+            const stored = fingerprint(slide.layers);
+            if (stored !== baseline && stored !== fingerprint(layers))
+                throw Error('Slide changed on another gateway. Reload before saving.');
+        }
+        if (canvas)
+            records?.set(slide.id, {
+                slideId: slide.id,
+                update: canvas.checkpoint(),
+                fingerprint: fingerprint(layers)
+            });
+        return { ...slide, layers };
     });
 }
 
@@ -291,7 +383,8 @@ async function writeScope(
     scope: ScopeState,
     message: string,
     isAutoSave: boolean,
-    authorEmail?: string | null
+    authorEmail?: string | null,
+    retries = 3
 ): Promise<{ success: boolean; commitId?: string; error?: string }> {
     // Captured before the snapshot is read, so a mutation arriving afterwards is
     // never mistaken for one this write included.
@@ -311,46 +404,79 @@ async function writeScope(
         }
 
         const checkpoint = isAutoSave ? undefined : new Map<ScopeState, number>();
-        const updatedSlides = await buildSlidesSnapshot(scope, headId, checkpoint);
+        const currentHead = await dbCol.commits.readCanvasHead(headId);
+        if (!currentHead) return { success: false, error: 'HEAD commit not found' };
+        syncList(scope, currentHead);
+        const expected = currentHead.contentRevision ?? 0;
+        if (!currentHead.isMutableHead || currentHead.projectId !== scope.projectId)
+            throw Error('Expected an editable working copy');
+        const records = new Map(currentHead.checkpoints.map((c) => [c.slideId, c]));
+        const updatedSlides = await buildSlidesSnapshot(
+            scope,
+            headId,
+            checkpoint,
+            currentHead,
+            records
+        );
+        const checkpoints = updatedSlides.flatMap((s) => records.get(s.id) ?? []);
 
         if (isAutoSave) {
             // Update the mutable HEAD in place
-            const updated = await dbCol.commits.update(headId, {
+            await dbCol.commits.updateSlides(
+                headId,
+                updatedSlides as CommitDocument['content']['slides'],
+                expected,
                 message,
-                content: { slides: updatedSlides as CommitDocument['content']['slides'] }
-            });
-
-            if (!updated) throw new Error('HEAD commit not found');
+                checkpoints
+            );
+            baselines.set(
+                scope,
+                fingerprint(updatedSlides.find((s) => s.id === scope.slideId)!.layers)
+            );
+            revisions.set(scope, expected + 1);
             markScopePersisted(scope, persistedRevision);
             return { success: true };
         }
 
         // Manual save: create an immutable snapshot and persist the same working copy.
         // Preserve HEAD's current parentId chain on the snapshot
-        const currentHead = await dbCol.commits.findById(headId);
-        if (!currentHead) return { success: false, error: 'HEAD commit not found' };
-        const snapshot = await dbCol.commits.insert({
-            projectId: scope.projectId,
-            stageId: currentHead.stageId,
-            parentId: currentHead.parentId ?? null,
-            authorEmail:
-                typeof authorEmail === 'string' && authorEmail.trim().length > 0
-                    ? authorEmail.trim()
-                    : null,
-            message,
-            content: { slides: updatedSlides },
-            isAutoSave: false,
-            isMutableHead: false
-        });
+        const snapshotId = await dbCol.commits.saveHeadSnapshot(
+            headId,
+            expected,
+            {
+                projectId: scope.projectId,
+                stageId: currentHead.stageId,
+                workspaceBranch: currentHead.workspaceBranch,
+                parentId: currentHead.parentId ?? null,
+                authorEmail:
+                    typeof authorEmail === 'string' && authorEmail.trim().length > 0
+                        ? authorEmail.trim()
+                        : null,
+                message,
+                content: { slides: updatedSlides },
+                isAutoSave: false,
+                isMutableHead: false
+            },
+            checkpoints
+        );
 
-        // Reloads seed from HEAD, not its parent snapshot. Update both its layers
-        // and snapshot pointer before clearing dirty, otherwise autosave skips
-        // the new content and a fresh scope restores the old map/layer values.
-        await dbCol.commits.saveHeadSnapshot(headId, snapshot.id, updatedSlides);
-
-        for (const [saved, revision] of checkpoint ?? []) markScopePersisted(saved, revision);
-        return { success: true, commitId: snapshot.id };
+        for (const [saved, revision] of checkpoint ?? []) {
+            baselines.set(
+                saved,
+                fingerprint(updatedSlides.find((s) => s.id === saved.slideId)!.layers)
+            );
+            revisions.set(saved, expected + 1);
+            markScopePersisted(saved, revision);
+        }
+        return { success: true, commitId: snapshotId };
     } catch (err) {
+        if (
+            retries > 0 &&
+            canvasFor(scope) &&
+            err instanceof Error &&
+            err.message.startsWith('Working copy changed during save')
+        )
+            return writeScope(scopeId, scope, message, isAutoSave, authorEmail, retries - 1);
         console.error(`[Bus] saveScope failed for ${scopeLabel(scopeId)}:`, err);
         return { success: false, error: String(err) };
     }
@@ -401,62 +527,171 @@ export function persistScopeNow(
 export async function persistSlideMetadata(
     commitId: string,
     slides: Array<{ id: string; order: number; name: string }>,
-    createSlideId?: string | string[]
+    createSlideId?: string | string[],
+    intent?: SlideIntent,
+    accepted?: (
+        slides: Array<{ id: string; name: string; order: number }>,
+        revision: number,
+        changedPrograms: string[]
+    ) => void,
+    email?: string
 ): Promise<boolean> {
     return runCommitPersistenceTask(commitId, async () => {
-        try {
-            const commit = await dbCol.commits.findById(commitId);
-            if (!commit?.content?.slides) return false;
-
-            const existingSlides: Array<{
-                id: string;
-                order: number;
-                name?: string;
-                layers: unknown[];
-            }> = commit.content.slides;
-
-            // Build a lookup of new metadata by slide id
-            const metaById = new Map(slides.map((s) => [s.id, s]));
-            if (metaById.size !== slides.length) return false;
-            const additions = new Set(
-                Array.isArray(createSlideId) ? createSlideId : [createSlideId]
-            );
-
-            // Update existing slides' metadata, preserve layers
-            const updatedSlides = existingSlides.map((s) => {
-                const meta = metaById.get(s.id);
-                if (meta) {
-                    return { ...s, order: meta.order, name: meta.name };
-                }
-                return s;
-            });
-
-            // Add any new slides that don't exist yet (empty layers)
-            const existingSlideIds = new Set(existingSlides.map((s) => s.id));
-            for (const meta of slides) {
-                if (!existingSlideIds.has(meta.id)) {
-                    if (!additions.has(meta.id)) return false;
-                    updatedSlides.push({
-                        id: meta.id,
-                        order: meta.order,
-                        name: meta.name,
-                        layers: []
-                    });
-                }
+        for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+                const commit = await dbCol.commits.readCanvasHead(commitId);
+                if (!commit?.isMutableHead) return false;
+                const current = commit.content.slides;
+                const { slides: merged, update } = editIndex(
+                    current,
+                    slides,
+                    new Set(Array.isArray(createSlideId) ? createSlideId : [createSlideId]),
+                    commit.indexUpdate,
+                    intent
+                );
+                const byId = new Map(current.map((s) => [s.id, s]));
+                const revision = commit.contentRevision ?? 0;
+                const rows = merged.map((s) => {
+                    const old = byId.get(s.id);
+                    const row = { ...old, ...s, layers: old?.layers ?? [] };
+                    if (!s.program) delete row.program;
+                    return row;
+                });
+                await dbCol.commits.updateSlides(
+                    commitId,
+                    rows,
+                    revision,
+                    undefined,
+                    commit.checkpoints.filter((c) => byId.has(c.slideId)),
+                    update,
+                    recordSlides(commit, rows, email)
+                );
+                for (const [id, scope] of scopedState)
+                    if (scope.commitId === commitId) {
+                        scope.program = merged.find((s) => s.id === scope.slideId)?.program;
+                        invalidateHydrateCache(id);
+                    }
+                accepted?.(merged, revision + 1, changedPrograms(current, merged));
+                return true;
+            } catch (e) {
+                if (e instanceof Error && e.message.startsWith('Working copy changed during save'))
+                    continue;
+                console.error('[Bus] Could not save slide metadata', e);
+                return false;
             }
+        }
+        return false;
+    });
+}
 
-            // Sort by order
-            updatedSlides.sort((a, b) => a.order - b.order);
+/** Repair missed deltas after partitions without sending whole documents on every tick. */
+export async function reconcileCanvases() {
+    const active = [...scopedState].filter(
+        ([id, s]) =>
+            !s.retired &&
+            canvasFor(s) &&
+            (editorsByScope.get(id)?.size || scopeWatchers.get(id)?.size || s.dirty)
+    );
+    if (!active.length) return;
+    const versions = await dbCol.commits.canvasRevisions([
+        ...new Set(active.map(([, s]) => s.commitId))
+    ]);
+    const heads = new Map<string, Awaited<ReturnType<typeof dbCol.commits.readCanvasHead>>>();
+    for (const [id, scope] of active) {
+        if (scopedState.get(id) !== scope || scope.retired) continue;
+        if (scope.dirty) {
+            const outcome = await saveScope(id, 'Canvas checkpoint', true);
+            if (!outcome.success) console.warn('[Canvas] Checkpoint deferred', outcome.error);
+            continue;
+        }
+        if ((versions.get(scope.commitId) ?? 0) <= (revisions.get(scope) ?? 0)) continue;
+        if (!heads.has(scope.commitId))
+            heads.set(scope.commitId, await dbCol.commits.readCanvasHead(scope.commitId));
+        const head = heads.get(scope.commitId);
+        if (!head || scope.retired || scopedState.get(id) !== scope) continue;
+        syncList(scope, head);
+        const slide = head.content.slides.find((s) => s.id === scope.slideId);
+        if (!slide) {
+            scope.retired = true;
+            continue;
+        }
+        scope.program = slide.program;
+        invalidateHydrateCache(id);
+        const record = head.checkpoints.find((c) => c.slideId === scope.slideId);
+        if (record && record.fingerprint === fingerprint(slide.layers)) {
+            canvasFor(scope)?.merge(record.update);
+            projectCanvas(scope, id);
+            baselines.set(scope, record.fingerprint);
+        }
+        revisions.set(scope, head.contentRevision ?? 0);
+    }
+}
 
+// A name or order edit must not restart the application playing on a wall.
+function changedPrograms(
+    before: { id: string; program?: unknown }[],
+    after: { id: string; program?: unknown }[]
+) {
+    const prior = new Map(before.map((s) => [s.id, s.program]));
+    return after
+        .filter(
+            (s) => prior.has(s.id) && JSON.stringify(prior.get(s.id)) !== JSON.stringify(s.program)
+        )
+        .map((s) => s.id);
+}
+
+export function applySlideList(
+    commitId: string,
+    slides: { id: string; program?: SlideProgram }[],
+    revision: number
+) {
+    for (const [id, scope] of scopedState) {
+        if (scope.commitId !== commitId || (revisions.get(scope) ?? -1) > revision) continue;
+        const row = slides.find((s) => s.id === scope.slideId);
+        scope.retired = !row;
+        if (!row) scope.dirty = false;
+        scope.program = row?.program;
+        invalidateHydrateCache(id);
+    }
+}
+
+export async function replaySlideHistory(
+    commitId: string,
+    email: string,
+    direction: 'undo' | 'redo'
+) {
+    return runCommitPersistenceTask(commitId, async () => {
+        const head = await dbCol.commits.readCanvasHead(commitId);
+        if (!head?.isMutableHead) return 'conflict' as const;
+        const result = replaySlides(head, email, direction);
+        const revision = head.contentRevision ?? 0;
+        if (result === 'conflict') {
             await dbCol.commits.updateSlides(
                 commitId,
-                updatedSlides as CommitDocument['content']['slides']
+                head.content.slides,
+                revision,
+                undefined,
+                undefined,
+                undefined,
+                discardSlideConflict(head, email, direction)
             );
-
-            return true;
-        } catch (err) {
-            console.error(`[Bus] persistSlideMetadata failed for commit ${commitId}:`, err);
-            return false;
+            return result;
         }
+        if (result === 'empty') return result;
+        await dbCol.commits.updateSlides(
+            commitId,
+            result.slides,
+            revision,
+            undefined,
+            result.checkpoints,
+            result.update,
+            result.history
+        );
+        applySlideList(commitId, result.metadata, revision + 1);
+        return {
+            slides: result.metadata,
+            revision: revision + 1,
+            changedPrograms: changedPrograms(head.content.slides, result.metadata)
+        };
     });
 }

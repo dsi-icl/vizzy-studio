@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" role="img" aria-label="Vizzy Studio symbol">
+  <title>Vizzy Studio symbol</title>
+  <g id="observatory" fill="none" stroke="#F6F7FA" stroke-width="2.4">
+    <ellipse cx="18" cy="11" rx="15" ry="5.7"/>
+    <path d="M3 11v13c0 2.8 5.1 5.1 11.7 5.6V16.7M33 11v13c0 2.8-5.1 5.1-11.7 5.6V16.7M3 17.5c0 2.5 5 5.1 11.7 5.6M33 17.5c0 2.5-5 5.1-11.7 5.6"/>
+  </g>
+</svg>

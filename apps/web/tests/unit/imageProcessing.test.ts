@@ -26,7 +26,7 @@ import {
     readImageUploadPolicy,
     type ImageUploadPolicy,
     inspectNewImageUpload,
-    fetchImageTile
+    readImageTile
 } from '../../src/lib/serverAssetUtils';
 import type { AuditLogInput } from '../../src/server/audit';
 
@@ -288,8 +288,12 @@ describe('Media access and tile responses', () => {
     ) => ({
         project: async () => ({
             visibility: patch.visibility ?? 'private',
-            stages: [{ publishedCommitId: patch.published ? 'commit' : null }],
+            stages: [{ id: 'main', publishedCommitId: patch.published ? 'commit' : null }],
             deletedAt: patch.deleted ? 1 : undefined
+        }),
+        publishedMedia: async () => ({
+            files: new Set(['published.png']),
+            tiles: new Set<string>()
         }),
         canView: async (actor: NonNullable<AuthContext['user']>) =>
             actor.email === member.user.email,
@@ -348,7 +352,7 @@ describe('Media access and tile responses', () => {
         ).toMatchObject({ allowed: true, public: true });
         expect(
             await evaluateAssetReadAccess(
-                { projectId: 'project-a' },
+                { projectId: 'project-a', url: 'published.png' },
                 {},
                 fixture({ visibility: 'public', published: true })
             )
@@ -470,18 +474,14 @@ describe('Media access and tile responses', () => {
 
     test('tile proxy accepts bounded WebP data and rejects redirects, wrong formats and oversized bodies', async () => {
         const webp = new TextEncoder().encode('RIFF0000WEBPfixture');
-        const url = new URL('http://martin/source/0/0/0');
         const signal = new AbortController().signal;
         const fetcher = (body: BodyInit, status = 200, type = 'image/webp') =>
-            (async (_input, init) => {
-                expect(init?.redirect).toBe('manual');
-                return new Response(body, { status, headers: { 'content-type': type } });
-            }) as typeof fetch;
-        expect(await fetchImageTile(url, signal, fetcher(webp))).toEqual(webp);
-        await rejects(fetchImageTile(url, signal, fetcher('redirect', 302)));
-        await rejects(fetchImageTile(url, signal, fetcher('<html/>', 200, 'text/html')));
-        await rejects(fetchImageTile(url, signal, fetcher('bad webp')));
-        await rejects(fetchImageTile(url, signal, fetcher(new Uint8Array(2 * 1024 * 1024 + 1))));
+            new Response(body, { status, headers: { 'content-type': type } });
+        expect(await readImageTile(fetcher(webp), signal)).toEqual(webp);
+        await rejects(readImageTile(fetcher('redirect', 302), signal));
+        await rejects(readImageTile(fetcher('<html/>', 200, 'text/html'), signal));
+        await rejects(readImageTile(fetcher('bad webp'), signal));
+        await rejects(readImageTile(fetcher(new Uint8Array(2 * 1024 * 1024 + 1)), signal));
     });
 });
 
@@ -797,22 +797,16 @@ describe('Worker lifetime and queue admission', () => {
     const configuration = {
         IMAGE_DEEP_ZOOM_NODE_ID: 'persistent-volume',
         IMAGE_TILE_WORKER_NODE: process.execPath,
-        IMAGE_TILE_WORKER_PATH: '/tmp/worker.mjs',
-        IMAGE_MARTIN_URL: 'http://martin:3000/'
+        IMAGE_TILE_WORKER_PATH: '/tmp/worker.mjs'
     };
 
     test('web can accept tiled uploads without an installed slicing runtime', () => {
         expect(
             readImageTileUploadSettings({
-                IMAGE_DEEP_ZOOM_NODE_ID: 'shared-volume',
-                IMAGE_MARTIN_URL: 'http://martin-images:3000/'
+                IMAGE_DEEP_ZOOM_NODE_ID: 'shared-volume'
             })
-        ).toEqual({ nodeId: 'shared-volume', martinUrl: 'http://martin-images:3000' });
-        expect(() =>
-            readImageTileUploadSettings({
-                IMAGE_MARTIN_URL: 'http://martin-images:3000'
-            })
-        ).toThrow();
+        ).toEqual({ nodeId: 'shared-volume' });
+        expect(() => readImageTileUploadSettings({})).toThrow();
     });
 
     test('shutdown waits for an in-flight claim and never claims another job', async () => {
@@ -875,8 +869,7 @@ describe('Worker lifetime and queue admission', () => {
         expect(readImageTileSettings(configuration)).toMatchObject({
             workers: 1,
             threads: 2,
-            nodeId: 'persistent-volume',
-            martinUrl: 'http://martin:3000'
+            nodeId: 'persistent-volume'
         });
         expect(
             readImageTileSettings({
@@ -1023,7 +1016,12 @@ describe('Worker lifetime and queue admission', () => {
             await writeFile(join(path, 'keep'), 'fixture');
             if (name !== recent) await utimes(path, new Date(0), new Date(0));
         }
-        await symlink(join(root, 'unrecognized'), join(root, linked));
+        // Directory junctions exercise the link guard on Windows without elevated privileges.
+        await symlink(
+            join(root, 'unrecognized'),
+            join(root, linked),
+            process.platform === 'win32' ? 'junction' : 'dir'
+        );
         const checked: string[] = [];
         await cleanImageTileScratch({
             dataDir,

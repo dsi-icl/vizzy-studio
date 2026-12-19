@@ -1,14 +1,23 @@
-import { authMiddleware, freshAuthMiddleware } from '@repo/auth/tanstack/middleware';
-import { Collaborator, ProjectVisibility, StageLayout } from '@repo/db/schema';
+import {
+    authMiddleware,
+    freshAuthMiddleware,
+    requirePermission
+} from '@repo/auth/tanstack/middleware';
+import { isAccountRole } from '@repo/db/permissions';
+import { Collaborator, ProjectVisibility, SnapGrid, StageLayout } from '@repo/db/schema';
 import { env } from '@repo/env';
+import { notFound } from '@tanstack/react-router';
 import { createServerFn } from '@tanstack/react-start';
 import { getRequest } from '@tanstack/react-start/server';
 
+import { CreateProjectInput, HttpUrlString } from '~/lib/projectInput';
+import { formatLabel } from '~/lib/projectRole';
 import { readImageUploadPolicy } from '~/lib/serverAssetUtils';
 import { createUploadToken, validateUploadToken } from '~/lib/uploadTokens';
 import { z } from '~/lib/zod';
 import { logAuditDenied, logAuditSuccess } from '~/server/audit';
 import { dbCol } from '~/server/collections';
+import { listWallLayoutTemplates } from '~/server/displayLayouts';
 import {
     actorFromAuthContext,
     canEditProject,
@@ -24,9 +33,9 @@ import { resolveAuthContextFromRequest, type AuthContext } from '~/server/reques
 
 import {
     archiveProject,
-    archiveStage,
     copySlideInCommit,
     createBranchHead,
+    openBranchHead,
     createProject,
     createStage,
     deleteAsset,
@@ -41,51 +50,29 @@ import {
     listAssets,
     listAssetsByUrlsForPicker,
     listKnownTags,
-    listWallLayoutTemplates,
     listProjects,
     listPublishedProjects,
-    promoteBranchHead,
     publishCommit,
     publishCustomRenderProject,
     restoreProject,
     revokeUploadTokenForActor,
-    setDefaultStage,
     updateStage,
     updateProject
 } from './projects';
 
-const CustomPort = z.number().int().min(1024).max(65535);
-
-const CustomHost = z
-    .string()
-    .refine((val) => !val || env.DEMOS_HOSTS.includes(val), 'Not an allowed demo host.');
-
-const CreateProjectInput = z.object({
-    name: z.string().min(1, 'Name is required'),
-    authorOrganisation: z.string().min(1, 'Author/Organisation is required'),
-    description: z.string().default(''),
-    tags: z.array(z.string()).default([]),
-    visibility: ProjectVisibility.default('private'),
-    heroImages: z.array(z.string()).default([]),
-    customPort: CustomPort.nullish(),
-    customHost: CustomHost.nullish(),
-    customStripPrefix: z.boolean().optional(),
-    customRenderCompat: z.boolean().default(false),
-    collaborators: z.array(Collaborator).default([])
-});
-
 const UpdateProjectInput = z.object({
+    expected: z.record(z.string(), z.unknown()).optional(),
     id: z.string(),
     name: z.string().min(1, 'Name is required').optional(),
-    authorOrganisation: z.string().min(1, 'Author/Organisation is required').optional(),
+    authorOrganisation: z.string().optional(),
     description: z.string().optional(),
     tags: z.array(z.string()).optional(),
     visibility: ProjectVisibility.optional(),
     heroImages: z.array(z.string()).optional(),
-    customPort: CustomPort.nullish(),
-    customHost: CustomHost.nullish(),
-    customStripPrefix: z.boolean().optional(),
+    customControlUrl: HttpUrlString.optional(),
+    customRenderUrl: HttpUrlString.optional(),
     customRenderCompat: z.boolean().optional(),
+    customRenderProxy: z.boolean().optional(),
     collaborators: z.array(Collaborator).optional()
 });
 const AuditOutcomeEnum = z.enum(['success', 'denied', 'failure', 'error']);
@@ -116,7 +103,7 @@ function authContextFromServerFnContext(context: unknown): AuthContext {
     if (c?.authContext) return c.authContext;
     const email = c?.user?.email;
     const role = c?.user?.role;
-    if (typeof email === 'string' && (role === 'admin' || role === 'operator' || role === 'user')) {
+    if (typeof email === 'string' && isAccountRole(role)) {
         return { user: { email, role } };
     }
     return { guest: true };
@@ -270,7 +257,9 @@ export const $getProject = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const project = await getProject(data.id);
-        if (!project) throw new Error('Project not found');
+        // A project that does not exist and one the person may not see look the same (decision: no
+        // existence leak); the router shows its not-found page with HTTP 404.
+        if (!project) throw notFound();
         const actor = actorFromAuthContext(context);
         if (!actor) {
             await denyProjectFn({
@@ -299,7 +288,7 @@ export const $getProject = createServerFn({ method: 'GET' })
                     resourceType: 'project',
                     resourceId: data.id
                 });
-                throw new Error('Access denied');
+                throw notFound();
             }
         }
         return project;
@@ -310,7 +299,7 @@ export const $getCommit = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const commit = await getCommit(data.id);
-        if (!commit) throw new Error('Commit not found');
+        if (!commit) throw notFound();
         const commitProjectId = String(commit.projectId);
         const actor = actorFromAuthContext(context);
         if (!actor) {
@@ -343,7 +332,7 @@ export const $getCommit = createServerFn({ method: 'GET' })
                     resourceType: 'commit',
                     resourceId: data.id
                 });
-                throw new Error('Access denied');
+                throw notFound();
             }
         }
         return commit;
@@ -351,7 +340,7 @@ export const $getCommit = createServerFn({ method: 'GET' })
 
 export const $createProject = createServerFn({ method: 'POST' })
     .validator(CreateProjectInput)
-    .middleware([authMiddleware])
+    .middleware([requirePermission('projects.edit')])
     .handler(async ({ context, data }) => {
         return createProject(
             data,
@@ -452,7 +441,8 @@ export const $updateStage = createServerFn({ method: 'POST' })
             projectId: z.string(),
             stageId: z.string(),
             name: z.string().min(1).optional(),
-            layout: StageLayout.optional()
+            layout: StageLayout.optional(),
+            snapGrid: SnapGrid.optional()
         })
     )
     .middleware([authMiddleware])
@@ -461,35 +451,9 @@ export const $updateStage = createServerFn({ method: 'POST' })
         return updateStage(
             data.projectId,
             data.stageId,
-            { name: data.name, layout: data.layout },
+            { name: data.name, layout: data.layout, snapGrid: data.snapGrid },
             context.user.email,
             buildProjectFnAuditContext(context, '$updateStage')
-        );
-    });
-
-export const $setDefaultStage = createServerFn({ method: 'POST' })
-    .validator(z.object({ projectId: z.string(), stageId: z.string() }))
-    .middleware([authMiddleware])
-    .handler(async ({ context, data }) => {
-        await requireProjectEdit(context, data.projectId, '$setDefaultStage');
-        return setDefaultStage(
-            data.projectId,
-            data.stageId,
-            context.user.email,
-            buildProjectFnAuditContext(context, '$setDefaultStage')
-        );
-    });
-
-export const $archiveStage = createServerFn({ method: 'POST' })
-    .validator(z.object({ projectId: z.string(), stageId: z.string() }))
-    .middleware([freshAuthMiddleware])
-    .handler(async ({ context, data }) => {
-        await requireProjectEdit(context, data.projectId, '$archiveStage');
-        return archiveStage(
-            data.projectId,
-            data.stageId,
-            context.user.email,
-            buildProjectFnAuditContext(context, '$archiveStage')
         );
     });
 
@@ -618,7 +582,9 @@ export const $publishCommit = createServerFn({ method: 'POST' })
         z.object({
             projectId: z.string(),
             stageId: z.string(),
-            commitId: z.string().nullable()
+            commitId: z.string().nullable(),
+            expectedPublished: z.string().nullable().optional(),
+            expectedPrimary: z.boolean().optional()
         })
     )
     .middleware([freshAuthMiddleware])
@@ -647,7 +613,7 @@ export const $publishCommit = createServerFn({ method: 'POST' })
             });
             throw new Error('Access denied');
         }
-        if (data.commitId !== null && !canPublishProject(actor)) {
+        if (!canPublishProject(actor) || context.authContext.user.impersonatedBy) {
             await denyProjectFn({
                 context,
                 operation: '$publishCommit',
@@ -663,12 +629,14 @@ export const $publishCommit = createServerFn({ method: 'POST' })
             data.stageId,
             data.commitId,
             context.user.email,
-            buildProjectFnAuditContext(context, '$publishCommit')
+            buildProjectFnAuditContext(context, '$publishCommit'),
+            data.expectedPublished,
+            data.expectedPrimary
         );
     });
 
 export const $publishCustomRenderProject = createServerFn({ method: 'POST' })
-    .validator(z.object({ projectId: z.string() }))
+    .validator(z.object({ projectId: z.string(), stageId: z.string().min(1) }))
     .middleware([freshAuthMiddleware])
     .handler(async ({ context, data }) => {
         const actor = actorFromAuthContext(context);
@@ -695,7 +663,7 @@ export const $publishCustomRenderProject = createServerFn({ method: 'POST' })
             });
             throw new Error('Access denied');
         }
-        if (!canPublishProject(actor)) {
+        if (!canPublishProject(actor) || context.authContext.user.impersonatedBy) {
             await denyProjectFn({
                 context,
                 operation: '$publishCustomRenderProject',
@@ -708,9 +676,56 @@ export const $publishCustomRenderProject = createServerFn({ method: 'POST' })
         }
         return publishCustomRenderProject(
             data.projectId,
+            data.stageId,
             context.user.email,
             buildProjectFnAuditContext(context, '$publishCustomRenderProject')
         );
+    });
+
+/** *Ask to publish*: an editor who may not publish asks the people who may (decision 40). */
+export const $requestPublish = createServerFn({ method: 'POST' })
+    .validator(
+        z.object({
+            projectId: z.string(),
+            stageId: z.string().min(1),
+            version: z.string().max(200).nullable()
+        })
+    )
+    .middleware([freshAuthMiddleware])
+    .handler(async ({ context, data }) => {
+        const actor = actorFromAuthContext(context);
+        if (!actor || !(await canEditProject(actor, data.projectId))) {
+            await denyProjectFn({
+                context,
+                operation: '$requestPublish',
+                reasonCode: actor ? 'PROJECT_EDIT_FORBIDDEN' : 'MISSING_ACTOR',
+                projectId: data.projectId,
+                resourceType: 'project',
+                resourceId: data.projectId
+            });
+            throw new Error('Access denied');
+        }
+        const project = await getProject(data.projectId);
+        const stage = project?.stages.find((s) => s.id === data.stageId);
+        if (!project || !stage) throw new Error('This format no longer exists.');
+        const { sendPublishRequest } = await import('~/server/publishRequests');
+        const result = await sendPublishRequest({
+            projectId: data.projectId,
+            projectName: project.name,
+            format: formatLabel(stage.layout),
+            version: data.version,
+            from: { email: context.user.email, name: context.user.name }
+        });
+        await logAuditSuccess({
+            action: 'PROJECT_PUBLISH_REQUESTED',
+            actorId: context.user.email,
+            projectId: data.projectId,
+            resourceType: 'project',
+            resourceId: data.projectId,
+            changes: { stageId: data.stageId, version: data.version, asked: result.asked },
+            ...buildProjectFnAuditContext(context, '$requestPublish')
+        });
+        return result;
     });
 
 export const $getAudits = createServerFn({ method: 'GET' })
@@ -898,7 +913,12 @@ export const $getProjectCommits = createServerFn({ method: 'GET' })
     });
 
 export const $createBranchHead = createServerFn({ method: 'POST' })
-    .validator(z.object({ projectId: z.string(), sourceCommitId: z.string() }))
+    .validator(
+        z.object({
+            projectId: z.string(),
+            sourceCommitId: z.string()
+        })
+    )
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const actor = actorFromAuthContext(context);
@@ -933,43 +953,21 @@ export const $createBranchHead = createServerFn({ method: 'POST' })
         );
     });
 
-export const $promoteBranchHead = createServerFn({ method: 'POST' })
-    .validator(z.object({ projectId: z.string(), branchCommitId: z.string() }))
+export const $openBranchHead = createServerFn({ method: 'POST' })
+    .validator(
+        z.object({ projectId: z.string(), stageId: z.string(), workspaceBranch: z.string() })
+    )
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
-        const actor = actorFromAuthContext(context);
-        if (!actor) {
-            await denyProjectFn({
-                context,
-                operation: '$promoteBranchHead',
-                reasonCode: 'MISSING_ACTOR',
-                projectId: data.projectId,
-                resourceType: 'project',
-                resourceId: data.projectId
-            });
-            throw new Error('Access denied');
-        }
-        const allowed = await canEditProject(actor, data.projectId);
-        if (!allowed) {
-            await denyProjectFn({
-                context,
-                operation: '$promoteBranchHead',
-                reasonCode: 'PROJECT_EDIT_FORBIDDEN',
-                projectId: data.projectId,
-                resourceType: 'project',
-                resourceId: data.projectId
-            });
-            throw new Error('Access denied');
-        }
-        return promoteBranchHead(
+        await requireProjectEdit(context, data.projectId, '$openBranchHead');
+        return openBranchHead(
             data.projectId,
-            data.branchCommitId,
+            data.stageId,
+            data.workspaceBranch,
             context.user.email,
-            buildProjectFnAuditContext(context, '$promoteBranchHead')
+            buildProjectFnAuditContext(context, '$openBranchHead')
         );
     });
-
-// ── Slide operations ─────────────────────────────────────────────────────────
 
 export const $copySlideInCommit = createServerFn({ method: 'POST' })
     .validator(
@@ -977,6 +975,7 @@ export const $copySlideInCommit = createServerFn({ method: 'POST' })
             commitId: z.string(),
             sourceSlideId: z.string(),
             newSlideId: z.string(),
+            historyId: z.string().uuid().optional(),
             newSlideName: z.string()
         })
     )
@@ -1014,12 +1013,19 @@ export const $copySlideInCommit = createServerFn({ method: 'POST' })
             data.newSlideId,
             data.newSlideName,
             context.user.email,
-            buildProjectFnAuditContext(context, '$copySlideInCommit')
+            buildProjectFnAuditContext(context, '$copySlideInCommit'),
+            data.historyId
         );
     });
 
 export const $deleteSlideFromCommit = createServerFn({ method: 'POST' })
-    .validator(z.object({ commitId: z.string(), slideId: z.string() }))
+    .validator(
+        z.object({
+            historyId: z.string().uuid().optional(),
+            commitId: z.string(),
+            slideId: z.string()
+        })
+    )
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const projectId = await resolveProjectIdForCommit(data.commitId);
@@ -1052,7 +1058,8 @@ export const $deleteSlideFromCommit = createServerFn({ method: 'POST' })
             data.commitId,
             data.slideId,
             context.user.email,
-            buildProjectFnAuditContext(context, '$deleteSlideFromCommit')
+            buildProjectFnAuditContext(context, '$deleteSlideFromCommit'),
+            data.historyId
         );
     });
 
@@ -1086,7 +1093,7 @@ export const $createUploadToken = createServerFn({ method: 'POST' })
             });
             throw new Error('Access denied');
         }
-        const token = createUploadToken(data.projectId, context.user.email);
+        const token = await createUploadToken(data.projectId, context.user.email);
         await logAuditSuccess({
             action: 'UPLOAD_TOKEN_CREATED',
             actorId: context.user.email,
@@ -1099,10 +1106,10 @@ export const $createUploadToken = createServerFn({ method: 'POST' })
     });
 
 export const $revokeUploadToken = createServerFn({ method: 'POST' })
-    .validator(z.object({ token: z.string() }))
+    .validator(z.object({ token: z.string(), releaseOnly: z.boolean().optional() }))
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
-        const projectId = resolveProjectIdForUploadToken(data.token);
+        const projectId = await resolveProjectIdForUploadToken(data.token);
         if (!projectId) return;
         const actor = actorFromAuthContext(context);
         if (!actor) {
@@ -1129,7 +1136,8 @@ export const $revokeUploadToken = createServerFn({ method: 'POST' })
         await revokeUploadTokenForActor(
             data.token,
             context.user.email,
-            buildProjectFnAuditContext(context, '$revokeUploadToken')
+            buildProjectFnAuditContext(context, '$revokeUploadToken'),
+            data.releaseOnly
         );
     });
 

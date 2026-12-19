@@ -6,6 +6,8 @@ import * as Y from 'yjs';
 import type { Layer } from '~/lib/types';
 import { dbCol } from '~/server/collections';
 
+import { replicated } from './replication';
+
 export const messageSync = 0;
 export const messageAwareness = 1;
 export const SYNC_INTERVAL_MS = 1000;
@@ -26,6 +28,8 @@ type AwarenessChanges = {
 };
 
 export interface Persistence {
+    seed: (doc: SharedDoc, candidate: Y.Doc) => Promise<void>;
+    refresh: (doc: SharedDoc) => Promise<void>;
     bindState: (scope: string, doc: SharedDoc) => Promise<boolean>;
     writeState: (scope: string, doc: SharedDoc) => Promise<void>;
     provider: unknown;
@@ -87,38 +91,66 @@ export async function loadTextLayer(scope: DocScope): Promise<TextLayer> {
 
 export class MongoYDocPersistence implements Persistence {
     provider: unknown = null;
-    private indexReady: Promise<void>;
+    private indexReady?: Promise<void>;
 
-    constructor() {
-        this.indexReady = dbCol.ydocs
-            .ensureScopeIndex()
-            .then(() => {
-                if (process.env.YJS_DEBUG === 'true')
-                    console.log('[YJS] ydocs.scope unique index ensured');
-            })
-            .catch((err) => {
-                console.error('[YJS] Failed to ensure ydocs.scope unique index:', err);
-            });
+    private ensureIndex() {
+        return (this.indexReady ??= dbCol.ydocs.ensureScopeIndex().catch((error) => {
+            this.indexReady = undefined;
+            throw error;
+        }));
     }
 
     async bindState(scope: string, doc: SharedDoc): Promise<boolean> {
-        await this.indexReady;
-        const data = await dbCol.ydocs.findDataByScope(scope);
-        if (!data) return false;
-        const update = binaryToUint8Array(data);
-        if (!update || update.byteLength === 0) return false;
-        Y.applyUpdate(doc, update);
+        await this.ensureIndex();
+        const row = await dbCol.ydocs.snapshot(scope);
+        if (!row) return false;
+        this.merge(doc, row);
         return true;
     }
 
+    private merge(doc: SharedDoc, row: { id: string; revision: number; data: Binary }) {
+        if (doc.version && doc.version.id !== row.id) throw Error('Text layer replaced');
+        const update = binaryToUint8Array(row.data);
+        if (!update?.length) throw Error('Missing Yjs data');
+        Y.applyUpdate(doc, update, replicated);
+        doc.version = { id: row.id, revision: row.revision };
+    }
+
+    async seed(doc: SharedDoc, candidate: Y.Doc) {
+        await this.ensureIndex();
+        const row = await dbCol.ydocs.seed(
+            doc.name,
+            new Binary(Buffer.from(Y.encodeStateAsUpdate(candidate)))
+        );
+        if (!row) throw Error('Text layer removed during initialization');
+        this.merge(doc, row);
+    }
+
+    async refresh(doc: SharedDoc) {
+        const row = await dbCol.ydocs.snapshot(doc.name, doc.version);
+        if (row && !doc.isDestroyed) this.merge(doc, row);
+    }
+
     async writeState(scope: string, doc: SharedDoc): Promise<void> {
-        await this.indexReady;
-        const update = Y.encodeStateAsUpdate(doc);
-        await dbCol.ydocs.upsertByScope(scope, new Binary(Buffer.from(update)));
+        await this.ensureIndex();
+        for (let attempt = 0; attempt < 5; attempt++) {
+            if (!doc.version) throw Error('Uninitialized document');
+            const { id, revision } = doc.version;
+            const data = new Binary(Buffer.from(Y.encodeStateAsUpdate(doc)));
+            if (await dbCol.ydocs.replaceSnapshot(id, revision, data)) {
+                doc.version = { id, revision: revision + 1 };
+                return;
+            }
+            const latest = await dbCol.ydocs.snapshot(scope);
+            if (!latest) throw Error('Text layer removed');
+            this.merge(doc, latest);
+        }
+        throw Error('Concurrent Yjs writes, retry on next flush');
     }
 }
 
 export class SharedDoc extends Y.Doc {
+    version?: { id: string; revision: number };
     name: string;
     yc: YcRef;
     scope: DocScope;
@@ -128,7 +160,6 @@ export class SharedDoc extends Y.Doc {
     syncTimer: ReturnType<typeof setInterval> | null = null;
     flushPromise: Promise<void> | null = null;
     lastHtmlHash: string | null = null;
-    fallbackLayer: TextLayer | null = null;
 
     constructor(name: string, scope: DocScope, yc: YcRef) {
         super();
@@ -139,8 +170,8 @@ export class SharedDoc extends Y.Doc {
         this.awareness.setLocalState(null);
         this.awareness.on('update', this.onAwarenessUpdate.bind(this));
         this.on('update', yc.onDocUpdate.bind(yc));
-        this.on('update', () => {
-            this.dirty = true;
+        this.on('update', (_update, origin) => {
+            if (origin !== replicated) this.dirty = true;
         });
     }
 

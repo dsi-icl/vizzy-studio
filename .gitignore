@@ -43,3 +43,6 @@ worker-configuration.d.ts
 apps/web/public/assets
 .uploads
 .tmp
+
+# Local Compose bootstrap credentials and scratch files
+/.vizzy-dev/

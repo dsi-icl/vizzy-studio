@@ -1,6 +1,8 @@
 import type { AuthContext } from '@repo/db/documents';
 
 import { PUBLIC_ASSET_PROJECT_ID } from './constants';
+import { hasPermission } from './permissions';
+import { mediaFilename, type publishedMediaLookup } from './publishedMedia';
 
 type RoleHolder = {
     role?: string | null;
@@ -8,7 +10,6 @@ type RoleHolder = {
 
 type PublisherRoleHolder = RoleHolder & {
     trustedPublisher?: boolean | null;
-    canManageSignage?: boolean | null;
 };
 
 export function isAdmin(role: string | null | undefined): boolean {
@@ -20,14 +21,15 @@ export function isOperator(role: string | null | undefined): boolean {
 }
 
 export function canViewProjectAudits(actor: RoleHolder | null | undefined): boolean {
-    return isAdmin(actor?.role) || isOperator(actor?.role);
+    return hasPermission(actor, 'project.audit.view');
 }
 
+/**
+ * Publishing (decision 40): Operators, Administrators and trusted publishers, for projects they can
+ * edit. An account whose stored role is unknown holds no capability, the grant included (decision 107).
+ */
 export function canPublishProject(actor: PublisherRoleHolder | null | undefined): boolean {
-    if (isAdmin(actor?.role)) return true;
-    if (isOperator(actor?.role)) return true;
-    if (actor?.canManageSignage === true) return true;
-    return actor?.trustedPublisher === true;
+    return hasPermission(actor, 'project.publish') && hasPermission(actor, 'projects.edit');
 }
 
 type AccessResult =
@@ -43,17 +45,30 @@ type AccessResult =
 
 /** Shared with original/preview files: soft deletion hides library entries, not saved references. */
 export async function evaluateAssetReadAccess(
-    asset: { projectId?: unknown; public?: boolean | null },
+    asset: {
+        projectId?: unknown;
+        public?: boolean | null;
+        id?: string;
+        url?: string;
+        previewUrl?: string | null;
+    },
     auth: AuthContext,
     deps: {
         project: (id: string) => Promise<{
             deletedAt?: unknown;
             visibility: string;
-            stages: Array<{ publishedCommitId?: string | null }>;
+            heroImages?: string[];
+            stages: Array<{
+                id?: string;
+                archivedAt?: number | null;
+                publishedCommitId?: string | null;
+            }>;
         } | null>;
+        publishedMedia: ReturnType<typeof publishedMediaLookup>;
         canView: (user: NonNullable<AuthContext['user']>, id: string) => Promise<boolean>;
         wall: (id: string) => Promise<{ boundProjectId?: string | null } | null>;
-    }
+    },
+    rendition: 'file' | 'preview' | 'tiles' = 'file'
 ): Promise<AccessResult> {
     const projectId =
         typeof asset.projectId === 'string' && asset.projectId ? asset.projectId : null;
@@ -76,8 +91,26 @@ export async function evaluateAssetReadAccess(
     const project = await deps.project(projectId);
     if (!project || project.deletedAt)
         return deny('ASSET_PROJECT_NOT_FOUND', 'Project Not Found', true);
-    if (project.visibility === 'public' && project.stages.some((stage) => stage.publishedCommitId))
-        return { allowed: true, public: true, projectId };
+    if (project.visibility === 'public') {
+        const stages = project.stages.filter((s) => !s.archivedAt && s.publishedCommitId);
+        const names = [asset.url, ...(rendition === 'preview' ? [asset.previewUrl] : [])]
+            .map(mediaFilename)
+            .filter((v): v is string => !!v);
+        const covers = project.heroImages?.map(mediaFilename);
+        if (stages.length && rendition !== 'tiles' && names.some((name) => covers?.includes(name)))
+            return { allowed: true, public: true, projectId };
+        for (const stage of stages) {
+            if (!stage.id || !stage.publishedCommitId) continue;
+            const media = await deps.publishedMedia(projectId, stage.publishedCommitId, stage.id);
+            if (
+                media &&
+                (rendition === 'tiles'
+                    ? !!asset.id && media.tiles.has(asset.id)
+                    : names.some((name) => media.files.has(name)))
+            )
+                return { allowed: true, public: true, projectId };
+        }
+    }
     if (!auth.user && !auth.device) return deny('UNAUTHORIZED_GUEST', 'Unauthorized Guest');
     if (
         auth.user &&

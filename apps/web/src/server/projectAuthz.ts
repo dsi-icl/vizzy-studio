@@ -2,55 +2,47 @@ import '@tanstack/react-start/server-only';
 import type { AuthContext, ProjectDocument } from '@repo/db/documents';
 
 import { isAdmin, evaluateAssetReadAccess } from '~/lib/authz';
-import { validateUploadToken } from '~/lib/uploadTokens';
+import { hasPermission } from '~/lib/permissions';
+import { canEditIn, projectRoleOf } from '~/lib/projectRole';
+import { publishedMediaLookup } from '~/lib/publishedMedia';
+import { uploadOwnerForRevocation } from '~/lib/uploadTokens';
 import { dbCol } from '~/server/collections';
 import { resolveWallMediaCookieAuthContext } from '~/server/wallMediaCookie';
 
 type Actor = {
     email: string;
-    role?: string;
+    role?: string | null;
+    permissions?: NonNullable<AuthContext['user']>['permissions'];
     trustedPublisher?: boolean;
-    canManageSignage?: boolean;
 };
-
-function hasProjectMembership(
-    project: Pick<ProjectDocument, 'createdBy' | 'collaborators'>,
-    email: string
-): boolean {
-    if (project.createdBy === email) return true;
-    return project.collaborators.some((c) => c?.email === email);
-}
-
-function hasCollaboratorRole(
-    project: Pick<ProjectDocument, 'collaborators'>,
-    email: string,
-    roles: string[]
-): boolean {
-    return project.collaborators.some((c) => c?.email === email && roles.includes(c?.role));
-}
 
 export async function canViewProject(actor: Actor, projectId: string): Promise<boolean> {
     if (!projectId) return false;
     if (isAdmin(actor.role)) return true;
     const project = await dbCol.projects.findById(projectId);
     if (!project) return false;
-    return hasProjectMembership(project, actor.email);
+    // Any project role lets a person view; creating the project gives none on its own.
+    return projectRoleOf(project, actor) !== null;
 }
 
+/**
+ * Changing a project needs both an account role that edits (`projects.edit`) and the project's owner
+ * or editor role. A project viewer only views, and an unknown stored role edits nothing (decision 107).
+ */
 export async function canEditProject(actor: Actor, projectId: string): Promise<boolean> {
-    if (!projectId) return false;
+    if (!projectId || !hasPermission(actor, 'projects.edit')) return false;
     if (isAdmin(actor.role)) return true;
     const project = await dbCol.projects.findById(projectId);
     if (!project) return false;
-    return hasCollaboratorRole(project, actor.email, ['owner', 'editor']);
+    return canEditIn(project, actor);
 }
 
 export async function ownsProject(actor: Actor, projectId: string): Promise<boolean> {
-    if (!projectId) return false;
+    if (!projectId || !hasPermission(actor, 'projects.edit')) return false;
     if (isAdmin(actor.role)) return true;
     const project = await dbCol.projects.findById(projectId);
     if (!project) return false;
-    return hasCollaboratorRole(project, actor.email, ['owner']);
+    return projectRoleOf(project, actor) === 'owner';
 }
 
 export { canPublishProject, canViewProjectAudits } from '~/lib/authz';
@@ -69,8 +61,8 @@ export async function resolveProjectIdForAsset(assetId: string): Promise<string 
     return String(asset.projectId);
 }
 
-export function resolveProjectIdForUploadToken(token: string): string | null {
-    const data = validateUploadToken(token);
+export async function resolveProjectIdForUploadToken(token: string) {
+    const data = await uploadOwnerForRevocation(token);
     return data?.projectId ?? null;
 }
 
@@ -78,8 +70,8 @@ export function actorFromAuthContext(authContext: {
     user?: {
         email?: string | null;
         role?: string | null;
+        permissions?: NonNullable<AuthContext['user']>['permissions'];
         trustedPublisher?: boolean | null;
-        canManageSignage?: boolean | null;
     } | null;
 }): Actor | null {
     const email = authContext.user?.email;
@@ -87,8 +79,8 @@ export function actorFromAuthContext(authContext: {
     return {
         email,
         role: authContext.user?.role ?? undefined,
-        trustedPublisher: authContext.user?.trustedPublisher === true,
-        canManageSignage: authContext.user?.canManageSignage === true
+        permissions: authContext.user?.permissions,
+        trustedPublisher: authContext.user?.trustedPublisher === true
     };
 }
 
@@ -102,13 +94,24 @@ export async function resolveAssetAuthContext(
     return device ? { ...auth, guest: undefined, device } : auth;
 }
 
+const publishedMedia = publishedMediaLookup((project, commit, stage) =>
+    dbCol.commits.publishedMedia(project, commit, stage)
+);
+
 export function authorizeAssetRead(
-    asset: { projectId?: unknown; public?: boolean | null },
-    auth: AuthContext
+    asset: Parameters<typeof evaluateAssetReadAccess>[0],
+    auth: AuthContext,
+    rendition: Parameters<typeof evaluateAssetReadAccess>[3]
 ) {
-    return evaluateAssetReadAccess(asset, auth, {
-        project: (id) => dbCol.projects.findById(id),
-        canView: canViewProject,
-        wall: (id) => dbCol.walls.findByWallId(id)
-    });
+    return evaluateAssetReadAccess(
+        asset,
+        auth,
+        {
+            publishedMedia,
+            project: (id) => dbCol.projects.findById(id),
+            canView: canViewProject,
+            wall: (id) => dbCol.walls.findByWallId(id)
+        },
+        rendition
+    );
 }

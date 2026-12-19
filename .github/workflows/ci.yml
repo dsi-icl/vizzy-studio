@@ -14,6 +14,27 @@ env:
     FORCE_JAVASCRIPT_ACTIONS_TO_NODE26: 'true'
 
 jobs:
+    debian:
+        name: debian (ubuntu-26.04)
+        runs-on: ubuntu-26.04
+        steps:
+            - uses: actions/checkout@v7
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.5
+            - name: Install agent dependencies
+              run: bun install --frozen-lockfile --ignore-scripts --filter @repo/agent
+            - run: bun test apps/agent/tests
+            - run: sudo apt-get update && sudo apt-get install -y apt-utils podman
+            - name: Check the real rootless guest handshake and session lifecycle
+              run: |
+                  podman build -f deploy/debian/Runtime.Containerfile -t localhost/vizzy-runtime:ci deploy/debian
+                  bun deploy/debian/guest-smoke.ts
+            - name: Test signed APT, package lifecycle and Quadlet generation
+              env:
+                  RUNNER_ENVIRONMENT: ${{ runner.environment }}
+              run: QUADLET=/usr/libexec/podman/quadlet bash deploy/debian/test.sh --install-on-disposable-runner
+
     quality-and-build:
         runs-on: ubuntu-latest
         env:
@@ -25,29 +46,58 @@ jobs:
             SERVER_CONFIG_ENCRYPTION_KEY: ci-test-config-key
         steps:
             - name: Checkout
-              uses: actions/checkout@v6
+              uses: actions/checkout@v7
 
             - name: Setup Node
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version: '26'
 
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1
+                  bun-version: 1.4.5
 
             - name: Install dependencies
-              run: bun install
+              run: bun install --frozen-lockfile
 
+            - run: bash deploy/test-oci-channel.sh
             - name: Lint
               run: bun run lint
+            - name: Check deployment agent types
+              working-directory: apps/agent
+              run: bun run typecheck
 
             - name: Format check
               run: bun run format:check
 
+            # The project library, OCR and governance tests need a replica set. Reuse the test
+            # stack's MongoDB; the tests fail rather than skip in CI without it.
+            - name: Start test MongoDB
+              run: |
+                  docker compose -f docker-compose.test.yml run --rm mongo-init
+                  until docker compose -f docker-compose.test.yml exec -T mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; do sleep 1; done
+
             - name: Run unit suite
+              env:
+                  LIBRARY_TEST_MONGO: mongodb://127.0.0.1:37017/?replicaSet=rs0&directConnection=true
               run: bun run test:unit
+
+            - name: Stop test MongoDB
+              if: ${{ always() }}
+              run: docker compose -f docker-compose.test.yml down -v --remove-orphans
+
+            - name: Verify the SDK as an external dependency
+              run: |
+                  bash tooling/testing/sdk-package.sh
+                  bash tooling/testing/sdk-release-test.sh
+
+            - name: Save SDK for staging
+              uses: actions/upload-artifact@v7
+              with:
+                  name: vizzy-sdk
+                  path: packages/sdk/dist/*.tgz
+                  if-no-files-found: error
 
             - name: Build web app
               run: bun run build --filter=@repo/web
@@ -72,21 +122,21 @@ jobs:
             TRUSTED_ORIGINS: http://localhost:3870
         steps:
             - name: Checkout
-              uses: actions/checkout@v6
+              uses: actions/checkout@v7
 
             - name: Setup Node
-              uses: actions/setup-node@v6
+              uses: actions/setup-node@v7
               with:
                   node-version: '26'
 
             - name: Setup Bun
               uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1
+                  bun-version: 1.4.5
 
             - name: Cache Playwright Browsers
               id: playwright-cache
-              uses: actions/cache@v4
+              uses: actions/cache@v6
               with:
                   path: ~/.cache/ms-playwright
                   key: ${{ runner.os }}-playwright-${{ hashFiles('**/bun.lock') }}
@@ -94,7 +144,7 @@ jobs:
                       ${{ runner.os }}-playwright-
 
             - name: Install dependencies
-              run: bun install
+              run: bun install --frozen-lockfile
 
             - name: Install Playwright browsers
               if: steps.playwright-cache.outputs.cache-hit != 'true'
@@ -105,6 +155,9 @@ jobs:
               # run: |
               #   sudo apt-get update
               #   sudo apt-get install -y libnss3 libatk-bridge2.0-0 libdrm2 libxcomposite1 libxdamage1 libxrandr2 libgbm1
+
+            - name: Compare adjacent MapLibre screens with the full frame
+              run: node apps/web/tools/wall-map-smoke.mjs
 
             - name: Start test stack
               run: bun run test:harness:up
@@ -118,6 +171,16 @@ jobs:
             - name: Prepare harness fixtures
               run: bun run test:harness:prepare
 
+            - name: Check media retention, Git branches, named inputs and installed SDK
+              env:
+                  VIZZY_TEST_MONGO: mongodb://127.0.0.1:37017/vizzy?replicaSet=rs0&directConnection=true
+              run: |
+                  bun --no-env-file --conditions=production apps/web/tools/test-retirement.ts
+                  bun --no-env-file --conditions=production apps/web/tools/workspace-publication.ts
+                  bun --no-env-file --conditions=production apps/web/tools/workspace-smoke.ts
+                  bun --no-env-file --conditions=production apps/web/tools/test-workspace-inputs.ts
+                  bun --no-env-file apps/web/tools/sdk-playground.ts
+
             - name: Run integration suite
               run: bun run test:integration
 
@@ -126,7 +189,7 @@ jobs:
 
             - name: Upload Playwright report
               if: ${{ failure() && (hashFiles('playwright-report/**') != '' || hashFiles('apps/web/playwright-report/**') != '') }}
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: playwright-report
                   path: |

@@ -93,9 +93,11 @@ export function ProjectImage({
     }, [selectedSrc]);
 
     return (
+        // Isolated, so the image's z-index orders it above the blurhash only: a caller's overlay (a
+        // formats chip on a project card) stays on top whether or not the art is transformed.
         <div
             ref={containerRef}
-            className={cn('bg-checkerboard relative overflow-hidden', className)}
+            className={cn('bg-checkerboard relative isolate overflow-hidden', className)}
         >
             {blurhash ? (
                 <Blurhash

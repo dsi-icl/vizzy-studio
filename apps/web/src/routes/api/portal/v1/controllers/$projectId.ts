@@ -7,7 +7,7 @@ import { setResponseHeader } from '@tanstack/react-start/server';
 import { scopedState, wallBindings } from '~/lib/busState';
 import { type CspDirectives, modifyCsp, serializeCsp } from '~/lib/csp';
 import { getBearerToken, getCorsHeaders, json } from '~/lib/portalHttp';
-import { pruneExpiredPortalTokens, validatePortalToken } from '~/lib/portalTokens';
+import { validatePortalToken } from '~/lib/portalTokens';
 import { CONTROLLER_DIR } from '~/lib/serverVariables';
 import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
 import { canViewProject } from '~/server/projectAuthz';
@@ -53,12 +53,11 @@ export const Route = createFileRoute('/api/portal/v1/controllers/$projectId')({
                     return json(request, 404, { error: 'Project not found' });
                 }
 
-                pruneExpiredPortalTokens();
                 let authorized = false;
 
                 const token = getBearerToken(request);
                 if (token) {
-                    const session = validatePortalToken(token, 'control');
+                    const session = await validatePortalToken(token);
                     if (session) {
                         const currentScopeId = wallBindings.get(session.wallId);
                         if (currentScopeId !== undefined && currentScopeId === session.scopeId) {

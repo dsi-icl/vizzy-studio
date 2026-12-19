@@ -1,0 +1,6 @@
+{
+    "name": "@repo/runtime-protocol",
+    "private": true,
+    "type": "module",
+    "exports": "./index.ts"
+}

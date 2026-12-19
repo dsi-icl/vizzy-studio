@@ -1,6 +1,7 @@
 import type { StoreApi } from 'zustand';
 
 import { projectAssetsQueryOptions } from '../server/projects.queries';
+import { wallsQueryOptions } from '../server/walls.queries';
 import { PUBLIC_ASSET_PROJECT_ID } from './constants';
 import { EditorEngine } from './editorEngine';
 import type { EditorState } from './editorStore.types';
@@ -13,6 +14,8 @@ import { getBrowserQueryClient } from './queryClient';
 export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => void {
     const engine = EditorEngine.getInstance();
 
+    let indexCommit: string | undefined,
+        indexRevision = -1;
     const unsubJson = engine.subscribeToJson((data) => {
         const s = store.getState();
         if (data.type === 'hydrate') {
@@ -23,6 +26,9 @@ export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => voi
             store.setState({ recentColours: data.recentColours });
         } else if (data.type === 'upsert_layer') {
             s.upsertLayer(data.layer);
+            // The gateway already dirtied the scope. Avoid echoing stage_dirty back.
+            if (data.origin === 'editor:transform_undo' || data.origin === 'editor:transform_redo')
+                store.setState({ saveStatus: 'dirty' });
         } else if (data.type === 'delete_layer') {
             store.setState((st) => {
                 const newLayers = new Map(st.layers);
@@ -34,17 +40,17 @@ export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => voi
                     )
                 };
             });
-        } else if (data.type === 'processing_progress') {
-            s.updateProgress(data.numericId, data.progress);
         } else if (data.type === 'slides_updated') {
             if (data.commitId === s.commitId) {
-                s.setSlides(
-                    data.slides.map((sl: { id: string; order: number; name: string }) => ({
-                        id: sl.id,
-                        order: sl.order,
-                        name: sl.name
-                    }))
-                );
+                if (indexCommit !== data.commitId) {
+                    indexRevision = -1;
+                    indexCommit = data.commitId;
+                }
+                if (data.revision !== undefined) {
+                    if (data.revision < indexRevision) return;
+                    indexRevision = data.revision;
+                }
+                s.setSlides(data.slides);
             }
         } else if (data.type === 'asset_added') {
             const projectId = s.projectId;
@@ -59,16 +65,18 @@ export function wireEngineSubscriptions(store: StoreApi<EditorState>): () => voi
                 });
             }
         } else if (data.type === 'wall_node_count') {
-            store.setState((st) => {
-                const next: Partial<EditorState> = {
-                    wallNodeCounts: { ...st.wallNodeCounts, [data.wallId]: data.connectedNodes }
-                };
-                if (st.boundWallId === data.wallId && data.connectedNodes <= 0) {
-                    next.boundWallId = null;
-                    engine.boundWallId = null;
-                }
-                return next;
-            });
+            // Let subsequent cluster snapshots correct missed events after reconnects.
+            getBrowserQueryClient().setQueryData(wallsQueryOptions().queryKey, (walls) =>
+                walls?.map((wall) =>
+                    wall.wallId === data.wallId
+                        ? { ...wall, connectedNodes: data.connectedNodes }
+                        : wall
+                )
+            );
+            if (s.boundWallId === data.wallId && data.connectedNodes <= 0) {
+                engine.boundWallId = null;
+                store.setState({ boundWallId: null });
+            }
         } else if (data.type === 'wall_binding_status') {
             const state = store.getState();
             const currentlyBound = state.boundWallId;

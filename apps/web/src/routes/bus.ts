@@ -1,43 +1,43 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { defineHooks } from 'crossws';
+import { defineHooks, setWebSocketHooks } from 'crossws';
 
 import { buildInfo } from '~/lib/buildInfo';
 import {
     activeVideos,
     allEditors,
     broadcastAssetToEditorsByProject,
-    broadcastToControllersByWallRaw,
     broadcastToEditors,
     broadcastToScope,
     broadcastToWallsBinary,
     broadcastVideoSyncBatchToWalls,
     editorsByScope,
     getOrCreateScope,
-    getWallNodeCount,
-    hydrateWallNodes,
     internScope,
     invalidateHydrateCache,
     logPeerCounts,
     markIncomingBinary,
     markIncomingJson,
-    notifyControllers,
     peers,
     reapStalePeers,
     resolveScopeId,
     saveScope,
-    scheduleWallUnbindGrace,
+    seedScopeFromDb,
+    sendJSON,
     scopeLabel,
     scopedState,
     touchPing,
-    unbindWall,
     unregisterPeer,
-    wallBindingSources,
     wallsByWallId,
     type PeerEntry
 } from '~/lib/busState';
+import { closeAssetChangeStream, watchAssetsForEditors } from '~/lib/busState.assets';
+import { reconcileCanvases } from '~/lib/busState.persistence';
 import { persistDirtyProjectContexts } from '~/lib/busState.projectContext';
 import { markScopeDirty } from '~/lib/scopePersistence';
-import { GSMessageSchema, makeScopeLabel, type GSMessage, type Layer } from '~/lib/types';
+import { STUDIO_READY, STUDIO_EDIT, readReady } from '~/lib/studioWire';
+import { probeActive, timingPong } from '~/lib/timingProbe';
+import { GSMessageSchema, makeScopeLabel, type GSMessage } from '~/lib/types';
+import { WALL_MOVE, anchorMotion } from '~/lib/wallMotion';
 import { logAuditDenied } from '~/server/audit';
 import {
     editorProjectPermissions,
@@ -47,25 +47,28 @@ import {
     wsRateLimitStrikes
 } from '~/server/bus/bus.authz';
 import {
+    decideOperatorTakeover,
     broadcastProjectsChanged,
     broadcastWallBindingToEditors,
     broadcastWallBindingToGalleries,
-    broadcastWallNodeCountToEditors,
-    clearPendingBindOverride,
-    pendingBindOverrides
+    broadcastWallNodeCountToEditors
 } from '~/server/bus/bus.binding';
 import { clearPendingHelloAuth } from '~/server/bus/bus.crypto';
 import { pendingHelloAuthByPeer } from '~/server/bus/bus.crypto';
 import {
+    dispatchOrdered,
     handlers,
     handleHello,
     handleHelloAuth,
     handleSwitchScope
 } from '~/server/bus/bus.handlers';
 import { handleEditorScopeVacated, recomputePeerAuthContexts } from '~/server/bus/bus.peers';
+import { relayScope } from '~/server/bus/bus.relay';
+import { withdrawRequesterBindOverrides } from '~/server/bus/bus.takeover';
+import { getCluster } from '~/server/cluster/access';
 import { dbCol } from '~/server/collections';
 import { markDeviceDisconnectedById } from '~/server/devices';
-import { startSignageRunner } from '~/server/signageRunner';
+import { canvasFor, storeLayer } from '~/server/yjs/canvasBridge';
 
 // ── Binary opcodes ──────────────────────────────────────────────────────────
 
@@ -82,6 +85,36 @@ const OP = {
     VIDEO_SYNC: 0x15
 } as const;
 
+const probes = new Map<
+    string,
+    { readAt: number; until: number; verifiedAt: number; launch: string }
+>();
+function probing(wallId: string) {
+    const now = Date.now();
+    let state = probes.get(wallId);
+    if (!state || now - state.readAt >= 2000) {
+        const next = {
+            readAt: now,
+            launch: state?.launch ?? '',
+            until: state?.until ?? 0,
+            verifiedAt: state?.verifiedAt ?? 0
+        };
+        state = next;
+        probes.set(wallId, next);
+        void dbCol.walls
+            .findOne({ wallId })
+            .then((wall) => {
+                next.verifiedAt = Date.now();
+                next.launch = wall?.launchId ?? '';
+                next.until = probeActive(wall, Date.now()) ? wall!.timingProbe!.until : 0;
+            })
+            .catch(() => {
+                next.until = 0;
+            });
+        for (const [id, p] of probes) if (now - p.readAt > 30000) probes.delete(id);
+    }
+    return state.until > now && now - state.verifiedAt < 5000 ? state : null;
+}
 const pongBuf = new ArrayBuffer(25);
 const pongView = new DataView(pongBuf);
 pongView.setUint8(0, OP.CLOCK_PONG);
@@ -152,8 +185,46 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
     const senderEntry = peers.get(peer.id);
     if (!senderEntry) return;
 
+    if (opcode === STUDIO_READY) {
+        if (
+            rawData.byteLength === 17 &&
+            (senderEntry.meta.specimen === 'wall' || senderEntry.meta.specimen === 'controller')
+        )
+            void import('~/server/workspace/studioBus').then((m) =>
+                m.prepared(senderEntry, readReady(rawData))
+            );
+        return;
+    }
+    if (opcode === STUDIO_EDIT) {
+        if (
+            senderEntry.meta.specimen !== 'editor' ||
+            rawData.byteLength < 5 ||
+            rawData.byteLength > 50000
+        )
+            return;
+        const start = 3 + view.getUint16(1);
+        if (start > 1024 || start >= rawData.byteLength) return;
+        void enforceWsRateLimit(peer, 'studio', { entry: senderEntry })
+            .then(async (ok) => {
+                if (!ok) return;
+                const header = JSON.parse(
+                    new TextDecoder().decode(new Uint8Array(rawData, 3, start - 3))
+                );
+                await (
+                    await import('~/server/workspace/studioBus')
+                ).studioMessage(senderEntry, {
+                    ...header,
+                    update: Buffer.from(rawData, start).toString('base64')
+                });
+            })
+            .catch(() => {});
+        return;
+    }
     if (opcode === OP.CLOCK_PING) {
         if (!hasAnyAuthenticatedActor(senderEntry)) return;
+        if (view.byteLength < 9) return;
+        if (senderEntry.meta.specimen === 'wall')
+            senderEntry.anchoredMotion = view.byteLength === 10 && view.getUint8(9) === WALL_MOVE;
         touchPing(peer.id);
         const t0 = view.getFloat64(1, true);
         const t1 = Date.now();
@@ -161,7 +232,11 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
         pongView.setFloat64(1, t0, true);
         pongView.setFloat64(9, t1, true);
         pongView.setFloat64(17, t2, true);
-        peer.send(pongBuf);
+        const probe =
+            senderEntry.meta.specimen === 'wall' && isWallDevice(senderEntry)
+                ? probing(senderEntry.meta.wallId)
+                : null;
+        peer.send(probe ? timingPong(pongBuf, probe.launch, probe.until) : pongBuf);
         return;
     }
 
@@ -201,6 +276,16 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
             return;
         }
 
+        if (senderEntry.meta.specimen === 'editor') {
+            // Motion has only compact addresses. Retired or uncommitted addresses
+            // must never move a different entity on a remote screen.
+            const scope = scopedState.get(senderScopeId);
+            if (!scope || scope.retired || view.byteLength < 3) return;
+            const count = view.getUint16(1, true);
+            if (view.byteLength !== 3 + 30 * count) return;
+            for (let i = 0; i < count; i++)
+                if (!scope.layers.has(view.getUint16(3 + 30 * i, true))) return;
+        }
         const editorEntries = editorsByScope.get(senderScopeId);
         if (editorEntries) {
             for (const entry of editorEntries) {
@@ -210,7 +295,19 @@ function handleBinary(peer: import('crossws').Peer, rawData: ArrayBuffer) {
 
         // Relay to all walls in scope.
         // AABB spatial filtering disabled — see original bus.ts comment for context.
-        broadcastToWallsBinary(senderScopeId, rawData);
+        const scope = scopedState.get(senderScopeId);
+        const anchored =
+            scope && senderEntry.meta.specimen === 'editor'
+                ? anchorMotion(rawData, scope.layers, Date.now())
+                : undefined;
+        broadcastToWallsBinary(senderScopeId, rawData, anchored);
+        relayScope(
+            senderScopeId,
+            rawData,
+            undefined,
+            undefined,
+            anchored?.subarray(rawData.byteLength)
+        );
     }
 }
 
@@ -253,6 +350,22 @@ function dispatchJsonMessage(
         return;
     }
 
+    if (
+        data.type === 'studio_ready' &&
+        (entry.meta.specimen === 'wall' || entry.meta.specimen === 'controller')
+    ) {
+        void import('~/server/workspace/studioBus').then((m) => m.prepared(entry, data.id));
+        return;
+    }
+    if (data.type === 'studio' && entry.meta.specimen === 'editor') {
+        void enforceWsRateLimit(peer, 'studio', { entry })
+            .then(async (ok) => {
+                if (ok)
+                    await (await import('~/server/workspace/studioBus')).studioMessage(entry, data);
+            })
+            .catch(() => {});
+        return;
+    }
     const handler = handlers.get(data.type);
     if (handler) {
         const scopeId = resolveScopeId(entry.meta);
@@ -274,12 +387,21 @@ function dispatchJsonMessage(
                     details: { specimen: entry.meta.specimen }
                 }
             });
+            // A refused Show on wall is still answered, so the Gallery can say why (GAL-20).
+            if (data.type === 'bind_wall' && typeof data.requestId === 'string')
+                sendJSON(peer, {
+                    type: 'bind_wall_result',
+                    requestId: data.requestId,
+                    wallId: String(data.wallId ?? ''),
+                    ok: false,
+                    reason: 'not_allowed'
+                });
             return;
         }
         void enforceWsRateLimit(peer, data.type, { entry }).then((allowed) => {
             if (!allowed) return;
             try {
-                handler({ entry, data, scopeId, rawText });
+                dispatchOrdered(handler, { entry, data, scopeId, rawText });
             } catch (handlerError) {
                 console.error('[WS] Handler error after rate-limit check:', handlerError);
             }
@@ -289,9 +411,12 @@ function dispatchJsonMessage(
 
 // ── WebSocket Hooks ─────────────────────────────────────────────────────────
 
+let retiring = false;
+const openPeers = new Map<string, import('crossws').Peer>();
 const pendingHandshakeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function cleanupPeer(peerId: string) {
+    openPeers.delete(peerId);
     const handshakeTimer = pendingHandshakeTimers.get(peerId);
     if (handshakeTimer) {
         clearTimeout(handshakeTimer);
@@ -301,51 +426,22 @@ function cleanupPeer(peerId: string) {
     wsRateLimitStrikes.delete(peerId);
     editorProjectPermissions.delete(peerId);
     clearPendingHelloAuth(peerId);
-    // Cancel pending override requests from disconnected requester.
-    for (const [requestId, pending] of pendingBindOverrides) {
-        if (pending.requesterPeerId !== peerId) continue;
-        clearPendingBindOverride(requestId);
-    }
+    // A requester that leaves withdraws its takeover requests; the room's prompt goes at once.
+    withdrawRequesterBindOverrides(peerId);
 
     const meta = unregisterPeer(peerId);
-    if (!meta) return;
-    const disconnectedDeviceId = meta.authContext?.device?.id;
+    // A rolling restart is not a wall unbind or a user leaving the editor.
+    if (retiring) return;
+    const disconnectedDeviceId = meta?.authContext?.device?.id;
     if (typeof disconnectedDeviceId === 'string') {
         void markDeviceDisconnectedById(disconnectedDeviceId);
     }
-    if (meta.specimen === 'editor' && meta.scope?.scopeId !== undefined) {
+    if (meta?.specimen === 'editor' && meta.scope?.scopeId !== undefined) {
         handleEditorScopeVacated(meta.scope.scopeId);
     }
-    if (meta.specimen === 'wall') {
-        if (getWallNodeCount(meta.wallId) <= 0) {
-            scheduleWallUnbindGrace(meta.wallId, () => {
-                // Wall may have reconnected during grace period.
-                if (getWallNodeCount(meta.wallId) > 0) return;
-                if (
-                    wallBindingSources.get(meta.wallId) === 'signage' ||
-                    process.__SIGNAGE_IS_TARGET_WALL__?.(meta.wallId)
-                ) {
-                    return;
-                }
-
-                unbindWall(meta.wallId);
-                hydrateWallNodes(meta.wallId);
-                broadcastToControllersByWallRaw(
-                    meta.wallId,
-                    JSON.stringify({ type: 'hydrate', layers: [] } satisfies GSMessage)
-                );
-                notifyControllers(meta.wallId, false);
-                void dbCol.walls.updateByWallId(meta.wallId, {
-                    boundProjectId: null,
-                    boundCommitId: null,
-                    boundSlideId: null,
-                    boundSource: null
-                });
-                broadcastWallBindingToEditors(meta.wallId);
-                broadcastWallBindingToGalleries(meta.wallId);
-                broadcastWallNodeCountToEditors(meta.wallId);
-            });
-        }
+    // Screens going away never end a presentation (GAL-56): a reload or power cut leaves the
+    // binding in place, and the wall picks it up again when its screens return.
+    if (meta?.specimen === 'wall') {
         broadcastWallNodeCountToEditors(meta.wallId);
         broadcastWallBindingToEditors(meta.wallId);
         broadcastWallBindingToGalleries(meta.wallId);
@@ -355,6 +451,11 @@ function cleanupPeer(peerId: string) {
 
 const hooks = defineHooks({
     open(peer) {
+        if (retiring) {
+            peer.close(1012, 'Gateway restarting');
+            return;
+        }
+        openPeers.set(peer.id, peer);
         // crossws exposes a WebSocket facade whose native Bun binaryType setter
         // cannot be called through its proxy. message() already normalizes both
         // ArrayBuffer and Buffer/Uint8Array, so no setter is necessary here.
@@ -392,6 +493,7 @@ const hooks = defineHooks({
     },
 
     message(peer, message) {
+        if (retiring) return;
         const raw = message.rawData;
         const knownPeer = peers.get(peer.id);
         if (knownPeer) {
@@ -460,7 +562,9 @@ const hooks = defineHooks({
 export const Route = createFileRoute('/bus')({
     server: {
         handlers: {
-            GET: async () => {
+            GET: async ({ request }) => {
+                // TanStack can rebuild the response before Nitro handles the upgrade.
+                setWebSocketHooks(request, hooks);
                 return Object.assign(
                     new Response('WebSocket upgrade is required.', { status: 426 }),
                     { crossws: hooks }
@@ -488,14 +592,17 @@ process.__BROADCAST_WALL_BINDING_CHANGED__ = (wallId: string) => {
     broadcastWallBindingToGalleries(wallId);
 };
 
+// An operator answered a signage takeover over HTTP; the requester's gateway binds or tells them.
+process.__SIGNAGE_TAKEOVER_DECIDED__ = decideOperatorTakeover;
+
 process.__BROADCAST_PROJECTS_CHANGED__ = (projectId?: string) => {
     broadcastProjectsChanged(projectId);
     process.__SIGNAGE_CONFIG_CHANGED__?.();
 };
 
-startSignageRunner();
-
-process.__DISCONNECT_DEVICE__ = (deviceId: string) => {
+process.__DISCONNECT_DEVICE__ = (deviceId: string, local = false) => {
+    if (!local && deviceId.trim())
+        getCluster()?.relay({ kind: 'device_control', deviceId, action: 'disconnect' });
     const normalized = deviceId.trim();
     if (!normalized) return 0;
     let closed = 0;
@@ -530,7 +637,9 @@ process.__REBOOT_WALL__ = (wallId: string, node?: { c: number; r: number }) => {
     return sent;
 };
 
-process.__REBOOT_DEVICE__ = (deviceId: string, publicKey?: string) => {
+process.__REBOOT_DEVICE__ = (deviceId: string, publicKey?: string, local = false) => {
+    if (!local && deviceId.trim())
+        getCluster()?.relay({ kind: 'device_control', deviceId, publicKey, action: 'reboot' });
     const normalized = deviceId.trim();
     if (!normalized) return 0;
     const payload = JSON.stringify({ type: 'reboot', immediate: true } satisfies GSMessage);
@@ -560,56 +669,27 @@ process.__REBOOT_DEVICE__ = (deviceId: string, publicKey?: string) => {
     return sent;
 };
 
-process.__YJS_UPSERT_LAYER__ = (payload: {
-    projectId: string;
-    commitId: string;
-    slideId: string;
-    layerId: number;
-    textHtml: string;
-    textState?: string;
-    textFormat?: number;
-    fallbackLayer?: Extract<Layer, { type: 'text' }>;
-}) => {
+process.__YJS_UPSERT_LAYER__ = async (payload) => {
     try {
-        const {
-            projectId,
-            commitId,
-            slideId,
-            layerId,
-            textHtml,
-            textState,
-            textFormat,
-            fallbackLayer
-        } = payload;
+        const { projectId, commitId, slideId, layerId, textHtml, textState, textFormat } = payload;
         const scopeId = internScope(projectId, commitId, slideId);
         const scope = getOrCreateScope(scopeId, projectId, commitId, slideId);
-
-        // textState and textHtml are projected together, so they are written
-        // together or not at all — a stale pairing must never be persisted.
-        const textFields = { textHtml, textState, textFormat };
+        if (!canvasFor(scope)) await seedScopeFromDb(scopeId);
+        if (scopedState.get(scopeId) !== scope || scope.retired || !canvasFor(scope)) return false;
         const existing = scope.layers.get(layerId);
-        const nextLayer =
-            existing?.type === 'text'
-                ? { ...existing, ...textFields }
-                : fallbackLayer
-                  ? { ...fallbackLayer, ...textFields }
-                  : null;
-
-        if (!nextLayer || nextLayer.type !== 'text') {
-            console.warn(
-                `[WS] YJS upsert ignored: text layer ${layerId} not found for scope ${makeScopeLabel(projectId, commitId, slideId)}`
-            );
-            return false;
-        }
-
-        scope.layers.set(layerId, nextLayer);
+        // A projection cannot create a layer or restore stale geometry after deletion.
+        if (existing?.type !== 'text') return true;
+        const nextLayer = { ...existing, textHtml, textState, textFormat };
+        storeLayer(scope, nextLayer);
         markScopeDirty(scope);
         invalidateHydrateCache(scopeId);
-        broadcastToScope(scopeId, {
+        const message = {
             type: 'upsert_layer',
             origin: 'yjs:sync',
             layer: nextLayer
-        });
+        } satisfies GSMessage;
+        broadcastToScope(scopeId, message);
+
         return true;
     } catch (error) {
         console.error('[WS] YJS upsert bridge failed:', error);
@@ -662,6 +742,18 @@ process.__VSYNC_INTERVAL__ = setInterval(() => {
     if (batch.length > 0) broadcastVideoSyncBatchToWalls(batch);
 }, 500);
 
+const canvasTimers = process as typeof process & { __canvasTimer?: ReturnType<typeof setInterval> };
+clearInterval(canvasTimers.__canvasTimer);
+let checkingCanvas = false;
+canvasTimers.__canvasTimer = setInterval(() => {
+    if (checkingCanvas) return;
+    checkingCanvas = true;
+    void reconcileCanvases()
+        .catch((e) => console.warn('[Canvas] Could not reconcile', e))
+        .finally(() => {
+            checkingCanvas = false;
+        });
+}, 2000).unref();
 const AUTO_SAVE_INTERVAL = 30_000;
 
 if (process.__AUTO_SAVE_INTERVAL__) clearInterval(process.__AUTO_SAVE_INTERVAL__);
@@ -697,6 +789,41 @@ process.__REAPER_INTERVAL__ = setInterval(() => {
     reapStalePeers(cleanupPeer);
 }, 10_000);
 
+const lifecycle = process as typeof process & { __stopVizzyBus?: () => Promise<void> };
+// Readiness probes can load the shared bus helpers without loading this route.
+// Keep the stream and its shutdown hook on the same lifecycle.
+watchAssetsForEditors();
+lifecycle.__stopVizzyBus = async () => {
+    retiring = true;
+    for (const timer of pendingHandshakeTimers.values()) clearTimeout(timer);
+    pendingHandshakeTimers.clear();
+    for (const peer of openPeers.values()) {
+        try {
+            peer.close(1012, 'Gateway restarting');
+        } catch {
+            console.warn('[WS] Peer already closing during shutdown');
+        }
+    }
+    openPeers.clear();
+    clearInterval(canvasTimers.__canvasTimer);
+    clearInterval(process.__VSYNC_INTERVAL__);
+    clearInterval(process.__AUTO_SAVE_INTERVAL__);
+    clearInterval(process.__REAPER_INTERVAL__);
+    const projected = await process.__flushVizzyText?.();
+    const saves = [...scopedState]
+        .filter(([, s]) => s.dirty && !s.retired)
+        .map(async ([id]) => {
+            const result = await saveScope(id, 'Auto-save', true);
+            if (!result.success) throw Error('Final scope save failed');
+        });
+    const results = await Promise.allSettled([
+        ...saves,
+        persistDirtyProjectContexts(),
+        closeAssetChangeStream()
+    ]);
+    if (projected === false || results.some((r) => r.status === 'rejected'))
+        throw Error('Final bus flush failed');
+};
 if (import.meta.hot) {
     import.meta.hot.dispose(() => {
         if (process.__VSYNC_INTERVAL__) clearInterval(process.__VSYNC_INTERVAL__);

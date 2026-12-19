@@ -1,5 +1,5 @@
 import type { StageLayout } from '@repo/db/schema';
-import { Line } from 'react-konva';
+import { Line, Rect } from 'react-konva';
 
 export type StageGridLine = {
     key: string;
@@ -47,4 +47,38 @@ export function getStageGridLines(layout: StageLayout, strokeWidth = 1) {
             stroke="black"
         />
     ));
+}
+
+/**
+ * The wall as it looks with nothing on it: black screens with their seams and
+ * the slide edge drawn faintly, so an empty slide still shows where it is.
+ * Over a built-in background, drawn beneath on its own stage, only the seams
+ * and the edge: the background is the screens.
+ */
+export function getStageSurface(layout: StageLayout, { screens = true } = {}) {
+    const { width, height } = getStageLogicalSize(layout);
+    return [
+        screens && (
+            <Rect key="surface" width={width} height={height} fill="black" listening={false} />
+        ),
+        ...getStageGridLineSegments(layout).map((line) => (
+            <Line
+                key={line.key}
+                points={line.points}
+                strokeWidth={1}
+                strokeScaleEnabled={false}
+                listening={false}
+                stroke="#52525b"
+            />
+        )),
+        <Rect
+            key="edge"
+            width={width}
+            height={height}
+            stroke="#71717a"
+            strokeWidth={1}
+            strokeScaleEnabled={false}
+            listening={false}
+        />
+    ];
 }

@@ -1,0 +1,19 @@
+{
+    "name": "@repo/agent",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "bun src/index.ts",
+        "test": "bun test tests",
+        "typecheck": "tsc --noEmit",
+        "compile": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/index.ts --outfile dist/vizzy"
+    },
+    "dependencies": {
+        "@repo/runtime-protocol": "workspace:*",
+        "mongodb": "catalog:"
+    },
+    "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:"
+    }
+}

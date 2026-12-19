@@ -1,4 +1,4 @@
-import { expect, test } from 'playwright/test';
+import { expect, test } from '../support/test';
 
 test.use({ storageState: 'apps/web/tests/.auth/user_editor.json' });
 
@@ -9,7 +9,8 @@ test('editor preview follows a non-default stage aspect ratio', async ({ page })
 
     await expect(page).toHaveURL(/\/quarry\/editor\//);
 
-    const renderedStages = page.locator('.konvajs-content');
+    // The canvas and its whole-wall strip; the slide rail's thumbnails are stages too.
+    const renderedStages = page.getByRole('main').locator('.konvajs-content');
     await expect(renderedStages).toHaveCount(2);
 
     const boxes = await renderedStages.evaluateAll((nodes) =>

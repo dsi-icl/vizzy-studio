@@ -1,16 +1,15 @@
-import { stageLayoutsEqual } from '@repo/db/schema';
 import type { Peer } from 'crossws';
 
 import {
     allEditors,
     allGalleries,
     bindWall,
+    unbindWall,
+    EMPTY_HYDRATE,
     broadcastToControllersByWallRaw,
-    cancelWallUnbindGrace,
     galleriesByWallId,
     getOrCreateScope,
     getWallHydratePayload,
-    getWallNodeCount,
     hydrateWallNodes,
     internScope,
     notifyControllers,
@@ -19,65 +18,62 @@ import {
     seedScopeFromDb,
     sendJSON,
     wallBindings,
-    wallBindingIds,
     wallBindingSources,
     wallsByWallId
 } from '~/lib/busState';
-import { customRenderTarget } from '~/lib/customProject';
-import { serveWallPath } from '~/lib/serveUrls';
-import { makeScopeLabel, type GSMessage } from '~/lib/types';
+import { previewWalls, wallNavigation } from '~/lib/busState.state';
+import {
+    controllersByWallId,
+    wallRevisions,
+    editorsByScope,
+    scopeLabel
+} from '~/lib/busState.state';
+import {
+    makeScopeLabel,
+    type BindWallFailure,
+    type GSMessage,
+    type SlideProgram
+} from '~/lib/types';
+import { getCluster } from '~/server/cluster/access';
+import { clusterWallPresence, distinctScreens } from '~/server/cluster/presence';
 import { dbCol } from '~/server/collections';
-import { recordServeTiming, serveTraceId } from '~/server/serveTiming';
 
-export const BIND_OVERRIDE_TIMEOUT_MS = 20_000;
+import { checkBindTarget } from './bus.bindChecks';
+import {
+    clearPendingBindOverride,
+    pendingBindOverrides,
+    sendBindOverrideResult,
+    takeoverHolderLive,
+    type TakeoverApprover
+} from './bus.takeover';
+
 const wallBindQueues = new Map<string, Promise<unknown>>();
 
-export interface PendingBindOverride {
-    requestId: string;
-    requesterPeerId: string;
-    wallId: string;
-    projectId: string;
-    commitId: string;
-    slideId: string;
-    timer: ReturnType<typeof setTimeout>;
+/**
+ * How long a live session waits for its editors before it is released: an editor's reload, or a
+ * remote editor's presence heartbeat during a gateway change.
+ */
+export const LIVE_VACANCY_GRACE_MS = 5_000;
+
+/**
+ * While a peer's presence is unknown, a vacancy check asks again after 1 s, doubling to at most
+ * 30 s. After 10 attempts (a little over 3 minutes) the binding is flagged on Needs attention
+ * and checked every 30 s while it lasts, so the flag clears once presence is known.
+ */
+export const VACANCY_RETRY_LIMIT = 10;
+export function vacancyRetryDelay(attempt: number) {
+    return Math.min(1_000 * 2 ** attempt, 30_000);
 }
 
-export const pendingBindOverrides = new Map<string, PendingBindOverride>();
-export const pendingBindOverrideByWall = new Map<string, string>();
-
-export function clearPendingBindOverride(requestId: string): PendingBindOverride | null {
-    const pending = pendingBindOverrides.get(requestId);
-    if (!pending) return null;
-    clearTimeout(pending.timer);
-    pendingBindOverrides.delete(requestId);
-    if (pendingBindOverrideByWall.get(pending.wallId) === requestId) {
-        pendingBindOverrideByWall.delete(pending.wallId);
-    }
-    return pending;
-}
-
-export function sendBindOverrideResult(
-    requesterPeerId: string,
-    payload: Extract<GSMessage, { type: 'bind_override_result' }>
-) {
-    const requester = peers.get(requesterPeerId);
-    if (requester) {
-        sendJSON(requester.peer, payload);
-    }
-    const galleries = galleriesByWallId.get(payload.wallId);
-    if (galleries) {
-        const raw = JSON.stringify(payload);
-        for (const gallery of galleries) {
-            gallery.peer.send(raw);
-        }
-    }
+export function clusterWallCount(wallId: string) {
+    return distinctScreens(clusterWallPresence(wallId).screens).length;
 }
 
 export function broadcastWallNodeCountToEditors(wallId: string) {
     const payload = JSON.stringify({
         type: 'wall_node_count',
         wallId,
-        connectedNodes: getWallNodeCount(wallId)
+        connectedNodes: clusterWallCount(wallId)
     } satisfies GSMessage);
     for (const entry of allEditors) {
         entry.peer.send(payload);
@@ -101,9 +97,10 @@ export async function resolveBoundSlideId(
     return slides[0]?.id ?? null;
 }
 
+/** Each slide's id, order, name and its one background (decision 88), for controllers. */
 export async function getSlidesMetadata(
     commitId: string
-): Promise<Array<{ id: string; order: number; name: string }>> {
+): Promise<Array<{ id: string; order: number; name: string; program?: SlideProgram }>> {
     try {
         const commit = await dbCol.commits.findById(commitId);
         const slides =
@@ -111,10 +108,13 @@ export async function getSlidesMetadata(
                 id?: string;
                 order?: number;
                 name?: string;
+                program?: SlideProgram;
             }>) ?? [];
         return slides
             .filter(
-                (slide): slide is { id: string; order?: number; name?: string } =>
+                (
+                    slide
+                ): slide is { id: string; order?: number; name?: string; program?: SlideProgram } =>
                     typeof slide?.id === 'string'
             )
             .map((slide, index) => ({
@@ -123,7 +123,8 @@ export async function getSlidesMetadata(
                 name:
                     typeof slide.name === 'string' && slide.name.length > 0
                         ? slide.name
-                        : String(index + 1)
+                        : String(index + 1),
+                ...(slide.program && { program: slide.program })
             }));
     } catch (error) {
         console.warn(`[WS] Failed to read slides metadata for commit ${commitId}:`, error);
@@ -172,6 +173,7 @@ export function broadcastWallBindingToGalleries(wallId: string) {
     const scope = boundScope !== undefined ? scopedState.get(boundScope) : null;
     const payload = JSON.stringify({
         type: 'wall_binding_changed',
+        revision: wallRevisions.get(wallId),
         wallId,
         bound: boundScope !== undefined,
         ...(scope
@@ -191,6 +193,7 @@ export function broadcastWallBindingToGalleries(wallId: string) {
 }
 
 export function broadcastProjectsChanged(projectId?: string) {
+    getCluster()?.changed(projectId);
     const payload = JSON.stringify({
         type: 'projects_changed',
         ...(projectId ? { projectId } : {})
@@ -200,15 +203,15 @@ export function broadcastProjectsChanged(projectId?: string) {
     }
 }
 
-export async function sendGalleryStateSnapshot(
-    peer: Peer,
-    wallId?: string,
-    includeWallLayout = false
-) {
+export async function sendGalleryStateSnapshot(peer: Peer, wallId?: string) {
     const candidateWallIds = new Set<string>();
     if (wallId) {
+        // A Gallery joining is a binding read like any other: from the database, not memory.
+        await refreshBinding(wallId);
         candidateWallIds.add(wallId);
     } else {
+        for (const remote of getCluster()?.remotePresence() ?? [])
+            for (const id of remote.walls.keys()) candidateWallIds.add(id);
         for (const known of wallsByWallId.keys()) candidateWallIds.add(known);
         for (const known of wallBindings.keys()) candidateWallIds.add(known);
     }
@@ -218,7 +221,7 @@ export async function sendGalleryStateSnapshot(
         const scope = boundScope !== undefined ? scopedState.get(boundScope) : null;
         return {
             wallId: id,
-            connectedNodes: getWallNodeCount(id),
+            connectedNodes: clusterWallCount(id),
             bound: boundScope !== undefined,
             ...(scope
                 ? {
@@ -237,7 +240,7 @@ export async function sendGalleryStateSnapshot(
         | undefined;
     try {
         publishedProjects = await dbCol.projects.findPublishedCommitRefs();
-        if (wallId && includeWallLayout) {
+        if (wallId) {
             const wall = await dbCol.walls.findByWallId(wallId);
             if (wall?.layoutTemplate) {
                 layout = {
@@ -262,14 +265,9 @@ export async function sendGalleryStateSnapshot(
 }
 
 export function broadcastGalleryStateSnapshot(wallId: string) {
-    for (const entry of galleriesByWallId.get(wallId) ?? []) {
-        const role = entry.meta.authContext?.user?.role;
-        const isAssignedGallery =
-            entry.meta.authContext?.device?.kind === 'gallery' &&
-            entry.meta.authContext.device.wallId === wallId;
-        const canReceiveWallLayout = isAssignedGallery || role === 'admin' || role === 'operator';
-        void sendGalleryStateSnapshot(entry.peer, wallId, canReceiveWallLayout);
-    }
+    // The wall's format is open to every Gallery on it (decisions 12 and 37).
+    for (const entry of galleriesByWallId.get(wallId) ?? [])
+        void sendGalleryStateSnapshot(entry.peer, wallId);
 }
 
 export async function findWallForBind(wallId: string) {
@@ -286,23 +284,23 @@ export async function isWallTargetedBySignage(wallId: string): Promise<boolean> 
     return Boolean(await dbCol.signageSlideshows.findEnabledByTargetWall(wallId));
 }
 
+export type BindOutcome =
+    | { ok: true; resolvedSlideId: string; error?: undefined }
+    | { ok: false; error: Exclude<BindWallFailure, 'not_allowed'>; resolvedSlideId?: undefined };
+
 async function performLiveBindNow(
     wallId: string,
     projectId: string,
     commitId: string,
     requestedSlideId: string,
-    source: 'live' | 'gallery' | 'signage' = 'live',
-    signageLease = false
-): Promise<{ ok: boolean; resolvedSlideId?: string; error?: string }> {
-    const startedAt = performance.now();
+    source: 'live' | 'gallery' = 'live',
+    signageLease = false,
+    expectedRevision?: number,
+    boundByEmail?: string
+): Promise<BindOutcome> {
     try {
-        cancelWallUnbindGrace(wallId);
-        if (source !== 'signage' && (await isWallTargetedBySignage(wallId))) {
-            const editorLease =
-                source === 'live' &&
-                signageLease &&
-                process.__SIGNAGE_IS_WALL_SUPPRESSED__?.(wallId) === true;
-            if (!editorLease) return { ok: false, error: 'signage_owned' };
+        if (await isWallTargetedBySignage(wallId)) {
+            if (source !== 'live' || !signageLease) return { ok: false, error: 'signage_owned' };
         }
         const [resolvedSlideId, project, commit, wallExists] = await Promise.all([
             resolveBoundSlideId(projectId, commitId, requestedSlideId),
@@ -310,7 +308,6 @@ async function performLiveBindNow(
             dbCol.commits.findById(commitId),
             dbCol.walls.findOne({ wallId })
         ]);
-        const resolvedAt = performance.now();
         if (!wallExists) {
             return { ok: false, error: 'unknown_wall' };
         }
@@ -320,12 +317,14 @@ async function performLiveBindNow(
         if (!project || !commit || commit.projectId !== projectId) {
             return { ok: false, error: 'invalid_commit' };
         }
-        const stage = project.stages.find(({ id }) => id === commit.stageId);
-        if (!stage) return { ok: false, error: 'invalid_stage' };
-        const wallLayout = wallExists.layoutTemplate;
-        if (source === 'live' && wallLayout && !stageLayoutsEqual(stage.layout, wallLayout)) {
-            return { ok: false, error: 'layout_mismatch' };
-        }
+        const target = checkBindTarget(
+            project.stages,
+            commit.stageId,
+            wallExists,
+            expectedRevision
+        );
+        if (target.error) return { ok: false, error: target.error };
+        const { stage, revision } = target;
 
         const scopeId = internScope(projectId, commitId, resolvedSlideId);
         const scope = getOrCreateScope(
@@ -333,9 +332,9 @@ async function performLiveBindNow(
             projectId,
             commitId,
             resolvedSlideId,
-            // CUTOVER: back to `isCustomProject(project) ? serveWallPath(projectId) : undefined`.
-            customRenderTarget(project, serveWallPath(projectId)),
+            project?.customRenderUrl ?? undefined,
             project?.customRenderCompat,
+            project?.customRenderProxy,
             stage.layout,
             stage.id
         );
@@ -343,56 +342,41 @@ async function performLiveBindNow(
         if (scope.layers.size === 0) {
             await seedScopeFromDb(scopeId);
         }
-        const seededAt = performance.now();
 
+        const launchId =
+            expectedRevision !== undefined &&
+            wallExists.boundCommitId === commitId &&
+            wallExists.boundSource === source &&
+            wallExists.launchId
+                ? wallExists.launchId
+                : crypto.randomUUID();
+        const bindingTime = Date.now();
         // Persist authorization metadata before telling wall clients to request
         // the newly bound project's assets.
-        await dbCol.walls.updateByWallId(wallId, {
-            boundProjectId: projectId,
-            boundCommitId: commitId,
-            boundSlideId: resolvedSlideId,
-            boundSource: source
-        });
-        const persistedAt = performance.now();
-        bindWall(wallId, scopeId, source);
-        const bindingId = wallBindingIds.get(wallId)!;
-
-        notifyControllers(
-            wallId,
-            true,
-            projectId,
-            commitId,
-            resolvedSlideId,
-            scope.customRenderUrl
-        );
-        try {
-            hydrateWallNodes(wallId);
-            broadcastToControllersByWallRaw(wallId, getWallHydratePayload(scopeId, wallId));
-            void broadcastSlidesSnapshotToControllersByWall(wallId, commitId);
-        } catch (err) {
-            console.error(
-                `[WS] bind_wall hydrate failed for ${wallId} (${makeScopeLabel(projectId, commitId, resolvedSlideId)}):`,
-                err
-            );
+        if (
+            !(await dbCol.walls.changeBinding(wallId, revision, {
+                projectId,
+                commitId,
+                slideId: resolvedSlideId,
+                launchId,
+                bindingTime,
+                boundByEmail,
+                source
+            }))
+        )
+            return { ok: false, error: 'stale_binding' };
+        previewWalls.delete(wallId);
+        wallNavigation.set(wallId, { launchId, sequence: revision + 1, effectiveAt: bindingTime });
+        applyBinding(wallId, revision + 1, scopeId, source);
+        if (source === 'live') {
+            void import('../workspace/live')
+                .then((m) => m.prepareLiveDraft(projectId, commitId))
+                .catch(() => console.warn('[Workspace] Could not prepare live draft', projectId));
         }
-
-        broadcastWallBindingToEditors(wallId);
-        broadcastWallBindingToGalleries(wallId);
-        broadcastWallNodeCountToEditors(wallId);
-
+        getCluster()?.relay({ kind: 'binding', wallId });
         console.log(
             `[WS] Wall ${wallId} bound to scope=${makeScopeLabel(projectId, commitId, resolvedSlideId)}`
         );
-        recordServeTiming('bind', performance.now() - startedAt, {
-            traceId: serveTraceId(bindingId),
-            wallId,
-            projectId,
-            source,
-            wallNodes: getWallNodeCount(wallId),
-            resolveMs: Math.round(resolvedAt - startedAt),
-            seedMs: Math.round(seededAt - resolvedAt),
-            persistMs: Math.round(persistedAt - seededAt)
-        });
         return { ok: true, resolvedSlideId };
     } catch (err) {
         console.error(
@@ -403,25 +387,361 @@ async function performLiveBindNow(
     }
 }
 
-/** Serialize all binds for one wall so an older async bind cannot win a race. */
-export async function performLiveBind(
+function installRevision(wallId: string, revision: number) {
+    wallRevisions.set(wallId, revision);
+    for (const entry of controllersByWallId.get(wallId) ?? []) {
+        const grant = entry.meta.authContext?.portal;
+        if (grant && grant.revision !== revision) entry.peer.close(1008, 'Wall binding changed');
+    }
+}
+
+function applyBinding(
     wallId: string,
-    projectId: string,
-    commitId: string,
-    requestedSlideId: string,
-    source: 'live' | 'gallery' | 'signage' = 'live',
-    signageLease = false
-): Promise<{ ok: boolean; resolvedSlideId?: string; error?: string }> {
-    const previous = wallBindQueues.get(wallId) ?? Promise.resolve();
-    const next = previous
-        .catch(() => undefined)
-        .then(() =>
-            performLiveBindNow(wallId, projectId, commitId, requestedSlideId, source, signageLease)
+    revision: number,
+    scopeId: number,
+    source: 'live' | 'gallery' | 'signage'
+) {
+    const scope = scopedState.get(scopeId);
+    if (!scope) throw Error('Binding scope missing');
+    const { projectId, commitId, slideId: resolvedSlideId } = scope;
+    installRevision(wallId, revision);
+    bindWall(wallId, scopeId, source);
+
+    notifyControllers(
+        wallId,
+        true,
+        projectId,
+        commitId,
+        resolvedSlideId,
+        scopedState.get(scopeId)?.customRenderUrl
+    );
+    try {
+        hydrateWallNodes(wallId);
+        broadcastToControllersByWallRaw(wallId, getWallHydratePayload(scopeId, wallId));
+        void broadcastSlidesSnapshotToControllersByWall(wallId, commitId);
+    } catch (err) {
+        console.error(
+            `[WS] bind_wall hydrate failed for ${wallId} (${makeScopeLabel(projectId, commitId, resolvedSlideId)}):`,
+            err
         );
+    }
+
+    broadcastWallBindingToEditors(wallId);
+    broadcastWallBindingToGalleries(wallId);
+    broadcastWallNodeCountToEditors(wallId);
+
+    if (source !== 'signage') getCluster()?.relay({ kind: 'snapshot_request', wallId, revision });
+}
+
+function applyUnbound(wallId: string, revision: number) {
+    previewWalls.delete(wallId);
+    wallNavigation.delete(wallId);
+    installRevision(wallId, revision);
+    if (!wallBindings.has(wallId)) return;
+    unbindWall(wallId);
+    hydrateWallNodes(wallId);
+    broadcastToControllersByWallRaw(wallId, EMPTY_HYDRATE);
+    notifyControllers(wallId, false);
+    broadcastWallBindingToEditors(wallId);
+    broadcastWallBindingToGalleries(wallId);
+    broadcastWallNodeCountToEditors(wallId);
+}
+
+// Serialize local hydration with independent gateway writes. Only MongoDB can advance a revision.
+async function queueWall<T>(wallId: string, operation: () => Promise<T>) {
+    const previous = wallBindQueues.get(wallId) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(operation);
     wallBindQueues.set(wallId, next);
     try {
         return await next;
     } finally {
         if (wallBindQueues.get(wallId) === next) wallBindQueues.delete(wallId);
     }
+}
+
+export async function performLiveBind(
+    wallId: string,
+    projectId: string,
+    commitId: string,
+    requestedSlideId: string,
+    source: 'live' | 'gallery' = 'live',
+    signageLease = false,
+    expectedRevision?: number,
+    boundByEmail?: string
+): Promise<BindOutcome> {
+    return queueWall(wallId, () =>
+        performLiveBindNow(
+            wallId,
+            projectId,
+            commitId,
+            requestedSlideId,
+            source,
+            signageLease,
+            expectedRevision,
+            boundByEmail
+        )
+    );
+}
+
+export function releaseBinding(wallId: string, expectedRevision?: number) {
+    return queueWall(wallId, async () => {
+        const wall = await dbCol.walls.findByWallId(wallId);
+        if (!wall) return false;
+        const revision = wall.bindingRevision ?? 0;
+        if (expectedRevision !== undefined && expectedRevision !== revision) return false;
+        if (!(await dbCol.walls.changeBinding(wallId, revision, null))) return false;
+        applyUnbound(wallId, revision + 1);
+        getCluster()?.relay({ kind: 'binding', wallId });
+        return true;
+    });
+}
+
+// Retain the launch and binding owner while advancing the navigation sequence.
+export async function refreshLivePrograms(commitId: string, slides: string[]) {
+    const walls = await dbCol.walls.refreshLivePrograms(commitId, slides);
+    for (const wallId of walls) getCluster()?.relay({ kind: 'binding', wallId });
+    await Promise.all(walls.map((wallId) => refreshBinding(wallId)));
+}
+
+export function refreshBinding(wallId: string, minRevision?: number) {
+    return queueWall(wallId, async () => {
+        const local = wallRevisions.get(wallId) ?? 0;
+        if (minRevision !== undefined && minRevision <= local) return;
+        const wall = await dbCol.walls.findByWallId(wallId);
+        if (!wall) {
+            if (local) {
+                applyUnbound(wallId, local);
+                wallRevisions.delete(wallId);
+            }
+            return;
+        }
+        const {
+            bindingRevision: revision = 0,
+            boundSource: source,
+            boundProjectId: projectId,
+            boundCommitId: commitId,
+            boundSlideId: slideId
+        } = wall;
+        // The database is the truth. Memory behind it catches up; memory ahead of it (a gateway
+        // that outlived its database's history) follows it too, rather than refusing every write.
+        if (revision === local && wallRevisions.has(wallId)) return;
+
+        if (!source || !projectId || !commitId || !slideId) {
+            applyUnbound(wallId, revision);
+            return;
+        }
+        const [project, commit] = await Promise.all([
+            dbCol.projects.findById(projectId),
+            dbCol.commits.findById(commitId)
+        ]);
+        const stage = project?.stages.find((s) => s.id === commit?.stageId);
+        if (
+            !project ||
+            !stage ||
+            commit?.projectId !== projectId ||
+            !commit.content.slides.some((s) => s.id === slideId)
+        ) {
+            // Nothing to show, but the revision is still the database's.
+            applyUnbound(wallId, revision);
+            return;
+        }
+        const id = internScope(projectId, commitId, slideId);
+        const state = getOrCreateScope(
+            id,
+            projectId,
+            commitId,
+            slideId,
+            project.customRenderUrl ?? undefined,
+            project.customRenderCompat,
+            project.customRenderProxy,
+            stage.layout,
+            stage.id
+        );
+        if (!state.layers.size) await seedScopeFromDb(id);
+        // A cached scope may predate the slide metadata revision, including after a missed relay.
+        if (source === 'live')
+            state.program = commit.content.slides.find((s) => s.id === slideId)?.program;
+        if (wall.programPreview) previewWalls.add(wallId);
+        else previewWalls.delete(wallId);
+        wallNavigation.set(wallId, {
+            launchId: wall.launchId ?? commitId,
+            sequence: revision,
+            effectiveAt: wall.bindingTime ?? wall.updatedAt ?? Date.now()
+        });
+        applyBinding(wallId, revision, id, source);
+        // A live session whose editors left before this gateway started has no release timer.
+        if (source === 'live' && !editorsByScope.get(id)?.size)
+            setTimeout(() => releaseIfVacant(wallId, revision), LIVE_VACANCY_GRACE_MS).unref?.();
+    });
+}
+
+/**
+ * End what the wall shows (a Gallery's *End now*, `unbind_wall`). The database is the truth: the
+ * binding is loaded from it first, and a release refused for a stale revision reads it once more
+ * and decides against that, so a binding never sticks after a restart or a missed relay.
+ */
+export async function releaseWallBinding(wallId: string, liveOnly = false) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+        await refreshBinding(wallId);
+        if (liveOnly && wallBindingSources.get(wallId) !== 'live') return false;
+        if (await releaseBinding(wallId, wallRevisions.get(wallId))) return true;
+    }
+    return false;
+}
+
+/** Load every binding at startup, so each live session's vacancy is checked again. */
+export async function loadWallBindings() {
+    const walls = await dbCol.walls.find({ boundSource: { $ne: null } });
+    await Promise.all(walls.map((wall) => refreshBinding(wall.wallId)));
+}
+
+/** Release a live binding once no editor of its scope remains on any gateway. */
+export function releaseIfVacant(wallId: string, revision: number, attempt = 0) {
+    if (previewWalls.has(wallId)) return;
+    const scopeId = wallBindings.get(wallId);
+    if (
+        scopeId === undefined ||
+        wallRevisions.get(wallId) !== revision ||
+        wallBindingSources.get(wallId) !== 'live'
+    )
+        return;
+    // Flagged on Needs attention: once known again, the flag goes, whatever the answer.
+    const settle = () => {
+        if (attempt >= VACANCY_RETRY_LIMIT)
+            void dbCol.walls
+                .clearPresenceUnknown(wallId, revision)
+                .catch((e) => console.error('[Cluster] Could not clear the held flag', e));
+    };
+    if (editorsByScope.get(scopeId)?.size) return settle();
+    const cluster = getCluster();
+    const remote = cluster?.remotePresence();
+    // Unknown presence never releases; ask again, backing off, until every peer has reported.
+    // Past the retry limit the binding is flagged for an operator and checked every 30 s.
+    if (cluster && !remote) {
+        if (attempt + 1 === VACANCY_RETRY_LIMIT) {
+            console.warn(`[Cluster] Presence stayed unknown; ${wallId} keeps its live binding`);
+            void dbCol.walls
+                .markPresenceUnknown(wallId, revision, Date.now())
+                .catch((e) => console.error('[Cluster] Could not flag the held wall', e));
+        }
+        setTimeout(
+            () => releaseIfVacant(wallId, revision, attempt + 1),
+            vacancyRetryDelay(attempt)
+        ).unref?.();
+        return;
+    }
+    if (remote?.some((p) => p.editors.includes(scopeLabel(scopeId)))) return settle();
+    // Releasing changes the binding, which clears the flag with it.
+    void releaseBinding(wallId, revision).catch((e) =>
+        console.error('[Cluster] Release failed', e)
+    );
+}
+/** The Gallery connection that started each Gallery presentation on this gateway. */
+export const galleryPresenters = new Map<string, string>();
+
+/**
+ * An operator answered a signage takeover over HTTP (GAL-66). The answer lands on the gateway
+ * holding the request; false when none holds it any more, so the operator is told it has ended.
+ */
+export function decideOperatorTakeover(input: {
+    wallId: string;
+    requestId: string;
+    allow: boolean;
+    gateway: string;
+}) {
+    if (!takeoverHolderLive(input.gateway, input.requestId)) return false;
+    const decision = {
+        wallId: input.wallId,
+        requestId: input.requestId,
+        allow: input.allow,
+        approver: 'operator' as const
+    };
+    getCluster()?.relay({ kind: 'decision', ...decision });
+    applyDecision(decision);
+    return true;
+}
+
+/**
+ * Grant or refuse a waiting request. Only the approver it was routed to may answer: the room for
+ * a Gallery presentation, an operator for a signage wall (decision 5).
+ */
+export function applyDecision(data: {
+    wallId: string;
+    requestId: string;
+    allow: boolean;
+    approver: TakeoverApprover;
+}) {
+    const pending = pendingBindOverrides.get(data.requestId);
+    if (!pending || pending.wallId !== data.wallId || pending.approver !== data.approver) return;
+    clearPendingBindOverride(data.requestId);
+    if (!data.allow) {
+        sendBindOverrideResult(
+            pending.requesterPeerId,
+            {
+                type: 'bind_override_result',
+                requestId: pending.requestId,
+                wallId: pending.wallId,
+                allow: false,
+                reason: 'denied'
+            },
+            pending.approver
+        );
+        return;
+    }
+
+    void (async () => {
+        const operator = pending.approver === 'operator';
+        const result = await performLiveBind(
+            pending.wallId,
+            pending.projectId,
+            pending.commitId,
+            pending.slideId,
+            pending.source,
+            // An approved signage takeover suspends the loop; the loop advances the wall's
+            // revision while the request waits, so the operator's answer is the fence.
+            operator,
+            operator ? undefined : pending.revision,
+            pending.source === 'live' ? pending.requesterEmail : undefined
+        );
+        if (result.ok && pending.source === 'gallery')
+            galleryPresenters.set(pending.wallId, pending.requesterPeerId);
+        sendBindOverrideResult(
+            pending.requesterPeerId,
+            {
+                type: 'bind_override_result',
+                requestId: pending.requestId,
+                wallId: pending.wallId,
+                allow: result.ok,
+                reason: result.ok
+                    ? 'approved'
+                    : result.error === 'unknown_wall'
+                      ? 'unknown_wall'
+                      : 'invalid'
+            },
+            pending.approver
+        );
+    })();
+}
+
+// Portal HTTP and the controller socket share the same binding revision fence.
+// Only slide selection inside the currently loaded Gallery presentation is delegated.
+export async function navigateBoundSlide(
+    wall: string,
+    project: string,
+    commit: string,
+    slide: string,
+    revision: number
+): Promise<BindOutcome> {
+    const scope = scopedState.get(wallBindings.get(wall) ?? -1);
+    if (
+        !scope ||
+        scope.projectId !== project ||
+        scope.commitId !== commit ||
+        wallRevisions.get(wall) !== revision ||
+        wallBindingSources.get(wall) !== 'gallery'
+    )
+        return { ok: false, error: 'stale_binding' };
+    if (!(await getSlidesMetadata(commit)).some((s) => s.id === slide))
+        return { ok: false, error: 'invalid_slide' };
+    return performLiveBind(wall, project, commit, slide, 'gallery', false, revision);
 }

@@ -1,5 +1,5 @@
 import { formatDistanceToNow } from 'date-fns';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 type DateDisplayProps = {
     value: unknown;
@@ -9,6 +9,17 @@ type DateDisplayProps = {
     addSuffix?: boolean;
     title?: boolean;
 };
+
+const subscribeNothing = () => () => {};
+
+/** False on the server and while the browser hydrates its markup, then true. */
+function useHydrated() {
+    return useSyncExternalStore(
+        subscribeNothing,
+        () => true,
+        () => false
+    );
+}
 
 function parseEpochValue(input: unknown): Date | null {
     if (input instanceof Date) {
@@ -47,6 +58,7 @@ export function DateDisplay({
     title = true
 }: DateDisplayProps) {
     const parsed = parseEpochValue(value);
+    const hydrated = useHydrated();
     const [, setTick] = useState(0);
 
     useEffect(() => {
@@ -61,12 +73,16 @@ export function DateDisplay({
         return <span className={className}>{fallback}</span>;
     }
 
+    // The time since renders on the server too: both clocks agree to its bucket, so the visible
+    // text does not change on hydration. A load that crosses a bucket boundary is the expected
+    // timestamp mismatch React suppresses below. The reader's own locale and time zone exist only
+    // in the browser, so the title waits for hydration.
     const display = formatDistanceToNow(parsed, { addSuffix });
     const dateTime = parsed.toISOString();
-    const titleText = parsed.toLocaleString();
+    const titleText = title && hydrated ? parsed.toLocaleString() : undefined;
 
     return (
-        <time className={className} dateTime={dateTime} title={title ? titleText : undefined}>
+        <time className={className} dateTime={dateTime} title={titleText} suppressHydrationWarning>
             {display}
         </time>
     );

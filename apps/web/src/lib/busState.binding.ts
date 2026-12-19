@@ -1,21 +1,14 @@
-import { randomBytes } from 'node:crypto';
-
 import { cancelScopeCleanup, scheduleScopeCleanup } from './busState.persistence';
 import {
     clearControllerTransientForWall,
     scopeWatchers,
     signageBlankWalls,
     wallBindings,
-    wallBindingIds,
     wallBindingSources,
     wallPeersByScope,
     wallsByWallId,
-    wallUnbindTimers,
     type ScopeId
 } from './busState.state';
-import { revokePortalTokensForWall } from './portalTokens';
-
-const WALL_UNBIND_GRACE_MS = 5_000; // 5 seconds
 
 export function bindWall(
     wallId: string,
@@ -23,8 +16,6 @@ export function bindWall(
     source: 'live' | 'gallery' | 'signage' = 'gallery'
 ) {
     const oldScopeId = wallBindings.get(wallId);
-    // Never let old controller API credentials survive a wall rebind.
-    revokePortalTokensForWall(wallId);
     clearControllerTransientForWall(wallId);
 
     // Tear down old binding
@@ -46,7 +37,6 @@ export function bindWall(
     }
 
     wallBindings.set(wallId, scopeId);
-    wallBindingIds.set(wallId, randomBytes(16).toString('base64url'));
     wallBindingSources.set(wallId, source);
     signageBlankWalls.delete(wallId);
     cancelScopeCleanup(scopeId);
@@ -72,8 +62,6 @@ export function bindWall(
 
 export function unbindWall(wallId: string) {
     const oldScopeId = wallBindings.get(wallId);
-    // Wall credentials become invalid immediately when unbound.
-    revokePortalTokensForWall(wallId);
     clearControllerTransientForWall(wallId);
     if (oldScopeId !== undefined) {
         const watchers = scopeWatchers.get(oldScopeId);
@@ -92,7 +80,6 @@ export function unbindWall(wallId: string) {
         scheduleScopeCleanup(oldScopeId);
     }
     wallBindings.delete(wallId);
-    wallBindingIds.delete(wallId);
     wallBindingSources.delete(wallId);
     signageBlankWalls.delete(wallId);
 }
@@ -123,20 +110,4 @@ export function setSignageWallBlank(wallId: string, blank: boolean) {
         wallPeersByScope.set(scopeId, scopedPeers);
     }
     for (const entry of wallPeers) scopedPeers.add(entry);
-}
-
-export function scheduleWallUnbindGrace(wallId: string, onExpire: () => void) {
-    if (wallUnbindTimers.has(wallId)) return;
-    const timer = setTimeout(() => {
-        wallUnbindTimers.delete(wallId);
-        onExpire();
-    }, WALL_UNBIND_GRACE_MS);
-    wallUnbindTimers.set(wallId, timer);
-}
-
-export function cancelWallUnbindGrace(wallId: string) {
-    const timer = wallUnbindTimers.get(wallId);
-    if (!timer) return;
-    clearTimeout(timer);
-    wallUnbindTimers.delete(wallId);
 }

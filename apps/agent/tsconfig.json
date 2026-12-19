@@ -1,0 +1,5 @@
+{
+    "extends": "../../tooling/tsconfig/base.json",
+    "compilerOptions": { "types": ["bun", "vite/client"], "paths": { "~/*": ["../web/src/*"] } },
+    "include": ["src", "tests", "../web/global.d.ts"]
+}

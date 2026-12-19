@@ -190,6 +190,29 @@ const noDirectZodImportRule = {
     }
 };
 
+const E2E_SPEC_SEGMENT = '/apps/web/tests/e2e/';
+
+// Specs take `test` from tests/support/test.ts, whose fixtures reset per-account state.
+const e2eSharedTestRule = {
+    meta: {
+        type: 'problem',
+        docs: { description: 'End-to-end specs use the shared test with its per-test resets' },
+        schema: [],
+        messages: {
+            e2eSharedTest: 'Import from "../support/test" instead of "playwright/test".'
+        }
+    },
+    create(context) {
+        if (!normalizePath(context.filename).includes(E2E_SPEC_SEGMENT)) return {};
+        return {
+            ImportDeclaration(node) {
+                if (node.source?.value !== 'playwright/test') return;
+                context.report({ node: node.source, messageId: 'e2eSharedTest' });
+            }
+        };
+    }
+};
+
 export default {
     meta: {
         name: 'eslint-plugin-repo',
@@ -198,6 +221,7 @@ export default {
     rules: {
         'no-direct-db-collection': noDirectDbCollectionRule,
         'no-direct-audit-insert': noDirectAuditInsertRule,
-        'no-direct-zod-import': noDirectZodImportRule
+        'no-direct-zod-import': noDirectZodImportRule,
+        'e2e-shared-test': e2eSharedTestRule
     }
 };

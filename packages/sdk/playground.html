@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+    <meta charset="utf-8" /><meta name="referrer" content="no-referrer" /><meta
+        name="viewport"
+        content="width=device-width, initial-scale=1"
+    /><title>Vizzy playground</title>
+    <style>
+        body {
+            background: #10121b;
+            color: #e3e8ef;
+            font: 15px system-ui;
+            margin: 0;
+        }
+        header,
+        main {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+            padding: 24px;
+        }
+        header {
+            background: #1e2231;
+            flex-wrap: wrap;
+        }
+        main {
+            align-items: flex-start;
+            flex-wrap: wrap;
+        }
+        iframe {
+            border: 0;
+            width: 100%;
+            height: 100%;
+        }
+        #wall {
+            flex: 1 1 60%;
+            aspect-ratio: 16/9;
+            display: grid;
+            gap: 2px;
+        }
+        aside {
+            flex: 1 0 220px;
+        }
+        select,
+        textarea,
+        button {
+            font: inherit;
+            color: inherit;
+            border: 1px solid #555d71;
+            background: #282f40;
+            padding: 8px;
+            border-radius: 5px;
+        }
+        textarea {
+            box-sizing: border-box;
+            width: 100%;
+            font: 14px monospace;
+            margin: 10px 0;
+        }
+        button {
+            cursor: pointer;
+            background: #285ec8;
+        }
+        pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+        label {
+            display: block;
+        }
+
+        a {
+            color: #a6c9ff;
+        }
+        body.device main {
+            display: block;
+            padding: 0;
+        }
+        body.device header,
+        body.device aside,
+        body.device #wall {
+            display: none;
+        }
+        body.device #view {
+            width: 100vw;
+            height: 100dvh;
+            overflow: hidden;
+        }
+        body.device iframe {
+            display: block;
+        }
+        #error {
+            padding: 12px;
+            color: #ffc9bb;
+        }
+        #controller {
+            display: grid;
+            gap: 12px;
+        }
+        #controller iframe {
+            background: #fff;
+            border-radius: 8px;
+        }
+    </style>
+    <div id="error" hidden role="alert"></div>
+    <div id="view"></div>
+    <header>
+        <strong>Vizzy playground</strong
+        ><label
+            >Entry
+            <select id="entry"></select></label
+        ><label
+            >Wall
+            <select id="layout">
+                <option value="1">One screen</option>
+                <option value="2">2 × 2</option>
+                <option value="3x2">3 × 2</option>
+                <option value="3">3 × 3</option>
+                <option value="16x4">16 × 4 · one tile</option>
+            </select></label
+        ><select hidden aria-label="Screen" id="tile"></select
+        ><label id="phones" hidden
+            >Controllers
+            <select id="controllers">
+                <option value="1">One</option>
+                <option value="2">Two</option>
+            </select></label
+        >
+        <button id="reload">Rebuild</button>
+        <button id="next">Next slide</button>
+        <a id="openWall" target="_blank" rel="noopener">Open wall tile</a>
+        <a id="openControl" target="_blank" rel="noopener">Open controller</a>
+    </header>
+    <main>
+        <div id="wall"></div>
+        <aside>
+            <div id="controller"></div>
+            <div id="controls" hidden>
+                <h3>Local backend</h3>
+                <label>Command JSON<textarea rows="2" id="command">"vote"</textarea></label>
+                <button id="send">Send command</button> <button id="tick">Tick</button>
+                <p id="tasks"></p>
+                <label>Recorded feeds · JSON<textarea id="feeds" rows="4">{}</textarea></label>
+                <button id="replay">Replay feeds</button>
+            </div>
+            <label
+                ><span id="caption">Mock public state</span
+                ><textarea rows="6" id="state">{"count":42}</textarea>
+            </label>
+            <label id="mock"
+                >Function results by name<textarea rows="4" id="functions">{}</textarea>
+            </label>
+            <h3>Commands and errors</h3>
+            <pre id="log"></pre>
+        </aside>
+    </main>
+    <script type="module" src="shell.js"></script>
+</html>

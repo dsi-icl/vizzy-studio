@@ -1,15 +1,6 @@
 # Bus Authentication and Scope Registration
 
-## Why This Document Exists
-
-This document captures:
-
-1. The current `/bus` websocket authentication and registration flow.
-2. The decisions we took and why.
-3. What is intentionally deferred.
-4. A concrete list of remaining TODOs.
-
-Last reviewed: `2026-04-02`.
+For user roles and operational decisions see [Who can do what in Vizzy?](PERMISSIONS.md). This guide describes transport identity and registration for programmable Studio.
 
 ## Goals
 
@@ -27,20 +18,12 @@ Last reviewed: `2026-04-02`.
 5. Editor `hello` only authenticates/registers transport identity; scope is set via `switch_scope`.
 6. `leave_scope` clears editor scope only; it does not unregister the peer.
 7. `switch_scope` goes through the shared websocket mutation rate-limit path.
-8. `requesterEmail` is not client input anymore; it is derived from `authContext.user.email`.
-9. Authorization (project collaborator/admin rights) is deferred to a later sprint; current work is identity/auth context only.
+8. `requesterName` is not client input; the server reads it from the account behind `authContext.user.email`.
+9. Scope registration resolves project view and edit rights. The [bus policy](../apps/web/src/server/bus/bus.authz.ts) and action handlers govern operations on that scope.
 
 ## Auth Context Model
 
-Defined in `apps/web/src/lib/busState.ts`:
-
-```ts
-type AuthContext = {
-    user?: { email?: string };
-    device?: { kind: 'wall' | 'controller' | 'gallery'; wallId?: string };
-    portal?: { wallId: string };
-};
-```
+The [shared AuthContext type](../packages/db/src/documents.ts) describes the session, device and Portal identities. Portal context includes the wall and can carry the binding revision and expiry. See [Gallery grants and SDK calls](WORKSPACE_STAGING.md#gallery-grants-and-the-sdk).
 
 Semantics:
 
@@ -78,7 +61,7 @@ Semantics:
 4. On `hello_authenticated`, it marks client `ready` and emits `onReady` callbacks.
 5. Outbound messages are blocked until authenticated for authenticated peer kinds.
 
-### 2) Server behavior (`apps/web/src/addons/routes/bus.ts`)
+### 2) Server behavior (`apps/web/src/routes/bus.ts`)
 
 1. `handleHello`
     - Editor:
@@ -112,67 +95,18 @@ Semantics:
 
 ## Requester Identity Derivation
 
-`request_bind_wall` override requests still carry `requesterEmail` for gallery UX, but it is now computed server-side:
+`request_bind_wall` override requests carry `requesterName` to the Gallery, computed server-side. Room devices never receive the requester's email:
 
-1. Source of truth: `entry.meta.authContext.user.email`
+1. Source of truth: the account name for `entry.meta.authContext.user.email`, left out when it is empty or looks like an email address
 2. Client no longer sends requester identity in `hello` or `switch_scope`.
 
-## Recompute Hook (Current Behavior)
+## Permission changes during a session
 
-Bridge:
+The [administration service](../apps/web/src/server/admin.ts) requests separate bus and Yjs permission refreshes for affected users. The [bus implementation](../apps/web/src/server/bus/bus.peers.ts) rechecks the editor session and project view and edit rights. Loss of view access closes the peer. Editing also depends on a mutable head. The [Yjs implementation](../apps/web/src/server/yjs/yjs.session.ts) refreshes its own document sessions.
 
-1. `process.__BUS_RECOMPUTE_AUTH_CONTEXT__({ email?, projectId? })`
+A local refresh alone does not establish a cluster-wide completion time. Track live session changes and cross-gateway acceptance in the [review checklist](PERMISSIONS.md#review-before-merging-or-deploying).
 
-Current scope:
-
-1. Iterates editor peers.
-2. Re-resolves session email from websocket headers.
-3. Updates `authContext.user.email` if changed.
-4. Sends `auth_denied` and closes peer if session is missing.
-
-Out of scope:
-
-1. Project authorization revocation checks.
-2. Automatic collaborator/admin policy enforcement.
-
-## Server-Side Trigger Point Implemented
-
-Ban/unban flow now triggers recompute on the server path:
-
-1. UI calls `$adminSetUserBanStatus` (`apps/web/src/server/admin.fns.ts`)
-2. Server executes `adminSetUserBanStatus` (`apps/web/src/server/admin.ts`)
-3. Better Auth `banUser`/`unbanUser` are called with server request headers
-4. `adminRecomputeBusAuthContext({ email })` is invoked
-
-## Known Limitations
-
-1. Gallery reboot is still scope-routed (`type: 'reboot'`) and can no-op when gallery is not attached to a relevant scope.
-2. Pending hello challenges have no explicit TTL eviction (they are cleared on close/reconnect/consume).
-3. Recompute currently targets editors only.
-
-## Unprocessed TODOs
-
-### High Priority
-
-1. Add explicit challenge TTL/expiry for `pendingHelloAuthByPeer` and reject stale proofs.
-2. Define and implement authorization enforcement layer (separate from auth context) for editor `switch_scope` and mutating messages.
-3. Add server-side trigger hooks for auth-context recompute from permission-changing hotspots beyond ban/unban (for example collaborator updates).
-
-### Medium Priority
-
-1. Decide whether to formalize peer auth state transitions in telemetry/audit events (issued challenge, auth success, auth failure reason).
-2. Add automated integration tests for:
-    - editor missing session -> `auth_denied`
-    - controller signature auth
-    - controller portal-token auth
-    - switch_scope rate limiting
-    - leave_scope preserving peer registration
-3. Harden replay resistance assumptions in docs/tests (currently nonce challenge is per pending handshake, not globally tracked).
-
-### Low Priority
-
-1. Revisit gallery reboot routing behavior and decide explicit product behavior for unscoped gallery sessions.
-2. Consider future cleanup of process-level bridges (`__BUS_RECOMPUTE_AUTH_CONTEXT__`) if a dedicated event bus/server hook mechanism is introduced.
+The [earlier implementation notes and backlog](https://github.com/fguitton/data-observatories-driver/blob/3736f78c03873b0f09e94cc32c7d3e4e2e8066cc/docs/BUS_AUTH.md#unprocessed-todos) are retained with RC1. Some items have since been implemented.
 
 ## REST And ServerFn Device Signature Contract
 
@@ -210,6 +144,6 @@ Client-side implementation surface:
 
 Initial rollout wiring completed:
 
-1. Nitro addon route `/proxy` now derives auth context directly (outside TanStack pipeline).
-2. Wall route frameability probe (`/proxy?check=1`) now uses `signedFetch(..., { deviceKind: 'wall' })`.
+1. The `/api/proxy` route now derives auth context directly (outside TanStack pipeline).
+2. Wall route frameability probe (`/api/proxy?check=1`) now uses `signedFetch(..., { deviceKind: 'wall' })`.
 3. Gallery server function call `$issueControllerPortalToken` now injects signed fetch via server-fn `fetch` option.

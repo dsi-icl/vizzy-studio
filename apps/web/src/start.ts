@@ -4,13 +4,14 @@ import { createMiddleware, createStart, createCsrfMiddleware } from '@tanstack/r
 import { setResponseHeader } from '@tanstack/react-start/server';
 
 import { buildBaseCsp, serializeCsp } from '~/lib/csp';
+import { publicServerError } from '~/lib/serverErrors';
 import { logAuditDenied } from '~/server/audit';
 import {
     buildRateLimitSubjectKey,
     checkRateLimit,
     getClientIpFromHeaders
 } from '~/server/rateLimit';
-import { resolveRequestAuthContext, type AuthContext } from '~/server/requestAuthContext';
+import { resolveRequestAuthContext } from '~/server/requestAuthContext';
 import { touchUserLastSeenThrottled } from '~/server/user-last-seen';
 
 const lastRateLimitAuditSeen = new Map<string, number>();
@@ -30,8 +31,6 @@ function shouldAuditRateLimit(key: string, now: number): boolean {
 let rateLimitAuditCount = 0;
 let rateLimitAuditResetAt = Date.now() + 60_000;
 const MAX_RATE_LIMIT_AUDITS_PER_MINUTE = 10;
-const SERVE_BUN_IDLE_TIMEOUT_SECONDS = 65;
-let serveBunTimeoutLogged = false;
 
 function shouldAuditRateLimitGlobal(now: number): boolean {
     if (now > rateLimitAuditResetAt) {
@@ -54,31 +53,6 @@ const startRateLimitMiddleware = createMiddleware().server(async ({ next, reques
     }
 
     const url = new URL(request.url);
-    if (url.pathname.startsWith('/serve/')) {
-        // Bun otherwise closes an in-flight request after ten seconds without
-        // response bytes, before Serve's 30s fetch and 55s polling limits.
-        const bunServer = (
-            request as Request & {
-                runtime?: {
-                    bun?: { server?: { timeout: (req: Request, seconds: number) => void } };
-                };
-            }
-        ).runtime?.bun?.server;
-        try {
-            if (bunServer) bunServer.timeout(request, SERVE_BUN_IDLE_TIMEOUT_SECONDS);
-            if (!serveBunTimeoutLogged && process.env.NODE_ENV === 'production') {
-                serveBunTimeoutLogged = true;
-                console.info(
-                    `[Serve] Bun request idle timeout: ${bunServer ? SERVE_BUN_IDLE_TIMEOUT_SECONDS + 's' : 'unavailable'}`
-                );
-            }
-        } catch (error) {
-            if (!serveBunTimeoutLogged) {
-                serveBunTimeoutLogged = true;
-                console.warn('[Serve] Could not extend Bun request idle timeout', error);
-            }
-        }
-    }
     // Exempt resumable upload chunk streams (PATCH) which stream bytes in small parts.
     // Upload creation (POST) and termination (DELETE) remain subject to rate limits.
     if (url.pathname.startsWith('/api/uploads/') && method === 'PATCH') {
@@ -124,7 +98,7 @@ const cspMiddleware = createMiddleware().server(({ next, request }) => {
     const requestUrl = new URL(request.url);
     // Proxied third-party HTML should not inherit the app's CSP policy.
     // The proxy route applies its own controls (allowlist, timeout, size caps, authz).
-    if (requestUrl.pathname.startsWith('/api/proxy') || requestUrl.pathname.startsWith('/serve/')) {
+    if (requestUrl.pathname.startsWith('/api/proxy')) {
         return next();
     }
 
@@ -148,6 +122,17 @@ const cspMiddleware = createMiddleware().server(({ next, request }) => {
         pathname: requestUrl.pathname,
         reportUrl
     });
+    // WebKit upgrades even localhost asset URLs. Only the disposable HTTP
+    // harness lacks a TLS listener. Keep every other directive enforced.
+    // A report-only policy cannot upgrade, and browsers warn when it asks to.
+    if (
+        isDev ||
+        (process.env.VIZZY_TEST_LOOPBACK_HTTP === '1' &&
+            protocol === 'http' &&
+            /^localhost:\d+$/.test(host) &&
+            process.env.VITE_BASE_URL === 'http://' + host)
+    )
+        delete cspDirectives['upgrade-insecure-requests'];
     const headerName = isDev ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy';
     setResponseHeader(headerName, serializeCsp(cspDirectives));
     setResponseHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -171,14 +156,6 @@ const csrfMiddleware = createCsrfMiddleware({
 });
 
 const authContextMiddleware = createMiddleware().server(async ({ next, request, context }) => {
-    // Serve validates its own per-route cookie and wall binding.
-    // Its screen and asset requests do not use the app's session context.
-    if (new URL(request.url).pathname.startsWith('/serve/')) {
-        const authContext: AuthContext = { guest: true };
-        return next({
-            context: { nonce: undefined, ...(context ?? {}), authContext }
-        });
-    }
     const { authContext } = await resolveRequestAuthContext(request);
     touchUserLastSeenThrottled(authContext.user?.email);
     return next({
@@ -190,8 +167,24 @@ const authContextMiddleware = createMiddleware().server(async ({ next, request, 
     });
 });
 
+/**
+ * Server function failures reach the browser without internal detail: the full error is logged here
+ * under a short reference, which the browser shows (PLT-41).
+ */
+const serverErrorMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) => {
+    try {
+        return await next();
+    } catch (error) {
+        const reference = crypto.randomBytes(4).toString('hex');
+        const shown = publicServerError(error, reference);
+        if (shown !== error) console.error(`[server-error ${reference}]`, error);
+        throw shown;
+    }
+});
+
 export const startInstance = createStart(() => {
     return {
+        functionMiddleware: [serverErrorMiddleware],
         requestMiddleware: [
             startRateLimitMiddleware,
             csrfMiddleware,

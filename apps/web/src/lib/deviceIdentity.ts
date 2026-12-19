@@ -60,12 +60,13 @@ async function loadOrCreateStoredIdentity(kind: DeviceKind): Promise<StoredIdent
     const key = storageKey(kind);
     const raw = window.localStorage.getItem(key);
     if (raw) {
-        try {
-            const parsed = JSON.parse(raw) as StoredIdentity;
-            if (parsed.v === 1 && parsed.pub && parsed.priv) return parsed;
-        } catch {
-            // fall through to regeneration
-        }
+        // Preserve enrolment across upgrades and rollbacks. Never replace
+        // unreadable or newer keys with a silently generated identity.
+        const parsed = JSON.parse(raw) as StoredIdentity;
+        if (parsed.v === 1 && parsed.pub && parsed.priv) return parsed;
+        throw Error(
+            'Cannot read this device identity. Check the Vizzy version before re-enrolling.'
+        );
     }
     const created = await createIdentity();
     window.localStorage.setItem(key, JSON.stringify(created));

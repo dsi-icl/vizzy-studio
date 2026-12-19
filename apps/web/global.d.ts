@@ -4,7 +4,7 @@ import type { EditorEngine } from '~/lib/editorEngine';
 import type { EditorStateCreator } from '~/lib/editorStore';
 import type { GalleryEngine } from '~/lib/galleryEngine';
 import type { GalleryStateCreator } from '~/lib/galleryStore';
-import type { GSMessage, Layer, ScopeKey, ScopeState } from '~/lib/types';
+import type { GSMessage, ScopeKey, ScopeState } from '~/lib/types';
 import type { WallEngine } from '~/lib/wallEngine';
 
 export {};
@@ -35,14 +35,21 @@ declare global {
             __BROADCAST_PROJECTS_CHANGED__?: (projectId?: string) => void;
             __SIGNAGE_CONFIG_CHANGED__?: (slideshowId?: string) => void;
             __SIGNAGE_IS_TARGET_WALL__?: (wallId: string) => boolean;
-            __SIGNAGE_IS_WALL_SUPPRESSED__?: (wallId: string) => boolean;
-            __SIGNAGE_SUPPRESS_WALL__?: (wallId: string) => void;
-            __SIGNAGE_RESUME_WALL__?: (wallId: string) => void;
+            /** False when no gateway holds the request any more. */
+            __SIGNAGE_TAKEOVER_DECIDED__?: (decision: {
+                wallId: string;
+                requestId: string;
+                allow: boolean;
+                gateway: string;
+            }) => boolean;
             __BUS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
             __YJS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
-            __DISCONNECT_DEVICE__?: (deviceId: string) => number;
+            __DISCONNECT_DEVICE__?: (deviceId: string, local?: boolean) => number;
             __REBOOT_WALL__?: (wallId: string, node?: { c: number; r: number }) => number;
-            __REBOOT_DEVICE__?: (deviceId: string, publicKey?: string) => number;
+            __REBOOT_DEVICE__?: (deviceId: string, publicKey?: string, local?: boolean) => number;
+            __flushVizzyText?: (commitId?: string) => Promise<boolean>;
+            /** Open Yjs editor connections on this gateway. */
+            __YJS_EDITORS__?: () => number;
             __YJS_UPSERT_LAYER__?: (payload: {
                 projectId: string;
                 commitId: string;
@@ -51,12 +58,10 @@ declare global {
                 textHtml: string;
                 textState?: string;
                 textFormat?: number;
-                fallbackLayer?: Extract<Layer, { type: 'text' }>;
             }) => boolean | Promise<boolean>;
             __VSYNC_INTERVAL__?: ReturnType<typeof setInterval>;
             __AUTO_SAVE_INTERVAL__?: ReturnType<typeof setInterval>;
             __REAPER_INTERVAL__?: ReturnType<typeof setInterval>;
-            __MEDIA_WORKER_STARTED__?: boolean;
         }
     }
 }

@@ -1,9 +1,16 @@
 'use client';
 
-import { ArrowsInIcon, ArrowsOutSimpleIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowsOutSimpleIcon } from '@phosphor-icons/react';
 import useClickOutside from '@repo/ui/hooks/use-click-outside';
 import { cn } from '@repo/ui/lib/utils';
-import { motion, AnimatePresence, MotionConfig, Transition, Variant } from 'motion/react';
+import {
+    motion,
+    AnimatePresence,
+    MotionConfig,
+    Transition,
+    Variant,
+    useReducedMotion
+} from 'motion/react';
 import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Blurhash } from 'react-blurhash';
 import { createPortal } from 'react-dom';
@@ -280,16 +287,39 @@ export type MorphingDialogTriggerProps = {
     className?: string;
     style?: React.CSSProperties;
     triggerRef?: React.RefObject<HTMLButtonElement>;
+    /** The trigger's accessible name, such as the card's title. */
+    label?: string;
 };
 
 function MorphingDialogTrigger({
     children,
     className,
     style,
-    triggerRef
+    triggerRef,
+    label
 }: MorphingDialogTriggerProps) {
-    const { state, setState, uniqueId, consumeTriggerCloseGuard } = useMorphingDialog();
+    const {
+        state,
+        setState,
+        uniqueId,
+        consumeTriggerCloseGuard,
+        triggerRef: contextRef
+    } = useMorphingDialog();
     const isOpen = state !== 'closed';
+    const ref = triggerRef ?? contextRef;
+    const wasOpen = useRef(false);
+    useEffect(() => {
+        if (
+            wasOpen.current &&
+            !isOpen &&
+            (document.activeElement === document.body ||
+                document
+                    .getElementById('motion-ui-morphing-dialog-content-' + uniqueId)
+                    ?.contains(document.activeElement))
+        )
+            ref.current?.focus({ preventScroll: true });
+        wasOpen.current = isOpen;
+    }, [isOpen, ref, uniqueId]);
 
     const handleClick = useCallback(() => {
         if (consumeTriggerCloseGuard()) {
@@ -318,16 +348,16 @@ function MorphingDialogTrigger({
 
     return (
         <motion.button
-            ref={triggerRef}
+            ref={ref}
             layoutId={`dialog-${uniqueId}`}
             className={cn('relative cursor-pointer', className)}
             onClick={handleClick}
             onKeyDown={handleKeyDown}
             style={style}
+            aria-label={label}
             aria-haspopup="dialog"
             aria-expanded={isOpen}
             aria-controls={`motion-ui-morphing-dialog-content-${uniqueId}`}
-            aria-label={`Open dialog ${uniqueId}`}
         >
             {children}
         </motion.button>
@@ -338,7 +368,8 @@ export type MorphingDialogContentProps = {
     children: React.ReactNode;
     className?: string;
     style?: React.CSSProperties;
-    minimizedPreviewBlurhash?: string;
+    /** The hero image the minimised orb shows, panning slowly (decision 16). */
+    minimizedImage?: { src: string; blurhash?: string; sizes?: number[] };
     minimizedLabel?: string;
 };
 
@@ -346,18 +377,21 @@ function MorphingDialogContent({
     children,
     className,
     style,
-    minimizedPreviewBlurhash,
+    minimizedImage,
     minimizedLabel
 }: MorphingDialogContentProps) {
-    const { state, close, fullscreen, isOpen, uniqueId, triggerRef } = useMorphingDialog();
+    const { state, close, fullscreen, minimize, isOpen, uniqueId } = useMorphingDialog();
+    const reduceMotion = useReducedMotion();
     const containerRef = useRef<HTMLDivElement>(null!);
     const [firstFocusableElement, setFirstFocusableElement] = useState<HTMLElement | null>(null);
     const [lastFocusableElement, setLastFocusableElement] = useState<HTMLElement | null>(null);
 
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
+            // Esc closes the details, and only minimises a running presentation (decision 9).
             if (event.key === 'Escape') {
-                close();
+                if (state === 'fullscreen') minimize();
+                else if (state === 'expanded') close();
             }
             if (event.key === 'Tab') {
                 if (!firstFocusableElement || !lastFocusableElement) return;
@@ -381,7 +415,7 @@ function MorphingDialogContent({
         return () => {
             document.removeEventListener('keydown', handleKeyDown);
         };
-    }, [close, firstFocusableElement, lastFocusableElement]);
+    }, [state, close, minimize, firstFocusableElement, lastFocusableElement]);
 
     useEffect(() => {
         if (isOpen && state !== 'minimized') {
@@ -398,9 +432,8 @@ function MorphingDialogContent({
             }
         } else {
             document.body.classList.remove('overflow-hidden');
-            if (!isOpen) triggerRef.current?.focus();
         }
-    }, [isOpen, state, triggerRef]);
+    }, [isOpen, state]);
 
     useClickOutside(containerRef, () => {
         if (typeof document !== 'undefined') {
@@ -411,9 +444,9 @@ function MorphingDialogContent({
 
     const stateClassName =
         state === 'fullscreen'
-            ? '!fixed !inset-4 !z-50 !w-[calc(100vw-2rem)] !h-[calc(100vh-2rem)] !max-w-none !rounded-2xl'
+            ? '!fixed !inset-4 !z-50 !w-[calc(100vw-2rem)] !h-[calc(100dvh-2rem)] !max-w-none !rounded-2xl'
             : state === 'minimized'
-              ? '!fixed !bottom-20 !z-50 !h-36 !w-36 !max-w-36 !rounded-full !border-0'
+              ? '!fixed !bottom-14 !z-50 !h-36 !w-36 !max-w-36 !rounded-full !border-0 !bg-transparent !shadow-none !overflow-visible'
               : '';
 
     const ringToken = `Resume ${minimizedLabel ?? 'project'} • `.toUpperCase();
@@ -435,6 +468,7 @@ function MorphingDialogContent({
             layoutId={state === 'minimized' ? undefined : `dialog-${uniqueId}`}
             className={cn('overflow-hidden', className, stateClassName)}
             style={mergedStyle}
+            id={`motion-ui-morphing-dialog-content-${uniqueId}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby={`motion-ui-morphing-dialog-title-${uniqueId}`}
@@ -454,8 +488,8 @@ function MorphingDialogContent({
             {state === 'minimized' ? (
                 <button
                     type="button"
-                    aria-label="Restore fullscreen dialog"
-                    className="absolute inset-0 z-10 flex h-full w-full items-center justify-center rounded-full bg-transparent text-white"
+                    aria-label={`Resume ${minimizedLabel ?? 'the presentation'}`}
+                    className="absolute inset-0 z-10 flex h-full w-full items-center justify-center rounded-full bg-transparent text-text outline-none focus-visible:outline-2 focus-visible:outline-accent"
                     onClick={(e) => {
                         e.stopPropagation();
                         fullscreen();
@@ -463,7 +497,7 @@ function MorphingDialogContent({
                 >
                     <svg
                         viewBox="0 0 140 140"
-                        className="pointer-events-none absolute inset-0 z-[1] h-full w-full animate-spin [animation-duration:18s]"
+                        className="pointer-events-none absolute inset-0 z-[1] h-full w-full animate-spin text-text-2 [animation-duration:18s] motion-reduce:animate-none"
                         aria-hidden="true"
                     >
                         <defs>
@@ -478,11 +512,32 @@ function MorphingDialogContent({
                             </textPath>
                         </text>
                     </svg>
-                    <div className="relative z-[2] h-24 w-24 overflow-hidden rounded-full">
+                    <div className="relative z-[2] h-24 w-24 overflow-hidden rounded-full ring-1 ring-line-2">
                         <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-full">
-                            {minimizedPreviewBlurhash ? (
+                            {minimizedImage?.src ? (
+                                <motion.div
+                                    className="absolute -inset-4"
+                                    animate={
+                                        reduceMotion ? undefined : { x: [-12, 12], y: [-6, 6] }
+                                    }
+                                    transition={{
+                                        duration: 24,
+                                        repeat: Infinity,
+                                        repeatType: 'mirror',
+                                        ease: 'easeInOut'
+                                    }}
+                                >
+                                    <ProjectImage
+                                        src={minimizedImage.src}
+                                        blurhash={minimizedImage.blurhash}
+                                        sizes={minimizedImage.sizes}
+                                        alt=""
+                                        className="h-full w-full"
+                                    />
+                                </motion.div>
+                            ) : minimizedImage?.blurhash ? (
                                 <Blurhash
-                                    hash={minimizedPreviewBlurhash}
+                                    hash={minimizedImage.blurhash}
                                     width={256}
                                     height={256}
                                     className="h-full! w-full!"
@@ -497,11 +552,14 @@ function MorphingDialogContent({
                             <div className="absolute inset-0 bg-black/25" />
                         </div>
                         <div className="pointer-events-none absolute inset-0 z-[4] flex items-center justify-center">
-                            <div className="rounded-full bg-black/35 p-2 text-white backdrop-blur-sm">
+                            <div className="rounded-full bg-scrim p-2 text-on-stage backdrop-blur-sm">
                                 <ArrowsOutSimpleIcon size={18} />
                             </div>
                         </div>
                     </div>
+                    <span className="pointer-events-none absolute -bottom-3 left-1/2 z-[3] inline-flex h-6 -translate-x-1/2 items-center rounded-full border border-line bg-raised px-2.5 text-xs font-medium text-text-2">
+                        Presenting
+                    </span>
                 </button>
             ) : null}
         </motion.div>
@@ -533,7 +591,7 @@ function MorphingDialogContainer({ children }: MorphingDialogContainerProps) {
                         key={`backdrop-${uniqueId}`}
                         data-morphing-dialog-backdrop=""
                         className={cn(
-                            'fixed inset-0 h-full w-full bg-black/65 backdrop-blur-sm',
+                            'fixed inset-0 h-full w-full bg-scrim backdrop-blur-sm',
                             state === 'minimized' && 'pointer-events-none opacity-0'
                         )}
                         initial={{ opacity: 0 }}
@@ -806,76 +864,15 @@ function NonMorphingDialogImage({
     );
 }
 
-export type MorphingDialogCloseProps = {
-    className?: string;
-    variants?: {
-        initial: Variant;
-        animate: Variant;
-        exit: Variant;
-    };
-};
-
-function MorphingDialogClose({ className, variants }: MorphingDialogCloseProps) {
-    const { close, uniqueId } = useMorphingDialog();
-
-    const handleClose = useCallback(() => {
-        close();
-    }, [close]);
-
-    return (
-        <motion.button
-            onClick={handleClose}
-            type="button"
-            aria-label="Close dialog"
-            key={`dialog-close-${uniqueId}`}
-            className={cn(
-                'absolute top-6 right-6 z-30 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,1)]',
-                className
-            )}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            variants={variants}
-        >
-            <XIcon size={24} />
-        </motion.button>
-    );
-}
-
-function MorphingDialogMinimize({ className, variants }: MorphingDialogCloseProps) {
-    const { state, minimize } = useMorphingDialog();
-    if (state !== 'fullscreen') return null;
-
-    return (
-        <motion.button
-            onClick={minimize}
-            type="button"
-            aria-label="Minimize dialog"
-            className={cn(
-                'absolute top-6 right-16 z-30 text-white drop-shadow-[0_2px_8px_rgba(0,0,0,1)]',
-                className
-            )}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            variants={variants}
-        >
-            <ArrowsInIcon size={24} />
-        </motion.button>
-    );
-}
-
 export {
     useMorphingDialog,
     MorphingDialog,
     MorphingDialogTrigger,
     MorphingDialogContainer,
     MorphingDialogContent,
-    MorphingDialogClose,
     MorphingDialogTitle,
     MorphingDialogSubtitle,
     MorphingDialogDescription,
     MorphingDialogImage,
-    NonMorphingDialogImage,
-    MorphingDialogMinimize
+    NonMorphingDialogImage
 };

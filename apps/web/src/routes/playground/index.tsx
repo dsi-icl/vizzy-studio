@@ -143,7 +143,7 @@ function HomePage() {
     );
 
     return (
-        <article className="fixed top-0 right-0 bottom-0 left-0 z-70 flex w-full flex-col gap-4 overflow-hidden bg-background px-4 py-4 text-foreground">
+        <article className="fixed top-0 right-0 bottom-0 left-0 z-70 flex w-full flex-col gap-4 overflow-hidden bg-bg px-4 py-4 text-text">
             {poppedFrameId ? (
                 <button
                     type="button"
@@ -153,7 +153,7 @@ function HomePage() {
                 />
             ) : null}
 
-            <header className="shrink-0 rounded-xl border border-border bg-card px-4 py-3">
+            <header className="shrink-0 rounded-xl border border-line bg-panel px-4 py-3">
                 <h1 className="text-sm font-semibold">Vizzy Studio Testing Playground</h1>
             </header>
 
@@ -210,12 +210,10 @@ function HomePage() {
                     </PanelSection>
                 </div>
 
-                <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-muted p-3">
+                <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-raised p-3">
                     <div className="mb-2 flex items-center justify-between">
-                        <h2 className="text-sm font-medium text-foreground">
-                            Wall Previews (2 x 2)
-                        </h2>
-                        <span className="rounded-full bg-primary px-2 py-1 text-[10px] font-medium text-primary-foreground">
+                        <h2 className="text-sm font-medium text-text">Wall Previews (2 x 2)</h2>
+                        <span className="rounded-full bg-primary-bg px-2 py-1 text-[10px] font-medium text-primary-fg">
                             /wall
                         </span>
                     </div>
@@ -255,8 +253,8 @@ type PanelSectionProps = {
 
 function PanelSection({ title, children, bodyClassName }: PanelSectionProps) {
     return (
-        <section className="flex min-h-0 flex-col rounded-lg border border-border bg-muted p-3">
-            <h2 className="mb-2 shrink-0 text-sm font-medium text-card-foreground">{title}</h2>
+        <section className="flex min-h-0 flex-col rounded-lg border border-line bg-raised p-3">
+            <h2 className="mb-2 shrink-0 text-sm font-medium text-text">{title}</h2>
             <div className={bodyClassName ?? 'grid min-h-0 flex-1 grid-cols-1 gap-3'}>
                 {children}
             </div>
@@ -312,20 +310,20 @@ function ControllableIframeCard({
 
     return (
         <article
-            className={`flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card ${
+            className={`flex min-h-0 flex-col overflow-hidden rounded-lg border border-line bg-panel ${
                 popped ? 'fixed inset-4 z-90 shadow-2xl' : ''
             }`}
         >
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-2 py-2 text-[11px] font-medium text-muted-foreground">
-                <span className="text-card-foreground">{label}</span>
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-2 py-2 text-[11px] font-medium text-text-2">
+                <span className="text-text">{label}</span>
 
                 <div className="flex items-center gap-1">
-                    <label className="rounded-md border border-border bg-background px-2 py-1">
-                        <span className="mr-1 text-[10px] text-muted-foreground">w</span>
+                    <label className="rounded-md border border-line bg-bg px-2 py-1">
+                        <span className="mr-1 text-[10px] text-text-2">w</span>
                         <input
                             value={wallParam}
                             onChange={(event) => onWallParamChange(event.target.value)}
-                            className={`${compact ? 'w-20' : 'w-26'} border-0 bg-transparent p-0 text-[11px] text-foreground outline-none`}
+                            className={`${compact ? 'w-20' : 'w-26'} border-0 bg-transparent p-0 text-[11px] text-text outline-none`}
                             aria-label={`${label} wall id`}
                             placeholder="wall id"
                         />
@@ -334,7 +332,7 @@ function ControllableIframeCard({
                     <button
                         type="button"
                         onClick={onTogglePop}
-                        className="cursor-pointer rounded-md border border-border bg-background p-1 text-foreground"
+                        className="cursor-pointer rounded-md border border-line bg-bg p-1 text-text"
                         aria-label={popped ? 'Close larger preview' : 'Pop into larger preview'}
                         title={popped ? 'Close larger preview' : 'Pop into larger preview'}
                     >
@@ -347,7 +345,7 @@ function ControllableIframeCard({
                     <button
                         type="button"
                         onClick={() => window.open(src, '_blank', 'noopener,noreferrer')}
-                        className="cursor-pointer rounded-md border border-border bg-background p-1 text-foreground"
+                        className="cursor-pointer rounded-md border border-line bg-bg p-1 text-text"
                         aria-label="Open iframe in new tab"
                         title="Open iframe in new tab"
                     >
@@ -356,7 +354,7 @@ function ControllableIframeCard({
                     <button
                         type="button"
                         onClick={onToggleDisconnect}
-                        className="cursor-pointer rounded-md border border-border bg-background p-1 text-foreground"
+                        className="cursor-pointer rounded-md border border-line bg-bg p-1 text-text"
                         aria-label={disconnected ? 'Reconnect iframe' : 'Disconnect iframe'}
                         title={disconnected ? 'Reconnect iframe' : 'Disconnect iframe'}
                     >
@@ -369,7 +367,7 @@ function ControllableIframeCard({
                     <button
                         type="button"
                         onClick={onRefresh}
-                        className="cursor-pointer rounded-md border border-border bg-background p-1 text-foreground"
+                        className="cursor-pointer rounded-md border border-line bg-bg p-1 text-text"
                         aria-label="Refresh iframe"
                         title="Refresh iframe"
                     >

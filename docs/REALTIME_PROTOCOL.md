@@ -75,8 +75,11 @@ Editors may also leave scope explicitly:
 
 ### Wall binding and control
 
-- `bind_wall` (controller/gallery/admin paths)
+- `bind_wall` (controllers and the wall's own Gallery; carries a `requestId`)
+- `bind_wall_result` (to the sender of one `bind_wall`: `ok`, and a `reason` when nothing changed: `not_allowed`, `signage_owned`, `unknown_wall`, `invalid_slide`, `invalid_commit`, `invalid_stage`, `stale_binding`, `layout_mismatch` or `bind_failed`)
 - `request_bind_wall` (editor takeover-aware flow)
+- `bind_override_pending` (to the requester: the room was asked; `remainingMs`, the time left when sent)
+- `withdraw_bind_request` (requester's _Cancel_; only its own connection may withdraw)
 - `unbind_wall`
 - `wall_binding_status` (editor/controller-facing)
 - `wall_node_count` (editor-facing)
@@ -93,12 +96,13 @@ Gallery clients receive and act on:
 - `projects_changed` (published project list changed)
 - `bind_override_requested` (editor takeover request)
 - `bind_override_result` (final override decision/result)
+- `bind_wall_result` (why its own Show on wall changed nothing; the Gallery reads "Nothing changed, because …")
 
 Gallery clients can send:
 
 - `bind_override_decision` (`allow: true|false`)
 - `unbind_wall`
-- `bind_wall` (gallery-sourced binding)
+- `bind_wall` (gallery-sourced binding; refused with `layout_mismatch` when the wall has a layout the presentation does not match)
 
 ### Playback
 
@@ -127,11 +131,14 @@ Gallery clients can send:
 
 ## Binding Override Flow (Editor vs Gallery)
 
-1. editor sends `request_bind_wall`
-2. if no conflict, server binds immediately and returns `bind_override_result(reason:'not_required')`
-3. if conflict with active gallery approver, server sends `bind_override_requested` to gallery peers for that wall
-4. gallery sends `bind_override_decision`
-5. server responds with `bind_override_result` (`approved|denied|timeout|invalid|unknown_wall`)
+`requiresRoomApproval` decides the route ([bus piping §8.2](BUS_PIPING.md)).
+
+1. editor sends `request_bind_wall`; a Gallery sends `bind_wall`
+2. a direct route binds immediately and returns `bind_override_result` (Studio; `reason:'no_gallery'` when no Gallery of the wall is in the room, otherwise `'not_required'`) or `bind_wall_result` (Gallery)
+3. a room route sends `bind_override_requested` (`remainingMs`, `source: live|gallery`) to the wall's other Gallery peers
+4. server sends the requester `bind_override_pending` with the request's `remainingMs` and `approver` (`room`, fixed 20 s; or `operator` for a signage wall, 30 minutes, with `loopName`); the countdown is that time left, counted from the message's arrival on the device's own clock, so clock skew changes nothing
+5. a Gallery sends `bind_override_decision`, an operator decides in Operations, the requester sends `withdraw_bind_request` (_Cancel_), or the request lapses
+6. server responds with `bind_override_result` (`approved|denied|timeout|withdrawn|invalid|unknown_wall`) to the requester and, for room requests, to every gallery of the wall on every gateway; `withdrawn` and `timeout` remove the gallery's prompt without a notice. A requester that disconnects, or a newer request for the same wall, withdraws the older request
 
 ## Origin Semantics for `upsert_layer`
 
@@ -220,3 +227,12 @@ Lifecycle:
 2. Keep binary opcode semantics stable once deployed.
 3. If behavior changes, update this document and `docs/BUS_PIPING.md` together.
 4. Validate protocol changes against `GSMessageSchema` and `HelloSchema` in the same PR.
+
+## Presentation collaboration (mesh protocol 5)
+
+The existing editor bus terminates at the gateway. Zustand sends the changed fields on layer upserts. Each gateway holds a Yjs document for each loaded mutable slide, keyed by project, commit and slide. The gateway projects the result to existing layer messages. Screens and controllers keep their current protocol. Binary motion remains a preview. Playback uses its own clock, including during screen recovery.
+
+- **9A** Schema 1 seeds legacy layers in deterministic order. Numeric IDs still address binary packets. The identity map distinguishes replacements for undo. A compressed update and layer fingerprint live on the mutable commit. Embedded checkpoints share MongoDB's document size limit with slide data. Measure headroom on large projects.
+- **9B** The editor sends field intent through upsert_layer. Config properties merge separately. Composite resources are atomic. Concurrent writes to one field resolve through Yjs ordering. The transform_history command now handles canvas edits and checks the affected values before undo or redo. Rich text retains its own Yjs session.
+- **9C** The canvas_request and canvas messages synchronize peers directly. Reconnection exchanges state. Revision polling repairs missed updates. Wall rendering and controller overlays remain independent of the editor's connection. A browser draft survives a temporary disconnect on the same slide in the same tab. There is no durable offline browser repository.
+- **9D** The canvas_flush and canvas_flushed messages coordinate manual saves. Immutable snapshots contain ordinary layers. The private slide index records names and order. Membership follows the latest working copy. The existing workspace release API pins a saved stage revision explicitly. A fork receives fresh collaboration history and requires a new pin to publish changed code.

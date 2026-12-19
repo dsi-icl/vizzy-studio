@@ -1,7 +1,5 @@
 import { readFileSync } from 'node:fs';
 
-import { expect, test, type Browser, type BrowserContext, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
@@ -9,6 +7,7 @@ import {
     type HarnessDevice,
     type HarnessManifest
 } from '../support/harness';
+import { expect, test, type Browser, type BrowserContext, type Page } from '../support/test';
 
 const PUBLIC_PROJECT = 'Harness Public Project';
 const PRIVATE_PUBLISHED_PROJECT = 'Harness Private Published Project';
@@ -92,8 +91,8 @@ async function openCard(page: Page, projectName: string): Promise<void> {
         .click();
 }
 
-function loadButton(page: Page) {
-    return page.getByRole('button', { name: 'Load project' });
+function showOnWall(page: Page) {
+    return page.getByRole('button', { name: 'Show on wall' });
 }
 
 /** Resolves to true when the server rejects the handshake outright. */
@@ -133,7 +132,7 @@ test('an anonymous enrolled device sees only public projects and binds its assig
         await expect(page.getByText(PRIVATE_PUBLISHED_PROJECT, { exact: true })).toHaveCount(0);
 
         await openCard(page, PUBLIC_PROJECT);
-        await expect(loadButton(page)).toBeVisible();
+        await expect(showOnWall(page)).toBeVisible();
         // The kiosk binds its assigned wall directly, so no picker is offered.
         await expect(page.getByText('Select a wall')).toHaveCount(0);
     } finally {
@@ -161,7 +160,7 @@ test('a signed-in collaborator on an enrolled device sees and can load its priva
         ).toBeVisible();
 
         await openCard(page, PRIVATE_PUBLISHED_PROJECT);
-        await expect(loadButton(page)).toBeVisible();
+        await expect(showOnWall(page)).toBeVisible();
     } finally {
         await context.close();
     }
@@ -182,15 +181,19 @@ test('a signed-in non-admin on a non-enrolled device cannot bind any wall', asyn
             })
             .toBe(false);
 
-        // The feed still carries their private project; only loading is withheld.
+        // The feed still carries their private project; only showing it is withheld, and
+        // the disabled action says why.
         await openCard(page, PRIVATE_PUBLISHED_PROJECT);
-        await expect(loadButton(page)).toHaveCount(0);
+        await expect(showOnWall(page)).toBeDisabled();
+        await expect(showOnWall(page)).toHaveAccessibleDescription(
+            'Only administrators and this wall’s Gallery screen can show projects here.'
+        );
     } finally {
         await context.close();
     }
 });
 
-test('an administrator on a non-enrolled device can choose an authorised wall', async ({
+test('an administrator on a non-enrolled device shows on the wall the Gallery is opened for', async ({
     browser
 }) => {
     const manifest = readHarnessManifest();
@@ -199,18 +202,24 @@ test('an administrator on a non-enrolled device can choose an authorised wall', 
     });
     try {
         const page = await context.newPage();
-        // No ?w=, so there is no preset wall and the picker has to carry the selection.
+        // Decision 21 removed the admin wall picker: with no ?w= there is no wall to show on,
+        // and the disabled action says so.
         await openGallery(page, '/gallery');
-
         await openCard(page, PUBLIC_PROJECT);
-        await expect(async () => {
-            await loadButton(page).click();
-            await expect(page.getByText('Select a wall')).toBeVisible({ timeout: 2_000 });
-        }).toPass({ timeout: 30_000 });
+        await expect(showOnWall(page)).toBeDisabled();
+        await expect(showOnWall(page)).toHaveAccessibleDescription(
+            'This Gallery is not on a wall. Open the Gallery on a wall, or use Show on wall in Studio.'
+        );
 
-        await expect(
-            page.getByRole('button', { name: new RegExp('Test Gallery Wall') })
-        ).toBeVisible();
+        // Opened for a wall, an administrator can show on it without enrolling the device.
+        await openGallery(page, `/gallery?w=${manifest.fixtures.galleryWallId}&c=0&r=0`);
+        await expect
+            .poll(async () => (await readGalleryRuntimeState(page)).isEnrolledDevice, {
+                timeout: 15_000
+            })
+            .toBe(false);
+        await openCard(page, PUBLIC_PROJECT);
+        await expect(showOnWall(page)).toBeEnabled();
     } finally {
         await context.close();
     }
@@ -235,9 +244,12 @@ test('a revoked gallery device is rejected and cannot bind or request controller
             })
             .toBe(false);
 
-        // canBindWall gates loading and controller tokens together.
+        // canBindWall gates showing and controller tokens together; a visitor signs in instead.
         await openCard(page, PUBLIC_PROJECT);
-        await expect(loadButton(page)).toHaveCount(0);
+        await expect(showOnWall(page)).toHaveCount(0);
+        const dialog = page.getByRole('dialog');
+        await expect(dialog.getByText('Sign in to show this on a wall.')).toBeVisible();
+        await expect(dialog.getByRole('link', { name: 'Sign in' })).toBeVisible();
     } finally {
         await context.close();
     }
@@ -266,21 +278,23 @@ test('logging out on an enrolled device replaces the document so the socket lose
 
         // Signing out destroys the session server side, so this test is not repeatable
         // against a used harness: re-run `bun run test:harness:prepare` first.
-        const signOutTrigger = page.getByRole('button', { name: 'Log out' }).first();
-        await expect(
-            signOutTrigger,
-            'user_signout session is spent; reseed the harness'
-        ).toBeVisible({ timeout: 20_000 });
+        const accountMenu = page.getByRole('button', { name: /^Account: / });
+        await expect(accountMenu, 'user_signout session is spent; reseed the harness').toBeVisible({
+            timeout: 20_000
+        });
 
-        const confirmSignOut = page.getByRole('button', { name: 'Log out', exact: true });
+        const confirmSignOut = page
+            .getByRole('alertdialog', { name: 'Sign out?' })
+            .getByRole('button', { name: 'Sign out', exact: true });
         await expect(async () => {
-            await signOutTrigger.click();
+            await accountMenu.click();
+            await page.getByRole('menuitem', { name: 'Sign out' }).click();
             await expect(confirmSignOut).toBeVisible({ timeout: 2_000 });
         }).toPass({ timeout: 30_000 });
-        await confirmSignOut.last().click();
+        await confirmSignOut.click();
 
         await page.waitForURL(/\/gallery\?.*w=test-wall-gallery/, { timeout: 20_000 });
-        await expect(page.getByLabel('Log in')).toBeVisible({ timeout: 20_000 });
+        await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible({ timeout: 20_000 });
 
         const markerSurvived = await page.evaluate(
             () =>
@@ -319,12 +333,14 @@ test('a bind that never reaches the server is not reported as a successful load'
         });
 
         await openCard(page, PUBLIC_PROJECT);
-        await loadButton(page).click();
+        await showOnWall(page).click();
 
-        await expect(page.getByText('Could not load project on wall')).toBeVisible({
-            timeout: 20_000
-        });
-        await expect(page.getByText('Project loaded on wall')).toHaveCount(0);
+        // An unacknowledged bind is a failure that says nothing changed, never a presentation.
+        const failure = page.getByRole('alert').filter({ hasText: 'Couldn’t show it on the wall' });
+        await expect(failure).toBeVisible({ timeout: 20_000 });
+        await expect(failure).toContainText('Nothing changed, because the wall did not respond.');
+        await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+        await expect(page.getByText('Presenting', { exact: true })).toHaveCount(0);
     } finally {
         await context.close();
     }

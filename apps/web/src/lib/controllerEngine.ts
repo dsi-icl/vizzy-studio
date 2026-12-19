@@ -3,7 +3,8 @@
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
 
 import { BusClient } from './busClient';
-import { GSMessageSchema, type GSMessage } from './types';
+import { PlaybackClock } from './playbackTiming';
+import { GSMessageSchema, type GSMessage, type SlideProgram } from './types';
 
 type BindingStatus = {
     bound: boolean;
@@ -34,9 +35,13 @@ export interface ControllerSnapshotSlide {
     order: number;
     layers: HydrateLayer[];
     layerCount: number;
+    /** The slide's one background (decision 88). */
+    program?: SlideProgram;
 }
 
 export interface ControllerSnapshot {
+    /** The wall's state has arrived since the socket last connected; until then it is unknown. */
+    bindingKnown: boolean;
     binding: BindingStatus;
     hasHydration: boolean;
     slides: ControllerSnapshotSlide[];
@@ -50,6 +55,7 @@ const TEMP_BOUND_SLIDE_ID = '__bound-current__';
 
 export class ControllerEngine {
     private bus: BusClient;
+    private pending?: BusClient;
     public wallId: string;
     public portalToken: string | null;
     private bindingCallbacks = new Set<BindingCallback>();
@@ -60,30 +66,70 @@ export class ControllerEngine {
     private lastBindSignature: string | null = null;
 
     private reconciledBinding: BindingStatus = { bound: false };
+    /** The wall the server says this controller drives: an enrolled one's assigned wall. */
+    private servedWallId: string | null = null;
+    private bindingKnown = false;
     private hydratedSlideId: string | null = null;
     private hasHydration = false;
     private layersBySlideId = new Map<string, HydrateLayer[]>();
-    private slideMetaById = new Map<string, { id: string; order: number; name: string }>();
+    private slideMetaById = new Map<
+        string,
+        { id: string; order: number; name: string; program?: SlideProgram }
+    >();
     private orderedSlideIds: string[] = [];
     private latestCommitId: string | null = null;
     private latestLayout: StageLayout = { ...DEFAULT_STAGE_LAYOUT };
     private emitScheduled = false;
     private lastSnapshotSignature: string | null = null;
 
+    private clock = new PlaybackClock();
+    private clockTimer?: ReturnType<typeof setInterval>;
+    public getServerTime() {
+        return this.clock.now();
+    }
+    private syncClock() {
+        clearInterval(this.clockTimer);
+        this.clock.reconnect();
+        const ping = () => {
+            const view = new DataView(new ArrayBuffer(9));
+            view.setUint8(0, 0x08);
+            view.setFloat64(1, Date.now(), true);
+            this.bus.sendRaw(view.buffer);
+        };
+        ping();
+        this.clockTimer = setInterval(ping, 3000);
+    }
     private constructor(wallId: string, portalToken: string | null = null) {
         this.wallId = wallId;
         this.portalToken = portalToken;
-        this.bus = new BusClient({
+        this.bus = this.connect(portalToken);
+    }
+    private connect(portalToken: string | null) {
+        const bus = new BusClient({
             auth: {
                 kind: 'controller',
                 wallId: this.wallId,
-                portalToken: this.portalToken
+                portalToken
             },
             onOpen: () => {
                 console.log('Controller Engine: Connected to Server');
                 this.lastBindSignature = null;
             },
             onMessage: (event) => {
+                if (
+                    event.data instanceof ArrayBuffer &&
+                    event.data.byteLength === 25 &&
+                    this.bus === bus
+                ) {
+                    const view = new DataView(event.data);
+                    if (view.getUint8(0) === 0x09)
+                        this.clock.observe({
+                            t0: view.getFloat64(1, true),
+                            t1: view.getFloat64(9, true),
+                            t2: view.getFloat64(17, true)
+                        });
+                    return;
+                }
                 if (typeof event.data !== 'string') return;
                 const data = GSMessageSchema.parse(JSON.parse(event.data));
                 this.messageCallbacks.forEach((cb) => cb(data));
@@ -91,16 +137,36 @@ export class ControllerEngine {
             }
         });
 
+        bus.onReady(() => {
+            if (this.bus === bus) this.syncClock();
+        });
         // On disconnect: notify UI that binding state is unknown
-        this.bus.onSocketStateChange((status) => {
+        bus.onSocketStateChange((status) => {
+            if (bus !== this.bus) return;
             if (status === 'reconnecting' || status === 'disconnected') {
                 this.reconciledBinding = { bound: false };
+                this.bindingKnown = false;
                 this.bindingCallbacks.forEach((cb) => cb({ bound: false }));
                 this.scheduleEmit();
             }
         });
+        return bus;
     }
-
+    public renew(token: string) {
+        this.pending?.destroy();
+        const next = this.connect(token);
+        this.pending = next;
+        const done = next.onReady(() => {
+            if (this.pending !== next) return;
+            done();
+            const old = this.bus;
+            this.bus = next;
+            this.syncClock();
+            this.portalToken = token;
+            this.pending = undefined;
+            old.destroy();
+        });
+    }
     public static getInstance(wallId: string, portalToken: string | null = null): ControllerEngine {
         if (typeof window === 'undefined') {
             throw new Error('ControllerEngine can only be used in the browser');
@@ -117,7 +183,9 @@ export class ControllerEngine {
     }
 
     public destroy() {
+        clearInterval(this.clockTimer);
         console.log('Controller Engine: Assassinating ghost instance...');
+        this.pending?.destroy();
         this.bus.destroy();
         this.bindingCallbacks.clear();
         this.hydrateCallbacks.clear();
@@ -130,6 +198,19 @@ export class ControllerEngine {
         this.bus.sendJSON(data);
     };
 
+    /**
+     * The standalone page's *Refresh*: reload the screens of this controller's own wall. The
+     * server refuses any other wall (decision 98, as the Gallery's, decision 94).
+     */
+    public refreshScreens() {
+        this.sendJSON({ type: 'reboot', wallId: this.servedWallId ?? this.wallId });
+    }
+
+    /** The standalone page's *Hold to end*: end the presentation on this controller's wall. */
+    public endPresentation() {
+        this.sendJSON({ type: 'unbind_wall', wallId: this.servedWallId ?? this.wallId });
+    }
+
     /** Navigate the bound wall to a different slide */
     public bindSlide(projectId: string, commitId: string, slideId: string) {
         const signature = `${projectId}:${commitId}:${slideId}`;
@@ -137,6 +218,7 @@ export class ControllerEngine {
         this.lastBindSignature = signature;
         this.sendJSON({
             type: 'bind_wall',
+            requestId: `bind_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
             wallId: this.wallId,
             projectId,
             commitId,
@@ -187,6 +269,8 @@ export class ControllerEngine {
         }
 
         if (data.type === 'wall_binding_status') {
+            this.servedWallId = data.wallId;
+            this.bindingKnown = true;
             this.reconciledBinding = {
                 bound: data.bound,
                 projectId: data.projectId,
@@ -195,15 +279,17 @@ export class ControllerEngine {
                 customRenderUrl: data.customRenderUrl ?? undefined,
                 boundSource: data.boundSource ?? this.reconciledBinding.boundSource
             };
-            this.latestCommitId = data.commitId ?? this.latestCommitId;
-
-            if (!data.bound) {
+            // Clear stale slides before emitting the first snapshot for a different
+            // commit. Reconnecting to the same release may replay identical metadata.
+            if (!data.bound || (data.commitId && this.latestCommitId !== data.commitId)) {
                 this.hydratedSlideId = null;
                 this.hasHydration = false;
                 this.layersBySlideId.clear();
                 this.slideMetaById.clear();
                 this.orderedSlideIds = [];
-            } else if (data.slideId) {
+            }
+            this.latestCommitId = data.commitId ?? this.latestCommitId;
+            if (data.bound && data.slideId) {
                 if (this.layersBySlideId.has(TEMP_BOUND_SLIDE_ID)) {
                     const tempLayers = this.layersBySlideId.get(TEMP_BOUND_SLIDE_ID) ?? [];
                     this.layersBySlideId.delete(TEMP_BOUND_SLIDE_ID);
@@ -234,11 +320,14 @@ export class ControllerEngine {
             this.hydratedSlideId = targetSlideId;
             this.hasHydration = true;
             this.layersBySlideId.set(targetSlideId, data.layers);
+            const hydratedMeta = this.slideMetaById.get(targetSlideId);
+            if (hydratedMeta) hydratedMeta.program = data.program;
             if (!this.slideMetaById.has(targetSlideId)) {
                 this.slideMetaById.set(targetSlideId, {
                     id: targetSlideId,
                     order: this.orderedSlideIds.length,
-                    name: 'Bound slide'
+                    name: 'Bound slide',
+                    program: data.program
                 });
                 this.orderedSlideIds.push(targetSlideId);
             }
@@ -257,7 +346,8 @@ export class ControllerEngine {
                 this.slideMetaById.set(slide.id, {
                     id: slide.id,
                     order: slide.order,
-                    name: slide.name
+                    name: slide.name,
+                    program: slide.program
                 });
                 this.orderedSlideIds.push(slide.id);
             }
@@ -318,6 +408,7 @@ export class ControllerEngine {
             this.emitScheduled = false;
             const snapshot = this.buildSnapshot();
             const signature = JSON.stringify({
+                bindingKnown: snapshot.bindingKnown,
                 binding: snapshot.binding,
                 hasHydration: snapshot.hasHydration,
                 commitId: snapshot.commitId,
@@ -326,7 +417,8 @@ export class ControllerEngine {
                     slide.id,
                     slide.order,
                     slide.name,
-                    slide.layerCount
+                    slide.layerCount,
+                    slide.program
                 ])
             });
             if (signature === this.lastSnapshotSignature) return;
@@ -350,12 +442,14 @@ export class ControllerEngine {
                     name: meta?.name ?? '<Unknown>',
                     order: meta?.order ?? index,
                     layers,
-                    layerCount: layers.length
+                    layerCount: layers.length,
+                    program: meta?.program
                 };
             })
             .sort((a, b) => a.order - b.order);
 
         return {
+            bindingKnown: this.bindingKnown,
             binding: this.reconciledBinding,
             hasHydration: this.hasHydration,
             slides,

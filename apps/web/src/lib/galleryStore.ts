@@ -1,5 +1,5 @@
 'use client';
-
+import { tabState } from '@repo/ui/lib/browser-storage';
 import { create } from 'zustand';
 
 export interface GalleryStoreState {
@@ -41,7 +41,7 @@ const ENROLLED_GALLERY_URL_KEY = 'vizzy_gallery_enrolled_url';
 
 export function rememberEnrolledGalleryUrl() {
     try {
-        sessionStorage.setItem(ENROLLED_GALLERY_URL_KEY, `/gallery${window.location.search}`);
+        tabState.setItem(ENROLLED_GALLERY_URL_KEY, `/gallery${window.location.search}`);
     } catch {
         // no-op: private mode or blocked storage
     }
@@ -49,7 +49,7 @@ export function rememberEnrolledGalleryUrl() {
 
 export function forgetEnrolledGalleryUrl() {
     try {
-        sessionStorage.removeItem(ENROLLED_GALLERY_URL_KEY);
+        tabState.removeItem(ENROLLED_GALLERY_URL_KEY);
     } catch {
         // no-op: private mode or blocked storage
     }
@@ -57,7 +57,7 @@ export function forgetEnrolledGalleryUrl() {
 
 export function readEnrolledGalleryUrl(): string | null {
     try {
-        return sessionStorage.getItem(ENROLLED_GALLERY_URL_KEY);
+        return tabState.getItem(ENROLLED_GALLERY_URL_KEY);
     } catch {
         return null;
     }

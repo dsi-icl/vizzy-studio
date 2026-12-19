@@ -43,7 +43,7 @@ function ButtonGroupText({ className, render, ...props }: useRender.ComponentPro
         props: mergeProps<'div'>(
             {
                 className: cn(
-                    "flex items-center gap-2 rounded-4xl border bg-muted px-2.5 text-sm font-medium [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
+                    "flex items-center gap-2 rounded-4xl border bg-raised px-2.5 text-sm font-medium [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
                     className
                 )
             },
@@ -66,7 +66,7 @@ function ButtonGroupSeparator({
             data-slot="button-group-separator"
             orientation={orientation}
             className={cn(
-                'relative self-stretch bg-input data-horizontal:mx-px data-horizontal:w-auto data-vertical:my-px data-vertical:h-auto',
+                'relative self-stretch bg-line-2 data-horizontal:mx-px data-horizontal:w-auto data-vertical:my-px data-vertical:h-auto',
                 className
             )}
             {...props}

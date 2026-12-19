@@ -1,4 +1,4 @@
-import { expect, test } from 'playwright/test';
+import { expect, test } from '../support/test';
 
 const orderedProjectNames = ['Gallery Alpha 2', 'gallery alpha 10', 'Harness Public Project'];
 

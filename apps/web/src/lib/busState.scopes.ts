@@ -1,6 +1,8 @@
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
 
 import { dbCol } from '~/server/collections';
+import { releaseCanvasHistory } from '~/server/yjs/canvas';
+import { canvasFor } from '~/server/yjs/canvasBridge';
 
 import { cancelScopeCleanup, scheduleScopeCleanup } from './busState.persistence';
 import {
@@ -12,7 +14,8 @@ import {
     invalidateHydrateCache,
     removeFromIndex,
     scopedState,
-    wallBindingIds,
+    previewWalls,
+    wallNavigation,
     wallBindingSources,
     wallBindings,
     type PeerEntry,
@@ -26,6 +29,7 @@ export function getOrCreateScope(
     slideId: string,
     customRenderUrl?: string,
     customRenderCompat?: boolean,
+    customRenderProxy?: boolean,
     layout?: StageLayout,
     stageId?: string
 ) {
@@ -41,7 +45,8 @@ export function getOrCreateScope(
             dirty: false,
             hydrateCache: null,
             customRenderUrl,
-            customRenderCompat: customRenderCompat ?? false
+            customRenderCompat: customRenderCompat ?? false,
+            customRenderProxy: customRenderProxy ?? false
         };
         scopedState.set(scopeId, scope);
 
@@ -69,6 +74,10 @@ export function getOrCreateScope(
             scope.customRenderCompat = customRenderCompat;
             changed = true;
         }
+        if (customRenderProxy !== undefined && scope.customRenderProxy !== customRenderProxy) {
+            scope.customRenderProxy = customRenderProxy;
+            changed = true;
+        }
         if (changed) scope.hydrateCache = null;
     }
     return scope;
@@ -89,14 +98,17 @@ export function getEditorHydratePayload(scopeId: ScopeId): string {
     if (!scope) return EMPTY_HYDRATE;
     if (!scope.hydrateCache) {
         scope.hydrateCache = JSON.stringify({
+            ...canvasFor(scope)?.addresses(),
             type: 'hydrate',
+            program: scope.program,
             layers: Array.from(scope.layers.values()),
             layout: scope.layout,
             ...(scope.customRenderUrl
                 ? {
                       customRender: {
                           url: scope.customRenderUrl,
-                          compat: Boolean(scope.customRenderCompat)
+                          compat: Boolean(scope.customRenderCompat),
+                          proxy: Boolean(scope.customRenderProxy)
                       }
                   }
                 : {})
@@ -108,24 +120,26 @@ export function getEditorHydratePayload(scopeId: ScopeId): string {
 export function getWallHydratePayload(scopeId: ScopeId, wallId: string): string {
     const scope = scopedState.get(scopeId);
     if (!scope) return EMPTY_HYDRATE;
-    const bindingId = wallBindingIds.get(wallId);
     const boundSource = wallBindingSources.get(wallId);
 
     const controllerTransient = controllerTransientByWallId.get(wallId);
     if (!controllerTransient || controllerTransient.size === 0) {
         return JSON.stringify({
             type: 'hydrate',
+            program: scope.program,
             layers: Array.from(scope.layers.values()),
             projectId: scope.projectId,
             commitId: scope.commitId,
             slideId: scope.slideId,
-            ...(bindingId ? { bindingId } : {}),
+            programPreview: previewWalls.has(wallId) || undefined,
+            navigation: wallNavigation.get(wallId),
             layout: scope.layout,
             ...(scope.customRenderUrl
                 ? {
                       customRender: {
                           url: scope.customRenderUrl,
-                          compat: Boolean(scope.customRenderCompat)
+                          compat: Boolean(scope.customRenderCompat),
+                          proxy: Boolean(scope.customRenderProxy)
                       }
                   }
                 : {}),
@@ -143,17 +157,20 @@ export function getWallHydratePayload(scopeId: ScopeId, wallId: string): string 
 
     return JSON.stringify({
         type: 'hydrate',
+        program: scope.program,
         layers: Array.from(mergedByNumericId.values()),
         projectId: scope.projectId,
         commitId: scope.commitId,
         slideId: scope.slideId,
-        ...(bindingId ? { bindingId } : {}),
+        programPreview: previewWalls.has(wallId) || undefined,
+        navigation: wallNavigation.get(wallId),
         layout: scope.layout,
         ...(scope.customRenderUrl
             ? {
                   customRender: {
                       url: scope.customRenderUrl,
-                      compat: Boolean(scope.customRenderCompat)
+                      compat: Boolean(scope.customRenderCompat),
+                      proxy: Boolean(scope.customRenderProxy)
                   }
               }
             : {}),
@@ -161,7 +178,8 @@ export function getWallHydratePayload(scopeId: ScopeId, wallId: string): string 
     });
 }
 
-// Resolve the ScopeId for a peer (editors directly, walls/controllers via binding)
+// Resolve the ScopeId for a peer (editors directly; walls, controllers and Galleries via the binding
+// of their wall)
 export function resolveScopeId(meta: {
     specimen: string;
     scope?: { scopeId: ScopeId };
@@ -173,6 +191,8 @@ export function resolveScopeId(meta: {
         case 'wall':
         case 'controller':
             return wallBindings.get(meta.wallId!) ?? null;
+        case 'gallery':
+            return meta.wallId ? (wallBindings.get(meta.wallId) ?? null) : null;
         default:
             return null;
     }
@@ -189,6 +209,7 @@ export function setEditorScope(
 ) {
     if (entry.meta.specimen !== 'editor') return;
 
+    releaseCanvasHistory(entry.meta.scope);
     const previousScopeId = entry.meta.scope?.scopeId;
     if (previousScopeId !== undefined) {
         removeFromIndex(editorsByScope, previousScopeId, entry);

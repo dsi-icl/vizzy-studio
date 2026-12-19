@@ -3,14 +3,6 @@ import type { LayerWithEditorState } from './types';
 const byZIndex = (a: LayerWithEditorState, b: LayerWithEditorState) =>
     a.config.zIndex - b.config.zIndex;
 
-/** Highest z-index held by a background layer, or -Infinity when there is none. */
-function backgroundZIndexOf(allLayers: LayerWithEditorState[]) {
-    return allLayers.reduce(
-        (max, l) => (l.type === 'background' ? Math.max(max, l.config.zIndex) : max),
-        Number.NEGATIVE_INFINITY
-    );
-}
-
 /** Hand out consecutive z-indices from `floorZIndex` up, keeping only what moved. */
 function restack(stack: LayerWithEditorState[], floorZIndex: number) {
     const updates: LayerWithEditorState[] = [];
@@ -25,44 +17,26 @@ function restack(stack: LayerWithEditorState[], floorZIndex: number) {
 function splitSelection(layers: Iterable<LayerWithEditorState>, numericIds: number[]) {
     const allLayers = Array.from(layers);
     const moving = new Set(numericIds);
-    // The background owns the floor of the stack and is never moved by these actions.
-    const foreground = allLayers.filter((l) => l.type !== 'background');
     return {
-        allLayers,
-        selected: foreground.filter((l) => moving.has(l.numericId)).sort(byZIndex),
-        others: foreground.filter((l) => !moving.has(l.numericId)).sort(byZIndex)
+        selected: allLayers.filter((l) => moving.has(l.numericId)).sort(byZIndex),
+        others: allLayers.filter((l) => !moving.has(l.numericId)).sort(byZIndex)
     };
 }
 
 /**
- * The background is a layer in its own right, and the wall paints it at the very
- * bottom of the stack. "Send to back" therefore means "just above the
- * background": anything pushed below it renders behind the background canvas and
- * vanishes on the wall.
- *
- * Returns only the layers whose zIndex changed — empty when the selection is
- * already at the back. When the slots directly above the background are taken,
- * the whole foreground stack is restacked from that floor upwards (zIndex must
- * stay an integer, so there is nothing to squeeze in between).
+ * Moves the selection under every other layer, keeping its own order. The slide's background is
+ * not a layer (decision 88), so nothing sets a floor. Returns only the layers whose zIndex
+ * changed: empty when the selection is already at the back.
  */
 export function computeSendToBackUpdates(
     layers: Iterable<LayerWithEditorState>,
     numericIds: number[]
 ): LayerWithEditorState[] {
-    const { allLayers, selected, others } = splitSelection(layers, numericIds);
-    if (!selected.length) return [];
-
-    // -Infinity when there is no background layer, i.e. no floor at all.
-    const floorZIndex = backgroundZIndexOf(allLayers) + 1;
+    const { selected, others } = splitSelection(layers, numericIds);
+    if (!selected.length || !others.length) return [];
     const isAtBack = selected.every((s) => others.every((o) => s.config.zIndex < o.config.zIndex));
-    if (isAtBack && selected[0].config.zIndex >= floorZIndex) return [];
-
-    // No others left to sit under: the selection can only go to the floor, which
-    // the check above proved is finite.
-    const blockStart = others.length ? others[0].config.zIndex - selected.length : floorZIndex;
-    if (blockStart >= floorZIndex) return restack(selected, blockStart);
-
-    return restack([...selected, ...others], floorZIndex);
+    if (isAtBack) return [];
+    return restack(selected, others[0].config.zIndex - selected.length);
 }
 
 /**
@@ -88,19 +62,28 @@ export function computeBringToFrontUpdates(
 }
 
 /**
- * A background dropped into an existing deck claims the floor, so any layer
- * sharing or sitting below its z-index has to move up — a tie is enough to lose
- * the layer, since the slide previews sort the background inline and draw it
- * last.
+ * Moves each selected layer one step past its nearest unselected neighbour, forward (up) or
+ * backward (down), keeping the selection's own order (decision 89). The stack is renumbered
+ * from its lowest z-index; only the layers whose zIndex changed are returned.
  */
-export function computeBackgroundFloorUpdates(
+export function computeStepUpdates(
     layers: Iterable<LayerWithEditorState>,
-    backgroundZIndex: number
+    numericIds: number[],
+    direction: 'forward' | 'backward'
 ): LayerWithEditorState[] {
-    const foreground = Array.from(layers)
-        .filter((l) => l.type !== 'background')
-        .sort(byZIndex);
-    if (!foreground.length || foreground[0].config.zIndex > backgroundZIndex) return [];
-
-    return restack(foreground, backgroundZIndex + 1);
+    const stack = Array.from(layers).sort(byZIndex);
+    const moving = new Set(numericIds);
+    if (!stack.some((l) => moving.has(l.numericId))) return [];
+    const order = [...stack];
+    if (direction === 'forward') {
+        for (let i = order.length - 2; i >= 0; i--)
+            if (moving.has(order[i].numericId) && !moving.has(order[i + 1].numericId))
+                [order[i], order[i + 1]] = [order[i + 1], order[i]];
+    } else {
+        for (let i = 1; i < order.length; i++)
+            if (moving.has(order[i].numericId) && !moving.has(order[i - 1].numericId))
+                [order[i], order[i - 1]] = [order[i - 1], order[i]];
+    }
+    if (order.every((l, i) => l === stack[i])) return [];
+    return restack(order, stack[0].config.zIndex);
 }

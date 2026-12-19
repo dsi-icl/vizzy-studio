@@ -1,12 +1,20 @@
 import type { Peer } from 'crossws';
 
-import { scopedState, wallBindings, wallBindingSources, type PeerEntry } from '~/lib/busState';
+import {
+    scopedState,
+    wallBindings,
+    wallBindingSources,
+    wallRevisions,
+    type PeerEntry
+} from '~/lib/busState.state';
 import { logAuditDenied } from '~/server/audit';
 import {
     buildRateLimitSubjectKey,
     checkRateLimit,
     getClientIpFromHeaders
 } from '~/server/rateLimit';
+
+import { galleryMayActOnWall, mayActOnOwnWall } from './bus.galleryScope';
 
 export const editorProjectPermissions = new Map<
     string,
@@ -21,8 +29,10 @@ export const WS_RATE_LIMIT_STRIKE_LIMIT = Math.max(
 );
 
 export const WS_MUTATION_MESSAGE_TYPES = new Set([
+    'studio',
     'clear_stage',
     'upsert_layer',
+    'transform_history',
     'delete_layer',
     'seed_scope',
     'update_slides',
@@ -34,6 +44,7 @@ export const WS_MUTATION_MESSAGE_TYPES = new Set([
     'bind_wall',
     'request_bind_wall',
     'bind_override_decision',
+    'withdraw_bind_request',
     'unbind_wall',
     'video_play',
     'video_pause',
@@ -50,6 +61,7 @@ export const VIEW_PROJECT_MESSAGE_TYPES = new Set([
 export const EDIT_PROJECT_MESSAGE_TYPES = new Set([
     'clear_stage',
     'upsert_layer',
+    'transform_history',
     'delete_layer',
     'seed_scope',
     'update_slides',
@@ -106,10 +118,6 @@ export function isControllerPortal(entry: PeerEntry): boolean {
     return Boolean(entry.meta.authContext?.portal?.wallId);
 }
 
-export function isGalleryDevice(entry: PeerEntry): boolean {
-    return entry.meta.authContext?.device?.kind === 'gallery';
-}
-
 export function hasAnyAuthenticatedActor(entry: PeerEntry): boolean {
     return Boolean(
         entry.meta.authContext?.user ||
@@ -139,6 +147,23 @@ export function isWsMessageAuthorized(
     scopeId: number | null
 ): boolean {
     const type = data.type;
+    const grant = entry.meta.authContext?.portal;
+    if (grant) {
+        const scope = scopedState.get(wallBindings.get(grant.wallId) ?? -1);
+        if (
+            entry.meta.specimen !== 'controller' ||
+            grant.wallId !== entry.meta.wallId ||
+            !grant.expiresAt ||
+            grant.expiresAt <= Date.now() ||
+            !grant.revision ||
+            grant.revision !== wallRevisions.get(grant.wallId) ||
+            !scope ||
+            (data.wallId && data.wallId !== grant.wallId) ||
+            (data.projectId && data.projectId !== scope.projectId) ||
+            (data.commitId && data.commitId !== scope.commitId)
+        )
+            return false;
+    }
 
     if (
         entry.meta.specimen === 'controller' &&
@@ -157,11 +182,11 @@ export function isWsMessageAuthorized(
     if (type === 'leave_scope') {
         return entry.meta.specimen === 'editor';
     }
-    if (type === 'wall_serve_loaded') {
-        return entry.meta.specimen === 'wall' && isWallDevice(entry);
+    if (type === 'withdraw_bind_request') {
+        return entry.meta.specimen === 'editor';
     }
     if (type === 'bind_override_decision') {
-        return entry.meta.specimen === 'gallery' && (isAdminUser(entry) || isGalleryDevice(entry));
+        return galleryMayActOnWall(entry.meta, data.wallId);
     }
     if (type === 'bind_wall') {
         if (entry.meta.specimen === 'controller') {
@@ -172,19 +197,15 @@ export function isWsMessageAuthorized(
             }
             return isControllerDevice(entry) || isAdminUser(entry);
         }
-        if (entry.meta.specimen === 'gallery') return isAdminUser(entry) || isGalleryDevice(entry);
-        return isAdminUser(entry);
+        if (entry.meta.specimen === 'gallery') return galleryMayActOnWall(entry.meta, data.wallId);
+        // Studio asks through request_bind_wall; no role binds a wall from the editor (PLT-82).
+        return false;
     }
     if (type === 'unbind_wall' || type === 'reboot') {
-        if (type === 'reboot' && entry.meta.specimen === 'controller') {
-            if (isControllerPortal(entry)) {
-                return Boolean(
-                    !data.wallId || data.wallId === entry.meta.authContext?.portal?.wallId
-                );
-            }
-            return isControllerDevice(entry) || isAdminUser(entry);
-        }
-        if (entry.meta.specimen === 'gallery') return isAdminUser(entry) || isGalleryDevice(entry);
+        // The Gallery's and the standalone controller's Refresh and End: their own wall only
+        // (decisions 94 and 98).
+        if (entry.meta.specimen === 'gallery' || entry.meta.specimen === 'controller')
+            return mayActOnOwnWall(entry.meta, data.wallId);
         if (
             type === 'unbind_wall' &&
             entry.meta.specimen === 'editor' &&
@@ -197,6 +218,9 @@ export function isWsMessageAuthorized(
                 boundProjectId && getCachedEditorPermission(entry, boundProjectId)?.canEdit
             );
         }
+        // Studio ends only the wall it is bound to; anyone else's presentation ends through the
+        // recorded stop, which names the presenter first (decision 102).
+        if (type === 'unbind_wall') return false;
         return isAdminUser(entry);
     }
 

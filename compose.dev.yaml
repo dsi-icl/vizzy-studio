@@ -1,0 +1,53 @@
+name: vizzy-dev
+services:
+    mongo:
+        image: mongo:7.0.50
+        command: ['mongod', '--replSet', 'rs0', '--bind_ip_all']
+        ports:
+            - '127.0.0.1:37018:27017'
+        volumes:
+            - mongodb:/data/db
+        healthcheck:
+            test:
+                - CMD
+                - mongosh
+                - --quiet
+                - --eval
+                - |
+                    const hello = db.hello()
+                    if (!hello.setName && !hello.isWritablePrimary) {
+                      try { rs.initiate({_id: "rs0", members: [{_id: 0, host: "mongo:27017"}]}) }
+                      catch (e) { if (e.codeName !== "AlreadyInitialized") throw e }
+                    }
+                    quit(db.hello().isWritablePrimary ? 0 : 1)
+            interval: 4s
+            timeout: 8s
+            retries: 30
+    mail:
+        image: axllent/mailpit:v1.35.1
+        command: ['--smtp-auth-accept-any', '--smtp-auth-allow-insecure']
+        ports:
+            - '127.0.0.1:31025:1025'
+            - '127.0.0.1:38025:8025'
+    storage:
+        image: chrislusf/seaweedfs:4.58
+        command:
+            - mini
+            - -dir=/data
+            - -ip.bind=0.0.0.0
+            - -admin.ui=false
+            - -bucket=vizzy-dev
+            - -s3.config=/etc/seaweedfs/vizzy-dev.json
+        ports:
+            - '127.0.0.1:38333:8333'
+        volumes:
+            - media:/data
+            - type: bind
+              source: ./.vizzy-dev/s3.json
+              target: /etc/seaweedfs/vizzy-dev.json
+              read_only: true
+              bind:
+                  create_host_path: false
+volumes:
+    mongodb:
+    media:

@@ -5,6 +5,8 @@
 .vscode
 .claude
 docker-compose*
+compose.dev.yaml
+.vizzy-dev
 node_modules
 **/node_modules
 **/.env*

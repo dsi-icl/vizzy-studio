@@ -1,18 +1,16 @@
-import { NetworkXIcon } from '@phosphor-icons/react';
+import { WifiSlashIcon } from '@phosphor-icons/react';
 import { createFileRoute } from '@tanstack/react-router';
+
+import { WallNotice } from '~/components/wall/WallNotice';
 
 export const Route = createFileRoute('/web-nonet')({
     head: () => ({
-        meta: [{ title: 'Network Error · Vizzy Studio' }]
+        meta: [{ title: 'Couldn’t load this page · Vizzy Studio' }]
     }),
-    component: WebNoNet
+    component: WebFetchError
 });
 
-function WebNoNet() {
-    return (
-        <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-neutral-900 text-neutral-400">
-            <NetworkXIcon size={64} weight="thin" />
-            <p className="text-lg">An error occured fetch your content</p>
-        </div>
-    );
+/** Shown inside a web layer whose page could not be fetched. */
+function WebFetchError() {
+    return <WallNotice icon={<WifiSlashIcon weight="thin" />} message="Couldn’t load this page" />;
 }

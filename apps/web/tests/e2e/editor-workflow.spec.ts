@@ -1,11 +1,12 @@
-import { expect, test } from 'playwright/test';
-
 import {
     actorStorageState,
+    layerRow,
     readHarnessManifest,
+    selectLayer,
     waitForCanvasReady,
     waitForFonts
 } from '../support/harness';
+import { expect, test } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_editor') });
 
@@ -17,17 +18,11 @@ test.describe('editor workflow', () => {
         );
 
         await expect(page.getByText('Loading slide...')).toBeHidden();
-        await expect(page.getByText('Editable harness layer', { exact: true })).toBeVisible();
+        await expect(await layerRow(page, 'Editable harness layer')).toBeVisible();
         await waitForFonts(page);
         await waitForCanvasReady(page, '#slate canvas');
 
-        await page
-            .getByRole('button', { name: 'Editable harness layer', exact: true })
-            .getByText('Editable harness layer', { exact: true })
-            .click();
-        await page.getByRole('button', { name: 'Parameters' }).click();
-        const xPosition = page.getByRole('textbox', { name: 'X' });
-        const yPosition = page.getByRole('textbox', { name: 'Y' });
+        const { x: xPosition, y: yPosition } = await selectLayer(page, 'Editable harness layer');
         const readNumericValue = async (field: typeof xPosition) =>
             Number((await field.inputValue()).replaceAll(',', ''));
         const replaceNumericValue = async (field: typeof xPosition, value: number) => {
@@ -48,12 +43,14 @@ test.describe('editor workflow', () => {
         await replaceNumericValue(xPosition, nextX);
         await replaceNumericValue(yPosition, nextY);
 
-        await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
+        await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
         await expect.poll(() => readNumericValue(xPosition)).toBe(nextX);
         await expect.poll(() => readNumericValue(yPosition)).toBe(nextY);
 
-        await page.locator('button[aria-label="Save project"]').click();
         await page.getByRole('button', { name: 'Save version' }).click();
-        await expect(page.getByText('Unsaved', { exact: false })).toBeHidden({ timeout: 15_000 });
+        await page.getByRole('dialog').getByRole('button', { name: 'Save version' }).click();
+        await expect(page.getByText('Shared draft saved · not a version yet')).toBeHidden({
+            timeout: 15_000
+        });
     });
 });

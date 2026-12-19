@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:26.0.0-bookworm-slim AS image-worker-node
+FROM docker.io/node:26.15.0-bookworm-slim AS image-worker-node
 
-FROM oven/bun:1.3.14 AS source
+FROM docker.io/oven/bun:1.4.5 AS source
 ARG BUILD_SOURCEMAPS=false
 ARG VITE_GIT_SHA=
 ARG APP_COMMIT_SHA=
@@ -15,6 +15,9 @@ ENV APP_COMMIT_SHA=${APP_COMMIT_SHA}
 # Install dependencies first for better cache reuse.
 COPY package.json bun.lock bunfig.toml turbo.json ./
 COPY apps/web/package.json apps/web/package.json
+COPY apps/agent/package.json apps/agent/package.json
+COPY packages/runtime-protocol/package.json packages/runtime-protocol/package.json
+COPY packages/sdk/package.json packages/sdk/package.json
 COPY packages/auth/package.json packages/auth/package.json
 COPY packages/db/package.json packages/db/package.json
 COPY packages/emails/package.json packages/emails/package.json
@@ -61,7 +64,7 @@ ENTRYPOINT ["tini", "--", "sh", "-ec", \
     fi; \
     exec node /app/image-worker/queue.mjs"]
 
-FROM oven/bun:1 AS runtime
+FROM docker.io/oven/bun:1.4.5 AS runtime
 ARG KEEP_SOURCE_MAPS=false
 
 ARG OCI_CREATED=unknown
@@ -79,7 +82,7 @@ LABEL org.opencontainers.image.title="vizzy-studio" \
       org.opencontainers.image.revision="${OCI_REVISION}" \
       org.opencontainers.image.created="${OCI_CREATED}" \
       org.opencontainers.image.vendor="florian-guitton" \
-      org.opencontainers.image.base.name="docker.io/oven/bun:1"
+      org.opencontainers.image.base.name="docker.io/oven/bun:1.4.5"
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
@@ -88,10 +91,8 @@ ENV NODE_ENV=production \
     UPLOAD_DIR=/app/data/uploads \
     TMP_DIR=/app/data/tmp \
     ASSET_DIR=/app/data/assets \
-    PLAYWRIGHT_BROWSERS_PATH=/app/data/playwright \
-    FFMPEG_PATH=/app/data/bin/ffmpeg \
-    FFMPEG_STATIC_URL=https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz \
-    FFMPEG_STATIC_SHA256=
+    PLAYWRIGHT_BROWSERS_PATH=/opt/vizzy-playwright \
+    FFMPEG_PATH=/usr/bin/ffmpeg
 
 WORKDIR /app/apps/web
 COPY package.json /app/package.json
@@ -114,13 +115,19 @@ RUN set -eux; \
 # Layer B: minimal process/runtime essentials.
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends tini ca-certificates curl xz-utils iputils-ping netcat-openbsd gosu libatomic1; \
+    apt-get install -y --no-install-recommends tini git ca-certificates curl xz-utils iputils-ping netcat-openbsd gosu libatomic1 ffmpeg; \
     rm -rf /var/lib/apt/lists/*
+
+# Fail the image build before upload tests if the packaged encoder or probe is unusable.
+RUN set -eu; \
+    "$FFMPEG_PATH" -v error -f lavfi -i color=size=32x32 -frames:v 1 -c:v libx264 -pix_fmt yuv420p /tmp/vizzy-encode.mp4; \
+    test "$(/usr/bin/ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 /tmp/vizzy-encode.mp4)" = h264; \
+    rm /tmp/vizzy-encode.mp4
 
 # Layer browser shared-library dependencies used by Playwright Chromium.
 RUN set -eux; \
     PW_VERSION="$(cat /app/.playwright-version)"; \
-    bunx "playwright@$PW_VERSION" install-deps chromium; \
+    bunx "playwright@$PW_VERSION" install --with-deps chromium; \
     rm -rf /var/lib/apt/lists/*
 
 # Create dedicated non-root user.

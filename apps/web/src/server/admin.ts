@@ -1,8 +1,11 @@
-import '@tanstack/react-start/server-only';
 import { auth } from '@repo/auth/auth';
 import { createSmtpTransport } from '@repo/auth/smtp';
+import '@tanstack/react-start/server-only';
+import { db as roleDb } from '@repo/db';
 import { getSmtpConfig, listConfigEntries, setConfigValue } from '@repo/db/config';
 import type { AuthContext } from '@repo/db/documents';
+import { accountRole, type AccountRole } from '@repo/db/permissions';
+import { RolesCollection } from '@repo/db/roles';
 import type { CollaboratorRole } from '@repo/db/schema';
 import { StageLayout } from '@repo/db/schema';
 import { getRequest, setResponseHeader } from '@tanstack/react-start/server';
@@ -10,23 +13,23 @@ import { ObjectId } from 'mongodb';
 
 import {
     getBusRuntimeTelemetry,
-    getIntendedWallNodeCount,
-    getWallNodeCount,
     hydrateWallNodes,
     notifyControllers,
     peerCounts,
-    peers,
-    unbindWall,
-    wallsByWallId,
-    type PeerEntry,
-    type PeerMeta
+    unbindWall
 } from '~/lib/busState';
+import { probeActive } from '~/lib/timingProbe';
 import type { AuditExecutionContextInput } from '~/server/audit';
 import { logAuditSuccess } from '~/server/audit';
-import { broadcastGalleryStateSnapshot } from '~/server/bus/bus.binding';
+import { broadcastGalleryStateSnapshot, releaseBinding } from '~/server/bus/bus.binding';
+import { rebootAcrossGateways } from '~/server/bus/bus.control';
+import { getCluster } from '~/server/cluster';
+import { clusterWallPresence, distinctScreens, wallScreenCounts } from '~/server/cluster/presence';
 import { dbCol, collections } from '~/server/collections';
 import { adminEnrollDeviceBySignature, adminListDevices } from '~/server/devices';
 import { getStageLayoutLimits } from '~/server/projects';
+
+import { presenterOf, stopPresentation, type StopPath, type StopSources } from './presentationStop';
 
 let prevCpuUsage = process.cpuUsage();
 let prevCpuAt = process.hrtime.bigint();
@@ -71,14 +74,15 @@ function forwardSetCookieHeaders(result: unknown) {
 async function resolveUserByBetterAuthId(userId: string) {
     const normalized = userId.trim();
     if (!normalized) return null;
+    // Better Auth keeps its id in `_id`: an ObjectId, or a string for accounts it was given ids for.
     let user = await collections.users.findOne(
-        { id: normalized },
-        { projection: { id: 1, email: 1, role: 1 } }
+        { $or: [{ id: normalized }, { _id: normalized as unknown as ObjectId }] },
+        { projection: { id: 1, email: 1, role: 1, trustedPublisher: 1 } }
     );
     if (!user && /^[0-9a-f]{24}$/i.test(normalized)) {
         user = await collections.users.findOne(
             { _id: new ObjectId(normalized) },
-            { projection: { id: 1, email: 1, role: 1 } }
+            { projection: { id: 1, email: 1, role: 1, trustedPublisher: 1 } }
         );
     }
     return user;
@@ -123,7 +127,7 @@ export async function adminListUsers() {
         const id =
             typeof userFields.id === 'string' && userFields.id.trim().length > 0
                 ? userFields.id.trim()
-                : _id.toHexString();
+                : String(_id);
         return { ...userFields, id, isActiveSession: activeUserIds.has(id) };
     });
 }
@@ -225,7 +229,7 @@ export async function adminGetStats() {
     const wallIds = await dbCol.walls.listWallIds();
     const wallSummary: Record<string, number> = {};
     for (const wallId of wallIds) {
-        wallSummary[wallId] = getWallNodeCount(wallId);
+        wallSummary[wallId] = distinctScreens(clusterWallPresence(wallId).screens).length;
     }
 
     const mem = process.memoryUsage();
@@ -255,6 +259,7 @@ export async function adminGetStats() {
     return {
         db: { users: userCount, projects: projectCount, commits: commitCount, assets: assetCount },
         live: { ...peerCounts },
+        cluster: getCluster()?.status() ?? null,
         uptime: process.uptime(),
         walls: wallSummary,
         system: {
@@ -271,59 +276,61 @@ export async function adminGetStats() {
     };
 }
 
+/** Every wall with its screens counted across the cluster (decisions 95; OPS-02, OPS-17). */
 export async function adminListWalls() {
-    const connectedDeviceIdsByWallId = new Map<string, Set<string>>();
-    const allConnectedDeviceIds = new Set<string>();
-    for (const [wallId, wallPeers] of wallsByWallId) {
-        let perWall = connectedDeviceIdsByWallId.get(wallId);
-        if (!perWall) {
-            perWall = new Set<string>();
-            connectedDeviceIdsByWallId.set(wallId, perWall);
-        }
-        for (const entry of wallPeers) {
-            if (entry.meta.specimen !== 'wall') continue;
-            const deviceId = entry.meta.authContext?.device?.id;
-            if (typeof deviceId === 'string' && deviceId.length > 0) {
-                perWall.add(deviceId);
-                allConnectedDeviceIds.add(deviceId);
-            }
-        }
-    }
-
-    const [wallDocs, wallDeviceCounts, connectedAssignedDevices] = await Promise.all([
-        dbCol.walls.find({}, { sort: { lastSeen: -1 } }),
-        dbCol.devices.aggregateCountByWall(),
-        dbCol.devices.findWallAssignmentsByIds(Array.from(allConnectedDeviceIds))
-    ]);
-    const assignedStatsByWallId = new Map(
-        wallDeviceCounts.map((entry) => [entry.wallId, { total: Number(entry.total ?? 0) }])
+    const wallDocs = await dbCol.walls.find({}, { sort: { lastSeen: -1 } });
+    const presence = new Map(
+        wallDocs.map((wall) => [String(wall.wallId), clusterWallPresence(String(wall.wallId))])
     );
-    const assignedWallIdByDeviceId = new Map<string, string>();
-    for (const device of connectedAssignedDevices) {
-        if (device.id && device.assignedWallId) {
-            assignedWallIdByDeviceId.set(device.id, device.assignedWallId);
-        }
-    }
-    return wallDocs.map((wall) => ({
-        ...wall,
-        assignedConnectedNodes: (() => {
-            const wallId = String(wall.wallId ?? '');
-            const connectedForWall = connectedDeviceIdsByWallId.get(wallId);
-            if (!connectedForWall || connectedForWall.size === 0) return 0;
-            let total = 0;
-            for (const deviceId of connectedForWall) {
-                if (assignedWallIdByDeviceId.get(deviceId) === wallId) total += 1;
-            }
-            return total;
-        })(),
-        assignedScreenCount: assignedStatsByWallId.get(String(wall.wallId ?? ''))?.total ?? 0,
-        intendedConnectedNodes: getIntendedWallNodeCount(String(wall.wallId ?? ''))
-    }));
+    const deviceIds = [...presence.values()].flatMap((p) =>
+        p.screens.flatMap((s) => (s.deviceId ? [s.deviceId] : []))
+    );
+    const [enrolled, assignments] = await Promise.all([
+        dbCol.devices.aggregateCountByWall(),
+        dbCol.devices.findWallAssignmentsByIds([...new Set(deviceIds)])
+    ]);
+    const enrolledByWall = new Map(enrolled.map((e) => [e.wallId, Number(e.total ?? 0)]));
+    const assignedWallOf = new Map(
+        assignments.flatMap((d) => (d.id && d.assignedWallId ? [[d.id, d.assignedWallId]] : []))
+    ) as Map<string, string>;
+    return wallDocs.map((wall) => {
+        const wallId = String(wall.wallId);
+        return {
+            ...wall,
+            screens: wallScreenCounts(
+                wallId,
+                presence.get(wallId)!,
+                wall.layoutTemplate,
+                enrolledByWall.get(wallId) ?? 0,
+                assignedWallOf
+            )
+        };
+    });
 }
 
-export async function adminCreateWall(input: { wallId: string; name?: string | null }) {
+/** A wall's stage layout template, checked against the stage limits, or null to clear it. */
+async function wallLayoutTemplate(layout: StageLayout | null, actorEmail: string) {
+    if (!layout) return null;
+    const parsed = StageLayout.parse(layout);
+    const limits = await getStageLayoutLimits();
+    if (parsed.columns > limits.maxColumns || parsed.rows > limits.maxRows) {
+        throw new Error(`Wall template grid cannot exceed ${limits.maxColumns}×${limits.maxRows}`);
+    }
+    return { ...parsed, configuredAt: Date.now(), configuredBy: actorEmail };
+}
+
+/** Adds a wall with its drafts setting and layout template in one write: all or nothing. */
+export async function adminCreateWall(input: {
+    wallId: string;
+    name?: string | null;
+    site?: string | null;
+    allowLivePreview: boolean;
+    layout: StageLayout | null;
+    actorEmail: string;
+}) {
     const wallId = input.wallId.trim();
     if (!wallId) throw new Error('Wall ID is required');
+    const layoutTemplate = await wallLayoutTemplate(input.layout, input.actorEmail);
     const now = Date.now();
 
     const existing = await dbCol.walls.findOne({ wallId });
@@ -337,14 +344,17 @@ export async function adminCreateWall(input: { wallId: string; name?: string | n
         boundCommitId: null,
         boundSlideId: null,
         boundSource: null,
-        site: null,
-        notes: null
+        site: input.site?.trim() || null,
+        notes: null,
+        allowLivePreview: input.allowLivePreview,
+        layoutTemplate
     });
     await logAuditSuccess({
         action: 'WALL_CREATED',
+        actorId: input.actorEmail,
         resourceType: 'wall',
         resourceId: wallId,
-        changes: { name: wall.name }
+        changes: { name: wall.name, allowLivePreview: input.allowLivePreview, layoutTemplate }
     });
     return wall;
 }
@@ -354,25 +364,18 @@ export async function adminGetWall(wallId: string) {
     if (!targetWallId) throw new Error('Wall ID is required');
     const wall = await findWallById(targetWallId);
     if (!wall) throw new Error('Wall not found');
-    const wallPeers = Array.from(wallsByWallId.get(String(wall.wallId)) ?? []).filter(
-        (entry): entry is PeerEntry & { meta: Extract<PeerMeta, { specimen: 'wall' }> } =>
-            entry.meta.specimen === 'wall'
-    );
-    const connectedPeers = wallPeers.map((entry) => ({
-        col: entry.meta.col,
-        row: entry.meta.row
-    }));
-    const activeTransportPeers = wallPeers.filter((entry) =>
-        entry.peer.peers.has(entry.peer)
-    ).length;
-    const indexedPeers = wallPeers.filter((entry) => peers.get(entry.peer.id) === entry).length;
-    const uniquePeerIds = new Set(wallPeers.map((entry) => entry.peer.id)).size;
-    const uniqueCoordinates = new Set(connectedPeers.map((entry) => `${entry.col}:${entry.row}`))
-        .size;
-    const deviceIds = wallPeers.flatMap((entry) => {
-        const id = entry.meta.authContext?.device?.id;
-        return typeof id === 'string' && id.length > 0 ? [id] : [];
-    });
+    // Every screen of the wall, whichever gateway it is connected to (decision 95).
+    const presence = clusterWallPresence(String(wall.wallId));
+    const connectedPeers = presence.screens;
+    const [enrolled, assignments] = await Promise.all([
+        dbCol.devices.aggregateCountByWall(),
+        dbCol.devices.findWallAssignmentsByIds([
+            ...new Set(connectedPeers.flatMap((s) => (s.deviceId ? [s.deviceId] : [])))
+        ])
+    ]);
+    const assignedWallOf = new Map(
+        assignments.flatMap((d) => (d.id && d.assignedWallId ? [[d.id, d.assignedWallId]] : []))
+    ) as Map<string, string>;
     const observedColumns =
         connectedPeers.length > 0
             ? Math.max(...connectedPeers.map((entry) => entry.col)) + 1
@@ -388,15 +391,23 @@ export async function adminGetWall(wallId: string) {
         notes: wall.notes ?? null,
         layoutTemplate: wall.layoutTemplate ?? null,
         allowLivePreview: wall.allowLivePreview === true,
-        connectionDiagnostics: {
-            registeredPeers: wallPeers.length,
-            activeTransportPeers,
-            indexedPeers,
-            uniquePeerIds,
-            uniqueCoordinates,
-            withDeviceId: deviceIds.length,
-            uniqueDeviceIds: new Set(deviceIds).size
-        },
+        timingUntil: probeActive(wall, Date.now()) ? wall.timingProbe!.until : 0,
+        timingAvailable: !!wall.launchId,
+        boundProjectId: wall.boundProjectId ?? null,
+        boundCommitId: wall.boundCommitId ?? null,
+        boundSlideId: wall.boundSlideId ?? null,
+        boundSource: wall.boundSource ?? null,
+        bindingTime: wall.bindingTime ?? null,
+        connectedScreens: connectedPeers,
+        // False while a gateway has not reported: some screens may be missing (decision 95).
+        presenceComplete: presence.complete,
+        screens: wallScreenCounts(
+            String(wall.wallId),
+            presence,
+            wall.layoutTemplate,
+            enrolled.find((e) => e.wallId === String(wall.wallId))?.total ?? 0,
+            assignedWallOf
+        ),
         observedLayout:
             observedColumns && observedRows
                 ? {
@@ -408,18 +419,27 @@ export async function adminGetWall(wallId: string) {
     };
 }
 
-export async function adminUpdateWallMetadata(input: {
+/**
+ * Saves a wall's name, room and notes, and its layout template when `layout` is given (null
+ * clears it): validated first, then one write and one audit entry.
+ */
+export async function adminUpdateWall(input: {
     wallId: string;
     name?: string | null;
     site?: string | null;
     notes?: string | null;
+    layout?: StageLayout | null;
+    actorEmail: string;
 }): Promise<{ ok: true }> {
     const wallId = input.wallId.trim();
     if (!wallId) throw new Error('Wall ID is required');
     const update = {
         name: input.name?.trim() || wallId,
         site: input.site?.trim() || null,
-        notes: input.notes?.trim() || null
+        notes: input.notes?.trim() || null,
+        ...(input.layout !== undefined
+            ? { layoutTemplate: await wallLayoutTemplate(input.layout, input.actorEmail) }
+            : {})
     };
 
     const existing = await findWallById(wallId);
@@ -427,8 +447,10 @@ export async function adminUpdateWallMetadata(input: {
 
     const result = await dbCol.walls.update(existing.id, update);
     if (!result) throw new Error('Wall not found');
+    if ('layoutTemplate' in update) broadcastGalleryStateSnapshot(String(existing.wallId));
     await logAuditSuccess({
         action: 'WALL_UPDATED',
+        actorId: input.actorEmail,
         resourceType: 'wall',
         resourceId: String(existing.wallId ?? wallId),
         changes: update
@@ -461,41 +483,6 @@ export async function adminDeleteWall(wallId: string) {
     });
 
     process.__BROADCAST_WALL_BINDING_CHANGED__?.(resolvedWallId);
-}
-
-export async function adminUpdateWallLayoutTemplate(input: {
-    wallId: string;
-    layout: StageLayout | null;
-    actorEmail: string;
-}) {
-    const existing = await findWallById(input.wallId);
-    if (!existing) throw new Error('Wall not found');
-    let layoutTemplate = null;
-    if (input.layout) {
-        const layout = StageLayout.parse(input.layout);
-        const limits = await getStageLayoutLimits();
-        if (layout.columns > limits.maxColumns || layout.rows > limits.maxRows) {
-            throw new Error(
-                `Wall template grid cannot exceed ${limits.maxColumns}×${limits.maxRows}`
-            );
-        }
-        layoutTemplate = {
-            ...layout,
-            configuredAt: Date.now(),
-            configuredBy: input.actorEmail
-        };
-    }
-    const updated = await dbCol.walls.update(existing.id, { layoutTemplate });
-    if (!updated) throw new Error('Wall not found');
-    broadcastGalleryStateSnapshot(input.wallId);
-    await logAuditSuccess({
-        action: 'WALL_LAYOUT_TEMPLATE_UPDATED',
-        actorId: input.actorEmail,
-        resourceType: 'wall',
-        resourceId: String(existing.wallId),
-        changes: { layoutTemplate }
-    });
-    return updated.layoutTemplate ?? null;
 }
 
 export async function adminUpdateWallAllowLivePreview(input: {
@@ -575,27 +562,37 @@ export async function adminGetWallBindingMeta(input: {
     return { projectName, slideName };
 }
 
-export async function adminUnbindWall(wallId: string) {
-    if (await dbCol.signageSlideshows.findEnabledByTargetWall(wallId)) {
-        throw new Error('Remove this wall from its enabled slideshow before unbinding it');
-    }
-    unbindWall(wallId);
-    hydrateWallNodes(wallId);
-    notifyControllers(wallId, false);
+/** The wall's sources for a stop without the room (decision 102). */
+const stopSources: StopSources = {
+    wall: (wallId) => dbCol.walls.findByWallId(wallId),
+    liveOwner: (wallId, revision) => dbCol.walls.liveOwner(wallId, revision),
+    personName: async (email) =>
+        (await collections.users.findOne({ email }, { projection: { name: 1 } }))?.name?.trim() ||
+        null,
+    projectName: async (projectId) => (await dbCol.projects.findById(projectId))?.name ?? null,
+    playsSignage: async (wallId) =>
+        Boolean(await dbCol.signageSlideshows.findEnabledByTargetWall(wallId)),
+    release: (wallId, revision) => releaseBinding(wallId, revision),
+    record: ({ actorId, wallId, projectId, changes }) =>
+        logAuditSuccess({
+            action: 'WALL_PRESENTATION_STOPPED',
+            actorId,
+            projectId,
+            resourceType: 'wall',
+            resourceId: wallId,
+            changes
+        })
+};
 
-    await dbCol.walls.updateByWallId(wallId, {
-        boundProjectId: null,
-        boundCommitId: null,
-        boundSlideId: null,
-        boundSource: null
-    });
-    await logAuditSuccess({
-        action: 'WALL_UNBOUND',
-        resourceType: 'wall',
-        resourceId: wallId
-    });
+export function adminWallPresenter(wallId: string) {
+    return presenterOf(wallId, stopSources);
+}
 
-    process.__BROADCAST_WALL_BINDING_CHANGED__?.(wallId);
+export function adminStopPresentation(
+    actor: { email?: string | null; role?: string | null },
+    input: { wallId: string; revision: number; via: StopPath }
+) {
+    return stopPresentation(actor, input, stopSources);
 }
 
 export async function adminDevicesList() {
@@ -673,10 +670,7 @@ export async function adminSetUserBanStatus(input: {
     const userId = input.userId.trim();
     if (!userId) throw new Error('User ID is required');
 
-    const user = await collections.users.findOne(
-        { id: userId },
-        { projection: { email: 1, id: 1 } }
-    );
+    const user = await resolveUserByBetterAuthId(userId);
     if (!user) throw new Error('User not found');
     if (user.email === input.actorEmail)
         throw new Error('You cannot modify your own account status');
@@ -696,6 +690,7 @@ export async function adminSetUserBanStatus(input: {
     }
 
     if (typeof user.email === 'string' && user.email.length > 0) {
+        await new RolesCollection(roleDb).accountChanged(user.email);
         await adminRecomputeBusAuthContext({ email: user.email });
     }
 
@@ -711,7 +706,7 @@ export async function adminSetUserBanStatus(input: {
 export async function adminSetUserRole(input: {
     userId?: string | null;
     userEmail?: string | null;
-    role: 'admin' | 'operator' | 'user';
+    role: AccountRole;
     actorEmail: string;
 }) {
     const userId = (input.userId ?? '').trim();
@@ -720,16 +715,7 @@ export async function adminSetUserRole(input: {
 
     let user = null;
     if (userId) {
-        user = await collections.users.findOne(
-            { id: userId },
-            { projection: { _id: 1, email: 1, id: 1, role: 1 } }
-        );
-        if (!user && /^[0-9a-f]{24}$/i.test(userId)) {
-            user = await collections.users.findOne(
-                { _id: new ObjectId(userId) },
-                { projection: { _id: 1, email: 1, id: 1, role: 1 } }
-            );
-        }
+        user = await resolveUserByBetterAuthId(userId);
     }
     if (!user && userEmail) {
         user = await collections.users.findOne(
@@ -741,8 +727,7 @@ export async function adminSetUserRole(input: {
     if (!user) throw new Error('User not found');
     if (user.email === input.actorEmail) throw new Error('You cannot modify your own role');
 
-    const currentRole =
-        user.role === 'admin' ? 'admin' : user.role === 'operator' ? 'operator' : 'user';
+    const currentRole = accountRole(user.role);
     if (currentRole === input.role) return;
 
     if (currentRole === 'admin' && input.role !== 'admin') {
@@ -769,6 +754,7 @@ export async function adminSetUserRole(input: {
     }
 
     if (typeof user.email === 'string' && user.email.length > 0) {
+        await new RolesCollection(roleDb).accountChanged(user.email);
         await adminRecomputeBusAuthContext({ email: user.email });
     }
 
@@ -781,6 +767,7 @@ export async function adminSetUserRole(input: {
     });
 }
 
+/** The trusted-publisher grant: a User holding it publishes projects they own or edit (decision 40). */
 export async function adminSetUserTrustedPublisher(input: {
     userId: string;
     trustedPublisher: boolean;
@@ -789,47 +776,17 @@ export async function adminSetUserTrustedPublisher(input: {
     const userId = input.userId.trim();
     if (!userId) throw new Error('User ID is required');
 
-    let user = await collections.users.findOne(
-        { id: userId },
-        { projection: { _id: 1, email: 1, id: 1, trustedPublisher: 1 } }
-    );
-    if (!user && /^[0-9a-f]{24}$/i.test(userId)) {
-        user = await collections.users.findOne(
-            { _id: new ObjectId(userId) },
-            { projection: { _id: 1, email: 1, id: 1, trustedPublisher: 1 } }
-        );
-    }
-
+    const user = await resolveUserByBetterAuthId(userId);
     if (!user) throw new Error('User not found');
+    if ((user.trustedPublisher === true) === input.trustedPublisher) return;
 
-    const current = user.trustedPublisher === true;
-    if (current === input.trustedPublisher) return;
-
-    const headers = getRequest().headers;
-    const betterAuthUserId =
-        typeof user.id === 'string' && user.id.trim().length > 0 ? user.id.trim() : null;
-
-    if (betterAuthUserId) {
-        await auth.api.adminUpdateUser({
-            headers,
-            body: {
-                userId: betterAuthUserId,
-                data: { trustedPublisher: input.trustedPublisher }
-            }
-        });
-    } else {
-        await collections.users.updateOne(
-            { _id: user._id },
-            {
-                $set: {
-                    trustedPublisher: input.trustedPublisher,
-                    updatedAt: new Date()
-                }
-            }
-        );
-    }
+    await auth.api.adminUpdateUser({
+        headers: getRequest().headers,
+        body: { userId, data: { trustedPublisher: input.trustedPublisher } }
+    });
 
     if (typeof user.email === 'string' && user.email.length > 0) {
+        await new RolesCollection(roleDb).accountChanged(user.email);
         await adminRecomputeBusAuthContext({ email: user.email });
     }
 
@@ -837,64 +794,8 @@ export async function adminSetUserTrustedPublisher(input: {
         action: 'ADMIN_USER_TRUSTED_PUBLISHER_UPDATED',
         actorId: input.actorEmail,
         resourceType: 'user',
-        resourceId: betterAuthUserId ?? String(user._id),
+        resourceId: userId,
         changes: { trustedPublisher: input.trustedPublisher }
-    });
-}
-
-export async function adminSetUserCanManageSignage(input: {
-    userId: string;
-    canManageSignage: boolean;
-    actorEmail: string;
-}) {
-    const userId = input.userId.trim();
-    if (!userId) throw new Error('User ID is required');
-
-    let user = await collections.users.findOne(
-        { id: userId },
-        { projection: { _id: 1, email: 1, id: 1, canManageSignage: 1 } }
-    );
-    if (!user && /^[0-9a-f]{24}$/i.test(userId)) {
-        user = await collections.users.findOne(
-            { _id: new ObjectId(userId) },
-            { projection: { _id: 1, email: 1, id: 1, canManageSignage: 1 } }
-        );
-    }
-    if (!user) throw new Error('User not found');
-    if (user.canManageSignage === input.canManageSignage) return;
-
-    const headers = getRequest().headers;
-    const betterAuthUserId =
-        typeof user.id === 'string' && user.id.trim().length > 0 ? user.id.trim() : null;
-    if (betterAuthUserId) {
-        await auth.api.adminUpdateUser({
-            headers,
-            body: {
-                userId: betterAuthUserId,
-                data: { canManageSignage: input.canManageSignage }
-            }
-        });
-    } else {
-        await collections.users.updateOne(
-            { _id: user._id },
-            {
-                $set: {
-                    canManageSignage: input.canManageSignage,
-                    updatedAt: new Date()
-                }
-            }
-        );
-    }
-
-    if (typeof user.email === 'string' && user.email.length > 0) {
-        await adminRecomputeBusAuthContext({ email: user.email });
-    }
-    await logAuditSuccess({
-        action: 'ADMIN_USER_SIGNAGE_ACCESS_UPDATED',
-        actorId: input.actorEmail,
-        resourceType: 'user',
-        resourceId: betterAuthUserId ?? String(user._id),
-        changes: { canManageSignage: input.canManageSignage }
     });
 }
 
@@ -932,12 +833,7 @@ export async function adminImpersonateUser(input: {
         authContext: {
             user: {
                 email: input.actorEmail.toLowerCase(),
-                role:
-                    input.actorRole === 'admin'
-                        ? 'admin'
-                        : input.actorRole === 'operator'
-                          ? 'operator'
-                          : 'user'
+                role: accountRole(input.actorRole)
             }
         },
         changes: {
@@ -1001,12 +897,7 @@ export async function adminStopImpersonation(input: {
         authContext: {
             user: {
                 email: input.currentEmail.toLowerCase(),
-                role:
-                    input.currentRole === 'admin'
-                        ? 'admin'
-                        : input.currentRole === 'operator'
-                          ? 'operator'
-                          : 'user',
+                role: accountRole(input.currentRole),
                 impersonatedBy
             }
         },
@@ -1042,6 +933,7 @@ export async function adminDeletePublicAsset(assetId: string, userEmail: string)
 type ConfigField = {
     key: string;
     label: string;
+    help?: string;
     encrypted: boolean;
     type: 'string' | 'number' | 'boolean' | 'secret';
     placeholder?: string;
@@ -1049,41 +941,97 @@ type ConfigField = {
 
 export const ADMIN_CONFIG_FIELDS: ConfigField[] = [
     {
+        key: 'execution.backend',
+        label: 'Services per project on each worker',
+        help: 'Persistent backends and services one project may run on a worker.',
+        encrypted: false,
+        type: 'number',
+        placeholder: '8'
+    },
+    {
+        key: 'execution.preview',
+        label: 'Previews per project on each worker',
+        help: 'Preview processes one project may run on a worker.',
+        encrypted: false,
+        type: 'number',
+        placeholder: '6'
+    },
+    {
+        key: 'execution.reserve',
+        label: 'Slots kept from previews',
+        help: 'Worker slots previews may never use, so walls keep running.',
+        encrypted: false,
+        type: 'number',
+        placeholder: '2'
+    },
+    {
+        key: 'execution.request',
+        label: 'Functions and tasks per project on each worker',
+        help: 'Functions and tasks one project may run at the same time on a worker.',
+        encrypted: false,
+        type: 'number',
+        placeholder: '2'
+    },
+    {
         key: 'smtp.host',
-        label: 'SMTP Host',
+        label: 'Mail server',
         encrypted: false,
         type: 'string',
         placeholder: 'smtp.example.com'
     },
-    { key: 'smtp.port', label: 'SMTP Port', encrypted: false, type: 'number', placeholder: '587' },
-    { key: 'smtp.secure', label: 'SMTP Secure', encrypted: false, type: 'boolean' },
-    { key: 'smtp.requireTLS', label: 'SMTP Require TLS', encrypted: false, type: 'boolean' },
-    { key: 'smtp.ignoreTLS', label: 'SMTP Ignore TLS', encrypted: false, type: 'boolean' },
+    { key: 'smtp.port', label: 'Port', encrypted: false, type: 'number', placeholder: '587' },
+    {
+        key: 'smtp.secure',
+        label: 'Use TLS from the start',
+        help: 'Usually on for port 465 and off for 587.',
+        encrypted: false,
+        type: 'boolean'
+    },
+    {
+        key: 'smtp.requireTLS',
+        label: 'Require TLS',
+        help: 'Refuse to send if the server does not upgrade to TLS.',
+        encrypted: false,
+        type: 'boolean'
+    },
+    {
+        key: 'smtp.ignoreTLS',
+        label: 'Never upgrade to TLS',
+        encrypted: false,
+        type: 'boolean'
+    },
     {
         key: 'smtp.tlsRejectUnauthorized',
-        label: 'SMTP TLS Reject Unauthorized',
+        label: 'Reject untrusted certificates',
         encrypted: false,
         type: 'boolean'
     },
     {
         key: 'smtp.tlsServername',
-        label: 'SMTP TLS Server Name',
+        label: 'TLS server name',
+        help: 'The name on the server certificate, if it differs from the mail server.',
         encrypted: false,
         type: 'string',
         placeholder: 'smtp.example.com'
     },
     {
         key: 'smtp.connectionTimeoutMs',
-        label: 'SMTP Connection Timeout (ms)',
+        label: 'Connection timeout (ms)',
         encrypted: false,
         type: 'number',
         placeholder: '10000'
     },
-    { key: 'smtp.user', label: 'SMTP Username', encrypted: false, type: 'string' },
-    { key: 'smtp.pass', label: 'SMTP Password', encrypted: true, type: 'secret' },
+    { key: 'smtp.user', label: 'Account', encrypted: false, type: 'string' },
+    {
+        key: 'smtp.pass',
+        label: 'Password',
+        help: 'Stored encrypted and never shown again.',
+        encrypted: true,
+        type: 'secret'
+    },
     {
         key: 'smtp.from',
-        label: 'SMTP From Address',
+        label: 'Send as',
         encrypted: false,
         type: 'string',
         placeholder: 'noreply@example.com'
@@ -1110,6 +1058,8 @@ export async function adminListConfig() {
 function normalizeConfigValue(field: ConfigField, value: string): unknown {
     if (field.type === 'number') {
         const num = Number(value);
+        if (field.key.startsWith('execution.') && (!Number.isInteger(num) || num < 1 || num > 16))
+            throw Error('Use a whole number from 1 to 16');
         if (!Number.isFinite(num)) throw new Error(`${field.label} must be a valid number`);
         return num;
     }
@@ -1180,4 +1130,42 @@ export async function adminSendSmtpTest(
     });
 
     return { ok: true };
+}
+
+/** Reloads a wall's screens, or one screen, on every gateway. Returns how many screens were asked. */
+export async function reloadWallScreens(
+    wallId: string,
+    node: { c: number; r: number } | undefined,
+    actor: string
+) {
+    const wall = await findWallById(wallId);
+    if (!wall) throw Error('Wall not found');
+    const reboot = process.__REBOOT_WALL__;
+    if (!reboot) throw Error('Screens cannot be reached from this server right now.');
+    const sent = await rebootAcrossGateways(reboot, String(wall.wallId), node);
+    await logAuditSuccess({
+        action: 'WALL_SCREENS_RELOADED',
+        actorId: actor,
+        resourceType: 'wall',
+        resourceId: String(wall.wallId),
+        changes: { node: node ?? null, sent }
+    });
+    return sent;
+}
+
+export async function setTimingProbe(wallId: string, enabled: boolean, actor: string) {
+    const wall = await findWallById(wallId);
+    if (!wall) throw Error('Wall not found');
+    if (enabled && !wall.launchId)
+        throw Error('Launch a presentation before starting diagnostics.');
+    const timingProbe = enabled ? { launch: wall.launchId!, until: Date.now() + 300000 } : null;
+    if (!(await dbCol.walls.update(wall.id, { timingProbe }))) throw Error('Wall update failed');
+    await logAuditSuccess({
+        action: 'WALL_TIMING_PROBE_UPDATED',
+        actorId: actor,
+        resourceType: 'wall',
+        resourceId: String(wall.wallId),
+        changes: { enabled, until: timingProbe?.until ?? 0 }
+    });
+    return timingProbe?.until ?? 0;
 }

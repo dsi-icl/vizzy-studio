@@ -14,6 +14,7 @@ import {
 import {
     Stage,
     FastLayer,
+    Image as KonvaImage,
     Layer as KonvaLayer,
     Transformer,
     Rect,
@@ -24,9 +25,14 @@ import {
 import { toast } from 'sonner';
 
 import { getAssetDragMimeType, type AssetLibraryAsset } from '~/components/AssetLibrary';
+import { BuiltInStill } from '~/components/BuiltInStill';
+import { useEditorReadOnly } from '~/components/editor/editorReadOnly';
+import { EditorRequests } from '~/components/editor/EditorRequests';
+import { EditorToolOptions } from '~/components/editor/EditorToolOptions';
+import { EditorToolRow } from '~/components/editor/EditorToolRow';
+import { isTypingTarget } from '~/components/editor/keys';
+import { SlideMenu, type SlideMenuPlace } from '~/components/editor/SlideMenu';
 import { EditorMapOverlay } from '~/components/EditorMapOverlay';
-import { EditorToolbar } from '~/components/EditorToolbar';
-import { KonvaBackgroundLayer } from '~/components/KonvaBackgroundLayer';
 import { KonvaLineSegments } from '~/components/KonvaLineSegments';
 import { KonvaMapLayer } from '~/components/KonvaMapLayer';
 import { KonvaStaticImage } from '~/components/KonvaStaticImage';
@@ -34,20 +40,35 @@ import { KonvaTextLayer } from '~/components/KonvaTextLayer';
 import { KonvaVideo } from '~/components/KonvaVideo';
 import { KonvaWebLayer } from '~/components/KonvaWebLayer';
 import { PeerCursors } from '~/components/PeerCursors';
+import {
+    actionForKey,
+    pasteInto,
+    runAction,
+    selectionCentre,
+    type ActionId
+} from '~/lib/editorActions';
 import { EditorEngine } from '~/lib/editorEngine';
-import { getStageGridLines } from '~/lib/editorHelpers';
+import { getStageGridLines, getStageSurface } from '~/lib/editorHelpers';
 import {
     applyKeyboardArrowTransform,
     broadcastKeyboardLayerTransform,
     isEditorArrowKey
 } from '~/lib/editorKeyboardMovement';
-import { placeAssetInEditor, uploadImageForPlacement } from '~/lib/editorMediaPlacement';
+import { dragCompanions, transformLinePoints, translateLayer } from '~/lib/editorLayerMove';
+import {
+    placeAssetInEditor,
+    uploadImageForPlacement,
+    readAvailableAssets
+} from '~/lib/editorMediaPlacement';
+import { clipboardOfEvent, registerMediaUpload, type Point } from '~/lib/editorPaste';
 import {
     createEditorPlacementSession,
+    waitForMediaReady,
     type EditorPlacementSession
 } from '~/lib/editorPlacementSession';
 import { getCanvasSelectionModifiers } from '~/lib/editorSelection';
 import { useEditorStore } from '~/lib/editorStore';
+import type { PlaceKind } from '~/lib/editorStore.types';
 import { adjustEraserWidth } from '~/lib/eraser';
 import { fitSizeToViewport, MIN_LAYER_DIMENSION } from '~/lib/fitSizeToViewport';
 import {
@@ -68,7 +89,8 @@ import {
 } from '~/lib/mapViewGestures';
 import { makeUniqueMediaLayerName } from '~/lib/mediaUtils';
 import { isTouchEvent } from '~/lib/pointerEvents';
-import { getSnapGridSize } from '~/lib/stageConstants';
+import { snapGridOf, snapSteps } from '~/lib/snapGrid';
+import { stageFitScale } from '~/lib/stageFit';
 import {
     getAngle,
     getAngleDelta,
@@ -78,12 +100,22 @@ import {
     snapToGrid,
     touchToStagePoint
 } from '~/lib/stageGeometry';
-import { scrubInsecureTusResumeEntries } from '~/lib/tusClient';
-import { getLinePaths, type Layer, type LayerWithEditorState } from '~/lib/types';
+import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
+import { getLinePaths, screenProgramOf, type Layer, type LayerWithEditorState } from '~/lib/types';
 import { $createUploadToken } from '~/server/projects.fns';
 
+import { DraftStills, type Capture } from './DraftStills';
+import { SelectionTag } from './editor/SelectionTag';
+import { SnapGridLines } from './editor/SnapGridLines';
 import { SlatePreview } from './SlatePreview';
 import { useImagePinch } from './useImagePinch';
+
+/** The action each armed insert tool runs at the pressed point. */
+const PLACE_ACTIONS: Record<PlaceKind, ActionId> = {
+    text: 'add-text',
+    rectangle: 'add-rectangle',
+    oval: 'add-oval'
+};
 
 /**
  * `cx`/`cy` always address a layer's centre. Konva draws an Ellipse from its own
@@ -97,12 +129,18 @@ const applyCenterOrigin = (node: Konva.Node, width: number, height: number) => {
 };
 
 const DEFAULT_STAGE_SCALE_FACTOR = 0.15;
+/** Arrow-key step without Snap, in stage pixels. */
+const KEYBOARD_NUDGE = { x: 10, y: 10 };
 const EDGE_SCROLL_ZONE_PX = 96;
 const EDGE_SCROLL_MAX_STEP_PX = 24;
 
 type EditorMapLayer = Extract<LayerWithEditorState, { type: 'map' }>;
 
+/** How long a touch holds still before the slide menu opens (decision 89). */
+const LONG_PRESS_MS = 550;
+
 export function EditorSlate() {
+    const readOnly = useEditorReadOnly();
     const engine = useMemo(
         () => (typeof window !== 'undefined' ? EditorEngine.getInstance() : null),
         []
@@ -110,7 +148,12 @@ export function EditorSlate() {
     const layers = useEditorStore((s) => s.layers);
     const stageLayout = useEditorStore((s) => s.stageLayout);
     const { columns, rows, screenWidth, screenHeight } = stageLayout;
-    const snapGrid = getSnapGridSize(stageLayout);
+    const stageSnapGrid = useEditorStore((s) => s.stageSnapGrid);
+    const snapGrid = useMemo(
+        () => snapGridOf(stageLayout, stageSnapGrid),
+        [stageLayout, stageSnapGrid]
+    );
+    const snapStep = useMemo(() => snapSteps(stageLayout, snapGrid), [stageLayout, snapGrid]);
     // TODO This probably requires some attention: The Konva Stage only selects one item at a time, but we use the multi-select layer sorter here.
     const selectedLayerIds = useEditorStore((s) => s.selectedLayerIds);
     const toggleLayerSelection = useEditorStore((s) => s.toggleLayerSelection);
@@ -129,6 +172,7 @@ export function EditorSlate() {
     const strokeDash = useEditorStore((s) => s.strokeDash);
     const strokeWidth = useEditorStore((s) => s.strokeWidth);
     const isErasing = useEditorStore((s) => s.isErasing);
+    const placing = useEditorStore((s) => s.placing);
     const eraserWidth = useEditorStore((s) => s.eraserWidth);
     const setEraserWidth = useEditorStore((s) => s.setEraserWidth);
     const commitLineErase = useEditorStore((s) => s.commitLineErase);
@@ -152,6 +196,7 @@ export function EditorSlate() {
 
     const stageSlot = useRef<HTMLDivElement>(null);
     const stageWrapper = useRef<HTMLDivElement>(null);
+    const stageBox = useRef<HTMLDivElement>(null);
     const stageInstance = useRef<Konva.Stage>(null);
     const trRef = useRef<Konva.Transformer>(null);
     const hoverTrRef = useRef<Konva.Transformer>(null);
@@ -174,14 +219,6 @@ export function EditorSlate() {
     const sortedLayers = useMemo(
         () => Array.from(layers.values()).sort((a, b) => a.config.zIndex - b.config.zIndex),
         [layers]
-    );
-    const backgroundLayer = useMemo(
-        () => sortedLayers.find((layer) => layer.type === 'background') ?? null,
-        [sortedLayers]
-    );
-    const foregroundLayers = useMemo(
-        () => sortedLayers.filter((layer) => layer.type !== 'background'),
-        [sortedLayers]
     );
     const selectedLayerIdSet = useMemo(() => new Set(selectedLayerIds), [selectedLayerIds]);
     const singleSelectedLayer =
@@ -285,15 +322,20 @@ export function EditorSlate() {
         [engine]
     );
 
-    const handleStageDragOver = useCallback((e: DragEvent<HTMLDivElement>) => {
-        if (e.dataTransfer.types.includes(getAssetDragMimeType())) {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'copy';
-        }
-    }, []);
+    const handleStageDragOver = useCallback(
+        (e: DragEvent<HTMLDivElement>) => {
+            if (readOnly) return;
+            if (e.dataTransfer.types.includes(getAssetDragMimeType())) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+            }
+        },
+        [readOnly]
+    );
 
     const handleStageDrop = useCallback(
         async (e: DragEvent<HTMLDivElement>) => {
+            if (readOnly) return;
             const raw = e.dataTransfer.getData(getAssetDragMimeType());
             if (!raw) return;
             e.preventDefault();
@@ -306,26 +348,35 @@ export function EditorSlate() {
             }
             if (!asset) return;
 
-            const slot = stageSlot.current;
-            if (!slot) return;
-            const rect = slot.getBoundingClientRect();
+            const box = stageBox.current;
+            if (!box) return;
+            // The stage is centred in its slot when the wall fits, and scrolls when it does not.
+            const rect = box.getBoundingClientRect();
             const scale = Math.max(stageScaleFactor, 0.001);
-            const x = (slot.scrollLeft + (e.clientX - rect.left)) / scale;
-            const y = (slot.scrollTop + (e.clientY - rect.top)) / scale;
+            const x = (e.clientX - rect.left) / scale;
+            const y = (e.clientY - rect.top) / scale;
 
             await addDroppedAssetAsLayer(asset, { x, y });
         },
-        [addDroppedAssetAsLayer, stageScaleFactor]
+        [addDroppedAssetAsLayer, readOnly, stageScaleFactor]
     );
 
     const syncInsertionCenter = useCallback(() => {
         const slot = stageSlot.current;
-        if (!slot) return;
+        const box = stageBox.current;
+        if (!slot || !box) return;
         const scale = Math.max(stageScaleFactor, 0.001);
-        const centerX = (slot.scrollLeft + slot.clientWidth / 2) / scale;
-        const centerY = (slot.scrollTop + slot.clientHeight / 2) / scale;
-        const viewportWidth = slot.clientWidth / scale;
-        const viewportHeight = slot.clientHeight / scale;
+        // The part of the stage in view: all of a wall that fits, else the scrolled window.
+        const view = slot.getBoundingClientRect();
+        const stage = box.getBoundingClientRect();
+        const left = Math.max(view.left, stage.left);
+        const top = Math.max(view.top, stage.top);
+        const width = Math.max(0, Math.min(view.left + slot.clientWidth, stage.right) - left);
+        const height = Math.max(0, Math.min(view.top + slot.clientHeight, stage.bottom) - top);
+        const centerX = (left + width / 2 - stage.left) / scale;
+        const centerY = (top + height / 2 - stage.top) / scale;
+        const viewportWidth = width / scale;
+        const viewportHeight = height / scale;
         const store = useEditorStore.getState();
         store.setInsertionCenter(centerX, centerY);
         store.setInsertionViewport(viewportWidth, viewportHeight);
@@ -335,16 +386,13 @@ export function EditorSlate() {
         const slot = stageSlot.current;
         if (!slot) return;
 
-        const logicalHeight = screenHeight * rows;
-        const minScale = 0.01;
-
         const recomputeScale = () => {
-            const availableHeight = slot.clientHeight;
-            if (availableHeight <= 0) return;
-            const maxVerticalScale = Math.max(minScale, availableHeight / logicalHeight);
-            setStageScaleFactor((prev) =>
-                Math.abs(prev - maxVerticalScale) < 0.0005 ? prev : maxVerticalScale
+            if (slot.clientHeight <= 0) return;
+            const fitted = stageFitScale(
+                { columns, rows, screenWidth, screenHeight },
+                { width: slot.clientWidth, height: slot.clientHeight }
             );
+            setStageScaleFactor((prev) => (Math.abs(prev - fitted) < 0.0005 ? prev : fitted));
         };
 
         recomputeScale();
@@ -353,7 +401,7 @@ export function EditorSlate() {
         observer.observe(slot);
 
         return () => observer.disconnect();
-    }, [rows, screenHeight]);
+    }, [columns, rows, screenWidth, screenHeight]);
 
     useEffect(() => {
         if (!engine || loading || connectionStatus !== 'connected') return;
@@ -368,9 +416,8 @@ export function EditorSlate() {
         // Capture the measured authoring scale once, before wall rendering, and
         // persist it with the layer. Resizing the editor must not reframe the map.
         const frameId = requestAnimationFrame(() => {
-            const availableHeight = stageSlot.current?.clientHeight ?? 0;
-            if (availableHeight <= 0) return;
-            const viewportScale = Math.max(0.01, availableHeight / (screenHeight * rows));
+            if ((stageSlot.current?.clientHeight ?? 0) <= 0) return;
+            const viewportScale = stageScaleFactor;
             const store = useEditorStore.getState();
             if (
                 store.loading ||
@@ -398,7 +445,7 @@ export function EditorSlate() {
             store.markDirty();
         });
         return () => cancelAnimationFrame(frameId);
-    }, [engine, loading, connectionStatus, layers, slideScopeKey, rows, screenHeight]);
+    }, [engine, loading, connectionStatus, layers, slideScopeKey, stageScaleFactor]);
 
     useEffect(() => {
         const slot = stageSlot.current;
@@ -414,16 +461,20 @@ export function EditorSlate() {
             });
         };
 
+        // New elements land in the centre of the visible stage. The slate is the only owner of that
+        // point: measure it on load and slide change, on scroll, and whenever the visible area
+        // changes size (window, panels, inspector), not only after the first scroll.
         scheduleSync();
         slot.addEventListener('scroll', scheduleSync, { passive: true });
-        window.addEventListener('resize', scheduleSync);
+        const observer = new ResizeObserver(scheduleSync);
+        observer.observe(slot);
 
         return () => {
             slot.removeEventListener('scroll', scheduleSync);
-            window.removeEventListener('resize', scheduleSync);
+            observer.disconnect();
             if (rafId !== null) cancelAnimationFrame(rafId);
         };
-    }, [syncInsertionCenter]);
+    }, [syncInsertionCenter, loading, slideScopeKey]);
 
     // Shadow ref — keeps binary-updated positions for the fast-path.
     // Binary updates mutate this directly (no React re-render).
@@ -531,57 +582,154 @@ export function EditorSlate() {
         return () => unsubscribeBinary();
     }, [engine, isPinching]);
 
+    // ── The slide menu (decision 89) ──
+    const [slideMenu, setSlideMenu] = useState<SlideMenuPlace | null>(null);
+    /** Wall pixels at a client point on the stage. */
+    const wallAt = useCallback(
+        (clientX: number, clientY: number) => {
+            const rect = stageInstance.current?.container().getBoundingClientRect();
+            if (!rect) return null;
+            const scale = Math.max(stageScaleFactor, 0.001);
+            return { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale };
+        },
+        [stageScaleFactor]
+    );
+    /** The context-menu key and Shift+F10 open the menu at the selection, or mid-view. */
+    const openMenuAtSelection = useCallback(() => {
+        const rect = stageInstance.current?.container().getBoundingClientRect();
+        const view = stageSlot.current?.getBoundingClientRect();
+        if (!rect || !view) return;
+        syncInsertionCenter();
+        const s = useEditorStore.getState();
+        const wall = selectionCentre(s) ?? s.insertionCenter;
+        const scale = Math.max(stageScaleFactor, 0.001);
+        const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+        setSlideMenu({
+            client: {
+                x: clamp(rect.left + wall.x * scale, view.left, view.right),
+                y: clamp(rect.top + wall.y * scale, view.top, view.bottom)
+            },
+            wall
+        });
+    }, [stageScaleFactor, syncInsertionCenter]);
+
     useEffect(() => {
+        const pending = new Map<number, LayerWithEditorState>();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        function flush() {
+            clearTimeout(timer);
+            const group = crypto.randomUUID();
+            for (const layer of pending.values()) {
+                const latest = useEditorStore.getState().layers.get(layer.numericId);
+                if (engine && latest?.config === layer.config)
+                    broadcastKeyboardLayerTransform(engine, latest, group);
+            }
+            pending.clear();
+        }
+        function handleKeyUp(e: KeyboardEvent) {
+            if (isEditorArrowKey(e.key)) flush();
+        }
         const handleKeyDown = (e: KeyboardEvent) => {
-            const target = e.target as HTMLElement | null;
-            const isEditingInput =
-                target instanceof HTMLElement &&
-                (target.closest('input, textarea, select') !== null || target.isContentEditable);
-            if (isEditingInput) return;
+            if (readOnly || isTypingTarget(e.target)) return;
             if (editingTextLayerId !== null) return;
             const store = useEditorStore.getState();
             const shortcutKey = e.key.toLowerCase();
             const isClipboardShortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
 
-            if (isClipboardShortcut && shortcutKey === 'c') {
-                const browserSelection = window.getSelection();
-                if (browserSelection && !browserSelection.isCollapsed) return;
-                if (store.copySelectedLayers() > 0) e.preventDefault();
+            if (
+                !e.defaultPrevented &&
+                !e.isComposing &&
+                isClipboardShortcut &&
+                (shortcutKey === 'z' || shortcutKey === 'y')
+            ) {
+                if (
+                    store.loading ||
+                    !engine ||
+                    document.querySelector('[role="dialog"][data-state="open"]')
+                )
+                    return;
+                e.preventDefault();
+                flush();
+                if (e.repeat) return;
+                engine.transformHistory(e.shiftKey || shortcutKey === 'y' ? 'redo' : 'undo');
                 return;
             }
-            if (isClipboardShortcut && shortcutKey === 'v') {
-                if (store.pasteLayers().length > 0) e.preventDefault();
+            if (
+                (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) &&
+                !document.querySelector('[role="dialog"], [role="menu"]')
+            ) {
+                e.preventDefault();
+                openMenuAtSelection();
+                return;
+            }
+            const action = e.isComposing || e.defaultPrevented ? null : actionForKey(e);
+            if (action) {
+                if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]'))
+                    return;
+                // Text selected on the page copies as text.
+                const browserSelection = window.getSelection();
+                if (
+                    (action === 'copy' || action === 'cut') &&
+                    browserSelection &&
+                    !browserSelection.isCollapsed
+                )
+                    return;
+                if (runAction(action)) e.preventDefault();
                 return;
             }
 
+            if (e.key === 'Escape' && (store.isDrawing || store.isErasing || store.placing)) {
+                store.selectTool();
+                return;
+            }
             if (!store.selectedLayerIds.length) return;
 
-            if (e.key === 'Delete' || e.key === 'Backspace') {
-                store.deleteSelectedLayer();
-                return;
-            }
             if (e.key === 'Escape') {
                 store.deselectAllLayers();
                 return;
             }
             if (!isEditorArrowKey(e.key)) return;
 
-            const currentSelected = store.layers.get(parseInt(store.selectedLayerIds[0]));
-            if (!currentSelected || currentSelected.config.locked) return;
-
-            e.preventDefault();
-            const updatedLayer = applyKeyboardArrowTransform(
-                currentSelected,
-                e.key,
-                e.shiftKey,
-                isSnapping ? snapGrid : 10
-            );
-            store.updateLayerConfig(currentSelected.numericId, updatedLayer.config);
-            if (engine) broadcastKeyboardLayerTransform(engine, updatedLayer);
+            if (!e.repeat) flush();
+            for (const id of store.selectedLayerIds) {
+                const layer = store.layers.get(Number(id));
+                if (!layer || layer.config.locked) continue;
+                e.preventDefault();
+                const updated = applyKeyboardArrowTransform(
+                    layer,
+                    e.key,
+                    e.shiftKey,
+                    isSnapping ? snapStep : KEYBOARD_NUDGE
+                );
+                store.updateLayerConfig(layer.numericId, updated.config);
+                pending.set(layer.numericId, updated);
+            }
+            clearTimeout(timer);
+            timer = setTimeout(flush, 250);
         };
         window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [editingTextLayerId, engine, isSnapping, snapGrid]);
+        window.addEventListener('keyup', handleKeyUp);
+        window.addEventListener('blur', flush);
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+            window.removeEventListener('keyup', handleKeyUp);
+            window.removeEventListener('blur', flush);
+            flush();
+        };
+    }, [editingTextLayerId, engine, isSnapping, openMenuAtSelection, readOnly, snapStep]);
+
+    // ⌘V: the paste event can read the system clipboard without asking (decision 89).
+    useEffect(() => {
+        if (readOnly) return;
+        const onPaste = (e: ClipboardEvent) => {
+            if (isTypingTarget(e.target) || useEditorStore.getState().editingTextLayerId !== null)
+                return;
+            if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+            if (pasteInto(clipboardOfEvent(e.clipboardData))) e.preventDefault();
+        };
+        window.addEventListener('paste', onPaste);
+        return () => window.removeEventListener('paste', onPaste);
+    }, [readOnly]);
 
     const imagePlacementSessions = useRef(new Set<EditorPlacementSession>());
     useEffect(
@@ -592,11 +740,19 @@ export function EditorSlate() {
         []
     );
 
+    // Pasted images upload as chosen files do; the latest `uploadFile` sees current state.
+    const uploadRef = useRef<(file: File, at?: Point) => Promise<void>>(async () => {});
+    useEffect(() => registerMediaUpload((file, at) => uploadRef.current(file, at)), []);
+
     // ── Upload handler (stays here — complex async + file APIs) ───────────
-    const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (!engine) return;
+    const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (!file) return;
+        if (file) void uploadFile(file);
+    };
+
+    /** Uploads a chosen or pasted file as media, centred on `at` or the view (decision 89). */
+    const uploadFile = async (file: File, at?: Point) => {
+        if (!engine) return;
 
         const isImage =
             file.type.startsWith('image/') ||
@@ -610,7 +766,10 @@ export function EditorSlate() {
         let placementSession: EditorPlacementSession | undefined;
         try {
             syncInsertionCenter();
+            const centre = useEditorStore.getState().insertionCenter;
+            if (at) useEditorStore.getState().setInsertionCenter(at.x, at.y);
             placementSession = createEditorPlacementSession(useEditorStore);
+            useEditorStore.getState().setInsertionCenter(centre.x, centre.y);
             imagePlacementSessions.current.add(placementSession);
             tokenResult = await $createUploadToken({
                 data: { projectId: placementSession.projectId }
@@ -705,7 +864,7 @@ export function EditorSlate() {
         const store = useEditorStore.getState();
         const numericId = store.allocateId();
         const zIndex = store.allocateZIndex();
-        const { x: insertionX, y: insertionY } = store.insertionCenter;
+        const { x: insertionX, y: insertionY } = at ?? store.insertionCenter;
         const fitted = fitSizeToViewport(
             mediaWidth,
             mediaHeight,
@@ -773,6 +932,7 @@ export function EditorSlate() {
             storeFingerprintForResuming: false,
             removeFingerprintOnSuccess: true
         });
+        enableUploadRecovery(uppy);
 
         try {
             uppy.addFile({
@@ -794,12 +954,69 @@ export function EditorSlate() {
             return;
         }
 
-        uppy.on('upload-success', (_file, response) => {
+        const currentDraft = () => {
+            if (!isUploadScopeCurrent()) return false;
+            const layer = useEditorStore.getState().layers.get(numericId);
+            return (
+                (layer?.type === 'video' || layer?.type === 'image') &&
+                layer.isUploading &&
+                layer.url === previewDataUrl
+            );
+        };
+        uppy.on('upload-progress', (_, progress) => {
+            if (!progress.bytesTotal || !currentDraft()) return;
+            useEditorStore
+                .getState()
+                .updateProgress(
+                    numericId,
+                    Math.floor((100 * progress.bytesUploaded) / progress.bytesTotal)
+                );
+        });
+        uppy.on('upload-success', async (_file, response) => {
             // Derive asset URL from the tus upload ID
             const uploadId = response.uploadURL?.split('/').pop() ?? '';
             const assetFilename = isImage ? `${uploadId}${ext}` : `${uploadId}.mp4`;
             const assetUrl = `${window.location.origin}/api/assets/${assetFilename}`;
             const stillImageFilename = isImage ? undefined : `${uploadId}.jpg`;
+
+            const receipt = (response.body as { xhr?: XMLHttpRequest } | undefined)?.xhr;
+            if (
+                !(receipt instanceof XMLHttpRequest) ||
+                receipt.getResponseHeader('X-Vizzy-Media-State') !== 'ready'
+            ) {
+                const controller = new AbortController();
+                try {
+                    if (currentDraft()) useEditorStore.getState().updateProgress(numericId, 100);
+                    await waitForMediaReady({
+                        signal: controller.signal,
+                        read: async () => {
+                            if (!currentDraft()) controller.abort();
+                            controller.signal.throwIfAborted();
+                            return (await readAvailableAssets(currentProjectId)).find(
+                                (asset) => asset.url === assetFilename
+                            );
+                        },
+                        onUpdate: (asset) => {
+                            if (currentDraft() && asset.mediaProgress != null)
+                                useEditorStore
+                                    .getState()
+                                    .updateProgress(numericId, 100, asset.mediaProgress);
+                        }
+                    });
+                } catch (error) {
+                    if (currentDraft()) {
+                        useEditorStore.getState().removeLayer(numericId);
+                        toast.error(
+                            error instanceof Error && error.name !== 'TimeoutError'
+                                ? error.message
+                                : 'Still processing. Check Media.'
+                        );
+                    }
+                    URL.revokeObjectURL(localUrl);
+                    uppy.destroy();
+                    return;
+                }
+            }
 
             // Grab freshest config from shadow state (user may have moved the preview)
             const freshestLayer = isUploadScopeCurrent()
@@ -858,7 +1075,10 @@ export function EditorSlate() {
             uppy.destroy();
         });
 
-        uppy.on('error', (err) => {
+        let failed = false;
+        const failUpload = (err: unknown) => {
+            if (failed) return;
+            failed = true;
             console.error('Upload failure', err);
             const current = useEditorStore.getState().layers.get(numericId);
             if (
@@ -872,7 +1092,9 @@ export function EditorSlate() {
             URL.revokeObjectURL(localUrl);
             toast.error(err instanceof Error ? err.message : 'Upload failed');
             uppy.destroy();
-        });
+        };
+        uppy.on('error', failUpload);
+        uppy.on('upload-error', (_, error) => failUpload(error));
 
         uppy.upload();
         if (fileInputRef.current) fileInputRef.current.value = '';
@@ -898,6 +1120,7 @@ export function EditorSlate() {
         if (node.isDragging() || isTransformerActive) {
             autoScrollStageDuringDrag(e.evt);
         }
+        if (node.isDragging()) moveDragCompanions(node, layer);
 
         const activeAnchor = trRef.current?.getActiveAnchor() ?? null;
         node.setAttr('lastActiveAnchor', activeAnchor);
@@ -1073,6 +1296,8 @@ export function EditorSlate() {
                 rotation: node.rotation()
             };
         }
+        // A drawn line is its points: walls take it at release, when the points are rewritten.
+        if (layer.type === 'line') return;
         engine?.broadcastBinaryMove(
             numericId,
             Math.round(node.x()),
@@ -1085,6 +1310,146 @@ export function EditorSlate() {
         );
     };
 
+    const gesture = useRef<string | undefined>(undefined);
+
+    // The selection's name tag steps aside, and the snap grid shows (decision 87), while
+    // something is dragged or resized.
+    const [manipulating, setManipulating] = useState(false);
+    useEffect(() => {
+        const stage = stageInstance.current;
+        if (!stage) return;
+        const start = () => setManipulating(true);
+        const end = () => setManipulating(false);
+        stage.on('dragstart.tag transformstart.tag', start);
+        stage.on('dragend.tag transformend.tag', end);
+        return () => {
+            stage.off('.tag');
+        };
+    }, [loading]);
+
+    // Dragging one selected layer carries every other selected, unlocked layer by the same delta,
+    // live, as one gesture (one undo step). Konva moves only the dragged node; the companions'
+    // nodes follow here and are committed with it at release.
+    const groupDrag = useRef<{
+        leader: number;
+        start: { x: number; y: number };
+        origin: LayerWithEditorState;
+        companions: LayerWithEditorState[];
+    } | null>(null);
+    const nodeOf = useCallback(
+        (numericId: number) =>
+            stageInstance.current?.findOne<Konva.Node>('#' + numericId) ?? undefined,
+        []
+    );
+    const moveDragCompanions = (node: Konva.Node, layer: LayerWithEditorState) => {
+        if (groupDrag.current?.leader !== layer.numericId) {
+            const store = useEditorStore.getState();
+            // A line's node sits at the origin; other layers' nodes sit at their centre.
+            groupDrag.current = {
+                leader: layer.numericId,
+                start:
+                    layer.type === 'line'
+                        ? { x: 0, y: 0 }
+                        : { x: layer.config.cx, y: layer.config.cy },
+                // A copy: text and map drags mirror geometry onto the stored layer object.
+                origin: { ...layer, config: { ...layer.config } },
+                companions: dragCompanions(store.selectedLayerIds, store.layers, layer.numericId)
+            };
+        }
+        const { start, companions } = groupDrag.current;
+        if (!companions.length) return;
+        const dx = Math.round(node.x() - start.x);
+        const dy = Math.round(node.y() - start.y);
+        // The selection outlines follow too, from where each layer started.
+        const stage = stageInstance.current;
+        for (const { numericId, config } of [groupDrag.current.origin, ...companions]) {
+            stage
+                ?.findOne<Konva.Node>('#selbox_' + numericId)
+                ?.position({ x: config.cx + dx, y: config.cy + dy });
+        }
+        const maps: LayerWithEditorState[] = [];
+        for (const companion of companions) {
+            const follower = nodeOf(companion.numericId);
+            if (companion.type === 'line') {
+                follower?.position({ x: dx, y: dy });
+                continue;
+            }
+            const moved = translateLayer(companion, dx, dy);
+            follower?.position({ x: moved.config.cx, y: moved.config.cy });
+            if (companion.type === 'map') maps.push(moved);
+            const { config } = moved;
+            engine?.broadcastBinaryMove(
+                companion.numericId,
+                config.cx,
+                config.cy,
+                config.width,
+                config.height,
+                config.scaleX,
+                config.scaleY,
+                config.rotation
+            );
+        }
+        // Maps are drawn in the DOM from the store, so they follow through it.
+        if (maps.length)
+            useEditorStore.setState((s) => {
+                const next = new Map(s.layers);
+                for (const map of maps) next.set(map.numericId, map);
+                return { layers: next };
+            });
+        node.getLayer()?.batchDraw();
+    };
+    /** Commits the companions at the leader's final delta, after its snapping, in its gesture. */
+    const commitDragCompanions = useCallback(
+        (leader: number, dx: number, dy: number) => {
+            const drag = groupDrag.current;
+            groupDrag.current = null;
+            if (!engine || drag?.leader !== leader || !drag.companions.length) return;
+            const store = useEditorStore.getState();
+            const moved: LayerWithEditorState[] = [];
+            for (const companion of drag.companions) {
+                if (companion.type === 'line')
+                    nodeOf(companion.numericId)?.position({ x: 0, y: 0 });
+                const current = store.layers.get(companion.numericId);
+                if (!current || current.config.locked) continue;
+                // From the pre-drag centre: a map companion's store copy followed the drag.
+                const { cx, cy } = companion.config;
+                const origin =
+                    current.type === 'line'
+                        ? current
+                        : { ...current, config: { ...current.config, cx, cy } };
+                moved.push(translateLayer(origin, dx, dy));
+            }
+            if (!moved.length) return;
+            useEditorStore.setState((s) => {
+                const next = new Map(s.layers);
+                for (const layer of moved) next.set(layer.numericId, layer);
+                return { layers: next };
+            });
+            for (const layer of moved) {
+                if (layer.type !== 'line') {
+                    const { config } = layer;
+                    engine.broadcastBinaryMove(
+                        layer.numericId,
+                        config.cx,
+                        config.cy,
+                        config.width,
+                        config.height,
+                        config.scaleX,
+                        config.scaleY,
+                        config.rotation
+                    );
+                }
+                engine.sendJSON({
+                    type: 'upsert_layer',
+                    origin: 'editor:group_drag',
+                    gesture: gesture.current,
+                    layer
+                });
+            }
+            store.markDirty();
+        },
+        [engine, nodeOf]
+    );
     const handleTransformEnd = useCallback(
         (e: Pick<KonvaEventObject<Event>, 'target' | 'type'>, numericId: number) => {
             if (!engine) return;
@@ -1103,20 +1468,45 @@ export function EditorSlate() {
                 return;
             }
             if (layerToUpdate.config.locked) {
+                groupDrag.current = null;
                 endInteraction();
+                return;
+            }
+            if (layerToUpdate.type === 'line') {
+                // Bake the drag or the Transformer's move, scale and rotation into the points.
+                const transform = node.getTransform().copy();
+                const [dx, dy] = [node.x(), node.y()];
+                node.position({ x: 0, y: 0 });
+                node.scale({ x: 1, y: 1 });
+                node.rotation(0);
+                endInteraction();
+                const updated = transformLinePoints(layerToUpdate, (p) => transform.point(p));
+                if (updated === layerToUpdate || updated.config === layerToUpdate.config) {
+                    groupDrag.current = null;
+                    return;
+                }
+                useEditorStore.getState().upsertLayer(updated);
+                engine.sendJSON({
+                    type: 'upsert_layer',
+                    origin: 'editor:handle_transform_end',
+                    gesture: gesture.current,
+                    layer: updated
+                });
+                useEditorStore.getState().markDirty();
+                commitDragCompanions(numericId, dx, dy);
                 return;
             }
             const textMode = node.getAttr('textTransformMode') as 'reflow' | 'corner' | undefined;
 
-            if (isSnapping && layerToUpdate.type !== 'line') {
+            if (isSnapping) {
                 const rotation = normalizeRotationToQuadrant(node.rotation());
 
                 // Drag end: snap a stable visual reference (top-left of AABB) to the grid.
                 if (e.type === 'dragend') {
                     const left = node.x() - node.width() / 2;
                     const top = node.y() - node.height() / 2;
-                    const snappedLeft = snapToGrid(left, snapGrid);
-                    const snappedTop = snapToGrid(top, snapGrid);
+                    const snappedLeft = snapToGrid(left, snapStep.x);
+                    const snappedTop = snapToGrid(top, snapStep.y);
                     node.position({
                         x: snappedLeft + node.width() / 2,
                         y: snappedTop + node.height() / 2
@@ -1138,13 +1528,13 @@ export function EditorSlate() {
 
                     if (anchor?.includes('left')) {
                         // Moving the left edge -> keep right edge pinned
-                        nextLeft = snapToGrid(left, snapGrid);
+                        nextLeft = snapToGrid(left, snapStep.x);
                     } else if (anchor?.includes('right')) {
                         // Moving the right edge -> keep left edge pinned
-                        nextRight = snapToGrid(right, snapGrid);
+                        nextRight = snapToGrid(right, snapStep.x);
                     } else {
                         // No horizontal handle (e.g. top-center/bottom-center): snap by position
-                        const snappedLeft = snapToGrid(left, snapGrid);
+                        const snappedLeft = snapToGrid(left, snapStep.x);
                         const deltaX = snappedLeft - left;
                         nextLeft += deltaX;
                         nextRight += deltaX;
@@ -1152,13 +1542,13 @@ export function EditorSlate() {
 
                     if (anchor?.includes('top')) {
                         // Moving the top edge -> keep bottom edge pinned
-                        nextTop = snapToGrid(top, snapGrid);
+                        nextTop = snapToGrid(top, snapStep.y);
                     } else if (anchor?.includes('bottom')) {
                         // Moving the bottom edge -> keep top edge pinned
-                        nextBottom = snapToGrid(bottom, snapGrid);
+                        nextBottom = snapToGrid(bottom, snapStep.y);
                     } else {
                         // No vertical handle (e.g. middle-left/middle-right): snap by position
-                        const snappedTop = snapToGrid(top, snapGrid);
+                        const snappedTop = snapToGrid(top, snapStep.y);
                         const deltaY = snappedTop - top;
                         nextTop += deltaY;
                         nextBottom += deltaY;
@@ -1215,6 +1605,7 @@ export function EditorSlate() {
                 prevConfig.scaleY !== updatedConfig.scaleY ||
                 prevConfig.rotation !== updatedConfig.rotation;
             if (!configChanged) {
+                groupDrag.current = null;
                 endInteraction();
                 return;
             }
@@ -1245,10 +1636,20 @@ export function EditorSlate() {
             engine.sendJSON({
                 type: 'upsert_layer',
                 origin: 'editor:handle_transform_end',
+                gesture: gesture.current,
                 layer: updatedLayer ?? { ...layerToUpdate, config: updatedConfig }
             });
+            // The companions take the dragged layer's delta after its snapping.
+            const start = groupDrag.current?.start;
+            if (e.type === 'dragend' && start)
+                commitDragCompanions(
+                    numericId,
+                    updatedConfig.cx - start.x,
+                    updatedConfig.cy - start.y
+                );
+            else groupDrag.current = null;
         },
-        [engine, isSnapping, snapGrid]
+        [engine, isSnapping, snapStep, commitDragCompanions]
     );
 
     useImagePinch({
@@ -1290,6 +1691,33 @@ export function EditorSlate() {
             node = node.getParent();
         }
         return null;
+    };
+
+    /**
+     * Right-click or long-press on the stage: select the layer under the pointer if it is not
+     * selected already (none on empty stage), then open the slide menu there (decision 89).
+     */
+    const openSlideMenu = (clientX: number, clientY: number) => {
+        const stage = stageInstance.current;
+        const wall = wallAt(clientX, clientY);
+        if (!stage || !wall) return;
+        const rect = stage.container().getBoundingClientRect();
+        const hit = stage.getIntersection({ x: clientX - rect.left, y: clientY - rect.top });
+        const id = hit ? resolveLayerIdFromTarget(hit) : null;
+        const current = useEditorStore.getState().selectedLayerIds;
+        if (id ? !current.includes(id) : current.length) {
+            if (current.length) flushNodeState(current[0]);
+            if (id) toggleLayerSelection(id, false, false);
+            else deselectAllLayers();
+        }
+        setSlideMenu({ client: { x: clientX, y: clientY }, wall });
+    };
+    const longPress = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(
+        null
+    );
+    const cancelLongPress = () => {
+        if (longPress.current) clearTimeout(longPress.current.timer);
+        longPress.current = null;
     };
 
     const mapLocalPointAtClient = useCallback(
@@ -1375,6 +1803,7 @@ export function EditorSlate() {
     };
 
     const handleStageInteractionStart = (e: KonvaEventObject<TouchEvent | MouseEvent>) => {
+        gesture.current = crypto.randomUUID();
         if (isTouchEvent(e.evt) || (e.evt instanceof MouseEvent && e.evt.button === 0)) {
             setHoveredLayerId(null);
         }
@@ -1383,6 +1812,18 @@ export function EditorSlate() {
             ? useEditorStore.getState().layers.get(Number.parseInt(currentSelectedIds[0], 10))
             : undefined;
         const isTwoFingerTouch = isTouchEvent(e.evt) && e.evt.touches?.length === 2;
+        if (placing) {
+            // An armed insert tool places its element where the slide was pressed, selected.
+            const primary =
+                (isTouchEvent(e.evt) && e.evt.touches.length === 1) ||
+                (e.evt instanceof MouseEvent && e.evt.button === 0);
+            const point = e.target.getStage()?.getPointerPosition();
+            if (!primary || !point) return;
+            const scale = Math.max(stageScaleFactor, 0.001);
+            useEditorStore.getState().selectTool();
+            runAction(PLACE_ACTIONS[placing], { at: { x: point.x / scale, y: point.y / scale } });
+            return;
+        }
         if (isDrawing && isTwoFingerTouch) {
             setCurrentLine([]);
         }
@@ -1853,15 +2294,9 @@ export function EditorSlate() {
     useEffect(() => {
         // A Group's child changes do not automatically refresh its Transformer.
         if (selectedLayerIds.length === 1 && trRef.current) {
-            // Unlocked lines are selectable but not transformable. A locked line still
-            // attaches so the Transformer can provide its dashed, handle-free outline.
-            const selectedLayer = useEditorStore
-                .getState()
-                .layers.get(Number.parseInt(selectedLayerIds[0], 10));
-            const node =
-                selectedLayer?.type === 'line' && !selectedLayer.config.locked
-                    ? undefined
-                    : trRef.current.getStage()?.findOne(`#${selectedLayerIds[0]}`);
+            // A drawn line moves and resizes like any layer; locked layers get the dashed,
+            // handle-free outline.
+            const node = trRef.current.getStage()?.findOne(`#${selectedLayerIds[0]}`);
             if (node) {
                 trRef.current.nodes([node]);
                 trRef.current.getLayer()?.batchDraw();
@@ -1886,9 +2321,76 @@ export function EditorSlate() {
         transformer.getLayer()?.batchDraw();
     }, [hoverHintLayerId, layers]);
 
+    // The slide's one background (decision 88): a built-in still or a screen program's still.
+    const background = useEditorStore(
+        (s) => s.slides.find((slide) => slide.id === s.activeSlideId)?.program
+    );
+    const program = screenProgramOf(background);
+    const builtIn = background?.kind === 'builtin' ? background : undefined;
+    const branch = useEditorStore((s) => s.workspaceBranch);
+    const slideId = useEditorStore((s) => s.activeSlideId);
+    const stillKey = JSON.stringify([
+        slideScopeKey,
+        branch,
+        program,
+        columns,
+        rows,
+        screenWidth,
+        screenHeight
+    ]);
+
+    const sourceId = projectId && branch ? projectId + ':' + branch : projectId;
+    const captures: Capture[] = [];
+    const images = new Map<number, string>();
+    for (const l of sortedLayers) {
+        if (l.type !== 'web' || !l.url.startsWith('vizzy:element/')) continue;
+        const key = JSON.stringify([slideScopeKey, l.numericId, l.url, l.programValues]);
+        images.set(l.numericId, key);
+        captures.push({
+            key,
+            entry: l.url.slice(6),
+            width: l.config.width,
+            height: l.config.height,
+            params: l.programValues ?? {}
+        });
+    }
+    if (program)
+        captures.push({
+            key: stillKey,
+            entry: 'slide/' + program.name,
+            cue: program.cue,
+            width: columns * screenWidth,
+            height: rows * screenHeight,
+            params: program.parameters ?? {}
+        });
+    const [drafts, setDrafts] = useState<Map<string, ImageBitmap>>(() => new Map());
+    const receiveImage = useCallback(
+        (key: string, image?: ImageBitmap) =>
+            setDrafts((old) => {
+                const next = new Map(old);
+                if (image) next.set(key, image);
+                else next.delete(key);
+                return next;
+            }),
+        []
+    );
+    const previousImages = useRef<Map<string, ImageBitmap>>(new Map());
+    useEffect(() => {
+        for (const [key, image] of previousImages.current)
+            if (drafts.get(key) !== image) image.close();
+        previousImages.current = drafts;
+    }, [drafts]);
+    useEffect(
+        () => () => {
+            for (const image of previousImages.current.values()) image.close();
+        },
+        []
+    );
+    // The editor shows stills of programmable content, never the program running (decision 13a).
+    const backgroundImage = drafts.get(stillKey);
     const stagePixelWidth = columns * screenWidth * stageScaleFactor;
     const stagePixelHeight = rows * screenHeight * stageScaleFactor;
-    const visibleMapLayers = foregroundLayers
+    const visibleMapLayers = sortedLayers
         .filter(
             (layer): layer is EditorMapLayer =>
                 layer.type === 'map' &&
@@ -1896,13 +2398,35 @@ export function EditorSlate() {
         )
         .sort((a, b) => a.numericId - b.numericId);
 
+    useEffect(() => {
+        uploadRef.current = uploadFile;
+    });
+
     return (
         <>
-            <EditorToolbar
-                fileInputRef={fileInputRef}
-                onUpload={handleUpload}
-                // onEditText={setEditingTextLayerId}
-            />
+            {sourceId && slideId && captures.length > 0 && (
+                <DraftStills
+                    source={sourceId}
+                    slide={slideId}
+                    items={captures}
+                    onImage={receiveImage}
+                />
+            )}
+            {readOnly ? null : (
+                <>
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="video/mp4"
+                        aria-label="Choose a video"
+                        onChange={handleUpload}
+                        className="hidden"
+                    />
+                    <EditorToolRow onChooseVideo={() => fileInputRef.current?.click()} />
+                    <SlideMenu place={slideMenu} onClose={() => setSlideMenu(null)} />
+                    {projectId && <EditorRequests projectId={projectId} />}
+                </>
+            )}
             <SlatePreview
                 stageSlot={stageSlot}
                 stageScaleFactor={stageScaleFactor}
@@ -1910,12 +2434,50 @@ export function EditorSlate() {
                 onScrollTo={handlePreviewScrollTo}
                 onWheel={handleStageWheel}
             />
-            <div ref={stageWrapper} className="flex min-h-0 grow flex-col overflow-hidden">
+            <div
+                ref={stageWrapper}
+                className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+                {readOnly ? null : <EditorToolOptions />}
                 <div
                     ref={stageSlot}
                     id="slate"
                     onDragOver={handleStageDragOver}
                     onDrop={handleStageDrop}
+                    onContextMenu={(e) => {
+                        // Text editing keeps the browser's own menu (spelling, paste as text).
+                        if (readOnly || isTypingTarget(e.target) || editingTextLayerId !== null)
+                            return;
+                        e.preventDefault();
+                        cancelLongPress();
+                        openSlideMenu(e.clientX, e.clientY);
+                    }}
+                    onTouchStart={(e) => {
+                        cancelLongPress();
+                        const touch = e.touches[0];
+                        if (readOnly || e.touches.length !== 1 || isTypingTarget(e.target)) return;
+                        const { clientX: x, clientY: y } = touch;
+                        longPress.current = {
+                            x,
+                            y,
+                            timer: setTimeout(() => {
+                                longPress.current = null;
+                                if (useEditorStore.getState().editingTextLayerId === null)
+                                    openSlideMenu(x, y);
+                            }, LONG_PRESS_MS)
+                        };
+                    }}
+                    onTouchMove={(e) => {
+                        const start = longPress.current;
+                        const touch = e.touches[0];
+                        if (
+                            start &&
+                            Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10
+                        )
+                            cancelLongPress();
+                    }}
+                    onTouchEnd={cancelLongPress}
+                    onTouchCancel={cancelLongPress}
                     style={{
                         touchAction:
                             singleSelectedLayer?.type === 'image' &&
@@ -1924,15 +2486,39 @@ export function EditorSlate() {
                                 ? 'none'
                                 : undefined
                     }}
-                    className="relative min-h-0 grow overflow-x-auto overflow-y-hidden border-b border-border bg-black"
+                    /* Reserve the horizontal gutter. Auto toggles it when scaling to clientHeight changes whether the stage fits. */
+                    className="relative flex min-h-0 min-w-0 flex-1 overflow-x-scroll overflow-y-hidden border-b border-line bg-raised"
                 >
+                    {/* Auto margins centre a wall that fits; one wider than the slot starts at its left edge and scrolls. */}
                     <div
+                        ref={stageBox}
                         style={{
                             position: 'relative',
+                            flexShrink: 0,
+                            margin: 'auto',
                             width: stagePixelWidth,
                             height: stagePixelHeight
                         }}
                     >
+                        {builtIn && (
+                            <Stage
+                                width={stagePixelWidth}
+                                height={stagePixelHeight}
+                                scaleX={stageScaleFactor}
+                                scaleY={stageScaleFactor}
+                                listening={false}
+                                style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+                            >
+                                <FastLayer listening={false}>
+                                    <BuiltInStill
+                                        clock={engine}
+                                        background={builtIn}
+                                        previewScale={stageScaleFactor}
+                                        layout={stageLayout}
+                                    />
+                                </FastLayer>
+                            </Stage>
+                        )}
                         {/* Large invisible map previews must not expand the slate's scroll area. */}
                         <div
                             aria-hidden="true"
@@ -1958,6 +2544,7 @@ export function EditorSlate() {
                         </div>
                         <Stage
                             ref={stageInstance}
+                            className="editor-composition"
                             width={stagePixelWidth}
                             height={stagePixelHeight}
                             onMouseDown={handleStageInteractionStart}
@@ -1974,22 +2561,25 @@ export function EditorSlate() {
                             style={{
                                 position: 'absolute',
                                 inset: 0,
-                                zIndex: 2
+                                zIndex: 2,
+                                ...(placing ? { cursor: 'crosshair' } : {})
                             }}
                         >
                             <FastLayer listening={false}>
-                                {backgroundLayer ? (
-                                    <KonvaBackgroundLayer
-                                        key={`bg_${backgroundLayer.numericId}`}
-                                        layer={backgroundLayer}
-                                        previewScale={stageScaleFactor}
-                                        layout={stageLayout}
+                                {getStageSurface(stageLayout, { screens: !builtIn })}
+                                {backgroundImage ? (
+                                    <KonvaImage
+                                        image={backgroundImage}
+                                        width={columns * screenWidth}
+                                        height={rows * screenHeight}
+                                        listening={false}
                                     />
                                 ) : null}
                             </FastLayer>
-                            <KonvaLayer>
+                            {/* A project viewer's slide takes no selection, drag or text editing. */}
+                            <KonvaLayer listening={!readOnly}>
                                 {/* oxlint-disable-next-line react-hooks-js/refs */}
-                                {foregroundLayers.map((layer) => {
+                                {sortedLayers.map((layer) => {
                                     const isHidden = !layer.config.visible;
                                     const isSelected = selectedLayerIdSet.has(
                                         layer.numericId.toString()
@@ -2077,6 +2667,9 @@ export function EditorSlate() {
                                     if (layer.type === 'web') {
                                         return (
                                             <KonvaWebLayer
+                                                draftImage={drafts.get(
+                                                    images.get(layer.numericId) ?? ''
+                                                )}
                                                 key={`web_${layer.numericId}`}
                                                 layer={layer}
                                                 {...props}
@@ -2157,6 +2750,21 @@ export function EditorSlate() {
                                                 opacity={hiddenOpacity}
                                                 onClick={props.onSelect}
                                                 onTap={props.onSelect}
+                                                // A thin stroke stays easy to pick up and drag.
+                                                hitStrokeWidth={Math.max(
+                                                    layer.strokeWidth,
+                                                    16 / stageScaleFactor
+                                                )}
+                                                group={{
+                                                    draggable:
+                                                        !props.isDrawing &&
+                                                        !props.isPinching &&
+                                                        !props.isLocked,
+                                                    onDragMove: props.onTransform,
+                                                    onDragEnd: props.onTransformEnd,
+                                                    onTransform: props.onTransform,
+                                                    onTransformEnd: props.onTransformEnd
+                                                }}
                                                 shadowForStrokeEnabled={
                                                     selectedLayerIds[0] ===
                                                         layer.numericId.toString() &&
@@ -2221,6 +2829,7 @@ export function EditorSlate() {
                                     ? selectedOutlineLayers.map((layer) => (
                                           <Rect
                                               key={`selbox_${layer.numericId}`}
+                                              id={`selbox_${layer.numericId}`}
                                               x={layer.config.cx}
                                               y={layer.config.cy}
                                               width={layer.config.width}
@@ -2239,6 +2848,13 @@ export function EditorSlate() {
                                       ))
                                     : null}
                                 {showGrid && getStageGridLines(stageLayout, 2)}
+                                {isSnapping && manipulating ? (
+                                    <SnapGridLines
+                                        layout={stageLayout}
+                                        grid={snapGrid}
+                                        scale={stageScaleFactor}
+                                    />
+                                ) : null}
                                 <Transformer
                                     ref={trRef}
                                     flipEnabled={false}
@@ -2277,6 +2893,18 @@ export function EditorSlate() {
                             </KonvaLayer>
                             <PeerCursors key={slideScopeKey} stageScaleFactor={stageScaleFactor} />
                         </Stage>
+                        {singleSelectedLayer &&
+                            !manipulating &&
+                            editingTextLayerId === null &&
+                            projectId &&
+                            sourceId && (
+                                <SelectionTag
+                                    layer={singleSelectedLayer}
+                                    scale={stageScaleFactor}
+                                    projectId={projectId}
+                                    source={sourceId}
+                                />
+                            )}
                     </div>
                 </div>
             </div>

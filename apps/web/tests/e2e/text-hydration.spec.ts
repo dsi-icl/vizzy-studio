@@ -1,6 +1,12 @@
-import { expect, test, type BrowserContext, type Locator, type Page } from 'playwright/test';
-
-import { actorStorageState, readHarnessManifest, waitForFonts } from '../support/harness';
+import { stagePoint } from '../support/editorStage';
+import {
+    actorStorageState,
+    layerRow,
+    openLayer,
+    readHarnessManifest,
+    waitForFonts
+} from '../support/harness';
+import { expect, test, type BrowserContext, type Locator, type Page } from '../support/test';
 
 const LOADING_TEXT = 'Loading text…';
 const UNAVAILABLE_TEXT = 'Text could not be loaded.';
@@ -18,7 +24,7 @@ async function openSlide(page: Page, path: string): Promise<void> {
 }
 
 function textEditorDialog(page: Page): Locator {
-    return page.getByRole('dialog', { name: 'Edit Text Layer' });
+    return page.getByRole('dialog', { name: 'Edit text' });
 }
 
 /** Wait for the overlay to clear, which only happens once the document syncs. */
@@ -36,8 +42,8 @@ test('an existing text layer hydrates and clears its loading overlay', async ({ 
         `/quarry/editor/${toolbarProjectId}/${toolbarCommitId}/${toolbarSlideIds[0]}`
     );
 
-    await expect(page.getByText('Harness focus text', { exact: true })).toBeVisible();
-    await page.getByText('Harness focus text', { exact: true }).click();
+    await expect(await layerRow(page, 'Harness focus text')).toBeVisible();
+    await openLayer(page, 'Harness focus text');
     await page.getByRole('button', { name: 'Edit text' }).click();
 
     const dialog = textEditorDialog(page);
@@ -52,8 +58,11 @@ test('a newly created text layer hydrates without waiting for autosave', async (
     const { editorProjectId, editorCommitId, editorSlideId } = readHarnessManifest().fixtures;
     await openSlide(page, `/quarry/editor/${editorProjectId}/${editorCommitId}/${editorSlideId}`);
 
-    // Creating a layer selects it, so the toolbar acts on the new layer.
-    await page.getByRole('button', { name: 'Add text layer' }).click();
+    // Clicking the slide with the Text tool creates a layer and selects it,
+    // so the toolbar acts on the new layer.
+    await page.getByRole('button', { name: 'Text', exact: true }).click();
+    const at = await stagePoint(page, 1600, 1200);
+    await page.mouse.click(at.x, at.y);
     await page.getByRole('button', { name: 'Edit text' }).click();
 
     const dialog = textEditorDialog(page);
@@ -86,8 +95,8 @@ test('two editors share one text document', async ({ browser }) => {
         const page = await context.newPage();
 
         await openSlide(page, path);
-        await expect(page.getByText('Editable harness layer', { exact: true })).toBeVisible();
-        await page.getByText('Editable harness layer', { exact: true }).click();
+        await expect(await layerRow(page, 'Editable harness layer')).toBeVisible();
+        await openLayer(page, 'Editable harness layer');
         await page.getByRole('button', { name: 'Edit text' }).click();
 
         const dialog = textEditorDialog(page);

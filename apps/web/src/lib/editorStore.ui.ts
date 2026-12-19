@@ -1,5 +1,5 @@
 import { EditorEngine } from './editorEngine';
-import type { EditorState, SliceHelpers } from './editorStore.types';
+import type { EditorState, InspectorTab, PlaceKind, SliceHelpers } from './editorStore.types';
 import { clampEraserWidth } from './eraser';
 
 type SliceSet = (
@@ -15,84 +15,25 @@ export function createUiSlice(set: SliceSet, get: SliceGet, helpers: SliceHelper
         setHoveredLayerId: (hoveredLayerId: string | null) =>
             set((s) => (s.hoveredLayerId === hoveredLayerId ? s : { hoveredLayerId })),
 
+        // Each sets the default for the next shape or line and styles the selection with it.
         setStrokeColor: (strokeColor: string) => {
-            set((s) => {
-                const newState: Partial<EditorState> = { strokeColor };
-                if (s.selectedLayerIds.length > 0) {
-                    const numericId = parseInt(s.selectedLayerIds[0]);
-                    const layer = s.layers.get(numericId);
-                    if (layer && (layer.type === 'line' || layer.type === 'shape')) {
-                        const updatedLayer = { ...layer, strokeColor };
-                        const newLayers = new Map(s.layers);
-                        newLayers.set(numericId, updatedLayer);
-                        newState.layers = newLayers;
-                        helpers.sendLayerUpdate(updatedLayer, 'editor:set_stroke_color');
-                    }
-                }
-                return newState;
-            });
-            get().markDirty();
+            set({ strokeColor });
+            get().styleSelectedLayers({ strokeColor });
         },
 
         setStrokeWidth: (strokeWidth: number) => {
-            set((s) => {
-                const newState: Partial<EditorState> = { strokeWidth };
-                if (s.selectedLayerIds.length > 0) {
-                    const numericId = parseInt(s.selectedLayerIds[0]);
-                    const layer = s.layers.get(numericId);
-                    if (layer) {
-                        if (layer.type === 'line' || layer.type === 'shape') {
-                            const updatedLayer = { ...layer, strokeWidth };
-                            const newLayers = new Map(s.layers);
-                            newLayers.set(numericId, updatedLayer);
-                            newState.layers = newLayers;
-                            helpers.sendLayerUpdate(updatedLayer, 'editor:set_stroke_width');
-                        }
-                    }
-                }
-                return newState;
-            });
-            get().markDirty();
+            set({ strokeWidth });
+            get().styleSelectedLayers({ strokeWidth });
         },
 
         setStrokeDash: (strokeDash: number[]) => {
-            set((s) => {
-                const newState: Partial<EditorState> = { strokeDash };
-                if (s.selectedLayerIds.length > 0) {
-                    const numericId = parseInt(s.selectedLayerIds[0]);
-                    const layer = s.layers.get(numericId);
-                    if (layer) {
-                        if (layer.type === 'line' || layer.type === 'shape') {
-                            const updatedLayer = { ...layer, strokeDash };
-                            const newLayers = new Map(s.layers);
-                            newLayers.set(numericId, updatedLayer);
-                            newState.layers = newLayers;
-                            helpers.sendLayerUpdate(updatedLayer, 'editor:set_stroke_dash');
-                        }
-                    }
-                }
-                return newState;
-            });
-            get().markDirty();
+            set({ strokeDash });
+            get().styleSelectedLayers({ strokeDash });
         },
 
         setShapeFill: (fill: string) => {
-            set((s) => {
-                const newState: Partial<EditorState> = { shapeFill: fill };
-                if (s.selectedLayerIds.length > 0) {
-                    const numericId = parseInt(s.selectedLayerIds[0]);
-                    const layer = s.layers.get(numericId);
-                    if (layer) {
-                        const updatedLayer = { ...layer, fill };
-                        const newLayers = new Map(s.layers);
-                        newLayers.set(numericId, updatedLayer);
-                        newState.layers = newLayers;
-                        helpers.sendLayerUpdate(updatedLayer, 'editor:set_shape_fill');
-                    }
-                }
-                return newState;
-            });
-            get().markDirty();
+            set({ shapeFill: fill });
+            get().styleSelectedLayers({ fill });
         },
 
         setRectangleCornerRadius: (radius: number) => {
@@ -155,13 +96,15 @@ export function createUiSlice(set: SliceSet, get: SliceGet, helpers: SliceHelper
             set((s) => ({
                 isDrawing: !s.isDrawing,
                 isErasing: false,
+                placing: null,
                 selectedLayerIds: !s.isDrawing ? [] : s.selectedLayerIds
             })),
 
         setErasing: (isErasing: boolean) =>
             set((s) => ({
                 isErasing,
-                isDrawing: isErasing ? false : s.isDrawing
+                isDrawing: isErasing ? false : s.isDrawing,
+                placing: isErasing ? null : s.placing
             })),
 
         setEraserWidth: (width: number) => set({ eraserWidth: clampEraserWidth(width) }),
@@ -174,6 +117,17 @@ export function createUiSlice(set: SliceSet, get: SliceGet, helpers: SliceHelper
             set({ editingTextLayerId: numericId });
         },
 
-        stopTextEditing: () => set({ editingTextLayerId: null })
+        stopTextEditing: () => set({ editingTextLayerId: null }),
+
+        setInspectorTab: (inspectorTab: InspectorTab) => set({ inspectorTab }),
+
+        selectTool: () => set({ isDrawing: false, isErasing: false, placing: null }),
+
+        armPlacement: (kind: PlaceKind) =>
+            set((s) => ({
+                isDrawing: false,
+                isErasing: false,
+                placing: s.placing === kind ? null : kind
+            }))
     };
 }

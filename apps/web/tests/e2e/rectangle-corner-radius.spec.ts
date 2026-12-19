@@ -1,5 +1,3 @@
-import { expect, test, type BrowserContext } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
@@ -8,6 +6,7 @@ import {
     waitForWallBusReady,
     waitForWallHydrated
 } from '../support/harness';
+import { expect, test, type BrowserContext } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_editor') });
 
@@ -44,7 +43,8 @@ test('rectangle corner radius control updates the editor and bound wall', async 
             store.getState().toggleLayerSelection('2', false, false);
         });
 
-        await page.getByLabel('Rectangle corner radius').click();
+        // The selected shape's corner radius is in the inspector's Element tab.
+        await page.getByRole('tab', { name: 'Element' }).click();
         const radiusInput = page.getByRole('textbox', { name: 'Corner radius' });
         await expect(radiusInput).toHaveValue('0');
         await radiusInput.fill('48');
@@ -104,9 +104,30 @@ test('rectangle corner radius control updates the editor and bound wall', async 
             }
         );
 
-        await waitForWallHydrated(wallPage, { source: 'live', foregroundLayerCount: 2 });
-        const rectangle = wallPage.locator('rect[fill="#2563eb"]');
-        await expect(rectangle).toHaveAttribute('rx', '48');
+        // Other specs add layers to this shared slide; the wall shows every one the editor holds.
+        const layerCount = await page.evaluate(
+            () =>
+                (window as Window & { __EDITOR_ENGINE__?: { projected: Map<number, unknown> } })
+                    .__EDITOR_ENGINE__!.projected.size
+        );
+        await waitForWallHydrated(wallPage, { source: 'live', foregroundLayerCount: layerCount });
+        // Other specs add and paste blue rectangles on this slide; only layer 2 is rounded.
+        const rounded = await page.evaluate(() =>
+            [
+                ...(
+                    window as Window & {
+                        __EDITOR_ENGINE__?: {
+                            projected: Map<number, { cornerRadius?: number }>;
+                        };
+                    }
+                ).__EDITOR_ENGINE__!.projected
+            ]
+                .filter(([, layer]) => (layer.cornerRadius ?? 0) > 0)
+                .map(([id]) => id)
+        );
+        expect(rounded).toEqual([2]);
+        const rectangle = wallPage.locator('rect[fill="#2563eb"][rx="48"]');
+        await expect(rectangle).toHaveCount(1);
         await expect(rectangle).toHaveAttribute('ry', '48');
     } finally {
         await page.evaluate(() => {

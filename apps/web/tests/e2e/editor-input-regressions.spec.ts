@@ -1,7 +1,13 @@
-import { expect, test, type Page } from 'playwright/test';
 import sharp from 'sharp';
 
-import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
+import {
+    actorStorageState,
+    layerRow,
+    readHarnessManifest,
+    saveVersion,
+    waitForCanvasReady
+} from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 const SHAPE_LAYER = {
     numericId: 2,
@@ -68,6 +74,38 @@ async function openInteractionEditor(page: Page) {
         .toBe('connected');
 }
 
+test('the overview and stage settle at adjacent editor heights', async ({ page }) => {
+    await openInteractionEditor(page);
+    const unstable = await page.locator('#slate').evaluate(async (slot) => {
+        const board = slot.closest('main')!;
+        const overview = board.querySelector('.konvajs-content')!;
+        const canvas = slot.querySelector('.konvajs-content')!;
+        const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        // A 15% preview used to make fractional heights alternate by one CSS pixel.
+        // The failing height varies with the browser's scrollbar and font metrics.
+        for (let height = 636; height < 660; height++) {
+            board.style.height = height + 'px';
+            for (let i = 0; i < 6; i++) await frame();
+            const samples = new Set<string>();
+            for (let i = 0; i < 6; i++) {
+                await frame();
+                const rect = canvas.getBoundingClientRect();
+                samples.add(
+                    [
+                        slot.clientHeight,
+                        rect.x,
+                        rect.width,
+                        overview.getBoundingClientRect().x
+                    ].join('/')
+                );
+            }
+            if (samples.size > 1) return { height, samples: [...samples] };
+        }
+        return null;
+    });
+    expect(unstable).toBeNull();
+});
+
 async function resetInteractionLayers(page: Page) {
     await page.evaluate(
         ({ shapeLayer, textLayer }) => {
@@ -92,13 +130,17 @@ async function resetInteractionLayers(page: Page) {
         },
         { shapeLayer: SHAPE_LAYER, textLayer: TEXT_LAYER }
     );
-    await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
-    await page.keyboard.press('ControlOrMeta+s');
-    await expect(page.getByText('Unsaved', { exact: false })).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
+    await saveVersion(page);
+    await expect(page.getByText('Shared draft saved · not a version yet')).toBeHidden({
+        timeout: 15_000
+    });
 }
 
 async function countBrightTextPixels(page: Page) {
-    const screenshot = await page.locator('#slate .konvajs-content').screenshot();
+    const screenshot = await page
+        .locator('#slate .editor-composition .konvajs-content')
+        .screenshot();
     const { data, info } = await sharp(screenshot)
         .ensureAlpha()
         .raw()
@@ -126,10 +168,6 @@ async function countBrightTextPixels(page: Page) {
 }
 
 test('line-break text produces visible pixels on the editor canvas', async ({ page }) => {
-    test.fail(
-        true,
-        'Known main-branch gap: rich-text line breaks are not yet normalised for canvas XHTML rendering.'
-    );
     await openInteractionEditor(page);
     await expect.poll(() => countBrightTextPixels(page), { timeout: 15_000 }).toBeGreaterThan(50);
 });
@@ -144,7 +182,7 @@ test('pointer-down selects an unselected layer and Backspace deletes it safely',
     await openInteractionEditor(page);
     await resetInteractionLayers(page);
 
-    await page.getByRole('button', { name: 'Line oneLine two', exact: true }).click();
+    await (await layerRow(page, 'Line one Line two')).getByText('Line one Line two').click();
     await expect
         .poll(() =>
             page.evaluate(
@@ -160,7 +198,9 @@ test('pointer-down selects an unselected layer and Backspace deletes it safely',
         )
         .toEqual(['3']);
 
-    const stageBounds = await page.locator('#slate .konvajs-content').boundingBox();
+    const stageBounds = await page
+        .locator('#slate .editor-composition .konvajs-content')
+        .boundingBox();
     if (!stageBounds) throw new Error('Editor stage did not have bounds');
     const startX = stageBounds.x + (360 / 1280) * stageBounds.width;
     const startY = stageBounds.y + (360 / 720) * stageBounds.height;
@@ -267,9 +307,11 @@ test('pointer-down selects an unselected layer and Backspace deletes it safely',
         )
     ).toBe(true);
     await expect(page).toHaveURL(/\/quarry\/editor\//);
-    await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
-    await page.keyboard.press('ControlOrMeta+s');
-    await expect(page.getByText('Unsaved', { exact: false })).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
+    await saveVersion(page);
+    await expect(page.getByText('Shared draft saved · not a version yet')).toBeHidden({
+        timeout: 15_000
+    });
 
     await page.reload();
     await expect(page.getByText('Loading slide...')).toBeHidden();

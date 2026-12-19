@@ -10,6 +10,7 @@ import { ObjectId, type ClientSession } from 'mongodb';
 import { logAudit, type AuditLogInput } from '~/server/audit';
 import { dbCol, collections } from '~/server/collections';
 
+import { publishAsset } from '../assetStorage';
 import { PUBLIC_ASSET_PROJECT_ID } from '../constants';
 import { ASSET_DIR } from '../serverVariables';
 import type { ImageTileUploadSettings } from './imageTileRuntime';
@@ -95,8 +96,14 @@ export async function ensureJobIndexes() {
             key: { nodeId: 1, status: 1, runAfter: 1, createdAt: 1 },
             name: 'nodeId_status_runAfter_createdAt'
         },
+        { key: { status: 1, completedAt: 1, type: 1 } },
         { key: { leaseUntil: 1 }, name: 'leaseUntil' },
-        { key: { updatedAt: 1 }, name: 'updatedAt' }
+        { key: { updatedAt: 1 }, name: 'updatedAt' },
+        { key: { status: 1, createdAt: -1, _id: -1 } },
+        { key: { createdAt: -1, _id: -1 } },
+        { key: { type: 1, createdAt: -1, _id: -1 } },
+        { key: { type: 1, 'payload.assetId': 1 } },
+        { key: { nodeId: 1, assetStateReconciled: 1, status: 1, completedAt: -1 } }
     ]);
     indexesReady = true;
 }
@@ -106,6 +113,7 @@ export async function enqueueJob({
     type,
     payload,
     maxAttempts = 3,
+    sourceVersion,
     id = new ObjectId(),
     session
 }: {
@@ -113,6 +121,7 @@ export async function enqueueJob({
     type: JobType;
     payload: JobPayload;
     maxAttempts?: number;
+    sourceVersion?: string;
     id?: ObjectId;
     session?: ClientSession;
 }) {
@@ -125,6 +134,7 @@ export async function enqueueJob({
         payload,
         attempts: 0,
         maxAttempts,
+        ...(sourceVersion ? { sourceVersion } : {}),
         runAfter: now,
         createdAt: now,
         updatedAt: now
@@ -139,66 +149,61 @@ export async function getJobById(jobId: ObjectId) {
 
 export async function claimNextJob(
     workerId: string,
-    nodeId: string,
+    nodeId: string | string[],
     types: JobType[] = ['process_image_asset', 'process_video_asset']
 ) {
-    const now = new Date();
-    const claimed = await collections.jobs.findOneAndUpdate(
+    return collections.jobs.findOneAndUpdate(
         {
-            nodeId,
+            nodeId: Array.isArray(nodeId) ? { $in: nodeId } : nodeId,
             type: { $in: types },
             status: 'queued',
-            runAfter: { $lte: now }
+            $expr: { $lte: ['$runAfter', '$$NOW'] }
         },
-        {
-            $set: {
-                status: 'running',
-                leaseOwner: workerId,
-                leaseUntil: new Date(now.getTime() + LEASE_MS),
-                startedAt: now,
-                lastHeartbeatAt: now,
-                updatedAt: now
-            },
-            $inc: { attempts: 1 }
-        },
-        {
-            sort: { createdAt: 1 },
-            returnDocument: 'after'
-        }
+        [
+            {
+                $set: {
+                    status: 'running',
+                    leaseOwner: { $literal: workerId },
+                    leaseUntil: { $add: ['$$NOW', LEASE_MS] },
+                    startedAt: '$$NOW',
+                    lastHeartbeatAt: '$$NOW',
+                    updatedAt: '$$NOW',
+                    attempts: { $add: [{ $ifNull: ['$attempts', 0] }, 1] }
+                }
+            }
+        ],
+        { sort: { createdAt: 1 }, returnDocument: 'after', writeConcern: { w: 'majority' } }
     );
-    return claimed;
 }
 
-export async function heartbeatJob(
-    jobId: ObjectId,
-    workerId: string,
-    progress?: number,
-    requireLiveLease = false
-) {
-    const now = new Date();
-    const result = await collections.jobs.updateOne(
-        {
-            _id: jobId,
-            status: 'running',
-            leaseOwner: workerId,
-            ...(requireLiveLease ? { leaseUntil: { $gt: now } } : {})
-        },
+// Every claim uses a fresh owner ID. A delayed heartbeat cannot resurrect an
+// expired attempt, even in the interval before a reaper observes it.
+function running(jobId: ObjectId, owner: string) {
+    return {
+        _id: jobId,
+        status: 'running' as const,
+        leaseOwner: owner,
+        $expr: { $gt: ['$leaseUntil', '$$NOW'] }
+    };
+}
+export async function heartbeatJob(jobId: ObjectId, workerId: string, progress?: number) {
+    const result = await collections.jobs.updateOne(running(jobId, workerId), [
         {
             $set: {
-                leaseUntil: new Date(now.getTime() + LEASE_MS),
-                lastHeartbeatAt: now,
-                ...(typeof progress === 'number' ? { lastProgressAt: now } : {}),
-                updatedAt: now
+                leaseUntil: { $add: ['$$NOW', LEASE_MS] },
+                lastHeartbeatAt: '$$NOW',
+                updatedAt: '$$NOW',
+                ...(typeof progress === 'number' ? { lastProgressAt: '$$NOW' } : {})
             }
         }
-    );
+    ]);
     return result.matchedCount === 1;
 }
 
 export async function completeJob(jobId: ObjectId, workerId: string, result: JobResult) {
     const now = new Date();
-    await collections.jobs.updateOne(
-        { _id: jobId, status: 'running', leaseOwner: workerId },
+    const write = await collections.jobs.updateOne(
+        running(jobId, workerId),
         {
             $set: {
                 status: 'completed',
@@ -206,9 +211,28 @@ export async function completeJob(jobId: ObjectId, workerId: string, result: Job
                 completedAt: now,
                 updatedAt: now
             },
-            $unset: { leaseOwner: '', leaseUntil: '' }
-        }
+            $unset: { leaseOwner: '', leaseUntil: '', error: '' }
+        },
+        { writeConcern: { w: 'majority' } }
     );
+    return write.matchedCount === 1;
+}
+
+// Return a claimed job to the queue without spending an attempt, for work that waits on
+// another job rather than failing.
+export async function deferJob(jobId: ObjectId, workerId: string, delayMs: number) {
+    const write = await collections.jobs.updateOne(running(jobId, workerId), [
+        {
+            $set: {
+                status: 'queued',
+                runAfter: { $add: ['$$NOW', delayMs] },
+                updatedAt: '$$NOW',
+                attempts: { $max: [0, { $subtract: ['$attempts', 1] }] }
+            }
+        },
+        { $unset: ['leaseOwner', 'leaseUntil', 'startedAt'] }
+    ]);
+    return write.matchedCount === 1;
 }
 
 export async function failJob(jobId: ObjectId, workerId: string, error: string) {
@@ -218,7 +242,7 @@ export async function failJob(jobId: ObjectId, workerId: string, error: string) 
 
     const shouldRetry = current.attempts < current.maxAttempts;
     await collections.jobs.updateOne(
-        { _id: jobId, status: 'running', leaseOwner: workerId },
+        running(jobId, workerId),
         shouldRetry
             ? {
                   $set: {
@@ -245,12 +269,19 @@ export async function markStalledRunningJobs(
     staleMs: number,
     scope: { nodeId?: string; types?: JobType[] } = {}
 ) {
-    const cutoff = new Date(Date.now() - staleMs);
+    const expired = {
+        $expr: {
+            $or: [
+                { $lte: ['$leaseUntil', '$$NOW'] },
+                { $lt: ['$lastHeartbeatAt', { $subtract: ['$$NOW', staleMs] }] }
+            ]
+        }
+    };
     const cursor = collections.jobs.find({
         ...(scope.nodeId ? { nodeId: scope.nodeId } : {}),
         ...(scope.types ? { type: { $in: scope.types } } : {}),
         status: 'running',
-        $or: [{ lastHeartbeatAt: { $lt: cutoff } }, { leaseUntil: { $lt: new Date() } }]
+        ...expired
     });
     for await (const job of cursor) {
         const shouldRetry = job.attempts < job.maxAttempts;
@@ -261,7 +292,7 @@ export async function markStalledRunningJobs(
                 status: 'running',
                 leaseOwner: job.leaseOwner,
                 attempts: job.attempts,
-                $or: [{ lastHeartbeatAt: { $lt: cutoff } }, { leaseUntil: { $lt: now } }]
+                ...expired
             },
             shouldRetry
                 ? {
@@ -307,6 +338,7 @@ export class ImageTileLeaseLost extends Error {
 }
 
 export async function acceptImageTileUpload(input: {
+    beforeAccept?: (session: ClientSession) => Promise<void>;
     id: string;
     nodeId: string;
     asset: Omit<AssetDocument, '_id' | 'id' | 'createdAt' | 'updatedAt'>;
@@ -325,6 +357,7 @@ export async function acceptImageTileUpload(input: {
                 }
                 return existing;
             }
+            await input.beforeAccept?.(session);
             const asset = await dbCol.assets.insertDeepZoomUpload(input.id, input.asset, session);
             await enqueueJob({
                 id: new ObjectId(input.id),
@@ -350,7 +383,7 @@ async function fenceLease(job: JobDocument, owner: string, session: ClientSessio
             status: 'running',
             leaseOwner: owner,
             attempts: job.attempts,
-            leaseUntil: { $gt: now }
+            $expr: { $gt: ['$leaseUntil', '$$NOW'] }
         },
         { $set: { updatedAt: now } },
         { session }
@@ -535,6 +568,7 @@ export async function findAcceptedImageTileUpload(
 }
 
 export async function finalizeImageTileUpload(input: {
+    beforeAccept?: (session: ClientSession) => Promise<void>;
     uploadId: string;
     projectId: string;
     createdBy: string;
@@ -546,6 +580,7 @@ export async function finalizeImageTileUpload(input: {
     height: number;
     maxPixels: number;
     settings: ImageTileUploadSettings;
+    folder?: string;
 }) {
     const existing = await findAcceptedImageTileUpload(
         input.projectId,
@@ -575,18 +610,22 @@ export async function finalizeImageTileUpload(input: {
     } finally {
         await rm(temporary, { recursive: true, force: true });
     }
+    await publishAsset(input.filename, destination);
     const id = imageTileUploadId(input.projectId, input.uploadId);
+    const size = (await stat(destination)).size;
     return acceptImageTileUpload({
+        beforeAccept: input.beforeAccept,
         id,
         nodeId: input.settings.nodeId,
         asset: {
             projectId: input.projectId,
             name: input.name,
             url: input.filename,
-            size: (await stat(destination)).size,
+            size,
             mimeType: input.mimeType,
             public: input.projectId === PUBLIC_ASSET_PROJECT_ID,
             createdBy: input.createdBy,
+            ...(input.folder ? { folder: input.folder } : {}),
             deepZoom: {
                 schemaVersion: 1,
                 width: input.width,

@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+[ "$1" = configure ] || exit 0
+if ! getent passwd vizzy >/dev/null; then
+    useradd --create-home --home-dir /var/lib/vizzy --user-group --shell /usr/sbin/nologin vizzy
+fi
+test "$(getent passwd vizzy | cut -d: -f6,7)" = /var/lib/vizzy:/usr/sbin/nologin
+test "$(id -u vizzy)" -ne 0
+chmod 0700 /var/lib/vizzy
+for file in /etc/subuid /etc/subgid; do
+    awk -F: '$1=="vizzy" && $3>=65536 { ok=1 } END { exit !ok }' "$file" || {
+        echo "Allocate at least 65536 subordinate IDs for vizzy in $file" >&2
+        exit 1
+    }
+done
+if [ -z "${2:-}" ]; then
+    echo 'Run sudo vizzy setup to configure this node.'
+else
+    echo 'Vizzy upgrade staged. Drain the node, then run sudo vizzy activate.'
+fi

@@ -14,12 +14,17 @@ export { BaseCollection, toEpoch } from './_base';
 export { buildMigrationWriteback } from './_migration';
 export type { BaseDoc, MigrationFn, MigrationMap, PublicDoc } from './_base';
 export { AuditsCollection } from './audits.collection';
-export { AssetsCollection } from './assets.collection';
-export { CommitsCollection } from './commits.collection';
+export { AssetsCollection, type MediaLibrary } from './assets.collection';
+export { CommitsCollection, SlideRevisionConflict } from './commits.collection';
+export { numberExistingReleases, planReleaseNumbers } from './releaseNumbers';
 export { DevicesCollection } from './devices.collection';
 export { ProjectsCollection } from './projects.collection';
-export { SignageSlideshowsCollection } from './signageSlideshows.collection';
-export { WallsCollection } from './walls.collection';
+export { moveStoredBackgrounds, type MovedBackgrounds } from './slideBackgrounds';
+export {
+    SignageSlideshowsCollection,
+    type Playback as SignagePlayback
+} from './signageSlideshows.collection';
+export { WallsCollection, type TakeoverRequest } from './walls.collection';
 export { YDocsCollection } from './ydocs.collection';
 
 /** Create all collection instances bound to a single Db connection. */

@@ -2,14 +2,10 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { scopedState, wallBindings } from '~/lib/busState';
 import { getCorsHeaders, json, getBearerToken } from '~/lib/portalHttp';
-import {
-    pruneExpiredPortalTokens,
-    validatePortalToken,
-    createPortalToken
-} from '~/lib/portalTokens';
+import { validatePortalToken, createPortalToken } from '~/lib/portalTokens';
 import { z } from '~/lib/zod';
-import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
-import { performLiveBind } from '~/server/bus/bus.binding';
+import { logAudit, logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
+import { navigateBoundSlide } from '~/server/bus/bus.binding';
 
 const bindRequestSchema = z.object({
     slideId: z.string()
@@ -24,8 +20,6 @@ export const Route = createFileRoute('/api/portal/v1/bind')({
                     headers: getCorsHeaders(request)
                 }),
             POST: async ({ request }: { request: Request }) => {
-                pruneExpiredPortalTokens();
-
                 const token = getBearerToken(request);
                 if (!token) {
                     await logAuditDenied({
@@ -41,7 +35,7 @@ export const Route = createFileRoute('/api/portal/v1/bind')({
                     return json(request, 401, { error: 'Missing bearer token' });
                 }
 
-                const validated = validatePortalToken(token, 'control');
+                const validated = await validatePortalToken(token);
                 if (!validated) {
                     await logAuditDenied({
                         action: 'PORTAL_BIND_DENIED',
@@ -110,18 +104,37 @@ export const Route = createFileRoute('/api/portal/v1/bind')({
                     return json(request, 409, { error: 'Scope no longer exists' });
                 }
 
-                const result = await performLiveBind(
+                const result = await navigateBoundSlide(
                     validated.wallId,
                     scope.projectId,
                     scope.commitId,
                     body.slideId,
-                    'gallery'
+                    validated.revision
                 );
 
                 const newScopeId = wallBindings.get(validated.wallId);
                 const fresh =
-                    newScopeId !== undefined
-                        ? createPortalToken(validated.wallId, newScopeId, 'control')
+                    result.ok && newScopeId !== undefined
+                        ? await createPortalToken(
+                              validated.wallId,
+                              newScopeId,
+                              validated.revision + 1,
+                              (session) =>
+                                  logAudit(
+                                      {
+                                          action: 'PORTAL_TOKEN_ISSUED',
+                                          actorId: 'portal:' + validated.wallId,
+                                          resourceType: 'portal_token',
+                                          resourceId: validated.wallId,
+                                          executionContext: {
+                                              surface: 'http',
+                                              operation: 'POST /api/portal/v1/bind',
+                                              request
+                                          }
+                                      },
+                                      session
+                                  )
+                          )
                         : null;
 
                 if (!result.ok) {

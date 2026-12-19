@@ -1,11 +1,14 @@
 'use client';
-
 import { throttle, Throttler } from '@tanstack/pacer';
 import { toast } from 'sonner';
 
 import { BusClient } from './busClient';
+import { changedFields, rebaseDraft } from './canvasFields';
+import { editorHistoryId } from './editorHistory';
+import { PlaybackClock } from './playbackTiming';
 import { type ConnectionStatus } from './reconnectingWs';
 import { SaveTracker } from './saveTracker';
+import { SlideDrafts } from './slideDrafts';
 import { SlideUpdates } from './slideUpdates';
 import { GSMessageSchema, type GSMessage, type Layer, type LayerWithEditorState } from './types';
 
@@ -36,8 +39,9 @@ type PlaybackCallback = (
 ) => void;
 type PointerCallback = (data: Extract<GSMessage, { type: 'pointer' }>) => void;
 type ConnectionStatusCallback = (status: ConnectionStatus) => void;
-type BindOverrideResultCallback = (
-    data: Extract<GSMessage, { type: 'bind_override_result' }>
+/** The server's takeover request: asked (with its expiry), then its result (decision 93). */
+export type BindOverrideCallback = (
+    data: Extract<GSMessage, { type: 'bind_override_pending' | 'bind_override_result' }>
 ) => void;
 
 /** How long to wait for the server to confirm a layer reached the commit. */
@@ -58,27 +62,40 @@ export class EditorEngine {
     private readonly saves = new SaveTracker();
     private saveCallbacks = new Set<SaveResponseCallback>();
     private connectionStatusCallbacks = new Set<ConnectionStatusCallback>();
-    private bindOverrideResultCallbacks = new Set<BindOverrideResultCallback>();
+    private bindOverrideCallbacks = new Set<BindOverrideCallback>();
     private bufferedHydration: Extract<GSMessage, { type: 'hydrate' }> | null = null;
     private hydrateResolver: ((data: Extract<GSMessage, { type: 'hydrate' }>) => void) | null =
         null;
-    private clockOffset = 0;
-    private bestRTT = Infinity;
+    private clock = new PlaybackClock();
     private pingTimer: ReturnType<typeof setTimeout> | null = null;
+    private readonly identities = new Map<number, string>();
+    private retired = new Set<number>();
+    addressReserved(id: number) {
+        return this.retired.has(id);
+    }
+    private readonly offline = new SlideDrafts<{ base: Layer; local: Layer; entityId?: string }>();
+    private get drafts() {
+        return this.offline.rows;
+    }
+    private readonly warnPending = (event: BeforeUnloadEvent) => {
+        if (this.offline.size) {
+            event.preventDefault();
+        }
+    };
+    private readonly projected = new Map<number, Layer>();
     private currentProjectId: string | null = null;
     private currentCommitId: string | null = null;
     private currentSlideId: string | null = null;
 
     private constructor() {
+        if (typeof window !== 'undefined')
+            window.addEventListener('beforeunload', this.warnPending);
         this.bus = new BusClient({
             auth: { kind: 'editor' },
             onOpen: () => {
                 console.log('Editor Engine: Connected to Server');
-                // Reset clock sync state on every (re)connect
-                this.clockOffset = 0;
-                this.bestRTT = Infinity;
+                this.clock.reconnect();
                 if (this.pingTimer) clearTimeout(this.pingTimer);
-                this.startClockSync();
 
                 // Re-join the scope if we were already in one (reconnection case)
                 if (this.currentProjectId && this.currentCommitId && this.currentSlideId) {
@@ -96,9 +113,11 @@ export class EditorEngine {
             this.connectionStatusCallbacks.forEach((cb) => cb(status));
         });
         this.bus.onReady(() => {
+            this.startClockSync();
             if (!this.currentProjectId || !this.currentCommitId || !this.currentSlideId) return;
             this.sendJSON({
                 type: 'switch_scope',
+                historyId: editorHistoryId(),
                 projectId: this.currentProjectId,
                 commitId: this.currentCommitId,
                 slideId: this.currentSlideId
@@ -170,6 +189,42 @@ export class EditorEngine {
                 return;
             }
 
+            if (data.type === 'hydrate') {
+                this.identities.clear();
+                this.retired = new Set(data.retired);
+                for (const [id, entity] of Object.entries(data.identities ?? {}))
+                    this.identities.set(Number(id), entity);
+                this.projected.clear();
+                for (const layer of data.layers)
+                    this.projected.set(layer.numericId, structuredClone(layer));
+                for (const [id, draft] of this.drafts) {
+                    const merged =
+                        draft.entityId && draft.entityId !== this.identities.get(id)
+                            ? null
+                            : rebaseDraft(draft.base, draft.local, this.projected.get(id));
+                    this.drafts.delete(id);
+                    if (!merged) {
+                        toast.error('Skipped an offline edit because the layer changed.');
+                        continue;
+                    }
+                    if (
+                        !this.sendJSON({
+                            type: 'upsert_layer',
+                            origin: 'editor:reconnect',
+                            layer: merged
+                        })
+                    )
+                        break;
+                    data.layers = data.layers.map((row) => (row.numericId === id ? merged : row));
+                }
+            } else if (data.type === 'upsert_layer') {
+                if (data.entityId) this.identities.set(data.layer.numericId, data.entityId);
+                this.projected.set(data.layer.numericId, structuredClone(data.layer));
+            } else if (data.type === 'delete_layer') {
+                this.retired.add(data.numericId);
+                this.projected.delete(data.numericId);
+            }
+
             if (data.type === 'video_sync' || data.type === 'video_seek') {
                 const nextPlayback = data.playback ??
                     this.playbackStates.get(data.numericId) ?? {
@@ -199,17 +254,31 @@ export class EditorEngine {
                 return;
             }
 
-            if (data.type === 'bind_override_result') {
-                this.bindOverrideResultCallbacks.forEach((cb) => cb(data));
+            if (data.type === 'bind_override_pending' || data.type === 'bind_override_result') {
+                this.bindOverrideCallbacks.forEach((cb) => cb(data));
                 return;
             }
 
             if (data.type === 'auth_denied') {
-                toast.error('Session expired. Reconnect after signing in again.');
+                toast.error(
+                    data.reason === 'editing_held'
+                        ? 'Editing is paused while stored slides are updated. Try again shortly.'
+                        : 'Session expired. Reconnect after signing in again.'
+                );
                 return;
             }
 
+            if (data.type === 'transform_history_notice') {
+                toast.info(
+                    data.reason === 'empty'
+                        ? 'No more saved changes in this history.'
+                        : 'Skipped this change because its target changed, was removed or is locked.'
+                );
+                return;
+            }
             if (data.type === 'layer_create_response') {
+                if (data.success && data.entityId)
+                    this.identities.set(data.numericId, data.entityId);
                 this.settleLayerCreate(data);
                 return;
             }
@@ -294,13 +363,15 @@ export class EditorEngine {
         for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
         this.pendingLayerCreates.clear();
         this.saves.cancel();
+        if (typeof window !== 'undefined')
+            window.removeEventListener('beforeunload', this.warnPending);
         this.bus.destroy();
         this.messageCallbacks.clear();
         this.binaryCallbacks.clear();
         this.pointerCallbacks.clear();
         this.playbackCallbacks.clear();
         this.connectionStatusCallbacks.clear();
-        this.bindOverrideResultCallbacks.clear();
+        this.bindOverrideCallbacks.clear();
     }
 
     /**
@@ -326,10 +397,11 @@ export class EditorEngine {
     }
 
     public getServerTime(): number {
-        return Date.now() + this.clockOffset;
+        return this.clock.now();
     }
 
     private startClockSync() {
+        if (this.pingTimer) clearTimeout(this.pingTimer);
         const sendPing = () => {
             const buffer = new ArrayBuffer(9);
             const view = new DataView(buffer);
@@ -342,11 +414,7 @@ export class EditorEngine {
     }
 
     private handlePong(data: Omit<Extract<GSMessage, { type: 'pong' }>, 'type'>) {
-        const rtt = Date.now() - data.t0 - (data.t2 - data.t1);
-        if (rtt < this.bestRTT) {
-            this.bestRTT = rtt;
-            this.clockOffset = (data.t1 - data.t0 + (data.t2 - Date.now())) / 2;
-        }
+        this.clock.observe(data);
     }
 
     public subscribeToJson(cb: ServerMessageCallback) {
@@ -401,6 +469,7 @@ export class EditorEngine {
             this.currentCommitId !== commitId ||
             this.currentSlideId !== slideId
         ) {
+            this.clearDrafts({ project: projectId, commit: commitId, slide: slideId });
             this.binaryMoveThrottler.cancel();
             for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
             this.pendingLayerCreates.clear();
@@ -415,6 +484,7 @@ export class EditorEngine {
         if (this.bus.ready) {
             this.sendJSON({
                 type: 'switch_scope',
+                historyId: editorHistoryId(),
                 projectId,
                 commitId,
                 slideId
@@ -462,7 +532,26 @@ export class EditorEngine {
         }
     }
 
+    private clearDrafts(next?: { project: string; commit: string; slide: string }) {
+        if (this.drafts.size)
+            toast.warning(
+                'Offline edits kept in this tab. Return to this slide when connected to send them.'
+            );
+        this.offline.switchTo(next);
+        this.retired.clear();
+        this.identities.clear();
+        this.projected.clear();
+    }
+    /** Whether this editor is still in that project's scope, and on that commit when given. */
+    public holds(projectId: string, commitId?: string) {
+        return (
+            this.currentProjectId === projectId &&
+            (commitId === undefined || this.currentCommitId === commitId)
+        );
+    }
+
     public leaveScope() {
+        this.clearDrafts();
         for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
         this.pendingLayerCreates.clear();
         this.saves.cancel();
@@ -476,6 +565,19 @@ export class EditorEngine {
 
     /** Request the bus to save the current scope state */
     public requestSave(message: string) {
+        if (
+            this.drafts.size ||
+            (this.currentCommitId && this.offline.pending(this.currentCommitId).length)
+        ) {
+            this.saveCallbacks.forEach((cb) =>
+                cb({
+                    type: 'stage_save_response',
+                    success: false,
+                    error: 'Reconnect and revisit slides with offline edits before saving.'
+                })
+            );
+            return;
+        }
         this.saves.start(
             (requestId) => this.sendJSON({ type: 'stage_save', message, requestId }),
             (error) =>
@@ -543,11 +645,16 @@ export class EditorEngine {
         };
     }
 
-    public onBindOverrideResult(cb: BindOverrideResultCallback) {
-        this.bindOverrideResultCallbacks.add(cb);
+    public onBindOverride(cb: BindOverrideCallback) {
+        this.bindOverrideCallbacks.add(cb);
         return () => {
-            this.bindOverrideResultCallbacks.delete(cb);
+            this.bindOverrideCallbacks.delete(cb);
         };
+    }
+
+    /** *Cancel* while asking the room: the server withdraws the request (decision 93). */
+    public withdrawBindRequest(requestId: string, wallId: string) {
+        this.sendJSON({ type: 'withdraw_bind_request', requestId, wallId });
     }
 
     public getLastBindRequestId() {
@@ -569,15 +676,17 @@ export class EditorEngine {
      * confirm it reached the commit. Use this instead of sendJSON whenever a
      * layer is created, so a failed write cannot pass silently.
      */
-    public createLayer = (origin: string, layer: Layer): void => {
+    public createLayer = (origin: string, layer: Layer, gesture?: string): void => {
         if ((layer as LayerWithEditorState).isUploading) return;
-        const createRequestId = `create_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        const createRequestId = crypto.randomUUID();
+        this.identities.set(layer.numericId, createRequestId);
         this.trackLayerCreate(createRequestId, layer.numericId);
 
         const message = {
             type: 'upsert_layer',
             origin,
             layer,
+            gesture,
             createRequestId
         } as GSMessage;
 
@@ -594,6 +703,28 @@ export class EditorEngine {
             );
         });
     };
+
+    public transformHistory(direction: 'undo' | 'redo', target: 'slides' | 'canvas' = 'canvas') {
+        const {
+            currentProjectId: projectId,
+            currentCommitId: commitId,
+            currentSlideId: slideId
+        } = this;
+        if (
+            !projectId ||
+            !commitId ||
+            !slideId ||
+            !this.sendJSON({
+                type: 'transform_history',
+                direction,
+                target,
+                projectId,
+                commitId,
+                slideId
+            })
+        )
+            toast.error('Reconnect to edit this slide.');
+    }
 
     /** Returns whether the message reached the socket. */
     public sendJSON = (data: GSMessage): boolean => {
@@ -612,6 +743,8 @@ export class EditorEngine {
                 layers: data.layers.filter((layer) => !(layer as LayerWithEditorState).isUploading)
             };
         if (data.type === 'clear_stage' || data.type === 'delete_layer') {
+            if (data.type === 'clear_stage') this.drafts.clear();
+            else this.drafts.delete(data.numericId);
             // A disconnected create waiting for reconnect must not resurrect a
             // layer that the user deleted (or cleared) in the meantime.
             for (const [id, pending] of this.pendingLayerCreates) {
@@ -621,13 +754,50 @@ export class EditorEngine {
                 }
             }
         }
+        // Diff against committed JSON, never transient binary motion or the mutable canvas nodes.
+        if (data.type === 'upsert_layer') {
+            if (!data.createRequestId)
+                data = { ...data, entityId: this.identities.get(data.layer.numericId) };
+            const before = this.projected.get(data.layer.numericId);
+            if (before && !data.createRequestId && before.type === data.layer.type)
+                data = { ...data, fields: changedFields(before, data.layer) };
+        }
+        if (data.type === 'delete_layer')
+            data = { ...data, entityId: this.identities.get(data.numericId) };
+        const accepted = (sent: boolean) => {
+            if (!sent && data.type === 'upsert_layer' && data.fields && !data.createRequestId) {
+                const id = data.layer.numericId;
+                const base = this.projected.get(id);
+                if (base && (this.drafts.has(id) || this.offline.size < 100))
+                    this.drafts.set(id, {
+                        base,
+                        entityId: this.identities.get(id),
+                        local: structuredClone(data.layer)
+                    });
+                else toast.error('Offline edit could not be queued.');
+            }
+            if (sent) {
+                if (data.type === 'upsert_layer') {
+                    this.drafts.delete(data.layer.numericId);
+                    this.projected.set(data.layer.numericId, structuredClone(data.layer));
+                }
+                if (data.type === 'delete_layer') {
+                    this.retired.add(data.numericId);
+                    this.projected.delete(data.numericId);
+                }
+                if (data.type === 'clear_stage') this.projected.clear();
+            }
+            return sent;
+        };
         // Protocol discipline:
         // Editor upsert_layer for video should never carry playback timeline fields.
         if (data.type === 'upsert_layer' && data.layer.type === 'video') {
             const { playback: _playback, ...layerWithoutPlayback } = data.layer;
-            return this.bus.sendRaw(JSON.stringify({ ...data, layer: layerWithoutPlayback }));
+            return accepted(
+                this.bus.sendRaw(JSON.stringify({ ...data, layer: layerWithoutPlayback }))
+            );
         }
-        return this.bus.sendJSON(data);
+        return accepted(this.bus.sendJSON(data));
     };
 
     private binaryMoveThrottler = new Throttler(
@@ -641,7 +811,11 @@ export class EditorEngine {
             scaleY: number,
             rotation: number
         ) => {
-            if (this.isLocalUpload(numericId)) return;
+            if (
+                this.isLocalUpload(numericId) ||
+                this.pendingLayerCreates.has(this.identities.get(numericId) ?? '')
+            )
+                return;
             const buffer = new ArrayBuffer(33);
             const view = new DataView(buffer);
             view.setUint8(0, 0x05);

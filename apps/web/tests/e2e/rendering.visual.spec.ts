@@ -1,14 +1,14 @@
 import { resolve } from 'node:path';
 
-import { expect, test } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
+    layerRow,
     readHarnessManifest,
     waitForCanvasReady,
     waitForFonts
 } from '../support/harness';
+import { expect, test } from '../support/test';
 
 const screenshotStyle = resolve(process.cwd(), 'apps/web/tests/visual.css');
 
@@ -22,10 +22,12 @@ test.describe('canonical rendering @visual', () => {
         );
 
         await expect(page.getByText('Loading slide...')).toBeHidden();
-        await expect(page.getByText('Visual harness', { exact: false })).toBeVisible();
-        await expect(page.locator('#slate .konvajs-content')).toBeVisible();
+        await expect(
+            await layerRow(page, 'Visual harness text · shape · image · li')
+        ).toBeVisible();
+        await expect(page.locator('#slate .editor-composition .konvajs-content')).toBeVisible();
         await waitForFonts(page);
-        await waitForCanvasReady(page, '#slate canvas');
+        await waitForCanvasReady(page, '#slate .editor-composition canvas');
 
         await expect(page).toHaveScreenshot('editor-workspace.png', {
             stylePath: screenshotStyle
@@ -58,13 +60,15 @@ test.describe('canonical rendering @visual', () => {
         });
         await page.goto(`/wall?w=${manifest.fixtures.wallId}&c=0&r=0`);
 
-        await expect(page.getByText("This screen hasn't been registered yet")).toBeHidden();
+        await expect(page.getByText('Scan to enrol this screen')).toBeHidden();
         const editorPage = await context.newPage();
         await editorPage.goto(
             `/quarry/editor/${manifest.fixtures.renderingProjectId}/${manifest.fixtures.renderingCommitId}/${manifest.fixtures.renderingSlideId}`
         );
         await expect(editorPage.getByText('Loading slide...')).toBeHidden();
-        await expect(editorPage.getByText('Visual harness', { exact: false })).toBeVisible();
+        await expect(
+            await layerRow(editorPage, 'Visual harness text · shape · image · li')
+        ).toBeVisible();
         await editorPage.evaluate(
             ({ wallId, projectId, commitId, slideId }) => {
                 const engine = (

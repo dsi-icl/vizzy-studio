@@ -8,13 +8,11 @@ export {
     peers,
     editorsByScope,
     wallsByWallId,
-    wallsByIntendedWallSlug,
     controllersByWallId,
     galleriesByWallId,
     allGalleries,
     allEditors,
     wallBindings,
-    wallBindingIds,
     wallBindingSources,
     signageBlankWalls,
     scopeWatchers,
@@ -30,8 +28,6 @@ export {
     internScope,
     scopeLabel,
     // Peer counts
-    getWallNodeCount,
-    getIntendedWallNodeCount,
     // Telemetry
     markIncomingJson,
     markIncomingBinary,
@@ -66,13 +62,7 @@ export {
     runCommitPersistenceTask
 } from './busState.persistence';
 
-export {
-    bindWall,
-    unbindWall,
-    setSignageWallBlank,
-    scheduleWallUnbindGrace,
-    cancelWallUnbindGrace
-} from './busState.binding';
+export { bindWall, unbindWall, setSignageWallBlank } from './busState.binding';
 
 export {
     getOrCreateScope,
@@ -99,6 +89,7 @@ export {
     broadcastToScopeRaw,
     broadcastToScope,
     broadcastToEditorsByCommit,
+    broadcastAssetToEditorsByProject,
     notifyControllersByCommit,
     hydrateWallNodes,
     updateProjectCustomRenderSettings,
@@ -111,5 +102,3 @@ export {
     broadcastVideoSyncBatchToWalls,
     encodeVideoSyncBinary
 } from './busState.video';
-
-export { broadcastAssetToEditorsByProject } from './busState.assets';

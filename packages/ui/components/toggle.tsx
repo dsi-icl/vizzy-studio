@@ -2,18 +2,19 @@ import { Toggle as TogglePrimitive } from '@base-ui/react/toggle';
 import { cn } from '@repo/ui/lib/utils';
 import { cva, type VariantProps } from 'class-variance-authority';
 
+/** A button that stays pressed (prototype `.icon-btn[aria-pressed]`). */
 const toggleVariants = cva(
-    "group/toggle inline-flex items-center justify-center gap-1 rounded-4xl text-sm font-medium whitespace-nowrap transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 aria-pressed:bg-muted dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+    "inline-flex items-center justify-center gap-1.5 rounded-ctl border border-transparent text-ui font-medium whitespace-nowrap text-text-2 transition-colors outline-none hover:bg-hover hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-45 data-pressed:bg-press data-pressed:text-text [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
     {
         variants: {
             variant: {
-                default: 'bg-transparent',
-                outline: 'border border-input bg-transparent hover:bg-muted'
+                default: '',
+                outline: 'border-line-2 hover:border-line-3'
             },
             size: {
-                default: 'h-9 min-w-9 rounded-[min(var(--radius-2xl),12px)] px-2.5',
-                sm: 'h-8 min-w-8 px-3',
-                lg: 'h-10 min-w-10 px-2.5'
+                default: 'h-control min-w-control px-2',
+                sm: 'h-7 min-w-7 px-2',
+                lg: 'h-control-l min-w-control-l px-3'
             }
         },
         defaultVariants: {
@@ -38,4 +39,4 @@ function Toggle({
     );
 }
 
-export { Toggle, toggleVariants };
+export { Toggle };

@@ -1,9 +1,11 @@
 import {
     adminMiddleware,
+    requirePermission,
     authMiddleware,
     operatorMiddleware
 } from '@repo/auth/tanstack/middleware';
 import type { AuthContext } from '@repo/db/documents';
+import { ACCOUNT_ROLES, isAccountRole } from '@repo/db/permissions';
 import { Collaborator } from '@repo/db/schema';
 import { StageLayout } from '@repo/db/schema';
 import { createServerFn } from '@tanstack/react-start';
@@ -12,6 +14,8 @@ import { z } from '~/lib/zod';
 
 import {
     adminCreateWall,
+    setTimingProbe,
+    reloadWallScreens,
     adminDeleteWall,
     adminDevicesEnrollBySignature,
     adminDeleteDevice,
@@ -29,19 +33,20 @@ import {
     adminListUsers,
     adminListWalls,
     adminSetUserBanStatus,
-    adminSetUserTrustedPublisher,
-    adminSetUserCanManageSignage,
     adminSetUserRole,
+    adminSetUserTrustedPublisher,
     adminImpersonateUser,
     adminStopImpersonation,
     adminSendSmtpTest,
     adminSetConfig,
-    adminUpdateWallMetadata,
-    adminUpdateWallLayoutTemplate,
+    adminUpdateWall,
     adminUpdateWallAllowLivePreview,
-    adminUnbindWall
+    adminStopPresentation,
+    adminWallPresenter
 } from './admin';
 import { logAuditSuccess } from './audit';
+import { collections } from './collections';
+import { PEOPLE_QUERY_MIN, findPeople } from './people';
 
 function authContextFromServerFnContext(context: unknown): AuthContext {
     const c = context as
@@ -50,7 +55,7 @@ function authContextFromServerFnContext(context: unknown): AuthContext {
     if (c?.authContext) return c.authContext;
     const email = c?.user?.email;
     const role = c?.user?.role;
-    if (typeof email === 'string' && (role === 'admin' || role === 'operator' || role === 'user')) {
+    if (typeof email === 'string' && isAccountRole(role)) {
         return { user: { email, role } };
     }
     return { guest: true };
@@ -64,7 +69,7 @@ function buildAdminFnAuditContext(context: unknown, operation: string) {
 }
 
 export const $adminListUsers = createServerFn({ method: 'GET' })
-    .middleware([operatorMiddleware])
+    .middleware([adminMiddleware])
     .handler(async () => adminListUsers());
 
 export const $adminListProjects = createServerFn({ method: 'GET' })
@@ -109,7 +114,7 @@ const AuditResourceTypeEnum = z.enum([
 const AuditSurfaceEnum = z.enum(['http', 'serverfn', 'ws', 'yjs', 'job', 'system', 'unknown']);
 
 export const $adminListAuditsPage = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('audit.view')])
     .validator(
         z.object({
             projectId: z.string().nullable().optional(),
@@ -144,74 +149,93 @@ export const $adminListAuditsPage = createServerFn({ method: 'GET' })
     );
 
 export const $adminGetStats = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('cluster.view')])
     .handler(async () => adminGetStats());
 
 export const $adminListWalls = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .handler(async () => adminListWalls());
 
 export const $adminListPublicAssets = createServerFn({ method: 'GET' })
-    .middleware([operatorMiddleware])
+    .middleware([requirePermission('media.public')])
     .handler(async () => adminListPublicAssets());
 
 export const $adminDeletePublicAsset = createServerFn({ method: 'POST' })
-    .middleware([operatorMiddleware])
+    .middleware([requirePermission('media.public')])
     .validator(z.object({ id: z.string() }))
     .handler(async ({ data, context }) => adminDeletePublicAsset(data.id, context.user.email));
 
-export const $adminUnbindWall = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+// What a wall shows and who presents it, named before anyone stops it (decision 102).
+export const $adminWallPresenter = createServerFn({ method: 'GET' })
+    .middleware([requirePermission('walls.manage')])
     .validator(z.object({ wallId: z.string() }))
-    .handler(async ({ data }) => adminUnbindWall(data.wallId));
+    .handler(async ({ data }) => adminWallPresenter(data.wallId));
+
+// Ends a presentation without asking the room: the wall page for operators and administrators,
+// Studio's stop for administrators only (decision 102).
+export const $adminStopPresentation = createServerFn({ method: 'POST' })
+    .middleware([requirePermission('walls.manage')])
+    .validator(
+        z.object({
+            wallId: z.string(),
+            revision: z.number().int().min(0),
+            via: z.enum(['wall', 'studio'])
+        })
+    )
+    .handler(async ({ data, context }) => adminStopPresentation(context.user, data));
 
 export const $adminCreateWall = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
-    .validator(z.object({ wallId: z.string(), name: z.string().optional().nullable() }))
-    .handler(async ({ data }) => adminCreateWall({ wallId: data.wallId, name: data.name ?? null }));
-
-export const $adminGetWall = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
-    .validator(z.object({ wallId: z.string() }))
-    .handler(async ({ data }) => adminGetWall(data.wallId));
-
-export const $adminUpdateWallMetadata = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(
         z.object({
             wallId: z.string(),
             name: z.string().optional().nullable(),
             site: z.string().optional().nullable(),
-            notes: z.string().optional().nullable()
-        })
-    )
-    .handler(async ({ data }) =>
-        adminUpdateWallMetadata({
-            wallId: data.wallId,
-            name: data.name ?? null,
-            site: data.site ?? null,
-            notes: data.notes ?? null
-        })
-    );
-
-export const $adminUpdateWallLayoutTemplate = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
-    .validator(
-        z.object({
-            wallId: z.string(),
+            allowLivePreview: z.boolean(),
             layout: StageLayout.nullable()
         })
     )
-    .handler(({ data, context }) =>
-        adminUpdateWallLayoutTemplate({
+    .handler(async ({ data, context }) =>
+        adminCreateWall({
             wallId: data.wallId,
+            name: data.name ?? null,
+            site: data.site ?? null,
+            allowLivePreview: data.allowLivePreview,
+            layout: data.layout,
+            actorEmail: context.user.email
+        })
+    );
+
+export const $adminGetWall = createServerFn({ method: 'GET' })
+    .middleware([requirePermission('walls.manage')])
+    .validator(z.object({ wallId: z.string() }))
+    .handler(async ({ data }) => adminGetWall(data.wallId));
+
+// The set-up dialog saves in one call; the layout is saved only when given.
+export const $adminUpdateWall = createServerFn({ method: 'POST' })
+    .middleware([requirePermission('walls.manage')])
+    .validator(
+        z.object({
+            wallId: z.string(),
+            name: z.string().optional().nullable(),
+            site: z.string().optional().nullable(),
+            notes: z.string().optional().nullable(),
+            layout: StageLayout.nullable().optional()
+        })
+    )
+    .handler(async ({ data, context }) =>
+        adminUpdateWall({
+            wallId: data.wallId,
+            name: data.name ?? null,
+            site: data.site ?? null,
+            notes: data.notes ?? null,
             layout: data.layout,
             actorEmail: context.user.email
         })
     );
 
 export const $adminUpdateWallAllowLivePreview = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(
         z.object({
             wallId: z.string(),
@@ -227,16 +251,16 @@ export const $adminUpdateWallAllowLivePreview = createServerFn({ method: 'POST' 
     );
 
 export const $adminDeleteWall = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(z.object({ wallId: z.string() }))
     .handler(async ({ data }) => adminDeleteWall(data.wallId));
 
 export const $adminGetUploadToken = createServerFn({ method: 'POST' })
-    .middleware([operatorMiddleware])
+    .middleware([requirePermission('media.public')])
     .handler(async ({ context }) => {
         const { createUploadToken } = await import('~/lib/uploadTokens');
         const { PUBLIC_ASSET_PROJECT_ID } = await import('~/lib/constants');
-        const token = createUploadToken(PUBLIC_ASSET_PROJECT_ID, context.user.email);
+        const token = await createUploadToken(PUBLIC_ASSET_PROJECT_ID, context.user.email);
         await logAuditSuccess({
             action: 'ADMIN_UPLOAD_TOKEN_CREATED',
             actorId: context.user.email,
@@ -249,7 +273,7 @@ export const $adminGetUploadToken = createServerFn({ method: 'POST' })
     });
 
 export const $adminGetWallBindingMeta = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(
         z.object({
             boundProjectId: z.string().nullable().optional(),
@@ -295,16 +319,16 @@ export const $adminSendSmtpTest = createServerFn({ method: 'POST' })
     );
 
 export const $adminDevicesList = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('devices.manage')])
     .handler(async () => adminDevicesList());
 
 export const $adminDevicesForWall = createServerFn({ method: 'GET' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('walls.manage')])
     .validator(z.object({ wallId: z.string() }))
     .handler(async ({ data }) => adminListDevicesForWall(data.wallId));
 
 export const $adminDevicesEnrollBySignature = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('devices.manage')])
     .validator(
         z.object({
             id: z.string(),
@@ -324,7 +348,7 @@ export const $adminDevicesEnrollBySignature = createServerFn({ method: 'POST' })
     );
 
 export const $adminDeleteDevice = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([requirePermission('devices.manage')])
     .validator(
         z.object({
             id: z.string()
@@ -359,7 +383,7 @@ export const $adminSetUserRole = createServerFn({ method: 'POST' })
         z.object({
             userId: z.string().optional().nullable(),
             userEmail: z.string().optional().nullable(),
-            role: z.enum(['admin', 'operator', 'user'])
+            role: z.enum(ACCOUNT_ROLES)
         })
     )
     .handler(async ({ data, context }) =>
@@ -371,14 +395,10 @@ export const $adminSetUserRole = createServerFn({ method: 'POST' })
         })
     );
 
+// Operators and administrators, as before the redesign (decisions 40 and 48).
 export const $adminSetUserTrustedPublisher = createServerFn({ method: 'POST' })
     .middleware([operatorMiddleware])
-    .validator(
-        z.object({
-            userId: z.string(),
-            trustedPublisher: z.boolean()
-        })
-    )
+    .validator(z.object({ userId: z.string(), trustedPublisher: z.boolean() }))
     .handler(async ({ data, context }) =>
         adminSetUserTrustedPublisher({
             userId: data.userId,
@@ -387,21 +407,11 @@ export const $adminSetUserTrustedPublisher = createServerFn({ method: 'POST' })
         })
     );
 
-export const $adminSetUserCanManageSignage = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
-    .validator(
-        z.object({
-            userId: z.string(),
-            canManageSignage: z.boolean()
-        })
-    )
-    .handler(async ({ data, context }) =>
-        adminSetUserCanManageSignage({
-            userId: data.userId,
-            canManageSignage: data.canManageSignage,
-            actorEmail: context.user.email
-        })
-    );
+// Operators find the person to grant or revoke it, from Operations (decision 97).
+export const $operatorFindPeople = createServerFn({ method: 'GET' })
+    .middleware([operatorMiddleware])
+    .validator(z.object({ query: z.string().trim().min(PEOPLE_QUERY_MIN).max(120) }))
+    .handler(({ data, context }) => findPeople(context.user, data.query, collections.users));
 
 export const $adminImpersonateUser = createServerFn({ method: 'POST' })
     .middleware([adminMiddleware])
@@ -426,3 +436,18 @@ export const $adminStopImpersonation = createServerFn({ method: 'POST' })
             currentRole: typeof context.user.role === 'string' ? context.user.role : undefined
         })
     );
+
+export const $adminTimingProbe = createServerFn({ method: 'POST' })
+    .middleware([requirePermission('walls.manage')])
+    .validator(z.object({ wallId: z.string(), enabled: z.boolean() }))
+    .handler(({ data, context }) => setTimingProbe(data.wallId, data.enabled, context.user.email));
+
+export const $adminReloadScreens = createServerFn({ method: 'POST' })
+    .middleware([requirePermission('walls.manage')])
+    .validator(
+        z.object({
+            wallId: z.string(),
+            node: z.object({ c: z.int().nonnegative(), r: z.int().nonnegative() }).optional()
+        })
+    )
+    .handler(({ data, context }) => reloadWallScreens(data.wallId, data.node, context.user.email));

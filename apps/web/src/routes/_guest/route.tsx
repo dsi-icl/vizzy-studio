@@ -1,9 +1,11 @@
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 
+import { returnTo } from '~/lib/returnTo';
+
 export const Route = createFileRoute('/_guest')({
     beforeLoad: async ({ context, location }) => {
-        const REDIRECT_URL = '/quarry';
+        const REDIRECT_URL = returnTo((location.search as { redirect?: unknown }).redirect);
         const pathname = location.pathname.replace(/\/+$/, '') || '/';
         const isPhotosPage = pathname === '/photos';
         if (isPhotosPage) {
@@ -17,9 +19,7 @@ export const Route = createFileRoute('/_guest')({
             revalidateIfStale: true
         });
         if (user) {
-            throw redirect({
-                to: REDIRECT_URL
-            });
+            throw redirect({ href: REDIRECT_URL });
         }
 
         return {
@@ -34,11 +34,9 @@ export const Route = createFileRoute('/_guest')({
 
 function RouteComponent() {
     return (
-        <div className="absolute top-0 left-0 flex min-h-svh min-w-svw flex-col bg-background">
-            <div className="flex flex-1 flex-col items-center justify-center gap-6 p-6 md:p-16">
-                <div className="w-full max-w-sm">
-                    <Outlet />
-                </div>
+        <div className="flex min-h-full flex-col items-center justify-center p-6 md:p-16">
+            <div className="w-full max-w-sm">
+                <Outlet />
             </div>
         </div>
     );

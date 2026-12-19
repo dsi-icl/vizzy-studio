@@ -1,23 +1,15 @@
-import '@tanstack/react-start/server-only';
-import { Buffer } from 'node:buffer';
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-
 import { env } from '@repo/env';
+import '@tanstack/react-start/server-only';
+import type { ClientSession } from 'mongodb';
 
+import { type SecretEnvelope, encryptValue, decryptValue } from './configEnvelope';
 import { db } from './index';
-
-const ALGO = 'aes-256-gcm';
-const KEY_BYTES = 32;
-
-type SecretEnvelope = {
-    alg: 'aes-256-gcm';
-    iv: string;
-    tag: string;
-    ciphertext: string;
-};
+import { deriveRecovery, nextRing } from './recoveryKeys';
 
 type ConfigDoc = {
     key: string;
+    scope?: 'workspace' | 'recovery';
+    projectId?: string;
     value?: unknown;
     encrypted?: boolean;
     secret?: SecretEnvelope;
@@ -31,66 +23,142 @@ function configCollection() {
     return db.collection<ConfigDoc>('config');
 }
 
-function getKey(): Buffer {
-    if (!env.SERVER_CONFIG_ENCRYPTION_KEY) {
-        throw new Error(
-            'SERVER_CONFIG_ENCRYPTION_KEY is required to encrypt/decrypt config secrets.'
-        );
+let recoveryIndex: Promise<string> | undefined;
+export async function recoveryKeys(scope: string) {
+    const rows = configCollection();
+    const filter = { scope: 'recovery' as const, key: 'studio.recovery' };
+    recoveryIndex ??= rows
+        .createIndex(
+            { scope: 1, key: 1 },
+            {
+                unique: true,
+                partialFilterExpression: { scope: 'recovery' },
+                name: 'studio_recovery'
+            }
+        )
+        .catch((e) => {
+            recoveryIndex = undefined;
+            throw e;
+        });
+    await recoveryIndex;
+    const secret = env.SERVER_CONFIG_ENCRYPTION_KEY;
+    for (let attempt = 0; attempt < 4; attempt++) {
+        const row = await rows.findOne(filter, { readConcern: { level: 'majority' } });
+        if (row && (!row.encrypted || !row.secret)) throw Error('Invalid recovery configuration');
+        const old = row ? (decryptValue(row.secret!, secret) as ReturnType<typeof nextRing>) : null;
+        if (row && !old) throw Error('Invalid recovery key ring');
+        const ring = nextRing(old, Date.now());
+        if (old === ring) return deriveRecovery(ring, scope);
+        try {
+            const result = await rows.updateOne(
+                { ...filter, version: row?.version ?? 0 },
+                {
+                    $set: {
+                        encrypted: true,
+                        secret: encryptValue(ring, secret),
+                        updatedAt: new Date().toISOString(),
+                        updatedBy: 'studio'
+                    },
+                    $inc: { version: 1 }
+                },
+                { upsert: !row, writeConcern: { w: 'majority' } }
+            );
+            if (result.matchedCount || result.upsertedCount) return deriveRecovery(ring, scope);
+        } catch (e) {
+            if ((e as { code?: number }).code !== 11000) throw e;
+        }
     }
-    return createHash('sha256')
-        .update(env.SERVER_CONFIG_ENCRYPTION_KEY, 'utf8')
-        .digest()
-        .subarray(0, KEY_BYTES);
+    throw Error('Could not initialise recovery');
 }
 
-function encryptValue(value: unknown): SecretEnvelope {
-    const key = getKey();
-    const iv = randomBytes(12);
-    const cipher = createCipheriv(ALGO, key, iv);
-    const plaintext = Buffer.from(JSON.stringify(value), 'utf8');
-    const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-    const tag = cipher.getAuthTag();
-
-    return {
-        alg: 'aes-256-gcm',
-        iv: iv.toString('base64'),
-        tag: tag.toString('base64'),
-        ciphertext: encrypted.toString('base64')
-    };
+// Workspace settings share the existing configuration collection but have their
+// own namespace. The key index makes competing first writes mutually exclusive.
+export type WorkspaceSettings = {
+    sdk: 1;
+    services?: Record<string, { mode: 'always' | 'demand'; warm: boolean; version: number }>;
+    boundTasks?: string[];
+    library?: Record<string, string>;
+    schedules: Record<string, number>;
+};
+const workspaceFilter = (projectId: string) => ({
+    scope: 'workspace' as const,
+    projectId,
+    key: 'workspace.' + projectId
+});
+export async function getWorkspaceSettings(projectId: string) {
+    const row = await configCollection().findOne(workspaceFilter(projectId), {
+        readConcern: { level: 'majority' }
+    });
+    return row ? { version: row.version, value: row.value as WorkspaceSettings } : null;
 }
-
-function decryptValue(envelope: SecretEnvelope): unknown {
-    const key = getKey();
-    const iv = Buffer.from(envelope.iv, 'base64');
-    const tag = Buffer.from(envelope.tag, 'base64');
-    const ciphertext = Buffer.from(envelope.ciphertext, 'base64');
-
-    const decipher = createDecipheriv(ALGO, key, iv);
-    decipher.setAuthTag(tag);
-    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-    return JSON.parse(plaintext.toString('utf8'));
+let workspaceIndex: Promise<string> | undefined;
+export async function saveWorkspaceSettings(
+    projectId: string,
+    value: WorkspaceSettings,
+    version: number,
+    updatedBy: string,
+    session?: ClientSession
+) {
+    const rows = configCollection();
+    workspaceIndex ??= rows
+        .createIndex(
+            { projectId: 1 },
+            {
+                unique: true,
+                partialFilterExpression: { scope: 'workspace' },
+                name: 'workspace_config'
+            }
+        )
+        .catch((error) => {
+            workspaceIndex = undefined;
+            throw error;
+        });
+    await workspaceIndex;
+    const filter = workspaceFilter(projectId);
+    try {
+        const result = await rows.updateOne(
+            { ...filter, version },
+            {
+                $set: { value, updatedBy, updatedAt: new Date().toISOString(), encrypted: false },
+                $inc: { version: 1 }
+            },
+            {
+                upsert: version === 0,
+                ...(session ? { session } : { writeConcern: { w: 'majority' as const } })
+            }
+        );
+        return !!(result.matchedCount || result.upsertedCount);
+    } catch (error) {
+        if ((error as { code?: number }).code === 11000) return false;
+        throw error;
+    }
 }
 
 export async function getConfigValue<T>(key: string): Promise<T | null> {
+    if (key === 'studio.recovery') throw Error('Reserved config key');
     const configRecord = await configCollection().findOne({ key });
     if (!configRecord) return null;
     if (configRecord.encrypted && configRecord.secret)
-        return decryptValue(configRecord.secret) as T;
+        return decryptValue(configRecord.secret, env.SERVER_CONFIG_ENCRYPTION_KEY) as T;
     return (configRecord.value ?? null) as T | null;
 }
 
-export async function setConfigValue(input: {
-    key: string;
-    value: unknown;
-    encrypted?: boolean;
-    updatedBy: string;
-}): Promise<void> {
+export async function setConfigValue(
+    input: {
+        key: string;
+        value: unknown;
+        encrypted?: boolean;
+        updatedBy: string;
+    },
+    session?: ClientSession
+): Promise<void> {
     const now = new Date().toISOString();
-    const prev = await configCollection().findOne({ key: input.key });
+    if (input.key === 'studio.recovery') throw Error('Reserved config key');
+    const prev = await configCollection().findOne({ key: input.key }, { session });
     const version = (prev?.version ?? 0) + 1;
 
     if (input.encrypted) {
-        const secret = encryptValue(input.value);
+        const secret = encryptValue(input.value, env.SERVER_CONFIG_ENCRYPTION_KEY);
         await configCollection().updateOne(
             { key: input.key },
             {
@@ -104,7 +172,7 @@ export async function setConfigValue(input: {
                     version
                 }
             },
-            { upsert: true }
+            { upsert: true, session }
         );
         return;
     }
@@ -124,7 +192,7 @@ export async function setConfigValue(input: {
                 secret: ''
             }
         },
-        { upsert: true }
+        { upsert: true, session }
     );
 }
 
@@ -139,7 +207,10 @@ export async function listConfigEntries(): Promise<
         version: number;
     }>
 > {
-    const config = await configCollection().find().sort({ key: 1 }).toArray();
+    const config = await configCollection()
+        .find({ scope: { $nin: ['workspace', 'recovery'] } })
+        .sort({ key: 1 })
+        .toArray();
     return config.map((configRecord) => ({
         key: configRecord.key,
         encrypted: !!configRecord.encrypted,

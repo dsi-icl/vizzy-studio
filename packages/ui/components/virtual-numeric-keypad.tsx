@@ -6,7 +6,7 @@ import { useEffect } from 'react';
 import { useLocalStorageToggle } from '../hooks/use-localstorage-toggle';
 
 const KEY_CLASS =
-    'flex h-14 items-center justify-center rounded-lg border text-xl font-medium transition-colors hover:bg-accent active:bg-accent/70 disabled:opacity-50';
+    'flex h-touch-primary items-center justify-center rounded-box border border-line-2 bg-field text-title font-medium transition-colors hover:bg-hover active:bg-press disabled:opacity-45';
 
 export function VirtualNumericKeypad({
     onDigit,
@@ -24,6 +24,8 @@ export function VirtualNumericKeypad({
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (disabled) return;
+            // A focused text field takes its own typing (the sign-in code field does).
+            if (e.target instanceof HTMLInputElement) return;
             if (e.key >= '0' && e.key <= '9') {
                 e.preventDefault();
                 document.getElementById(`gems-vk-digit-${e.key}`)?.focus();

@@ -7,6 +7,8 @@ import {
 
 import { z } from '~/lib/zod';
 
+import { motionSchema } from './motion';
+
 /**
  * Version stamped on a text layer whose `textState` is written alongside
  * `textHtml`. A layer without `textFormat` predates structured state and is
@@ -64,6 +66,10 @@ const LayerConfigStateSchema = z
         zIndex: z.number(),
         visible: z.boolean().default(true),
         locked: z.boolean().optional(),
+        /** A name people gave the layer (decision 89); otherwise it is named from its content. */
+        label: z.string().trim().min(1).max(80).optional(),
+        timedImage: z.boolean().optional(),
+        motion: motionSchema.optional(),
         filters: LayerFilterStateSchema.optional()
     })
     .extend(LayerPositionStateSchema.shape);
@@ -146,6 +152,13 @@ export const migrateLegacyLayer = (layer: unknown): unknown => {
 export const migrateLegacyLayers = <T>(layers: T[]): T[] =>
     layers.map((layer) => migrateLegacyLayer(layer) as T);
 
+const ProgramValuesSchema = z
+    .record(
+        z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/),
+        z.union([z.string().max(4096), z.number().finite(), z.boolean()])
+    )
+    .refine((v) => Object.keys(v).length <= 64)
+    .optional();
 const LayerVariantSchema = z.discriminatedUnion('type', [
     z
         .object({
@@ -167,7 +180,6 @@ const LayerVariantSchema = z.discriminatedUnion('type', [
             deepZoom: ImageDeepZoomLayer.optional()
         })
         .extend(MediaLayerBaseSchema.shape),
-    z.object({ type: z.literal('graph') }).extend(LayerBaseSchema.shape),
     z
         .object({
             type: z.literal('text'),
@@ -197,6 +209,7 @@ const LayerVariantSchema = z.discriminatedUnion('type', [
     z
         .object({
             type: z.literal('web'),
+            programValues: ProgramValuesSchema,
             url: z.string(),
             proxy: z.boolean().optional(),
             scale: z.number().default(1),
@@ -225,24 +238,10 @@ const LayerVariantSchema = z.discriminatedUnion('type', [
             strokeWidth: z.number(),
             cornerRadius: z.number().nonnegative().default(0)
         })
-        .extend(LayerBaseSchema.shape),
-    z
-        .object({
-            type: z.literal('background'),
-            backgroundType: z
-                .enum(['solid', 'i-pattern', 'waves', 'particle'])
-                .default('i-pattern'),
-            backgroundColor: z.string().default('#0a0a14'),
-            atmosphereColor: z.string().default('#1a1a3a'),
-            motifColor1: z.string().default('#2a1a4a'),
-            motifColor2: z.string().default('#0a2a3a'),
-            noiseSeed: z.number().default(0),
-            speedFactor: z.number().default(1)
-        })
         .extend(LayerBaseSchema.shape)
 ]);
 
-const LayerSchema = z.preprocess(migrateLegacyLayer, LayerVariantSchema);
+export const LayerSchema = z.preprocess(migrateLegacyLayer, LayerVariantSchema);
 
 export type Layer = z.infer<typeof LayerSchema>;
 
@@ -280,6 +279,91 @@ export const HelloSchema = z.discriminatedUnion('specimen', [
 ]);
 
 // ── Full message schema (kept for diagnostics fallback & client-side use) ────
+
+/** A screen program from the project's code (`slides/Name/screen.tsx`). */
+export const ScreenProgramSchema = z
+    .object({
+        kind: z.literal('slide'),
+        name: z
+            .string()
+            .regex(/^[A-Za-z][A-Za-z0-9_-]*$/)
+            .max(128),
+        cue: z.string().max(256).optional(),
+        restart: z.boolean().optional(),
+        parameters: ProgramValuesSchema
+    })
+    .strict();
+export type ScreenProgram = z.infer<typeof ScreenProgramSchema>;
+
+/** Backgrounds that ship with Vizzy (decision 88). They are never files in a project. */
+export const BUILT_IN_BACKGROUNDS = ['solid', 'waves', 'particle', 'i-pattern'] as const;
+export type BuiltInStyle = (typeof BUILT_IN_BACKGROUNDS)[number];
+const colour = z.string().min(1).max(64);
+export const BuiltInBackgroundSchema = z
+    .object({
+        kind: z.literal('builtin'),
+        style: z.enum(BUILT_IN_BACKGROUNDS),
+        backgroundColor: colour,
+        atmosphereColor: colour,
+        motifColor1: colour,
+        motifColor2: colour,
+        noiseSeed: z.int().min(0).max(9999),
+        speedFactor: z.number().min(0).max(20)
+    })
+    .strict();
+export type BuiltInBackground = z.infer<typeof BuiltInBackgroundSchema>;
+
+/**
+ * A slide's one background (decision 88): a built-in style or a screen program. The wall runs
+ * either live; the editor shows a still. Stored as the slide's `program`.
+ */
+export const SlideProgramSchema = z.discriminatedUnion('kind', [
+    ScreenProgramSchema,
+    BuiltInBackgroundSchema
+]);
+export type SlideProgram = z.infer<typeof SlideProgramSchema>;
+
+/** The screen program a slide runs from the project's code, if its background is one. */
+export function screenProgramOf(program: SlideProgram | undefined): ScreenProgram | undefined {
+    return program?.kind === 'slide' ? program : undefined;
+}
+const slideMeta = z.object({
+    id: z.string(),
+    order: z.number(),
+    name: z.string(),
+    program: SlideProgramSchema.optional()
+});
+export const slideIntent = z.object({
+    names: z.array(z.string()),
+    order: z.boolean(),
+    bindings: z
+        .array(
+            z.object({
+                id: z.string(),
+                before: SlideProgramSchema.nullable(),
+                after: SlideProgramSchema.nullable()
+            })
+        )
+        .optional()
+});
+export type SlideIntent = z.infer<typeof slideIntent>;
+/** Why a bind_wall changed nothing (GAL-20, GAL-23). */
+export const BindWallFailureSchema = z.enum([
+    'not_allowed',
+    'signage_owned',
+    'unknown_wall',
+    'invalid_slide',
+    'invalid_commit',
+    'invalid_stage',
+    'stale_binding',
+    'layout_mismatch',
+    'bind_failed',
+    // A Gallery asked the Gallery presenting on its wall (flow review #12).
+    'room_kept',
+    'no_answer',
+    'replaced'
+]);
+export type BindWallFailure = z.infer<typeof BindWallFailureSchema>;
 
 export const GSMessageSchema = z.discriminatedUnion('type', [
     z.object({
@@ -336,36 +420,61 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('auth_denied'),
-        reason: z.enum(['missing_session', 'device_revoked', 'wall_assignment_mismatch']).optional()
+        reason: z
+            .enum(['missing_session', 'device_revoked', 'wall_assignment_mismatch', 'editing_held'])
+            .optional()
     }),
     z.object({
         type: z.literal('switch_scope'),
+        historyId: z.string().uuid().optional(),
         projectId: z.string(),
         commitId: z.string(),
         slideId: z.string()
     }),
     z.object({
         type: z.literal('hydrate'),
+        identities: z.record(z.string(), z.string()).optional(),
+        retired: z.array(z.number()).optional(),
+        programPreview: z.boolean().optional(),
+        navigation: z
+            .object({ launchId: z.string(), sequence: z.number(), effectiveAt: z.number() })
+            .optional(),
+        program: SlideProgramSchema.optional(),
         layers: LayerSchema.array(),
         projectId: z.string().optional(),
         commitId: z.string().optional(),
         slideId: z.string().optional(),
-        bindingId: z.string().optional(),
         layout: StageLayoutSchema.optional(),
         customRender: z
             .object({
                 url: z.string(),
-                compat: z.boolean().default(false)
+                compat: z.boolean().default(false),
+                proxy: z.boolean().default(false)
             })
             .optional(),
         boundSource: z.enum(['live', 'gallery', 'signage']).optional()
     }),
     z.object({ type: z.literal('rehydrate_please') }),
     z.object({
+        type: z.literal('transform_history'),
+        target: z.enum(['canvas', 'slides']).optional(),
+        direction: z.enum(['undo', 'redo']),
+        projectId: z.string(),
+        commitId: z.string(),
+        slideId: z.string()
+    }),
+    z.object({
+        type: z.literal('transform_history_notice'),
+        reason: z.enum(['empty', 'conflict'])
+    }),
+    z.object({
         type: z.literal('upsert_layer'),
+        entityId: z.string().optional(),
+        gesture: z.string().uuid().optional(),
         origin: z.string().regex(/^(editor|controller|yjs):[a-z0-9_]+$/),
         layer: LayerSchema,
         /** Set when creating a layer, to correlate the persistence acknowledgement. */
+        fields: z.array(z.string().max(128)).max(128).optional(),
         createRequestId: z.string().optional()
     }),
     z.object({
@@ -375,6 +484,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
          * leaving a layer that looks saved but is not.
          */
         type: z.literal('layer_create_response'),
+        entityId: z.string().optional(),
         createRequestId: z.string(),
         numericId: z.number(),
         success: z.boolean(),
@@ -397,6 +507,8 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('delete_layer'),
+        entityId: z.string().optional(),
+        gesture: z.string().uuid().optional(),
         numericId: z.number(),
         origin: z
             .string()
@@ -431,14 +543,14 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         progress: z.number()
     }),
     z.object({ type: z.literal('clear_stage') }),
-    z.object({
-        type: z.literal('wall_serve_loaded'),
-        bindingId: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
-        elapsedMs: z.number().min(0).max(120_000)
-    }),
     z.object({ type: z.literal('ping') }),
     z.object({ type: z.literal('pong'), t0: z.number(), t1: z.number(), t2: z.number() }),
-    z.object({ type: z.literal('reboot'), immediate: z.boolean().optional() }),
+    z.object({
+        type: z.literal('reboot'),
+        immediate: z.boolean().optional(),
+        /** The Gallery's own wall, for its *Refresh* (decision 94). */
+        wallId: z.string().optional()
+    }),
     z.object({
         type: z.literal('stage_save'),
         requestId: z.string().optional(),
@@ -465,10 +577,20 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('bind_wall'),
+        requestId: z.string(),
         wallId: z.string(),
         projectId: z.string(),
         commitId: z.string(),
         slideId: z.string()
+    }),
+    // GAL-20: the outcome of one bind_wall, to its sender only. wall_binding_changed still
+    // confirms the binding to everyone.
+    z.object({
+        type: z.literal('bind_wall_result'),
+        requestId: z.string(),
+        wallId: z.string(),
+        ok: z.boolean(),
+        reason: BindWallFailureSchema.optional()
     }),
     z.object({ type: z.literal('unbind_wall'), wallId: z.string() }),
     z.object({
@@ -494,16 +616,18 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('update_slides'),
+        intent: slideIntent.optional(),
         requestId: z.string().optional(),
         createSlideId: z.string().optional(),
         createSlideIds: z.array(z.string()).optional(),
         commitId: z.string(),
-        slides: z.array(z.object({ id: z.string(), order: z.number(), name: z.string() }))
+        slides: z.array(slideMeta)
     }),
     z.object({
         type: z.literal('slides_updated'),
+        revision: z.number().optional(),
         commitId: z.string(),
-        slides: z.array(z.object({ id: z.string(), order: z.number(), name: z.string() }))
+        slides: z.array(slideMeta)
     }),
     z.object({
         type: z.literal('asset_added'),
@@ -559,8 +683,27 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         projectId: z.string(),
         commitId: z.string(),
         slideId: z.string(),
-        expiresAt: z.number(),
-        requesterEmail: z.email().optional()
+        /** Time left on the request when sent; the device counts down from its arrival (GAL-45). */
+        remainingMs: z.number().int().nonnegative(),
+        /** What would replace the presentation: Studio's live draft or another Gallery's choice. */
+        source: z.enum(['live', 'gallery']),
+        requesterName: z.string().min(1).optional()
+    }),
+    z.object({
+        type: z.literal('bind_override_pending'),
+        requestId: z.string(),
+        wallId: z.string(),
+        /** Time left on the request when sent; counted down from its arrival. */
+        remainingMs: z.number().int().nonnegative(),
+        /** The room's Galleries (20 s), or an operator for a signage wall (30 minutes). */
+        approver: z.enum(['room', 'operator']),
+        /** The signage loop a takeover interrupts. */
+        loopName: z.string().optional()
+    }),
+    z.object({
+        type: z.literal('withdraw_bind_request'),
+        requestId: z.string(),
+        wallId: z.string()
     }),
     z.object({
         type: z.literal('bind_override_decision'),
@@ -574,11 +717,21 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         wallId: z.string(),
         allow: z.boolean(),
         reason: z
-            .enum(['approved', 'denied', 'timeout', 'not_required', 'invalid', 'unknown_wall'])
+            .enum([
+                'approved',
+                'denied',
+                'timeout',
+                'withdrawn',
+                'not_required',
+                'no_gallery',
+                'invalid',
+                'unknown_wall'
+            ])
             .optional()
     }),
     z.object({
         type: z.literal('wall_binding_changed'),
+        revision: z.number().optional(),
         wallId: z.string(),
         bound: z.boolean(),
         projectId: z.string().optional(),
@@ -613,7 +766,11 @@ export type LayerWithWallEngineState = LayerWithWallComponentState & {
     animDuration: number;
 };
 
-export type LayerWithEditorState = Layer & { progress?: number; isUploading?: boolean };
+export type LayerWithEditorState = Layer & {
+    progress?: number;
+    mediaProgress?: number;
+    isUploading?: boolean;
+};
 
 // ── Scope utilities ──────────────────────────────────────────────────────────
 
@@ -623,6 +780,7 @@ export function makeScopeLabel(projectId: string, commitId: string, slideId: str
 }
 
 export interface ScopeState {
+    program?: SlideProgram;
     retired?: boolean;
     layers: Map<number, Layer>;
     projectId: string;
@@ -638,13 +796,16 @@ export interface ScopeState {
     mutationRevision?: number;
     /** Cached JSON payload for hydrate messages. Invalidated on any layer mutation. */
     hydrateCache: string | null;
-    /** Derived `/serve/<projectId>` path for a custom project; never a public demo URL. */
+    /** Optional custom render URL from the project configuration. */
     customRenderUrl?: string;
     /** Whether the custom render URL should be displayed in compatibility mode. */
     customRenderCompat?: boolean;
+    /** Whether custom render should be loaded via the built-in proxy. */
+    customRenderProxy?: boolean;
 }
 
 export interface Slide {
+    program?: SlideProgram;
     id: string;
     order: number;
     name: string;

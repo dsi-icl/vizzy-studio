@@ -2,17 +2,12 @@ import type { Peer } from 'crossws';
 
 import {
     EMPTY_HYDRATE,
-    bindWall,
-    broadcastToControllersByWallRaw,
     editorsByScope,
     getEditorHydratePayload,
     getOrCreateScope,
     getWallHydratePayload,
-    getWallNodeCount,
-    hydrateWallNodes,
     internScope,
     logPeerCounts,
-    notifyControllers,
     peers,
     registerPeer,
     scopeLabel,
@@ -21,17 +16,17 @@ import {
     seedScopeFromDb,
     sendJSON,
     setEditorScope,
-    unbindWall,
     wallBindings,
     wallBindingSources,
     wallsByWallId
 } from '~/lib/busState';
 import { releaseProjectContextIfUnused } from '~/lib/busState.projectContext';
-import { customRenderTarget } from '~/lib/customProject';
-import { serveWallPath } from '~/lib/serveUrls';
+import { wallRevisions } from '~/lib/busState.state';
 import { makeScopeLabel, type GSMessage } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
-import { dbCol } from '~/server/collections';
+import { getCluster } from '~/server/cluster/access';
+import { editingHeld } from '~/server/cluster/editingHold';
+import { collections, dbCol } from '~/server/collections';
 import { ensureDeviceByPublicKey } from '~/server/devices';
 import { canEditProject, canViewProject } from '~/server/projectAuthz';
 import { resolveAuthContextFromRequest, type AuthContext } from '~/server/requestAuthContext';
@@ -42,47 +37,14 @@ import {
     broadcastWallBindingToGalleries,
     broadcastWallNodeCountToEditors,
     sendGalleryStateSnapshot,
+    clusterWallCount,
+    LIVE_VACANCY_GRACE_MS,
+    releaseIfVacant,
+    refreshBinding,
     sendSlidesSnapshotToControllerPeer
 } from './bus.binding';
 import type { DeviceHelloMessage } from './bus.crypto';
-
-const restoringWallBindings = new Map<string, Promise<void>>();
-
-async function restoreWallBinding(wallId: string): Promise<void> {
-    if (wallBindings.has(wallId)) return;
-    let pending = restoringWallBindings.get(wallId);
-    if (!pending) {
-        pending = (async () => {
-            const wall = await dbCol.walls.findByWallId(wallId);
-            if (!wall?.boundProjectId || !wall.boundCommitId || !wall.boundSlideId) return;
-            const [project, commit] = await Promise.all([
-                dbCol.projects.findById(wall.boundProjectId),
-                dbCol.commits.findById(wall.boundCommitId)
-            ]);
-            if (!project || !commit || commit.projectId !== project.id) return;
-            const stage = project.stages.find(({ id }) => id === commit.stageId);
-            if (!stage) return;
-            const scopeId = internScope(project.id, commit.id, wall.boundSlideId);
-            const scope = getOrCreateScope(
-                scopeId,
-                project.id,
-                commit.id,
-                wall.boundSlideId,
-                // CUTOVER: back to `isCustomProject(project) ? serveWallPath(project.id) : undefined`.
-                customRenderTarget(project, serveWallPath(project.id)),
-                project.customRenderCompat,
-                stage.layout,
-                stage.id
-            );
-            if (scope.layers.size === 0) await seedScopeFromDb(scopeId);
-            if (!wallBindings.has(wallId)) {
-                bindWall(wallId, scopeId, wall.boundSource ?? 'gallery');
-            }
-        })().finally(() => restoringWallBindings.delete(wallId));
-        restoringWallBindings.set(wallId, pending);
-    }
-    await pending;
-}
+import { promptJoiningGallery } from './bus.takeover';
 
 export async function registerEditorPeer(
     peer: Peer,
@@ -184,7 +146,7 @@ export async function registerEditorPeer(
     editorProjectPermissions.set(peer.id, {
         projectId: scopeInput.projectId,
         canView,
-        canEdit
+        canEdit: canEdit && commit?.isMutableHead === true
     });
 
     const scopeId = internScope(scopeInput.projectId, scopeInput.commitId, scopeInput.slideId);
@@ -193,6 +155,7 @@ export async function registerEditorPeer(
         scopeInput.projectId,
         scopeInput.commitId,
         scopeInput.slideId,
+        undefined,
         undefined,
         undefined,
         stage.layout,
@@ -224,6 +187,13 @@ export async function registerEditorPeer(
         const meta = peers.get(peer.id)?.meta;
         return meta?.specimen === 'editor' && meta.scope?.scopeId === scopeId;
     };
+    // Asked only once the session is registered: a maintenance run that holds editing either sees
+    // this session in the gateway's next heartbeat or this session sees its hold.
+    if (await editingHeld(collections.cluster.holds)) {
+        sendJSON(peer, { type: 'auth_denied', reason: 'editing_held' });
+        peer.close();
+        return false;
+    }
     if (scope.layers.size === 0) {
         try {
             await seedScopeFromDb(scopeId);
@@ -236,9 +206,11 @@ export async function registerEditorPeer(
     }
     if (!stillViewing()) return false;
     peer.send(getEditorHydratePayload(scopeId));
-    const allWallIds = new Set<string>(wallsByWallId.keys());
+    const allWallIds = new Set<string>([...wallsByWallId.keys(), ...wallBindings.keys()]);
+    for (const p of getCluster()?.remotePresence() ?? [])
+        for (const wall of p.walls.keys()) allWallIds.add(wall);
     for (const wallId of allWallIds) {
-        const assignedConnectedNodes = getWallNodeCount(wallId);
+        const assignedConnectedNodes = clusterWallCount(wallId);
         peer.send(
             JSON.stringify({
                 type: 'wall_node_count',
@@ -313,7 +285,6 @@ export async function completeHelloRegistration(
             return { pendingEnrollment: false, rejected: true };
         }
         const effectiveWallId = wallDevice?.assignedWallId ?? parsed.wallId;
-        const intendedWallSlug = parsed.wallId;
         const deviceAuthContext = wallDevice
             ? {
                   kind: 'wall' as const,
@@ -338,18 +309,12 @@ export async function completeHelloRegistration(
         registerPeer(peer, {
             specimen: 'wall',
             wallId: effectiveWallId,
-            intendedWallSlug,
             col: parsed.col,
             row: parsed.row,
             authContext
         });
 
-        try {
-            await restoreWallBinding(effectiveWallId);
-        } catch (error) {
-            console.error(`[WS] Failed to restore binding for ${effectiveWallId}:`, error);
-        }
-
+        await refreshBinding(effectiveWallId);
         const boundScope = wallBindings.get(effectiveWallId);
 
         peer.send(
@@ -425,6 +390,21 @@ export async function completeHelloRegistration(
             ...(passedAuthContext.portal ? { portal: passedAuthContext.portal } : {})
         };
 
+        await refreshBinding(effectiveWallId);
+        const grant = authContext.portal;
+        if (
+            grant &&
+            (grant.wallId !== effectiveWallId ||
+                grant.revision !== wallRevisions.get(effectiveWallId) ||
+                !grant.expiresAt ||
+                grant.expiresAt <= Date.now())
+        ) {
+            peer.close(1008, 'Wall binding changed');
+            return { pendingEnrollment: false };
+        }
+        // The device and binding lookups are async, as for a wall: a socket that closed meanwhile
+        // must not register a controller with no future close hook.
+        if (!peer.peers.has(peer)) return { pendingEnrollment: false, rejected: true };
         registerPeer(peer, {
             specimen: 'controller',
             wallId: effectiveWallId,
@@ -515,16 +495,18 @@ export async function completeHelloRegistration(
               : {})
     };
 
+    // The device lookup is async. A Gallery whose socket closed meanwhile, such as a page replacing
+    // its first connection, would otherwise stay in the room until the reaper found it, and its
+    // leaving would start the reconnect grace again: Studio would ask a room that is gone (GAL-47).
+    if (!peer.peers.has(peer)) return { pendingEnrollment: false, rejected: true };
     registerPeer(peer, {
         specimen: 'gallery',
         ...(effectiveWallId ? { wallId: effectiveWallId } : {}),
         authContext
     });
-    const canReceiveWallLayout =
-        Boolean(galleryDevice?.assignedWallId) ||
-        passedAuthContext.user?.role === 'admin' ||
-        passedAuthContext.user?.role === 'operator';
-    void sendGalleryStateSnapshot(peer, effectiveWallId, canReceiveWallLayout);
+    // The wall's format is open to every Gallery on it (decisions 12 and 37).
+    void sendGalleryStateSnapshot(peer, effectiveWallId);
+    if (effectiveWallId) promptJoiningGallery(peer, effectiveWallId);
     console.log(
         `[WS] Gallery joined${effectiveWallId ? ` wallId=${effectiveWallId}` : ` (global)`}`
     );
@@ -549,25 +531,12 @@ export function handleEditorScopeVacated(scopeId: number) {
         if (boundScopeId !== scopeId) continue;
         if (wallBindingSources.get(wallId) !== 'live') continue;
 
-        if (process.__SIGNAGE_IS_TARGET_WALL__?.(wallId)) {
-            process.__SIGNAGE_RESUME_WALL__?.(wallId);
-            continue;
-        }
-        unbindWall(wallId);
-        hydrateWallNodes(wallId);
-        broadcastToControllersByWallRaw(
-            wallId,
-            JSON.stringify({ type: 'hydrate', layers: [] } satisfies GSMessage)
-        );
-        notifyControllers(wallId, false);
-        void dbCol.walls.updateByWallId(wallId, {
-            boundProjectId: null,
-            boundCommitId: null,
-            boundSlideId: null,
-            boundSource: null
-        });
-        broadcastWallBindingToEditors(wallId);
-        broadcastWallBindingToGalleries(wallId);
+        const revision = wallRevisions.get(wallId);
+        if (revision === undefined) continue;
+        const release = () => releaseIfVacant(wallId, revision);
+        // Wait for a remote editor's presence heartbeat during a gateway change.
+        if (getCluster()?.status().members.length === 1) release();
+        else setTimeout(release, LIVE_VACANCY_GRACE_MS);
     }
 }
 
@@ -579,9 +548,26 @@ export async function recomputePeerAuthContexts(
     let disconnected = 0;
 
     for (const entry of peers.values()) {
+        // A signed-in operator can share a Gallery or controller connection
+        // with an enrolled device. Refresh the person independently of the device.
+        if (entry.meta.specimen === 'gallery' || entry.meta.specimen === 'controller') {
+            const context = entry.meta.authContext;
+            if (
+                input.projectId ||
+                !context?.user ||
+                (input.email && input.email !== context.user.email)
+            )
+                continue;
+            const {
+                authContext: { user }
+            } = await resolveAuthContextFromRequest(entry.peer.request);
+            inspected++;
+            entry.meta = { ...entry.meta, authContext: { ...context, user } };
+            refreshed++;
+            continue;
+        }
         if (entry.meta.specimen !== 'editor') continue;
         const currentEmail = entry.meta.authContext?.user?.email ?? null;
-        const currentRole = entry.meta.authContext?.user?.role ?? null;
         const scopeProjectId = entry.meta.scope?.projectId ?? null;
         if (input.email && currentEmail !== input.email) continue;
         if (input.projectId && scopeProjectId !== input.projectId) continue;
@@ -647,19 +633,17 @@ export async function recomputePeerAuthContexts(
             editorProjectPermissions.set(entry.peer.id, {
                 projectId: scopeProjectId,
                 canView,
-                canEdit
+                canEdit:
+                    canEdit &&
+                    entry.meta.specimen === 'editor' &&
+                    !!entry.meta.scope &&
+                    (await dbCol.commits.findById(entry.meta.scope.commitId))?.isMutableHead ===
+                        true
             });
         }
-        if (user.email !== currentEmail || user.role !== currentRole) {
-            entry.meta = {
-                ...entry.meta,
-                authContext: {
-                    ...(entry.meta.authContext ?? {}),
-                    user
-                }
-            };
-            refreshed += 1;
-        }
+        // Custom grants may change without changing the Better Auth role.
+        entry.meta = { ...entry.meta, authContext: { ...entry.meta.authContext, user } };
+        refreshed++;
     }
 
     return { inspected, refreshed, disconnected };

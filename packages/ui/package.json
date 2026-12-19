@@ -6,6 +6,7 @@
     "exports": {
         "./*": "./*.ts",
         "./styles/base.css": "./styles/base.css",
+        "./lib/browser-storage": "./lib/browser-storage.ts",
         "./lib/theme-provider": "./lib/theme-provider.tsx",
         "./components/*": "./components/*.tsx"
     },

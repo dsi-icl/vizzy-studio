@@ -1,6 +1,5 @@
-import { expect, test, type BrowserContext, type Page } from 'playwright/test';
-
 import {
+    endGalleryPresentation,
     forceRuntimeReconnect,
     installDeviceIdentity,
     readHarnessManifest,
@@ -9,15 +8,12 @@ import {
     waitForWallCleared,
     waitForWallHydrated
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Page } from '../support/test';
 
 test('gallery binding converges across the wall and enrolled controller while portal access is issued', async ({
     browser
 }) => {
     test.setTimeout(90_000);
-    test.fail(
-        true,
-        'Known main-branch gap: a controller reconnect clears the fresh authoritative slide snapshot.'
-    );
     const manifest = readHarnessManifest();
     const contexts: BrowserContext[] = [];
     let wallPage: Page | null = null;
@@ -89,36 +85,56 @@ test('gallery binding converges across the wall and enrolled controller while po
             timeout: 15_000
         });
         await waitForWallCleared(wallPage);
+        // An idle screen carries the logo at its foot (D08); a slide replaces it.
+        const idleMark = wallPage.getByRole('img', { name: 'Vizzy Studio' });
+        await expect(idleMark).toBeVisible();
 
         await galleryPage
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: 'Harness Public Project' })
             .click();
-        await galleryPage.getByRole('button', { name: 'Load project' }).click();
+        await galleryPage.getByRole('button', { name: 'Show on wall' }).click();
 
         await waitForWallHydrated(wallPage, {
             source: 'gallery',
             foregroundLayerCount: 6
         });
         await expect(wallPage.getByText('Visual harness', { exact: false })).toBeVisible();
+        await expect(idleMark).toHaveCount(0);
 
         const firstSlide = controllerPage.getByRole('button', {
             name: 'Rendering baseline'
         });
         await expect(firstSlide).toBeVisible({ timeout: 20_000 });
         await waitForCanvasReady(controllerPage, '.konvajs-content canvas');
+        // The standalone controller page names what it controls (D07).
+        await expect(
+            controllerPage.getByRole('heading', { name: 'Harness Public Project', level: 1 })
+        ).toBeVisible();
 
-        // Token issuance and iframe creation are observable even though the current
-        // single-server build has a known /controller/ canonicalisation defect.
-        // The standalone controller remains the rendering/control authority here.
         const embeddedController = galleryPage.locator(
             'iframe[title="Controller for Harness Public Project"]'
         );
         await expect(embeddedController).toBeVisible({ timeout: 20_000 });
-        await expect(embeddedController).toHaveAttribute(
-            'src',
-            /\/controller\/\?.*_viz_t=viz_ctrl_/
-        );
+        // A Gallery presentation is marked Presenting; magenta LIVE is Studio's (GAL-15).
+        await expect(galleryPage.getByText('Presenting', { exact: true }).first()).toBeVisible();
+        await expect(galleryPage.getByText('LIVE', { exact: true })).toHaveCount(0);
+        const nativeController = embeddedController.contentFrame();
+        await expect(
+            nativeController.getByRole('button', { name: 'Rendering baseline' })
+        ).toBeVisible({ timeout: 20000 });
+
+        // Final review D: Esc closes a controller popover and leaves the presentation full screen.
+        await nativeController.getByRole('button', { name: 'Pen' }).click();
+        await nativeController.getByRole('button', { name: 'Line style' }).click();
+        await expect(nativeController.getByText('Stroke Width')).toBeVisible();
+        await galleryPage.keyboard.press('Escape');
+        await expect(nativeController.getByText('Stroke Width')).toBeHidden();
+        await expect(
+            galleryPage.getByRole('button', { name: 'Resume Harness Public Project' })
+        ).toHaveCount(0);
+        await expect(embeddedController).toBeVisible();
+        await nativeController.getByRole('button', { name: 'Pen' }).click();
 
         await forceRuntimeReconnect(galleryPage, '__GALLERY_ENGINE__');
 
@@ -131,16 +147,21 @@ test('gallery binding converges across the wall and enrolled controller while po
             foregroundLayerCount: 2
         });
         await expect(wallPage.getByText('Gallery alternate', { exact: true })).toBeVisible();
-        await expect(controllerPage.getByText('Switching slide...')).toBeHidden();
-        await expect(alternateSlide).toHaveClass(/bg-primary\/10/);
+        await expect(controllerPage.getByText('Switching slide…')).toBeHidden();
+        await expect(alternateSlide).toHaveAttribute('aria-current', 'true');
 
+        await expect(nativeController.getByRole('button', { name: 'Alternate' })).toHaveAttribute(
+            'aria-current',
+            'true',
+            { timeout: 20000 }
+        );
         await forceRuntimeReconnect(wallPage, '__WALL_ENGINE__');
         await waitForWallHydrated(wallPage, {
             source: 'gallery',
             foregroundLayerCount: 2
         });
         await forceRuntimeReconnect(controllerPage, '__CONTROLLER_ENGINE__');
-        await expect(alternateSlide).toHaveClass(/bg-primary\/10/, { timeout: 20_000 });
+        await expect(alternateSlide).toHaveAttribute('aria-current', 'true', { timeout: 20_000 });
 
         // Fresh clients must recover the server-authoritative gallery binding;
         // no fixed reconnect delay is part of the gate.
@@ -153,10 +174,23 @@ test('gallery binding converges across the wall and enrolled controller while po
         const recoveredSlide = controllerPage.getByRole('button', { name: 'Alternate' });
         await expect(recoveredSlide).toBeVisible({ timeout: 20_000 });
         await waitForCanvasReady(controllerPage, '.konvajs-content canvas');
-        await expect(recoveredSlide).toHaveClass(/bg-primary\/10/);
+        await expect(recoveredSlide).toHaveAttribute('aria-current', 'true');
 
-        // Closing the user-facing project dialog is the product unbind action.
-        await galleryPage.getByRole('button', { name: 'Close dialog' }).click();
+        // Final review E: the stage follows the layout switch below 1024 px, so on a portrait
+        // screen the whole 16 × 4 wall fits across it.
+        const portrait = controllerPage;
+        await portrait.setViewportSize({ width: 600, height: 900 });
+        await expect
+            .poll(() =>
+                portrait
+                    .locator('.konvajs-content')
+                    .first()
+                    .evaluate((stage) => stage.getBoundingClientRect().width)
+            )
+            .toBeLessThanOrEqual(600);
+
+        // Ending the presentation is the product unbind action.
+        await endGalleryPresentation(galleryPage);
         await expect(controllerPage.getByText('Nothing to control just yet')).toBeVisible({
             timeout: 20_000
         });

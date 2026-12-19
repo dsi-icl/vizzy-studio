@@ -1,0 +1,19 @@
+{
+    "origins": ["https://lb-a.staging.example", "https://lb-b.staging.example"],
+    "rounds": 2,
+    "pauseMs": 1000,
+    "timeoutMs": 15000,
+    "walls": [
+        {
+            "name": "large",
+            "asset": "0123456789abcdef01234567",
+            "source": "wall",
+            "zoom": 5,
+            "columns": 8,
+            "rows": 8,
+            "across": 4,
+            "down": 3,
+            "controllers": 2
+        }
+    ]
+}

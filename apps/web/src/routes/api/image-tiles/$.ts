@@ -1,11 +1,20 @@
-import { env } from '@repo/env';
 import { createFileRoute } from '@tanstack/react-router';
 
 import { isImageTileInBounds, parseImageTilePath } from '~/lib/mediaUtils';
-import { fetchImageTile } from '~/lib/serverAssetUtils';
 import { dbCol } from '~/server/collections';
+import { imageTileBytes } from '~/server/imageTileBytes';
 import { authorizeAssetRead, resolveAssetAuthContext } from '~/server/projectAuthz';
 
+// Only share the in-flight metadata lookup. Each request still checks its own
+// credentials and the current wall/project permissions, even on a byte hit.
+const pendingAssets = new Map<string, ReturnType<typeof dbCol.assets.findById>>();
+function loadAsset(id: string) {
+    const active = pendingAssets.get(id);
+    if (active) return active;
+    const result = dbCol.assets.findById(id).finally(() => pendingAssets.delete(id));
+    pendingAssets.set(id, result);
+    return result;
+}
 const notFound = () =>
     new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
 const unavailable = () =>
@@ -20,11 +29,11 @@ export const Route = createFileRoute('/api/image-tiles/$')({
             GET: async ({ request, params, context }) => {
                 const tile = parseImageTilePath(params._splat ?? '');
                 if (!tile) return notFound();
-                const asset = await dbCol.assets.findById(tile.assetId);
+                const asset = await loadAsset(tile.assetId);
                 if (!asset?.deepZoom || !isImageTileInBounds(asset.deepZoom, tile))
                     return notFound();
                 const auth = await resolveAssetAuthContext(request, context);
-                const access = await authorizeAssetRead(asset, auth);
+                const access = await authorizeAssetRead(asset, auth, 'tiles');
                 if (!access.allowed) return notFound();
                 // Every validation passes authorization again, including 304s. A
                 // public project can become private and walls can be rebound/revoked.
@@ -39,16 +48,10 @@ export const Route = createFileRoute('/api/image-tiles/$')({
                 };
                 if (request.headers.get('if-none-match') === headers.ETag)
                     return new Response(null, { status: 304, headers });
-                if (!env.IMAGE_MARTIN_URL) return unavailable();
                 try {
-                    const base = new URL(env.IMAGE_MARTIN_URL);
-                    if (!['http:', 'https:'].includes(base.protocol)) return unavailable();
-                    base.pathname = `${base.pathname.replace(/\/$/, '')}/${tile.sourceId}/${tile.z}/${tile.x}/${tile.y}`;
-                    base.search = '';
-                    base.hash = '';
-                    const bytes = await fetchImageTile(
-                        base,
-                        AbortSignal.any([request.signal, AbortSignal.timeout(10_000)])
+                    const bytes = await imageTileBytes(
+                        tile,
+                        request.headers.get('x-vizzy-tile') === 'prefetch' ? 'prefetch' : 'visible'
                     );
                     return new Response(bytes, { headers });
                 } catch {

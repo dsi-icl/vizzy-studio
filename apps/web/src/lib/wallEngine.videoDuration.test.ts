@@ -52,6 +52,7 @@ test('a legacy video launched on the wall loops using its loaded media duration'
     } as LayerWithWallComponentState;
     const engine = Object.assign(Object.create(WallEngine.prototype), {
         layers: new Map(),
+        active: new Set(),
         playbackStartRafs: new Map(),
         playbackDriftRafs: new Map(),
         getServerTime: () => 26_000
@@ -69,4 +70,25 @@ test('a legacy video launched on the wall loops using its loaded media duration'
     video.currentTime = 1;
     videoFrameCallback!(0, {} as VideoFrameCallbackMetadata);
     expect(video.currentTime).toBe(5);
+    const stale = videoFrameCallback!;
+    engine.registerLayer(layer, video);
+    video.currentTime = 8;
+    stale(0, {} as VideoFrameCallbackMetadata);
+    expect(video.currentTime).toBe(8);
+    if (layer.type !== 'video') throw Error('Expected video');
+    layer.playback = { status: 'playing', anchorServerTime: 27000, anchorMediaTime: 2 };
+    engine.registerLayer(layer, video);
+    expect(video.currentTime).toBe(2);
+    const replacement = { ...video, currentTime: 0 } as HTMLVideoElement;
+    engine.registerLayer(
+        { ...layer, playback: { status: 'playing', anchorMediaTime: 0, anchorServerTime: 1000 } },
+        replacement
+    );
+    expect(replacement.currentTime).toBe(2);
+    const pause = { status: 'paused', anchorMediaTime: 6, anchorServerTime: 0 };
+    (engine as unknown as { handleMessage: (event: { data: string }) => void }).handleMessage({
+        data: JSON.stringify({ type: 'video_sync', numericId: 12, playback: pause })
+    });
+    engine.registerLayer(layer, video);
+    expect(video.currentTime).toBe(6);
 });

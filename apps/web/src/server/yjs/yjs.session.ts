@@ -10,11 +10,13 @@ import * as Y from 'yjs';
 import type { PeerMeta } from '~/lib/busState';
 import { TEXT_FORMAT_VERSION } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
+import { editingHeld } from '~/server/cluster/editingHold';
 import { canEditProject } from '~/server/projectAuthz';
 import { resolveAuthContextFromRequest } from '~/server/requestAuthContext';
 
 import { DocumentRegistry } from './documentRegistry';
 import { applyHtmlToDoc, applyLexicalStateToDoc, yDocToProjection } from './lexical';
+import { attachYjs } from './replication';
 import { chooseSeedSource, type SeedSource } from './seedSource';
 import {
     messageSync,
@@ -48,7 +50,6 @@ type BridgePayload = {
     textHtml: string;
     textState: string;
     textFormat: number;
-    fallbackLayer?: TextLayer;
 };
 
 const YJS_PEER_STATE_KEY = '__yjsState';
@@ -159,6 +160,20 @@ export function parseScope(docName: string): DocScope {
 export class YCrossws {
     persistence: Persistence;
     private readonly registry = new DocumentRegistry<SharedDoc>();
+    private readonly activeDocs = new Set<SharedDoc>();
+    private draining = false;
+    async flushText(commitId?: string) {
+        if (!commitId) this.draining = true;
+        const docs = [...this.activeDocs].filter((d) => !commitId || d.scope.commitId === commitId);
+        await Promise.all(
+            docs.map(async (doc) => {
+                if (!commitId) doc.stopSyncLoop();
+                await doc.flushPromise;
+                if (doc.dirty && !doc.isDestroyed) await this.flushDoc(doc);
+            })
+        );
+        return docs.every((doc) => !doc.dirty && !doc.flushPromise);
+    }
     peers: Set<Peer> = new Set();
 
     constructor() {
@@ -209,7 +224,7 @@ export class YCrossws {
                         projectId: scope.projectId,
                         resourceType: 'scope',
                         resourceId: docName,
-                        authContext: { user: { email: userEmail, role: user.role } },
+                        authContext: { user },
                         executionContext: {
                             surface: 'yjs',
                             operation: 'onOpen',
@@ -219,21 +234,26 @@ export class YCrossws {
                     throw new Error('forbidden');
                 }
 
+                if (this.draining || !getYjsPeerState(peer)) return;
                 const latestAuthed = getYjsPeerState(peer) ?? existing;
                 setYjsPeerState(peer, {
                     ...latestAuthed,
                     meta: {
                         specimen: 'editor',
                         authContext: {
-                            user: { email: userEmail, role: user.role }
+                            user
                         }
                     },
                     scope
                 });
 
                 this.peers.add(peer);
+                // Counted from here on, so a run holding editing sees it or it sees the hold.
+                const { collections } = await import('~/server/collections');
+                if (await editingHeld(collections.cluster.holds)) throw new Error('editing_held');
 
                 const doc = await this.getDoc(peer);
+                if (!this.peers.has(peer) || this.draining) return;
                 const encoder = encoding.createEncoder();
                 encoding.writeVarUint(encoder, messageSync);
                 syncProtocol.writeSyncStep1(encoder, doc);
@@ -280,6 +300,8 @@ export class YCrossws {
             const message = error instanceof Error ? error.message : String(error);
             if (message === 'unauthenticated') {
                 console.warn(`[YJS] Rejecting unauthenticated peer ${peer.id}`);
+            } else if (message === 'editing_held') {
+                console.warn(`[YJS] Refusing peer ${peer.id} while editing is held`);
             } else if (message === 'forbidden') {
                 console.warn(`[YJS] Rejecting unauthorized peer ${peer.id}`);
             } else {
@@ -308,6 +330,7 @@ export class YCrossws {
 
         try {
             const encoder = encoding.createEncoder();
+            if (this.draining || !this.peers.has(peer)) return;
             const data = message.uint8Array();
             const decoder = decoding.createDecoder(data);
             const messageType = decoding.readVarUint(decoder);
@@ -339,7 +362,9 @@ export class YCrossws {
     async onClose(peer: Peer) {
         this.peers.delete(peer);
         const state = getYjsPeerState(peer);
-        const doc = state?.doc;
+        clearYjsPeerState(peer);
+        await state?.openPromise?.catch(() => {});
+        const doc = state?.doc ?? getYjsPeerState(peer)?.doc;
         clearYjsPeerState(peer);
         if (!doc) return;
         if (!doc.peerIds.has(peer)) return;
@@ -353,10 +378,13 @@ export class YCrossws {
             // rebuilds rather than resolving onto a document being destroyed.
             await this.registry.release(doc.name, doc, async () => {
                 doc.stopSyncLoop();
+                await doc.flushPromise;
                 await this.flushDoc(doc);
-                await this.persistence.writeState(doc.name, doc).catch((err) => {
-                    console.error('[YJS] Failed to persist doc on close:', err);
-                });
+                if (doc.dirty)
+                    await this.persistence
+                        .writeState(doc.name, doc)
+                        .catch((error) => console.error('[YJS] Final save failed', error));
+                this.activeDocs.delete(doc);
                 doc.destroy();
             });
         }
@@ -373,20 +401,22 @@ export class YCrossws {
     }
 
     async flushDoc(doc: SharedDoc): Promise<void> {
-        if (!doc.dirty) return;
         if (doc.flushPromise) {
             await doc.flushPromise;
             return;
         }
 
         doc.flushPromise = (async () => {
+            if (!doc.dirty) {
+                await this.persistence.refresh(doc);
+                if (!doc.dirty) return;
+            }
             doc.dirty = false;
             await this.persistence.writeState(doc.name, doc);
 
             const projection = await yDocToProjection(doc, doc.name);
             const nextHash = sha1(projection.html);
             if (doc.lastHtmlHash === nextHash) return;
-            doc.lastHtmlHash = nextHash;
 
             const payload: BridgePayload = {
                 projectId: doc.scope.projectId,
@@ -395,11 +425,12 @@ export class YCrossws {
                 layerId: doc.scope.layerId,
                 textHtml: projection.html,
                 textState: projection.state,
-                textFormat: TEXT_FORMAT_VERSION,
-                fallbackLayer: doc.fallbackLayer ?? undefined
+                textFormat: TEXT_FORMAT_VERSION
             };
 
             const sent = await process.__YJS_UPSERT_LAYER__?.(payload);
+            if (!sent) throw Error('Text projection was not accepted');
+            doc.lastHtmlHash = nextHash;
             debugLog('flushDoc', doc.name, { sent, hash: nextHash });
         })()
             .catch((error) => {
@@ -422,11 +453,16 @@ export class YCrossws {
 
         try {
             const layer = await loadTextLayer(scope);
-            doc.fallbackLayer = layer;
 
             const hydrated = await this.persistence.bindState(docName, doc);
             if (!hydrated) {
-                await seedDocFromLayer(doc, layer, docName);
+                const candidate = new SharedDoc(docName, scope, this);
+                try {
+                    await seedDocFromLayer(candidate, layer, docName);
+                    await this.persistence.seed(doc, candidate);
+                } finally {
+                    candidate.destroy();
+                }
                 // Seeding is a read, not an edit. Persist the snapshot so later
                 // opens use the faithful CRDT state, but leave the layer alone —
                 // a seed can narrow content it cannot model (a heading becomes a
@@ -434,8 +470,9 @@ export class YCrossws {
                 // The first real edit upgrades the record.
                 doc.lastHtmlHash = sha1(layer.textHtml);
                 doc.dirty = false;
-                await this.persistence.writeState(docName, doc);
             }
+            attachYjs(doc);
+            this.activeDocs.add(doc);
             doc.startSyncLoop();
             return doc;
         } catch (error) {
@@ -520,7 +557,7 @@ export class YCrossws {
                             : null,
                         authContext: {
                             ...(state?.meta?.authContext ?? {}),
-                            user: { email: nextEmail, role: user.role }
+                            user
                         },
                         executionContext: {
                             surface: 'yjs',
@@ -546,15 +583,13 @@ export class YCrossws {
                         ...(state.meta?.scope ? { scope: state.meta.scope } : {}),
                         authContext: {
                             ...(state.meta?.authContext ?? {}),
-                            user: { email: nextEmail, role: user.role }
+                            user
                         }
                     }
                 });
             }
 
-            if (nextEmail !== currentEmail) {
-                refreshed += 1;
-            }
+            if (state) refreshed++;
         }
 
         return { inspected, refreshed, disconnected };

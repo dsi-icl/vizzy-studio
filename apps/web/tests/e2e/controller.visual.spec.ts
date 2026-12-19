@@ -1,8 +1,7 @@
 import { resolve } from 'node:path';
 
-import { expect, test, type BrowserContext } from 'playwright/test';
-
 import {
+    endGalleryPresentation,
     installDeviceIdentity,
     readHarnessManifest,
     waitForCanvasReady,
@@ -11,6 +10,7 @@ import {
     waitForWallCleared,
     waitForWallHydrated
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Page } from '../support/test';
 
 const screenshotStyle = resolve(process.cwd(), 'apps/web/tests/visual.css');
 
@@ -18,6 +18,9 @@ test('controller renders the canonical bound composition @visual', async ({ brow
     test.setTimeout(90_000);
     const manifest = readHarnessManifest();
     const contexts: BrowserContext[] = [];
+    // Set while the Gallery presents on the shared controller wall, so a failure cannot leave
+    // the wall bound for a retry or a later spec.
+    let presenting: { gallery: Page; wall: Page } | null = null;
 
     const createContext = async () => {
         const context = await browser.newContext({
@@ -75,7 +78,8 @@ test('controller renders the canonical bound composition @visual', async ({ brow
             .locator('button[aria-haspopup="dialog"]')
             .filter({ hasText: 'Harness Public Project' })
             .click();
-        await galleryPage.getByRole('button', { name: 'Load project' }).click();
+        await galleryPage.getByRole('button', { name: 'Show on wall' }).click();
+        presenting = { gallery: galleryPage, wall: wallPage };
 
         await waitForWallHydrated(wallPage, { source: 'gallery', foregroundLayerCount: 6 });
         const canonicalSlide = controllerPage.getByRole('button', {
@@ -84,18 +88,26 @@ test('controller renders the canonical bound composition @visual', async ({ brow
         await expect(canonicalSlide).toBeVisible({ timeout: 20_000 });
         await waitForFonts(controllerPage);
         await waitForCanvasReady(controllerPage, '.konvajs-content canvas');
-        await expect(canonicalSlide).toHaveClass(/bg-primary\/10/);
+        await expect(canonicalSlide).toHaveAttribute('aria-current', 'true');
 
         await expect(controllerPage).toHaveScreenshot('controller-display.png', {
             stylePath: screenshotStyle
         });
 
-        await galleryPage.getByRole('button', { name: 'Close dialog' }).click();
+        await endGalleryPresentation(galleryPage);
+        presenting = null;
         await expect(controllerPage.getByText('Nothing to control just yet')).toBeVisible({
             timeout: 20_000
         });
         await waitForWallCleared(wallPage);
     } finally {
+        // Cleanup only: the test has already failed, and that error is the one reported.
+        if (presenting) {
+            const { gallery, wall } = presenting;
+            await endGalleryPresentation(gallery)
+                .then(() => waitForWallCleared(wall))
+                .catch(() => {});
+        }
         await Promise.all(contexts.map((context) => context.close()));
     }
 });

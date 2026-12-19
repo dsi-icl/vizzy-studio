@@ -6,8 +6,12 @@
     "exports": {
         ".": "./src/index.ts",
         "./config": "./src/config.ts",
+        "./permissions": "./src/permissions.ts",
+        "./roles": "./src/collections/roles.collection.ts",
         "./schema": "./src/schema.ts",
         "./documents": "./src/documents.ts",
+        "./media-folders": "./src/mediaFolders.ts",
+        "./project-library": "./src/collections/projectLibrary.collection.ts",
         "./collections": "./src/collections/index.ts"
     },
     "dependencies": {

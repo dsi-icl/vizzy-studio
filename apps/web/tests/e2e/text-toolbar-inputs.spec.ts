@@ -1,8 +1,13 @@
 import { resolve } from 'node:path';
 
-import { expect, type Locator, type Page, test } from 'playwright/test';
-
-import { actorStorageState, readHarnessManifest, waitForFonts } from '../support/harness';
+import {
+    actorStorageState,
+    layerRow,
+    openLayer,
+    readHarnessManifest,
+    waitForFonts
+} from '../support/harness';
+import { expect, type Locator, type Page, test } from '../support/test';
 
 const TOOLBAR_SELECTION_HIGHLIGHT = 'lexical-toolbar-selection';
 const screenshotStyle = resolve(process.cwd(), 'apps/web/tests/visual.css');
@@ -73,12 +78,13 @@ test('colour and size inputs keep focus until an explicit valid commit @visual',
     await page.goto(`/quarry/editor/${toolbarProjectId}/${toolbarCommitId}/${toolbarSlideId}`);
 
     await expect(page.getByText('Loading slide...')).toBeHidden();
-    await expect(page.getByText('Harness focus text', { exact: true })).toBeVisible();
-    await page.getByText('Harness focus text', { exact: true }).click();
+    await expect(await layerRow(page, 'Harness focus text')).toBeVisible();
+    await openLayer(page, 'Harness focus text');
     await page.getByRole('button', { name: 'Edit text' }).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Edit Text Layer' });
-    await expect(dialog.getByText('Edit Text Layer')).toBeVisible();
+    const dialog = page.getByRole('dialog', { name: 'Edit text' });
+    await expect(dialog.getByText('Edit text')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible();
     const editor = dialog.locator('[contenteditable="true"]');
     await expect(editor).toContainText('Harness focus text');
     await editor.click();

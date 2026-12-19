@@ -2,17 +2,21 @@
 
 import {
     CheckCircleIcon,
-    CloudArrowUpIcon,
+    CheckIcon,
     CircleNotchIcon,
-    UploadSimpleIcon,
+    ClockIcon,
+    ImageIcon,
     WarningCircleIcon
 } from '@phosphor-icons/react';
+import { LoadingNotice } from '@repo/ui/components/feedback';
+import { cn } from '@repo/ui/lib/utils';
 import { createFileRoute } from '@tanstack/react-router';
 import Uppy from '@uppy/core';
 import Tus from '@uppy/tus';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { scrubInsecureTusResumeEntries } from '~/lib/tusClient';
+import { transferLabel } from '~/lib/mediaUtils';
+import { enableUploadRecovery, scrubInsecureTusResumeEntries } from '~/lib/tusClient';
 import { $validateUploadToken } from '~/server/projects.fns';
 
 export const Route = createFileRoute('/upload/$projectId')({
@@ -28,6 +32,7 @@ export const Route = createFileRoute('/upload/$projectId')({
 interface FileProgress {
     name: string;
     progress: number;
+    receipt?: string;
     status: 'uploading' | 'complete' | 'error';
 }
 
@@ -83,6 +88,7 @@ function MobileUpload() {
                     storeFingerprintForResuming: false,
                     removeFingerprintOnSuccess: true
                 });
+            if (shouldAttachHandlers) enableUploadRecovery(uppy);
             uppyRef.current = uppy;
 
             const newEntries: FileProgress[] = [];
@@ -116,11 +122,18 @@ function MobileUpload() {
                     );
                 });
 
-                uppy.on('upload-success', (file) => {
+                uppy.on('upload-success', (file, response) => {
                     if (!file) return;
                     setFiles((prev) =>
                         prev.map((f) =>
-                            f.name === file.name ? { ...f, progress: 100, status: 'complete' } : f
+                            f.name === file.name
+                                ? {
+                                      ...f,
+                                      progress: 100,
+                                      status: 'complete',
+                                      receipt: transferLabel(response.body)
+                                  }
+                                : f
                         )
                     );
                     setTotalComplete((c) => c + 1);
@@ -157,110 +170,147 @@ function MobileUpload() {
         [uploadFiles]
     );
 
-    // Loading state
     if (validating) {
         return (
-            <div className="container flex min-h-svh min-w-full flex-col pt-18 pb-13">
-                <div className="flex h-full grow items-center justify-center bg-background p-4">
-                    <CircleNotchIcon size={32} className="animate-spin text-muted-foreground" />
-                </div>
-            </div>
+            <PhoneFrame>
+                <LoadingNotice className="grow justify-center">Checking the link</LoadingNotice>
+            </PhoneFrame>
         );
     }
 
-    // Invalid token
     if (!valid) {
         return (
-            <div className="container flex min-h-svh min-w-full flex-col pt-18 pb-13">
-                <div className="flex h-full grow flex-col items-center justify-center gap-4 bg-background p-6 text-center">
-                    <WarningCircleIcon size={48} className="text-destructive" />
-                    <h1 className="text-lg font-semibold">Upload link expired</h1>
-                    <p className="max-w-xs text-sm text-muted-foreground">
-                        Sorry, this upload link is no longer valid. Please scan a new QR code from
-                        the editor.
+            <PhoneFrame>
+                <div
+                    role="alert"
+                    className="flex grow flex-col items-center justify-center gap-3 text-center"
+                >
+                    <ClockIcon className="size-10 text-text-3" />
+                    <h2 className="text-lg font-semibold">This link has expired</h2>
+                    <p className="max-w-xs text-text-2">
+                        Links last 15 minutes. On your computer, open Media, choose Upload and scan
+                        the new code.
                     </p>
                 </div>
-            </div>
+            </PhoneFrame>
         );
     }
 
+    const busy = files.some((f) => f.status === 'uploading');
     return (
-        <div className="container flex min-h-svh min-w-full flex-col pt-18 pb-13">
-            <div className="flex h-full grow flex-col bg-background">
-                {/* Header */}
-                <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-                    <CloudArrowUpIcon size={24} weight="bold" className="text-primary" />
-                    <span className="font-semibold">Mobile Upload</span>
-                </div>
+        <PhoneFrame>
+            <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="image/*,.svg,video/*"
+                className="hidden"
+                onChange={handleFileInput}
+            />
+            <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className={cn(
+                    'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-box border-2 border-dashed border-line-2 p-8 transition-colors active:border-accent active:bg-accent-bg',
+                    files.length ? 'min-h-32' : 'grow'
+                )}
+            >
+                <ImageIcon className="size-10 text-text-2" />
+                <span className="font-semibold">
+                    {files.length ? 'Upload more' : 'Choose photos and videos'}
+                </span>
+                <span className="text-text-2">From your library or camera</span>
+            </button>
 
-                {/* Upload area */}
-                <div className="flex flex-1 flex-col gap-4 p-4">
-                    <input
-                        ref={fileInputRef}
-                        type="file"
-                        multiple
-                        accept="image/*,.svg,video/*"
-                        className="hidden"
-                        onChange={handleFileInput}
-                    />
-
-                    <button
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-border p-8 transition-colors active:border-primary active:bg-primary/10"
-                    >
-                        <UploadSimpleIcon size={48} className="text-muted-foreground" />
-                        <span className="text-sm font-medium">Tap to select files</span>
-                        <span className="text-xs text-muted-foreground">Images and videos</span>
-                    </button>
-
-                    {/* File list */}
-                    {files.length > 0 && (
-                        <div className="space-y-2">
-                            <div className="text-xs text-muted-foreground">
-                                {totalComplete} of {files.length} uploaded
-                            </div>
-                            {files.map((f, i) => (
-                                <div
-                                    key={`${f.name}-${i}`}
-                                    className="flex items-center gap-3 rounded-lg border border-border p-3"
-                                >
+            {files.length > 0 && (
+                <section aria-label="Uploads" className="flex flex-col gap-2">
+                    <p role="status" className="flex items-baseline justify-between gap-2">
+                        <span className="font-semibold">
+                            {totalComplete} of {files.length} uploaded
+                        </span>
+                        {busy && <span className="text-text-2">Keep this page open</span>}
+                    </p>
+                    <ul className="flex flex-col gap-2">
+                        {files.map((f, i) => (
+                            <li
+                                key={`${f.name}-${i}`}
+                                className="flex items-center gap-3 rounded-box border border-line bg-panel p-3"
+                            >
+                                {f.status === 'complete' && (
+                                    <CheckCircleIcon
+                                        weight="fill"
+                                        className="size-5 shrink-0 text-ok"
+                                        aria-label="Uploaded"
+                                    />
+                                )}
+                                {f.status === 'error' && (
+                                    <WarningCircleIcon
+                                        weight="fill"
+                                        className="size-5 shrink-0 text-err"
+                                        aria-label="Failed"
+                                    />
+                                )}
+                                {f.status === 'uploading' && (
+                                    <CircleNotchIcon
+                                        className="size-5 shrink-0 animate-spin text-text-2"
+                                        aria-hidden
+                                    />
+                                )}
+                                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                                    <span className="flex items-baseline justify-between gap-2">
+                                        <span className="truncate font-mono">{f.name}</span>
+                                        {f.status === 'uploading' && (
+                                            <output className="shrink-0 text-text-2 tabular-nums">
+                                                {f.progress === 100
+                                                    ? 'Finalising upload…'
+                                                    : `${f.progress} %`}
+                                            </output>
+                                        )}
+                                    </span>
                                     {f.status === 'complete' && (
-                                        <CheckCircleIcon
-                                            size={20}
-                                            weight="fill"
-                                            className="shrink-0 text-green-500"
-                                        />
+                                        <span className="text-text-2">{f.receipt}</span>
                                     )}
                                     {f.status === 'error' && (
-                                        <WarningCircleIcon
-                                            size={20}
-                                            weight="fill"
-                                            className="shrink-0 text-destructive"
-                                        />
+                                        <span className="text-err">Not uploaded. Try again.</span>
                                     )}
                                     {f.status === 'uploading' && (
-                                        <CircleNotchIcon
-                                            size={20}
-                                            className="shrink-0 animate-spin text-primary"
-                                        />
+                                        <div
+                                            role="progressbar"
+                                            aria-label={f.name}
+                                            aria-valuemin={0}
+                                            aria-valuemax={100}
+                                            aria-valuenow={f.progress}
+                                            className="h-1.5 overflow-hidden rounded-full bg-field"
+                                        >
+                                            <div
+                                                className="h-full rounded-full bg-accent transition-all"
+                                                style={{ width: `${f.progress}%` }}
+                                            />
+                                        </div>
                                     )}
-                                    <div className="flex flex-1 flex-col gap-1 overflow-hidden">
-                                        <span className="truncate text-sm">{f.name}</span>
-                                        {f.status === 'uploading' && (
-                                            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                                                <div
-                                                    className="h-full rounded-full bg-primary transition-all"
-                                                    style={{ width: `${f.progress}%` }}
-                                                />
-                                            </div>
-                                        )}
-                                    </div>
                                 </div>
-                            ))}
-                        </div>
+                            </li>
+                        ))}
+                    </ul>
+                    {!busy && totalComplete > 0 && (
+                        <p className="flex items-center gap-2 rounded-box bg-ok/10 p-3">
+                            <CheckIcon className="size-5 shrink-0 text-ok" />
+                            They are in Media on your computer. Processing starts now.
+                        </p>
                     )}
-                </div>
-            </div>
-        </div>
+                </section>
+            )}
+            <p className="text-text-2">Files go straight to this project.</p>
+        </PhoneFrame>
+    );
+}
+
+/** The phone page (S18), under the global bar: what it does, then its content. */
+function PhoneFrame({ children }: { children: React.ReactNode }) {
+    return (
+        <main className="flex min-h-full grow flex-col gap-4 p-4">
+            <h1 className="text-lg font-semibold">Upload to this project</h1>
+            {children}
+        </main>
     );
 }

@@ -7,11 +7,11 @@ interface OtpEmailProps {
 export const OtpEmail = ({ otp }: OtpEmailProps) => (
     <Html>
         <Head />
-        <Preview>Your one-time password</Preview>
+        <Preview>Your Vizzy Studio sign-in code</Preview>
         <Body style={main}>
             <Container style={container}>
-                <Text style={h1}>Login to Vizzy Studio</Text>
-                <Text style={text}>Use the following code to log in to your account.</Text>
+                <Text style={h1}>Sign in to Vizzy Studio</Text>
+                <Text style={text}>Enter this code to sign in. It works once.</Text>
                 <Section style={codeBox}>
                     <Text style={code}>{otp}</Text>
                 </Section>

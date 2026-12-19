@@ -22,6 +22,8 @@ export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue
 // Timestamps remain as Date — Better Auth controls the format.
 
 export interface UserDocument {
+    roleIds?: string[];
+    permissionsVersion?: number;
     _id: ObjectId;
     id: string;
     email: string;
@@ -29,7 +31,6 @@ export interface UserDocument {
     image?: string | null;
     role?: string | null;
     trustedPublisher?: boolean | null;
-    canManageSignage?: boolean | null;
     lastSeen?: Date | null;
     banned?: boolean | null;
     emailVerified?: boolean | null;
@@ -53,6 +54,7 @@ export interface SessionDocument {
 // The collection layer normalises legacy string / Date values on read via fromDB().
 
 export interface ProjectDocument {
+    workspaceVersion?: 1;
     _id: ObjectId;
     id: string;
     name: string;
@@ -61,16 +63,10 @@ export interface ProjectDocument {
     tags: string[];
     visibility: ProjectVisibility;
     heroImages: string[];
-    customPort?: number | null;
-    customHost?: string | null;
-    customStripPrefix?: boolean;
-    /** @deprecated */
     customControlUrl?: string | null;
-    /** @deprecated */
     customRenderUrl?: string | null;
     customRenderCompat: boolean;
-    /** @deprecated */
-    customRenderProxy?: boolean;
+    customRenderProxy: boolean;
     collaborators: Array<{ email: string; role: CollaboratorRole }>;
     /** Shared palette of recently picked colours, most recent first. */
     recentColours?: string[];
@@ -84,6 +80,8 @@ export interface ProjectDocument {
 }
 
 export interface CommitDocument {
+    workspaceBranch?: string;
+    contentRevision?: number;
     _id: ObjectId;
     id: string;
     projectId: string;
@@ -93,6 +91,25 @@ export interface CommitDocument {
     message: string;
     content: {
         slides: Array<{
+            /** The slide's one background (decision 88): a screen program or a built-in style. */
+            program?:
+                | {
+                      kind: 'slide';
+                      name: string;
+                      cue?: string;
+                      restart?: boolean;
+                      parameters?: Record<string, string | boolean | number>;
+                  }
+                | {
+                      kind: 'builtin';
+                      style: 'solid' | 'waves' | 'particle' | 'i-pattern';
+                      backgroundColor: string;
+                      atmosphereColor: string;
+                      motifColor1: string;
+                      motifColor2: string;
+                      noiseSeed: number;
+                      speedFactor: number;
+                  };
             id: string;
             order: number;
             name: string;
@@ -101,11 +118,26 @@ export interface CommitDocument {
     };
     isAutoSave: boolean;
     isMutableHead: boolean;
+    /**
+     * The release number, given the first time this saved version is published: one sequence per
+     * format, stored in `releaseSequences` and never reused (decisions 41 and 92).
+     */
+    releaseNumber?: number;
     createdAt: number;
     updatedAt?: number;
 }
 
 export interface AssetDocument {
+    /** Immutable workspace manifest for this upload and its completed renditions. */
+    mediaIndex?: { version: string; index: string };
+    videoOriginal?: { file: string; bytes: number };
+    mediaProcessing?: boolean;
+    mediaFailed?: boolean;
+    mediaProgress?: number;
+    /** Folder path in its library (a project or shared media; see mediaFolders.ts). Missing when unfiled. */
+    folder?: string;
+    /** Video duration in seconds, when supplied by the uploader. */
+    duration?: number;
     _id: ObjectId;
     id: string;
     projectId: string;
@@ -130,7 +162,14 @@ export interface AssetDocument {
     updatedAt?: number;
 }
 
+export interface WallPreview {
+    id: string;
+    artifact: string;
+    until: number;
+    previous: { projectId: string; commitId: string; slideId: string; source: 'gallery' } | null;
+}
 export interface WallDocument {
+    programPreview?: WallPreview | null;
     _id: ObjectId;
     id: string;
     wallId: string;
@@ -141,8 +180,17 @@ export interface WallDocument {
     boundCommitId?: string | null;
     boundSlideId?: string | null;
     boundSource?: 'live' | 'gallery' | 'signage' | null;
+    bindingRevision?: number;
+    launchId?: string | null;
+    bindingTime?: number;
+    /**
+     * A live binding kept because peer presence stayed unknown past the vacancy retries: when
+     * that was first noticed. Cleared when the binding changes or presence is known again.
+     */
+    presenceUnknownSince?: number | null;
     layoutTemplate?: (StageLayout & { configuredAt: number; configuredBy: string }) | null;
     allowLivePreview?: boolean;
+    timingProbe?: { launch: string; until: number } | null;
     site?: string | null;
     notes?: string | null;
     createdAt: number;
@@ -208,9 +256,10 @@ export interface AuthContext {
     guest?: boolean;
     user?: {
         email: string;
-        role: 'admin' | 'operator' | 'user';
+        /** Null when the stored role is unknown: no capability (decision 107). */
+        role: import('./permissions').AccountRole | null;
+        permissions?: import('./permissions').Permission[];
         trustedPublisher?: boolean;
-        canManageSignage?: boolean;
         impersonatedBy?: string;
     };
     device?: {
@@ -219,6 +268,8 @@ export interface AuthContext {
         wallId?: string;
     };
     portal?: {
+        revision?: number;
+        expiresAt?: number;
         wallId: string;
     };
 }

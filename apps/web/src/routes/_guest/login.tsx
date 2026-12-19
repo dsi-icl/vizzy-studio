@@ -1,22 +1,27 @@
-import { CircleNotchIcon, DiscoBallIcon } from '@phosphor-icons/react';
+import { CircleNotchIcon } from '@phosphor-icons/react';
 import authClient from '@repo/auth/auth-client';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Button } from '@repo/ui/components/button';
+import { Field, fieldDescription } from '@repo/ui/components/field';
 import { Input } from '@repo/ui/components/input';
-import { Label } from '@repo/ui/components/label';
 import { VirtualEmailKeyboard } from '@repo/ui/components/virtual-email-keyboard';
 import { VirtualNumericKeypad } from '@repo/ui/components/virtual-numeric-keypad';
 import { useForm } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { useCallback, useState, useRef, useEffect } from 'react';
-import { toast } from 'sonner';
 
+import { CodeInput, GuestHead, GuestStep } from '~/components/GuestHead';
+import { KeyboardToggle } from '~/components/KioskTools';
+import { authFailureMessage, type AuthFailure } from '~/lib/authMessages';
+import { returnTo } from '~/lib/returnTo';
 import { z } from '~/lib/zod';
 import { $bootstrapStatus } from '~/server/bootstrap.fns';
 
 export const Route = createFileRoute('/_guest/login')({
+    // A Gallery sends a visitor here and expects them back (GAL-P44); returnTo keeps it on this site.
+    validateSearch: z.object({ redirect: z.string().max(2048).optional() }),
     beforeLoad: async () => {
         const status = await $bootstrapStatus();
         if (status.requiresBootstrap) {
@@ -24,181 +29,106 @@ export const Route = createFileRoute('/_guest/login')({
         }
     },
     head: () => ({
-        meta: [{ title: 'Login · Vizzy Studio' }]
+        meta: [{ title: 'Sign in · Vizzy Studio' }]
     }),
     component: LoginForm
 });
 
 const OTP_LENGTH = 6;
+const EMAIL_PATTERN = /.+@.+\..+/;
 
-const VIEW_ORDER = { email: 0, choose: 1, 'magic-link-sent': 2, otp: 2 } as const;
+type View = 'email' | 'otp';
 
-type View = keyof typeof VIEW_ORDER;
-
-const SLIDE_OFFSET = 40;
+/** Sends a sign-in code; failures read in plain words (finding: no raw server codes). */
+function useSendCode(onSent: () => void) {
+    const [error, setError] = useState<string | null>(null);
+    const mutation = useMutation({
+        mutationFn: async (addr: string) => {
+            setError(null);
+            const result = await authClient.emailOtp.sendVerificationOtp({
+                email: addr,
+                type: 'sign-in'
+            });
+            if (result.error) throw result.error;
+        },
+        onError: (failure) => setError(authFailureMessage('send-code', failure as AuthFailure)),
+        onSuccess: onSent
+    });
+    return { send: mutation.mutate, pending: mutation.isPending, error };
+}
 
 function LoginForm() {
     const [view, setView] = useState<View>('email');
     const [email, setEmail] = useState('');
     const [direction, setDirection] = useState(1);
-
-    const navigateTo = (next: View) => {
-        setDirection(VIEW_ORDER[next] >= VIEW_ORDER[view] ? 1 : -1);
-        setView(next);
-    };
-
-    const { mutate: sendOtp, isPending: isOtpSendPending } = useMutation({
-        mutationFn: async (addr: string) =>
-            await authClient.emailOtp.sendVerificationOtp(
-                { email: addr, type: 'sign-in' },
-                {
-                    onError: ({ error }) => {
-                        toast.error(error.message || 'An error occurred while sending the code.');
-                    },
-                    onSuccess: () => {
-                        navigateTo('otp');
-                    }
-                }
-            )
+    const { send, pending, error } = useSendCode(() => {
+        setDirection(1);
+        setView('otp');
     });
-
-    const isSending = isOtpSendPending;
 
     const goBack = () => {
         setDirection(-1);
-        setEmail('');
         setView('email');
     };
 
     return (
-        <div className="grid h-[70vh] px-1">
-            <AnimatePresence mode="sync" custom={direction}>
-                {view === 'email' && (
-                    <SlidePanel key="email" direction={direction}>
-                        <EmailView
-                            onSubmit={(addr) => {
-                                setEmail(addr);
-                                navigateTo('choose');
-                            }}
-                        />
-                    </SlidePanel>
-                )}
+        <div className="flex flex-col gap-6">
+            <div className="grid">
+                <AnimatePresence mode="sync" custom={direction} initial={false}>
+                    {view === 'email' && (
+                        <GuestStep key="email" direction={direction}>
+                            <EmailView
+                                initialEmail={email}
+                                pending={pending}
+                                error={error}
+                                onSubmit={(addr) => {
+                                    setEmail(addr);
+                                    send(addr);
+                                }}
+                            />
+                        </GuestStep>
+                    )}
 
-                {view === 'choose' && (
-                    <SlidePanel key="choose" direction={direction}>
-                        <div className="flex flex-col items-center gap-4 text-center">
-                            <Link to="/" className="flex flex-col items-center gap-2 font-medium">
-                                <div className="flex h-12 w-12 items-center justify-center rounded-md">
-                                    <DiscoBallIcon className="size-12" />
-                                </div>
-                            </Link>
-                            <h1 className="text-xl font-bold">How would you like to sign in?</h1>
-                            <p className="text-sm text-muted-foreground">
-                                Signing in as <strong>{email}</strong>
-                            </p>
-                            <div className="flex w-full flex-col gap-4">
-                                <Button
-                                    className="w-full"
-                                    size="lg"
-                                    disabled={isSending}
-                                    onClick={() => sendOtp(email)}
-                                >
-                                    {isOtpSendPending && (
-                                        <CircleNotchIcon className="animate-spin" />
-                                    )}
-                                    Send a one-time code
-                                </Button>
-                            </div>
-                            <button
-                                type="button"
-                                className="text-sm text-muted-foreground underline underline-offset-4"
-                                onClick={goBack}
-                            >
-                                Use a different email
-                            </button>
-                        </div>
-                    </SlidePanel>
-                )}
-
-                {view === 'magic-link-sent' && (
-                    <SlidePanel key="magic-link-sent" direction={direction}>
-                        <div className="flex flex-col items-center gap-4 text-center">
-                            <Link to="/" className="flex flex-col items-center gap-2 font-medium">
-                                <div className="flex h-12 w-12 items-center justify-center rounded-md">
-                                    <DiscoBallIcon className="size-12" />
-                                </div>
-                            </Link>
-                            <h1 className="text-xl font-bold">Check your email</h1>
-                            <p className="text-muted-foreground">
-                                We sent a magic link to <strong>{email}</strong>. Click the link in
-                                your email to sign in.
-                            </p>
-                            <button
-                                type="button"
-                                className="text-sm text-muted-foreground underline underline-offset-4"
-                                onClick={goBack}
-                            >
-                                Use a different email
-                            </button>
-                        </div>
-                    </SlidePanel>
-                )}
-
-                {view === 'otp' && (
-                    <SlidePanel key="otp" direction={direction}>
-                        <OtpView email={email} onBack={goBack} />
-                    </SlidePanel>
-                )}
-            </AnimatePresence>
+                    {view === 'otp' && (
+                        <GuestStep key="otp" direction={direction}>
+                            <OtpView email={email} onBack={goBack} />
+                        </GuestStep>
+                    )}
+                </AnimatePresence>
+            </div>
+            <KeyboardToggle className="self-center text-text-2" />
         </div>
     );
 }
 
-const slidePanelVariants = {
-    enter: (d: number) => ({
-        x: d * SLIDE_OFFSET,
-        opacity: 0,
-        filter: 'blur(4px)'
-    }),
-    center: {
-        x: 0,
-        opacity: 1,
-        filter: 'blur(0px)'
-    },
-    exit: (d: number) => ({
-        x: d * -SLIDE_OFFSET,
-        opacity: 0,
-        filter: 'blur(4px)'
-    })
-};
-
-function SlidePanel({ children, direction }: { children: React.ReactNode; direction: number }) {
-    return (
-        <motion.div
-            className="col-start-1 row-start-1 w-full"
-            custom={direction}
-            variants={slidePanelVariants}
-            initial="enter"
-            animate="center"
-            exit="exit"
-            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-        >
-            {children}
-        </motion.div>
-    );
-}
-
-function EmailView({ onSubmit }: { onSubmit: (email: string) => void }) {
+function EmailView({
+    initialEmail,
+    pending,
+    error,
+    onSubmit
+}: {
+    initialEmail: string;
+    pending: boolean;
+    error: string | null;
+    onSubmit: (email: string) => void;
+}) {
     const inputRef = useRef<HTMLInputElement>(null);
 
     const form = useForm({
         defaultValues: {
-            email: ''
+            email: initialEmail
         },
         onSubmit: ({ value }) => {
+            if (!EMAIL_PATTERN.test(value.email)) return;
             onSubmit(value.email);
         }
     });
+    useEffect(() => {
+        if (!import.meta.env.DEV) return;
+        const address = location.hash.slice(1);
+        if (/^(admin|editor|collaborator|viewer)@example\.test$/.test(address))
+            form.setFieldValue('email', address);
+    }, [form]);
 
     const handleVirtualKey = useCallback(
         (key: string) => {
@@ -214,73 +144,74 @@ function EmailView({ onSubmit }: { onSubmit: (email: string) => void }) {
     }, [form]);
 
     return (
-        <div className="flex flex-col items-center gap-4">
+        <div className="flex flex-col items-center gap-6">
             <form
                 onSubmit={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
                     form.handleSubmit();
                 }}
-                className="w-full"
+                className="flex w-full flex-col gap-6"
             >
-                <div className="flex flex-col gap-4">
-                    <div className="flex flex-col items-center gap-2">
-                        <Link to="/" className="flex flex-col items-center gap-2 font-medium">
-                            <div className="flex h-12 w-12 items-center justify-center rounded-md">
-                                <DiscoBallIcon className="size-12" />
-                            </div>
-                            <span className="sr-only">Vizzy Studio</span>
-                        </Link>
-                        <h1 className="text-xl font-bold">Welcome to Vizzy Studio</h1>
-                        <p className="text-sm text-muted-foreground">Enter your email to sign in</p>
-                    </div>
-                    <div className="flex flex-col gap-4">
-                        <form.Field
-                            name="email"
-                            validators={{
-                                onChange: z
-                                    .string()
-                                    .regex(/.+@.+\..+/, 'Please enter a valid email address.')
-                            }}
-                        >
-                            {(field) => (
-                                <div className="grid gap-2">
-                                    <Label htmlFor={field.name}>Email</Label>
-                                    <Input
-                                        ref={inputRef}
-                                        id={field.name}
-                                        name={field.name}
-                                        type="email"
-                                        placeholder="hello@imperial.ac.uk"
-                                        value={field.state.value}
-                                        onBlur={field.handleBlur}
-                                        onChange={(e) => field.handleChange(e.target.value)}
-                                    />
-                                    {field.state.meta.errors ? (
-                                        <em className="text-xs text-red-500">
-                                            {field.state.meta.errors
-                                                .map((e) => e?.message)
-                                                .join(', ')}
-                                        </em>
-                                    ) : null}
-                                </div>
-                            )}
-                        </form.Field>
-                        <Button
-                            type="submit"
-                            className="w-full"
-                            size="lg"
-                            disabled={!form.state.isValid}
-                        >
-                            Continue
-                        </Button>
-
-                        <Link to="/">
-                            <Button type="button" variant="secondary" className="w-full" size="lg">
-                                Cancel
+                <GuestHead title="Welcome to Vizzy Studio">Enter your email to sign in.</GuestHead>
+                <form.Field
+                    name="email"
+                    validators={{
+                        onChange: z.string().regex(EMAIL_PATTERN, 'Enter a valid email address.')
+                    }}
+                >
+                    {(field) => {
+                        const error = field.state.meta.errors
+                            .map((e) => e?.message)
+                            .filter(Boolean)
+                            .join(', ');
+                        return (
+                            <Field id={field.name} label="Email" error={error || undefined}>
+                                <Input
+                                    ref={inputRef}
+                                    id={field.name}
+                                    name={field.name}
+                                    type="email"
+                                    autoComplete="email"
+                                    placeholder="hello@imperial.ac.uk"
+                                    aria-invalid={error ? true : undefined}
+                                    aria-describedby={
+                                        error ? fieldDescription(field.name) : undefined
+                                    }
+                                    value={field.state.value}
+                                    onBlur={field.handleBlur}
+                                    onChange={(e) => field.handleChange(e.target.value)}
+                                />
+                            </Field>
+                        );
+                    }}
+                </form.Field>
+                <p role="alert" className="min-h-5 text-center text-err empty:hidden">
+                    {error}
+                </p>
+                <div className="flex flex-col gap-3">
+                    <form.Subscribe selector={(state) => EMAIL_PATTERN.test(state.values.email)}>
+                        {(valid) => (
+                            <Button
+                                type="submit"
+                                className="w-full"
+                                size="lg"
+                                disabled={!valid || pending}
+                            >
+                                {pending && <CircleNotchIcon className="animate-spin" />}
+                                Send a sign-in code
                             </Button>
-                        </Link>
-                    </div>
+                        )}
+                    </form.Subscribe>
+                    <Button
+                        variant="outline"
+                        className="w-full"
+                        size="lg"
+                        nativeButton={false}
+                        render={<Link to="/" />}
+                    >
+                        Cancel
+                    </Button>
                 </div>
             </form>
 
@@ -291,33 +222,39 @@ function EmailView({ onSubmit }: { onSubmit: (email: string) => void }) {
 
 function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
     const [digits, setDigits] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const [resent, setResent] = useState(false);
     const queryClient = useQueryClient();
     const navigate = useNavigate();
+    const { redirect: back } = Route.useSearch();
+    const resend = useSendCode(() => {
+        setDigits('');
+        setError(null);
+        setResent(true);
+    });
 
     const { mutate: verifyOtp, isPending } = useMutation({
-        mutationFn: async (otp: string) =>
-            await authClient.signIn.emailOtp(
-                { email, otp },
-                {
-                    onError: ({ error }) => {
-                        toast.error(error.message || 'Invalid or expired code.');
-                        setDigits('');
-                    },
-                    onSuccess: async () => {
-                        await queryClient.invalidateQueries(authQueryOptions());
-                        await navigate({ to: '/quarry' });
-                    }
-                }
-            )
+        mutationFn: async (otp: string) => {
+            setError(null);
+            const result = await authClient.signIn.emailOtp({ email, otp });
+            if (result.error) throw result.error;
+        },
+        onError: (failure) => {
+            setError(authFailureMessage('check-code', failure as AuthFailure));
+            setDigits('');
+        },
+        onSuccess: async () => {
+            await queryClient.invalidateQueries(authQueryOptions());
+            // A full load, so the page's socket handshakes with the new session.
+            if (back) window.location.assign(returnTo(back));
+            else await navigate({ to: '/quarry' });
+        }
     });
 
     const appendDigit = useCallback(
         (d: string) => {
             if (isPending) return;
-            setDigits((prev) => {
-                if (prev.length >= OTP_LENGTH) return prev;
-                return prev + d;
-            });
+            setDigits((prev) => (prev.length >= OTP_LENGTH ? prev : prev + d));
         },
         [isPending]
     );
@@ -334,57 +271,31 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
         }
     }, [digits, isPending, verifyOtp]);
 
-    useEffect(() => {
-        const handlePaste = (e: ClipboardEvent) => {
-            if (isPending) return;
-            const pasted = e.clipboardData?.getData('text');
-            if (!pasted) return;
-
-            e.preventDefault();
-            const newDigits = pasted.replace(/\D/g, '').slice(0, OTP_LENGTH);
-            if (newDigits) {
-                setDigits(newDigits);
-            }
-        };
-
-        document.addEventListener('paste', handlePaste);
-        return () => {
-            document.removeEventListener('paste', handlePaste);
-        };
-    }, [isPending]);
+    const status = isPending
+        ? 'Verifying…'
+        : (error ?? resend.error ?? (resent ? 'We sent a new code.' : null));
 
     return (
-        <div className="flex flex-col items-center gap-4">
-            <Link to="/" className="flex flex-col items-center gap-2 font-medium">
-                <div className="flex h-12 w-12 items-center justify-center rounded-md">
-                    <DiscoBallIcon className="size-12" />
-                </div>
-            </Link>
-            <div className="text-center">
-                <h1 className="text-xl font-bold">Enter your code</h1>
-                <p className="mt-1 text-sm text-muted-foreground">
-                    We sent a verification code to <strong>{email}</strong>
-                </p>
-            </div>
+        <div className="flex flex-col items-center gap-6">
+            <GuestHead title="Enter your code">
+                We sent a code to <strong className="text-text">{email}</strong>.
+            </GuestHead>
 
-            {/* OTP digit display */}
-            <div className="flex gap-2">
-                {Array.from({ length: OTP_LENGTH }).map((_, i) => (
-                    <div
-                        key={i}
-                        className="flex h-12 w-10 items-center justify-center rounded-md border text-lg font-semibold"
-                    >
-                        {digits[i] ?? ''}
-                    </div>
-                ))}
-            </div>
+            <CodeInput
+                value={digits}
+                onChange={setDigits}
+                length={OTP_LENGTH}
+                disabled={isPending}
+            />
 
-            {isPending && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <CircleNotchIcon className="animate-spin" />
-                    Verifying...
-                </div>
-            )}
+            <p
+                className="flex min-h-5 items-center gap-2 text-center text-text-2 data-error:text-err"
+                data-error={(!isPending && (error ?? resend.error)) || undefined}
+                aria-live="polite"
+            >
+                {isPending ? <CircleNotchIcon className="size-4 animate-spin" aria-hidden /> : null}
+                {status}
+            </p>
 
             <VirtualNumericKeypad
                 onDigit={appendDigit}
@@ -392,13 +303,19 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
                 disabled={isPending}
             />
 
-            <button
-                type="button"
-                className="text-sm text-muted-foreground underline underline-offset-4"
-                onClick={onBack}
-            >
-                Use a different email
-            </button>
+            <div className="flex flex-col items-center">
+                <Button
+                    variant="link"
+                    disabled={resend.pending || isPending}
+                    onClick={() => resend.send(email)}
+                >
+                    {resend.pending && <CircleNotchIcon className="animate-spin" />}
+                    Send a new code
+                </Button>
+                <Button variant="link" onClick={onBack}>
+                    Use a different email
+                </Button>
+            </div>
         </div>
     );
 }

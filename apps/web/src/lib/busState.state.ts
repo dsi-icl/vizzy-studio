@@ -1,5 +1,3 @@
-import { randomBytes } from 'node:crypto';
-
 import type { Peer } from 'crossws';
 
 import { makeScopeLabel, type Layer, type ScopeState } from '~/lib/types';
@@ -23,7 +21,6 @@ export type PeerMeta =
     | {
           specimen: 'wall';
           wallId: string;
-          intendedWallSlug?: string;
           col: number;
           row: number;
           authContext?: AuthContext;
@@ -32,6 +29,7 @@ export type PeerMeta =
     | { specimen: 'gallery'; wallId?: string; authContext?: AuthContext };
 
 export interface PeerEntry {
+    anchoredMotion?: boolean;
     peer: Peer;
     meta: PeerMeta;
     /** Last pointer relay, used as a per-connection floor. Dies with the entry. */
@@ -62,13 +60,13 @@ const _hmr = (process as any).__BUS_HMR__ ?? {
     peers: new Map<string, PeerEntry>(),
     editorsByScope: new Map<ScopeId, Set<PeerEntry>>(),
     wallsByWallId: new Map<string, Set<PeerEntry>>(),
-    wallsByIntendedWallSlug: new Map<string, Set<PeerEntry>>(),
     controllersByWallId: new Map<string, Set<PeerEntry>>(),
     galleriesByWallId: new Map<string, Set<PeerEntry>>(),
     allGalleries: new Set<PeerEntry>(),
+    galleryLeftAt: new Map<string, number>(),
     allEditors: new Set<PeerEntry>(),
     wallBindings: new Map<string, ScopeId>(),
-    wallBindingIds: new Map<string, string>(),
+    wallRevisions: new Map<string, number>(),
     wallBindingSources: new Map<string, 'live' | 'gallery' | 'signage'>(),
     signageBlankWalls: new Set<string>(),
     scopeWatchers: new Map<ScopeId, Set<string>>(),
@@ -77,7 +75,6 @@ const _hmr = (process as any).__BUS_HMR__ ?? {
     peerCounts: { editor: 0, wall: 0, controller: 0, gallery: 0 },
     lastPingSeen: new Map<string, number>(),
     scopeCleanupTimers: new Map<ScopeId, ReturnType<typeof setTimeout>>(),
-    wallUnbindTimers: new Map<string, ReturnType<typeof setTimeout>>(),
     controllerTransientByWallId: new Map<string, Map<number, Layer>>(),
     projectContexts: new Map<string, ProjectContextState>()
 };
@@ -87,28 +84,17 @@ if (!_hmr.projectContexts) {
 if (!_hmr.controllerTransientByWallId) {
     _hmr.controllerTransientByWallId = new Map<string, Map<number, Layer>>();
 }
-if (!_hmr.wallsByIntendedWallSlug) {
-    _hmr.wallsByIntendedWallSlug = new Map<string, Set<PeerEntry>>();
-}
 if (!_hmr.galleriesByWallId) {
     _hmr.galleriesByWallId = new Map<string, Set<PeerEntry>>();
+}
+if (!_hmr.galleryLeftAt) {
+    _hmr.galleryLeftAt = new Map<string, number>();
 }
 if (!_hmr.allGalleries) {
     _hmr.allGalleries = new Set<PeerEntry>();
 }
-if (!_hmr.wallUnbindTimers) {
-    _hmr.wallUnbindTimers = new Map<string, ReturnType<typeof setTimeout>>();
-}
 if (!_hmr.signageBlankWalls) {
     _hmr.signageBlankWalls = new Set<string>();
-}
-if (!_hmr.wallBindingIds) {
-    _hmr.wallBindingIds = new Map<string, string>();
-}
-for (const wallId of _hmr.wallBindings.keys()) {
-    if (!_hmr.wallBindingIds.has(wallId)) {
-        _hmr.wallBindingIds.set(wallId, randomBytes(16).toString('base64url'));
-    }
 }
 if (typeof _hmr.peerCounts.gallery !== 'number') {
     _hmr.peerCounts.gallery = 0;
@@ -116,7 +102,6 @@ if (typeof _hmr.peerCounts.gallery !== 'number') {
 (process as any).__BUS_HMR__ = _hmr;
 
 export const scopedState: Map<ScopeId, ScopeState> = _hmr.scopedState;
-export const wallBindingIds: Map<string, string> = _hmr.wallBindingIds;
 export const scopeKeyToId: Map<string, ScopeId> = _hmr.scopeKeyToId;
 export const scopeIdToKey: Map<ScopeId, string> = _hmr.scopeIdToKey;
 export const commitToScopeIds: Map<string, Set<ScopeId>> = _hmr.commitToScopeIds;
@@ -207,7 +192,6 @@ export const editorsByScope: Map<ScopeId, Set<PeerEntry>> = _hmr.editorsByScope;
 
 // Wall peer index: wallId > Set<PeerEntry>
 export const wallsByWallId: Map<string, Set<PeerEntry>> = _hmr.wallsByWallId;
-export const wallsByIntendedWallSlug: Map<string, Set<PeerEntry>> = _hmr.wallsByIntendedWallSlug;
 
 // Controller index: wallId > Set<PeerEntry>
 export const controllersByWallId: Map<string, Set<PeerEntry>> = _hmr.controllersByWallId;
@@ -218,10 +202,19 @@ export const galleriesByWallId: Map<string, Set<PeerEntry>> = _hmr.galleriesByWa
 // Flat set of every gallery entry
 export const allGalleries: Set<PeerEntry> = _hmr.allGalleries;
 
+// When the last Gallery of a wall left this gateway, while no Gallery of it has come back
+export const galleryLeftAt: Map<string, number> = _hmr.galleryLeftAt;
+
 // Flat set of every editor entry — for the __BROADCAST_EDITORS__ bridge
 export const allEditors: Set<PeerEntry> = _hmr.allEditors;
 
 // wallId > ScopeId: which content a wall displays
+export const previewWalls = new Set<string>();
+export const wallNavigation = new Map<
+    string,
+    { launchId: string; sequence: number; effectiveAt: number }
+>();
+export const wallRevisions: Map<string, number> = (_hmr.wallRevisions ??= new Map());
 export const wallBindings: Map<string, ScopeId> = _hmr.wallBindings;
 export const wallBindingSources: Map<string, 'live' | 'gallery' | 'signage'> =
     _hmr.wallBindingSources;
@@ -260,19 +253,6 @@ export const scopeCleanupTimers: Map<
     ReturnType<typeof setTimeout>
 > = _hmr.scopeCleanupTimers;
 
-/** Wall unbind grace timers — exported so binding.ts can schedule/cancel them. */
-export const wallUnbindTimers: Map<string, ReturnType<typeof setTimeout>> = _hmr.wallUnbindTimers;
-
-/** Live wall node count — O(1) read from in-memory index. */
-export function getWallNodeCount(wallId: string): number {
-    return wallsByWallId.get(wallId)?.size ?? 0;
-}
-
-/** Live wall node count keyed by advertised wall id (w query param). */
-export function getIntendedWallNodeCount(wallId: string): number {
-    return wallsByIntendedWallSlug.get(wallId)?.size ?? 0;
-}
-
 // Binary opcodes
 export const OP = {
     SPATIAL_MOVE: 0x05,
@@ -304,6 +284,18 @@ export function removeFromIndex<K>(index: Map<K, Set<PeerEntry>>, key: K, entry:
         set.delete(entry);
         if (set.size === 0) index.delete(key);
     }
+}
+
+/** A Gallery of the wall joins this gateway: the wall's room is simply present again. */
+export function indexGallery(wallId: string, entry: PeerEntry) {
+    addToIndex(galleriesByWallId, wallId, entry);
+    galleryLeftAt.delete(wallId);
+}
+
+/** A Gallery of the wall leaves; when it was the last, the reconnect grace starts (GAL-47). */
+export function unindexGallery(wallId: string, entry: PeerEntry) {
+    removeFromIndex(galleriesByWallId, wallId, entry);
+    if (!galleriesByWallId.has(wallId)) galleryLeftAt.set(wallId, Date.now());
 }
 
 // Pre-allocated empty hydrate payload (avoids re-stringifying on every call).

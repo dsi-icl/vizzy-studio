@@ -3,13 +3,14 @@ import * as React from 'react';
 
 import { cn } from '../lib/utils';
 
+/** Text field (prototype `.input`): 36 px, 48 px on touch-only devices; pair it with `Field`. */
 function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
     return (
         <InputPrimitive
             type={type}
             data-slot="input"
             className={cn(
-                'h-8 w-full min-w-0 border border-input bg-input/30 px-2.5 py-1 text-base transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40',
+                'h-9 w-full min-w-0 rounded-ctl border border-line-2 bg-field px-3 text-ui text-text transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-ui file:font-medium file:text-text placeholder:text-text-2 focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-55 aria-invalid:border-err touch-only:h-touch touch-only:text-body',
                 className
             )}
             {...props}

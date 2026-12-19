@@ -1,0 +1,12 @@
+{
+    "name": "wall-coordinates",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "vite"
+    },
+    "devDependencies": {
+        "@dsi-icl/vizzy-sdk": "0.8.1",
+        "vite": "^8.0.0"
+    }
+}

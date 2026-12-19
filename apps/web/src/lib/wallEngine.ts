@@ -1,14 +1,25 @@
 'use client';
 
 import { BusClient } from './busClient';
+import type { Pose } from './layerWindow';
+import { PlaybackClock, syncVideo, presentationTime, DecodedFrameGuard } from './playbackTiming';
+import { SpatialShadow } from './spatialShadow';
+import { getCullingPadding } from './stageGeometry';
+import { probeLease } from './timingProbe';
 import {
     GSMessageSchema,
     type GSMessage,
     type LayerWithWallComponentState,
     type LayerWithWallEngineState
 } from './types';
+import {
+    WALL_MOVE,
+    MOVE_DURATION as LAYER_ANIMATION_DURATION,
+    MotionQueue,
+    readPose
+} from './wallMotion';
 
-const LAYER_ANIMATION_DURATION = 100;
+const activePlayback = new WeakMap<object, symbol>();
 
 export interface Viewport {
     x: number;
@@ -19,16 +30,8 @@ export interface Viewport {
 
 type LayoutUpdateCallback = (data: GSMessage) => void;
 
-function playbackDuration(
-    layer: Extract<LayerWithWallEngineState, { type: 'video' }>,
-    video: HTMLVideoElement
-): number {
-    if (Number.isFinite(layer.duration) && layer.duration > 0) return layer.duration;
-    // Gallery and signage can show a legacy slide without opening the editor,
-    // which is the only place that persists a missing video duration.
-    return Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-}
-
+const synchronizedPlayback = new WeakSet<object>();
+const registered = new WeakMap<HTMLElement, LayerWithWallComponentState>();
 export class WallEngine {
     private bus: BusClient;
     private pingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -37,12 +40,57 @@ export class WallEngine {
     private playbackDriftRafs = new Map<number, number>();
 
     // Clock Sync State
-    private clockOffset = 0;
-    private bestRTT = Infinity;
-    private rttResetTimer: ReturnType<typeof setTimeout> | null = null;
+    private experiment?: SpatialShadow;
+    get spatialShadow() {
+        return this.experiment && this.showDiagnostics() ? this.experiment : undefined;
+    }
+    private diagnosticLaunch?: string;
+    private diagnosticUntil = 0;
+    public showDiagnostics() {
+        return performance.now() < this.diagnosticUntil;
+    }
+    private clock = new PlaybackClock();
 
     // Render State
     public layers = new Map<number, LayerWithWallEngineState>();
+
+    private active = new Set<number>();
+    public clearLayers() {
+        this.layers.clear();
+        this.active.clear();
+        this.pendingMoves.clear();
+        this.experiment?.reset();
+    }
+    public removeLayer(id: number) {
+        this.layers.delete(id);
+        this.active.delete(id);
+        this.experiment?.reset(id);
+    }
+    public invalidateViewport() {
+        for (const id of this.layers.keys()) this.active.add(id);
+    }
+    // The DOM retains the last transform. A settled layer costs no geometry or style work.
+    public renderLayers(
+        now: number,
+        render: (layer: LayerWithWallEngineState) => boolean | undefined
+    ) {
+        this.pendingMoves.drain(now, this.applyMoves);
+        for (const id of this.active) {
+            const layer = this.layers.get(id);
+            if (!layer) {
+                this.active.delete(id);
+                continue;
+            }
+            const resample = render(layer);
+            if (
+                !resample &&
+                layer.type !== 'map' &&
+                !layer.config.motion &&
+                (!layer.animStartTime || now >= layer.animStartTime + layer.animDuration)
+            )
+                this.active.delete(id);
+        }
+    }
     private layoutCallbacks = new Set<LayoutUpdateCallback>();
     public viewport: Viewport;
     public wallId: string;
@@ -62,14 +110,15 @@ export class WallEngine {
             },
             onOpen: () => {
                 console.log('Wall Engine: Connected to Master Server');
-                // Reset clock sync on every (re)connect
-                this.clockOffset = 0;
-                this.bestRTT = Infinity;
+                this.clock.reconnect();
+                this.experiment = undefined;
+                this.diagnosticUntil = 0;
                 if (this.pingTimer) clearTimeout(this.pingTimer);
-                this.startClockSync();
             },
             onMessage: (event) => this.handleMessage(event)
         });
+
+        this.bus.onReady(() => this.startClockSync());
 
         // On reconnecting: avoid immediate full clear/hydrate churn during short network blips.
         // Only clear if disconnect is sustained.
@@ -78,7 +127,7 @@ export class WallEngine {
                 if (this.reconnectClearTimer) clearTimeout(this.reconnectClearTimer);
                 this.reconnectClearTimer = setTimeout(() => {
                     if (this.bus.status === 'connected') return;
-                    this.layers.clear();
+                    this.clearLayers();
                     this.layoutCallbacks.forEach((cb) => cb({ type: 'hydrate', layers: [] }));
                 }, 8_000);
             } else if (status === 'connected') {
@@ -103,6 +152,7 @@ export class WallEngine {
         this.playbackStartRafs.clear();
         for (const rafId of this.playbackDriftRafs.values()) cancelAnimationFrame(rafId);
         this.playbackDriftRafs.clear();
+        this.clearLayers();
         this.bus.destroy();
         this.layoutCallbacks.clear();
     }
@@ -124,6 +174,7 @@ export class WallEngine {
             if (!viewport) throw new Error('Viewport must be provided on first initialization');
             window.__WALL_ENGINE__ = new WallEngine(wallId, viewport);
         } else if (viewport) {
+            window.__WALL_ENGINE__.experiment = undefined;
             window.__WALL_ENGINE__.viewport = viewport;
         }
         return window.__WALL_ENGINE__;
@@ -141,6 +192,13 @@ export class WallEngine {
 
     public registerLayer(layer: LayerWithWallComponentState, el: HTMLElement) {
         let layerPtr = this.layers.get(layer.numericId);
+        // An unrelated React render must not rewind an in-flight drag to its last persisted pose.
+        const sameLayer = layerPtr?.el === el && registered.get(el) === layer;
+        registered.set(el, layer);
+        if (!sameLayer) {
+            this.experiment?.reset(layer.numericId);
+            this.active.add(layer.numericId);
+        }
         if (!layerPtr) {
             layerPtr = {
                 ...layer,
@@ -151,14 +209,15 @@ export class WallEngine {
                 targetPos: { ...layer.config }
             };
             this.layers.set(layer.numericId, layerPtr);
-        } else {
+        } else if (!sameLayer) {
             // Hydrate can reuse numericIds across slides. Always refresh the cached layer
             // payload so stale visibility/position from a previous slide cannot leak.
             const preservedVideoPlayback =
-                layerPtr.type === 'video' && layer.type === 'video'
+                layerPtr.type === 'video' && layer.type === 'video' && layerPtr.url === layer.url
                     ? (layerPtr.playback ?? layer.playback)
                     : null;
 
+            if (!preservedVideoPlayback) synchronizedPlayback.delete(layerPtr);
             Object.assign(layerPtr, layer);
             layerPtr.startPos = { ...layer.config };
             layerPtr.targetPos = { ...layer.config };
@@ -171,7 +230,15 @@ export class WallEngine {
         }
         layerPtr.el = el; // Update ref if React re-rendered
         if (layerPtr.type !== 'video' || layer.type !== 'video') return;
-        layerPtr.playback = layer.playback; // Ensure we have the latest state
+        // VIDEO_SYNC can advance independently of the React layer snapshot.
+        // An explicit newer start anchor still wins, including on the same DOM node.
+        if (
+            !synchronizedPlayback.has(layerPtr) &&
+            layer.playback &&
+            (!layerPtr.playback ||
+                layer.playback.anchorServerTime > layerPtr.playback.anchorServerTime)
+        )
+            layerPtr.playback = layer.playback;
 
         // Evaluate the timeline and start playing/seeking immediately
         this.handlePlaybackStateChange(layerPtr);
@@ -179,34 +246,88 @@ export class WallEngine {
 
     // --- CLOCK SYNC ---
     public getServerTime(): number {
-        return Date.now() + this.clockOffset;
+        return this.clock.now();
+    }
+
+    public frameTime(frame: number) {
+        return presentationTime(this.getServerTime(), frame);
     }
 
     private startClockSync() {
+        if (this.pingTimer) clearTimeout(this.pingTimer);
+        let burst = 3;
         const sendPing = () => {
-            const buffer = new ArrayBuffer(9);
+            const buffer = new ArrayBuffer(10);
             const view = new DataView(buffer);
             view.setUint8(0, 0x08);
+            view.setUint8(9, WALL_MOVE);
             view.setFloat64(1, Date.now(), true);
             this.bus.sendRaw(buffer);
-            this.pingTimer = setTimeout(sendPing, 2000);
+            this.pingTimer = setTimeout(sendPing, burst-- > 0 ? 250 : 2000);
         };
         sendPing();
     }
 
     private handlePong(data: Omit<Extract<GSMessage, { type: 'pong' }>, 'type'>) {
-        const rtt = Date.now() - data.t0 - (data.t2 - data.t1);
-        if (rtt < this.bestRTT) {
-            this.bestRTT = rtt;
-            this.clockOffset = (data.t1 - data.t0 + (data.t2 - Date.now())) / 2;
-        }
-        // Periodically reset bestRTT to allow network environment changes to register.
-        if (this.rttResetTimer) clearTimeout(this.rttResetTimer);
-        this.rttResetTimer = setTimeout(() => {
-            this.bestRTT = Infinity;
-        }, 5000);
+        this.clock.observe(data);
     }
 
+    private pendingMoves = new MotionQueue();
+    private applyMoves = (view: DataView, at: number, owners?: (Pose | undefined)[]) => {
+        // Opcode: Batched Move
+        if (view.byteLength < 3) return;
+        const count = view.getUint16(1, true);
+        if (!owners && view.byteLength !== 3 + 30 * count) return;
+        const shadow = this.spatialShadow;
+        shadow?.begin(count, !!owners);
+        let offset = 3;
+        for (let i = 0; i < count; i++) {
+            const id = view.getUint16(offset, true);
+            const layer = this.layers.get(id);
+
+            if (layer && (!owners || (owners[i] === layer.config && at > layer.animStartTime))) {
+                layer.startPos = owners
+                    ? readPose(view, 11 + 30 * count + 28 * i)
+                    : this.calculateCurrentPosition(layer, at);
+                layer.targetPos = readPose(view, offset + 2);
+                this.active.add(id);
+                layer.animStartTime = at;
+                layer.animDuration = LAYER_ANIMATION_DURATION;
+                if (shadow) {
+                    if (
+                        !layer.config.visible ||
+                        layer.config.motion ||
+                        !(
+                            layer.type === 'image' ||
+                            layer.type === 'shape' ||
+                            layer.type === 'text' ||
+                            (layer.type === 'web' && layer.url.startsWith('vizzy:'))
+                        )
+                    )
+                        shadow.keep(id);
+                    else
+                        shadow.move(
+                            id,
+                            layer.startPos,
+                            layer.targetPos,
+                            layer.animStartTime,
+                            getCullingPadding(layer, {
+                                scaleX: Math.max(
+                                    Math.abs(layer.startPos.scaleX),
+                                    Math.abs(layer.targetPos.scaleX)
+                                ),
+                                scaleY: Math.max(
+                                    Math.abs(layer.startPos.scaleY),
+                                    Math.abs(layer.targetPos.scaleY)
+                                )
+                            })
+                        );
+                }
+            } else shadow?.keep(id);
+            offset += 30;
+        }
+        shadow?.end();
+    };
     // --- MESSAGE ROUTING ---
     private handleMessage(event: MessageEvent) {
         // A. BINARY FAST-PATH (High-Frequency Movement)
@@ -219,6 +340,10 @@ export class WallEngine {
                 const t1 = view.getFloat64(9, true);
                 const t2 = view.getFloat64(17, true);
                 this.handlePong({ t0, t1, t2 });
+                const duration = probeLease(view, this.diagnosticLaunch, this.getServerTime());
+                if (!duration) this.experiment = undefined;
+                else if (!this.spatialShadow) this.experiment = new SpatialShadow(this.viewport);
+                this.diagnosticUntil = performance.now() + duration;
                 return;
             }
 
@@ -237,6 +362,7 @@ export class WallEngine {
 
                     const layer = this.layers.get(numericId);
                     if (layer?.type === 'video') {
+                        synchronizedPlayback.add(layer);
                         layer.playback = { status, anchorMediaTime, anchorServerTime };
                         this.handlePlaybackStateChange(layer);
                     }
@@ -245,36 +371,8 @@ export class WallEngine {
                 return;
             }
 
-            if (opcode === 0x05) {
-                // Opcode: Batched Move
-                const count = view.getUint16(1, true);
-                let offset = 3;
-                for (let i = 0; i < count; i++) {
-                    const id = view.getUint16(offset, true);
-                    const layer = this.layers.get(id);
-
-                    if (layer) {
-                        // Set current visual position as the new start, incoming data as the new target
-                        layer.startPos = {
-                            ...layer.startPos,
-                            ...this.calculateCurrentPosition(layer)
-                        };
-                        layer.targetPos = {
-                            ...layer.targetPos,
-                            cx: view.getFloat32(offset + 2, true),
-                            cy: view.getFloat32(offset + 6, true),
-                            width: view.getFloat32(offset + 10, true),
-                            height: view.getFloat32(offset + 14, true),
-                            scaleX: view.getFloat32(offset + 18, true),
-                            scaleY: view.getFloat32(offset + 22, true),
-                            rotation: view.getFloat32(offset + 26, true)
-                        };
-                        layer.animStartTime = this.getServerTime();
-                        layer.animDuration = 100; // Matches expected editor broadcast rate
-                    }
-                    offset += 30;
-                }
-            }
+            if (opcode === WALL_MOVE) this.pendingMoves.enqueue(view, this.layers);
+            if (opcode === 5) this.applyMoves(view, this.getServerTime());
             return;
         }
 
@@ -282,7 +380,13 @@ export class WallEngine {
         if (typeof event.data === 'string') {
             const data = GSMessageSchema.parse(JSON.parse(event.data));
 
+            if (data.type === 'delete_layer') this.experiment?.reset(data.numericId);
             if (data.type === 'hydrate') {
+                if (this.diagnosticLaunch !== data.navigation?.launchId) {
+                    this.diagnosticUntil = 0;
+                    this.experiment = undefined;
+                } else this.experiment?.reset();
+                this.diagnosticLaunch = data.navigation?.launchId;
                 this.customRenderUrl = data.customRender?.url;
                 this.boundSource = data.boundSource;
             }
@@ -298,6 +402,7 @@ export class WallEngine {
             } else if (data.type === 'video_sync' || data.type === 'video_seek') {
                 const layer = this.layers.get(data.numericId);
                 if (layer?.type === 'video') {
+                    synchronizedPlayback.add(layer);
                     layer.playback = data.playback ??
                         layer.playback ?? {
                             status: 'paused',
@@ -315,6 +420,14 @@ export class WallEngine {
         const video = layer.el as HTMLVideoElement;
         if (!video || typeof video.play !== 'function') return;
         const layerId = layer.numericId;
+        if (this.layers.get(layerId) !== layer) return;
+        const token = Symbol();
+        activePlayback.set(layer, token);
+        const current = () =>
+            activePlayback.get(layer) === token &&
+            layer.el === video &&
+            this.layers.get(layerId) === layer;
+        layer.rvfcActive = false;
         const pendingStartRaf = this.playbackStartRafs.get(layerId);
         if (pendingStartRaf !== undefined) {
             cancelAnimationFrame(pendingStartRaf);
@@ -332,7 +445,7 @@ export class WallEngine {
             video.addEventListener(
                 'loadedmetadata',
                 () => {
-                    this.handlePlaybackStateChange(layer);
+                    if (current()) this.handlePlaybackStateChange(layer);
                 },
                 { once: true }
             );
@@ -343,7 +456,7 @@ export class WallEngine {
             video.addEventListener(
                 'loadeddata',
                 () => {
-                    this.handlePlaybackStateChange(layer);
+                    if (current()) this.handlePlaybackStateChange(layer);
                 },
                 { once: true }
             );
@@ -358,41 +471,60 @@ export class WallEngine {
             }
             layer.rvfcActive = false;
         } else if (layer.playback.status === 'playing') {
+            // Seek during the coordinated lead-in so play() doesn't start on an old frame.
+            if (this.getServerTime() < layer.playback.anchorServerTime) {
+                video.pause();
+                video.playbackRate = 1;
+                if (Math.abs(video.currentTime - layer.playback.anchorMediaTime) > 0.001)
+                    video.currentTime = layer.playback.anchorMediaTime;
+            }
             const checkTime = () => {
+                if (!current()) return;
                 const now = this.getServerTime();
 
                 if (now >= layer.playback.anchorServerTime) {
-                    // If we joined late, calculate exactly where we should be NOW
-                    let expectedTime =
-                        layer.playback.anchorMediaTime +
-                        (now - layer.playback.anchorServerTime) / 1000;
-                    const duration = playbackDuration(layer, video);
-                    if ((layer.loop ?? true) && duration > 0) {
-                        expectedTime = expectedTime % duration;
+                    const { ended } = syncVideo(
+                        video,
+                        layer.playback,
+                        now,
+                        layer.duration,
+                        layer.loop ?? true
+                    );
+                    if (ended) {
+                        this.playbackStartRafs.delete(layerId);
+                        return;
                     }
-
-                    if (Math.abs(video.currentTime - expectedTime) > 0.5) {
-                        video.currentTime = expectedTime;
-                    }
-
                     video.play().catch((e) => console.error('Autoplay blocked:', e));
 
                     // Attach Drift Controller safely
                     if ('requestVideoFrameCallback' in video) {
-                        if (!layer.rvfcActive) {
-                            layer.rvfcActive = true; // Lock it so it doesn't duplicate
-                            video.requestVideoFrameCallback((_n, m) =>
-                                this.driftController(m, layer)
-                            );
-                        }
+                        layer.rvfcActive = true;
+                        const guard = new DecodedFrameGuard();
+                        const checkFrame: VideoFrameRequestCallback = (_, frame) => {
+                            if (!current() || layer.playback.status !== 'playing') return;
+                            if (
+                                !guard.observe(
+                                    video,
+                                    layer.playback,
+                                    this.getServerTime(),
+                                    layer.loop ?? true,
+                                    frame
+                                )
+                            )
+                                this.driftController(layer);
+                            if (layer.playback.status === 'playing' && current())
+                                video.requestVideoFrameCallback(checkFrame);
+                        };
+                        video.requestVideoFrameCallback(checkFrame);
                     } else {
                         // Fallback for browsers without RVFC: run drift correction at frame rate.
                         const driftLoop = () => {
+                            if (!current()) return;
                             if (layer.playback.status !== 'playing' || !layer.el) {
                                 this.playbackDriftRafs.delete(layerId);
                                 return;
                             }
-                            this.driftController(undefined, layer);
+                            this.driftController(layer);
                             const rafId = requestAnimationFrame(driftLoop);
                             this.playbackDriftRafs.set(layerId, rafId);
                         };
@@ -411,10 +543,7 @@ export class WallEngine {
         }
     }
 
-    private driftController(
-        _metadata: VideoFrameCallbackMetadata | undefined,
-        layer: Extract<LayerWithWallEngineState, { type: 'video' }>
-    ) {
+    private driftController(layer: Extract<LayerWithWallEngineState, { type: 'video' }>) {
         if (layer.playback.status !== 'playing' || !layer.el) {
             layer.rvfcActive = false;
             const pendingDriftRaf = this.playbackDriftRafs.get(layer.numericId);
@@ -428,33 +557,7 @@ export class WallEngine {
         const video = layer.el as HTMLVideoElement;
         const currentServerTime = this.getServerTime();
 
-        // Master timeline formula
-        let expectedTime =
-            layer.playback.anchorMediaTime +
-            (currentServerTime - layer.playback.anchorServerTime) / 1000;
-        const duration = playbackDuration(layer, video);
-        if ((layer.loop ?? true) && duration > 0) {
-            expectedTime = expectedTime % duration;
-        }
-        // Use element currentTime (same strategy as editor); metadata.mediaTime can diverge
-        // across browser implementations and loop boundaries.
-        const drift = expectedTime - video.currentTime;
-
-        // Apply drift corrections
-        if (drift > 0.5) {
-            video.currentTime = expectedTime; // Hard seek if hopelessly lost
-        } else if (drift > 0.3) {
-            video.playbackRate = 1.05; // Subtly speed up
-        } else if (drift < -0.3) {
-            video.playbackRate = 0.95; // Subtly slow down
-        } else {
-            video.playbackRate = 1.0; // Frame locked
-        }
-
-        // Loop exactly when the next hardware frame is presented
-        if ('requestVideoFrameCallback' in video) {
-            video.requestVideoFrameCallback((_n, m) => this.driftController(m, layer));
-        }
+        syncVideo(video, layer.playback, currentServerTime, layer.duration, layer.loop ?? true);
     }
 
     // --- MATH & LERP ---
@@ -462,10 +565,10 @@ export class WallEngine {
         return start + (end - start) * t;
     }
 
-    public calculateCurrentPosition(layer: LayerWithWallEngineState) {
+    public calculateCurrentPosition(layer: LayerWithWallEngineState, now = this.getServerTime()) {
         if (!layer.animStartTime || layer.animDuration <= 0) return layer.targetPos;
 
-        let t = (this.getServerTime() - layer.animStartTime) / layer.animDuration;
+        let t = (now - layer.animStartTime) / layer.animDuration;
         t = Math.max(0, Math.min(1, t));
 
         return {

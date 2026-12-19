@@ -4,7 +4,9 @@ import { buildInfo } from './buildInfo';
 import { getOrCreateDeviceIdentity, type DeviceIdentity } from './deviceIdentity';
 import { type ConnectionStatus, ReconnectingWebSocket } from './reconnectingWs';
 import { getWebSocketUrl } from './runtimeUrl';
+import { readyFrame } from './studioWire';
 import type { GSMessage } from './types';
+import { acceptSnapshot, clearSnapshot, type Snapshot } from './workspaceSnapshots';
 
 type HelloMessage = Extract<GSMessage, { type: 'hello' }>;
 type ServerHelloMessage = Extract<GSMessage, { type: 'server_hello' }>;
@@ -90,6 +92,7 @@ export class BusClient {
         this.rws = new ReconnectingWebSocket(getVizzyBusUrl(), {
             binaryType: 'arraybuffer',
             onOpen: () => {
+                clearSnapshot(this);
                 void this.handleOpen();
             },
             onMessage: (event) => {
@@ -124,6 +127,7 @@ export class BusClient {
     }
 
     public destroy() {
+        clearSnapshot(this);
         this.readyCallbacks.clear();
         this.rws.destroy();
     }
@@ -131,7 +135,7 @@ export class BusClient {
     /** Returns whether the message was actually handed to the socket. */
     public sendRaw(data: string | Blob | BufferSource): boolean {
         if (!this.isAuthenticated) return false;
-        if (this.rws.status !== 'connected') return false;
+        if (this.rws.status !== 'connected' || this.ws.readyState !== WebSocket.OPEN) return false;
         this.rws.send(data);
         return true;
     }
@@ -243,13 +247,80 @@ export class BusClient {
     private handleAuthMessage(event: MessageEvent): boolean {
         if (typeof event.data !== 'string') return false;
 
-        let parsed: GSMessage;
+        let parsed:
+            | { type: 'studio_source'; source: string }
+            | GSMessage
+            | Snapshot
+            | { type: 'studio_activate'; id: string; at: number }
+            | { type: 'studio_install'; wall: string; build: { id: string } };
         try {
-            parsed = JSON.parse(event.data) as GSMessage;
+            parsed = JSON.parse(event.data) as typeof parsed;
         } catch {
             return false;
         }
 
+        if (parsed.type === 'studio_source') {
+            window.dispatchEvent(new CustomEvent('vizzy:source', { detail: parsed.source }));
+            return true;
+        }
+        if (parsed.type === 'studio_activate') {
+            window.dispatchEvent(new CustomEvent('vizzy:activate', { detail: parsed }));
+            return true;
+        }
+        if (parsed.type === 'studio_install') {
+            const auth = this.opts.auth;
+            if (
+                auth?.kind === 'editor' ||
+                (auth?.kind === 'gallery' && auth.wallId === parsed.wall)
+            ) {
+                window.dispatchEvent(
+                    new CustomEvent('vizzy:install', {
+                        detail: { ...parsed, register: () => () => {} }
+                    })
+                );
+                return true;
+            }
+            if (
+                (auth?.kind === 'wall' || auth?.kind === 'controller') &&
+                (!auth.wallId || auth.wallId === parsed.wall)
+            ) {
+                const id = parsed.build.id;
+                let count = 1;
+                const done = () => {
+                    if (--count === 0) this.sendRaw(readyFrame(id));
+                };
+                const register = () => {
+                    count++;
+                    let ready = false;
+                    return () => {
+                        if (!ready) {
+                            ready = true;
+                            done();
+                        }
+                    };
+                };
+                window.dispatchEvent(
+                    new CustomEvent('vizzy:install', { detail: { ...parsed, register } })
+                );
+                done();
+            }
+            return true;
+        }
+        if (parsed.type === 'workspace_public') {
+            const auth = this.opts.auth;
+            if (auth?.kind === 'editor') {
+                acceptSnapshot(this, parsed);
+                return true;
+            }
+            if (
+                (auth?.kind === 'wall' ||
+                    auth?.kind === 'controller' ||
+                    (auth?.kind === 'gallery' && auth.wallId === parsed.wall)) &&
+                (!auth.wallId || auth.wallId === parsed.wall)
+            )
+                acceptSnapshot(this, parsed);
+            return true;
+        }
         if (parsed.type === 'hello_challenge') {
             void this.respondToHelloChallenge(parsed);
             return true;

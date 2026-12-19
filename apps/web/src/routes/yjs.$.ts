@@ -1,9 +1,11 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { defineHooks } from 'crossws';
+import { defineHooks, setWebSocketHooks } from 'crossws';
 
 import { YCrossws } from '~/server/yjs/yjs.session';
 
 const yc = new YCrossws();
+process.__flushVizzyText = (commitId) => yc.flushText(commitId);
+process.__YJS_EDITORS__ = () => yc.peers.size;
 
 const hooks = defineHooks({
     async open(peer) {
@@ -24,7 +26,9 @@ process.__YJS_RECOMPUTE_AUTH_CONTEXT__ = async (input?: { email?: string }) => {
 export const Route = createFileRoute('/yjs/$')({
     server: {
         handlers: {
-            GET: async () => {
+            GET: async ({ request }) => {
+                // TanStack can rebuild the response before Nitro handles the upgrade.
+                setWebSocketHooks(request, hooks);
                 // HTTP fallback response: this endpoint is a websocket upgrade target.
                 return Object.assign(
                     new Response('WebSocket upgrade is required.', { status: 426 }),

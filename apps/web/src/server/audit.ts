@@ -4,6 +4,8 @@ import type {
     AuditResourceType,
     JsonValue
 } from '@repo/db/documents';
+import { isAccountRole } from '@repo/db/permissions';
+import type { ClientSession } from 'mongodb';
 
 import { buildInfo } from '~/lib/buildInfo';
 import { dbCol } from '~/server/collections';
@@ -55,14 +57,8 @@ function normalizeAuthContext(input?: AuthContext | null): AuthContext | null {
     if (!input) return null;
 
     const userEmail = cleanString(input.user?.email);
-    const userRole =
-        input.user?.role === 'admin' ||
-        input.user?.role === 'operator' ||
-        input.user?.role === 'user'
-            ? input.user.role
-            : null;
+    const userRole = isAccountRole(input.user?.role) ? input.user.role : null;
     const userTrustedPublisher = Boolean(input.user?.trustedPublisher);
-    const userCanManageSignage = Boolean(input.user?.canManageSignage);
     const impersonatedBy = cleanString(input.user?.impersonatedBy);
 
     const deviceId = cleanString(input.device?.id);
@@ -85,7 +81,6 @@ function normalizeAuthContext(input?: AuthContext | null): AuthContext | null {
                       email: userEmail,
                       role: userRole,
                       ...(userTrustedPublisher ? { trustedPublisher: true } : {}),
-                      ...(userCanManageSignage ? { canManageSignage: true } : {}),
                       ...(impersonatedBy ? { impersonatedBy } : {})
                   }
               }
@@ -192,7 +187,7 @@ export function buildAuditContext(input: {
     return { actorId, authContext, executionContext };
 }
 
-export async function logAudit(input: AuditLogInput): Promise<void> {
+export async function logAudit(input: AuditLogInput, session?: ClientSession): Promise<void> {
     try {
         const statusMessage = cleanString(input.statusMessage);
         const executionContextWithStatusMessage: AuditExecutionContextInput | null | undefined =
@@ -213,22 +208,26 @@ export async function logAudit(input: AuditLogInput): Promise<void> {
             authContext: input.authContext ?? null,
             executionContext: executionContextWithStatusMessage ?? null
         });
-        await dbCol.audits.insertLog({
-            projectId: input.projectId ?? null,
-            actorId: normalized.actorId,
-            action: input.action,
-            outcome: input.outcome ?? 'success',
-            resourceType: input.resourceType ?? null,
-            resourceId: input.resourceId ?? null,
-            reasonCode: input.reasonCode ?? null,
-            changes: input.changes ?? null,
-            error: input.error ?? null,
-            authContext: normalized.authContext,
-            executionContext: normalized.executionContext,
-            buildCommitSha: cleanString(buildInfo.commitSha)
-        });
+        await dbCol.audits.insertLog(
+            {
+                projectId: input.projectId ?? null,
+                actorId: normalized.actorId,
+                action: input.action,
+                outcome: input.outcome ?? 'success',
+                resourceType: input.resourceType ?? null,
+                resourceId: input.resourceId ?? null,
+                reasonCode: input.reasonCode ?? null,
+                changes: input.changes ?? null,
+                error: input.error ?? null,
+                authContext: normalized.authContext,
+                executionContext: normalized.executionContext,
+                buildCommitSha: cleanString(buildInfo.commitSha)
+            },
+            session
+        );
     } catch (error) {
-        // Audit logging must not break business flows.
+        if (session) throw error;
+        // Best-effort reporting outside a mutation transaction.
         console.error('[Audit] Failed to write audit log:', error);
     }
 }

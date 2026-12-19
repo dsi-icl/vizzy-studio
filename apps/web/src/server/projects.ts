@@ -1,4 +1,3 @@
-import '@tanstack/react-start/server-only';
 import { getConfigValue } from '@repo/db/config';
 import type {
     AuthContext,
@@ -7,19 +6,24 @@ import type {
     ProjectStage
 } from '@repo/db/documents';
 import {
-    DEFAULT_STAGE_LAYOUT,
     StageLayout,
     stageLayoutsEqual,
     type Collaborator,
     type CollaboratorRole,
-    type ProjectVisibility
+    type ProjectVisibility,
+    type SnapGrid
 } from '@repo/db/schema';
+import '@tanstack/react-start/server-only';
+import type { ClientSession } from 'mongodb';
 
-import { customRenderTarget, isCustomProject, withoutLegacyCustomUrls } from '~/lib/customProject';
-import { serveWallPath } from '~/lib/serveUrls';
+import { requireDisplayLayout } from '~/lib/displayLayout';
+import { formatNameFor } from '~/lib/projectRole';
+import { requiresPrograms } from '~/lib/releaseChecks';
 import type { AuditExecutionContextInput } from '~/server/audit';
 
-const INITIAL_STAGE_NAME = 'DO';
+import { getCluster } from './cluster/access';
+import { retrySlideCopy } from './yjs/retrySlideCopy';
+import { recordSlides } from './yjs/slideHistory';
 
 interface CreateProjectInput {
     name: string;
@@ -28,14 +32,17 @@ interface CreateProjectInput {
     tags: string[];
     visibility: ProjectVisibility;
     heroImages: string[];
-    customPort?: number | null;
-    customHost?: string | null;
-    customStripPrefix?: boolean;
+    customControlUrl?: string | null;
+    customRenderUrl?: string | null;
     customRenderCompat: boolean;
+    customRenderProxy: boolean;
     collaborators: Collaborator[];
+    /** The wall format the project starts with, chosen from the facility's walls (decision 104). */
+    layout: StageLayout;
 }
 
 interface UpdateProjectInput {
+    expected?: Record<string, unknown>;
     id: string;
     name?: string;
     authorOrganisation?: string;
@@ -43,10 +50,10 @@ interface UpdateProjectInput {
     tags?: string[];
     visibility?: ProjectVisibility;
     heroImages?: string[];
-    customPort?: number | null;
-    customHost?: string | null;
-    customStripPrefix?: boolean;
+    customControlUrl?: string;
+    customRenderUrl?: string;
     customRenderCompat?: boolean;
+    customRenderProxy?: boolean;
     collaborators?: Array<{ email: string; role: CollaboratorRole }>;
 }
 
@@ -83,9 +90,11 @@ import {
     updateRuntimeStageLayout
 } from '~/lib/busState';
 import { KeyedSerialQueue } from '~/lib/scopePersistence';
-import { revokeUploadToken, validateUploadToken } from '~/lib/uploadTokens';
+import { isSnapGridFor } from '~/lib/snapGrid';
+import { revokeUploadToken, uploadOwnerForRevocation } from '~/lib/uploadTokens';
 import { logAuditSuccess } from '~/server/audit';
 import { dbCol, collections } from '~/server/collections';
+import { listWallLayoutTemplates } from '~/server/displayLayouts';
 
 export interface ProjectAuditContext {
     authContext?: AuthContext | null;
@@ -151,17 +160,6 @@ export async function getStageLayoutLimits(): Promise<StageLayoutLimits> {
     };
 }
 
-export async function listWallLayoutTemplates() {
-    const walls = await dbCol.walls.find({ layoutTemplate: { $ne: null } }, { sort: { name: 1 } });
-    return walls
-        .filter((wall) => wall.layoutTemplate)
-        .map((wall) => ({
-            wallId: wall.wallId,
-            name: wall.name,
-            layout: wall.layoutTemplate!
-        }));
-}
-
 async function validateStageLayout(
     layoutInput: StageLayout,
     existingLayout?: StageLayout
@@ -180,14 +178,12 @@ async function validateStageLayout(
 }
 
 export async function listProjects(userEmail: string, includeArchived = false) {
-    const filter: Record<string, unknown> = {
-        $or: [{ createdBy: userEmail }, { 'collaborators.email': userEmail }]
-    };
+    const filter: Record<string, unknown> = { 'collaborators.email': userEmail };
     if (!includeArchived) {
         filter.deletedAt = { $exists: false };
     }
     const projects = await dbCol.projects.find(filter, { sort: { updatedAt: -1 } });
-    return projects.map(withoutLegacyCustomUrls);
+    return projects;
 }
 
 export async function listPublishedProjects(viewerEmail?: string | null) {
@@ -201,10 +197,7 @@ export async function listPublishedProjects(viewerEmail?: string | null) {
             return false;
         if (project.visibility === 'public') return true;
         if (!viewerEmail) return false;
-        return (
-            project.createdBy === viewerEmail ||
-            project.collaborators.some((collaborator) => collaborator.email === viewerEmail)
-        );
+        return project.collaborators.some((collaborator) => collaborator.email === viewerEmail);
     });
 
     const heroFilenames = Array.from(
@@ -215,7 +208,7 @@ export async function listPublishedProjects(viewerEmail?: string | null) {
         )
     );
 
-    if (heroFilenames.length === 0) return visibleProjects.map(withoutLegacyCustomUrls);
+    if (heroFilenames.length === 0) return visibleProjects;
 
     const heroAssets = await dbCol.assets.findBlurhashMetaByUrls(heroFilenames);
 
@@ -241,7 +234,7 @@ export async function listPublishedProjects(viewerEmail?: string | null) {
             .filter((entry) => Boolean(entry.src));
         const firstHeroMeta = heroImageMeta[0];
         return {
-            ...withoutLegacyCustomUrls(project),
+            ...project,
             heroImageBlurhash: firstHeroMeta?.blurhash,
             heroImageSizes: firstHeroMeta?.sizes,
             heroImageMeta
@@ -303,7 +296,7 @@ export async function listAssetsByUrlsForPicker(projectId: string, urls: string[
 export async function getProject(id: string) {
     const project = await dbCol.projects.findById(id);
     if (!project) return null;
-    return withoutLegacyCustomUrls(project);
+    return project;
 }
 
 export async function getCommit(id: string) {
@@ -317,17 +310,21 @@ export async function createProject(
     userEmail: string,
     auditContext?: ProjectAuditContext
 ) {
+    const { layout: requested, ...fields } = input;
+    const walls = await listWallLayoutTemplates();
+    requireDisplayLayout(requested, walls);
+    const layout = await validateStageLayout(requested);
     const created = await dbCol.projects.insert({
-        ...input,
+        ...fields,
         collaborators: [{ email: userEmail, role: 'owner' as const }, ...input.collaborators],
         visibility: input.visibility ?? 'private',
         defaultStageId: 'main',
         stages: [
             {
                 id: 'main',
-                name: INITIAL_STAGE_NAME,
+                name: formatNameFor(layout, walls),
                 order: 0,
-                layout: { ...DEFAULT_STAGE_LAYOUT },
+                layout,
                 headCommitId: null,
                 publishedCommitId: null
             }
@@ -354,12 +351,16 @@ export async function updateProject(
     userEmail: string,
     auditContext?: ProjectAuditContext
 ) {
-    const { id: projectId, ...updates } = input;
+    const { id: projectId, expected, ...updates } = input;
     const existing = await dbCol.projects.findById(projectId);
     if (!existing) throw new Error('Project not found');
 
     // Apply general field updates
-    const result = await dbCol.projects.update(projectId, updates as any);
+    const result = expected
+        ? await dbCol.projects.patchMetadata(projectId, updates, expected)
+        : await dbCol.projects.update(projectId, updates as any);
+    if (expected && !result)
+        throw Error('Project changed in another editor. Reload before saving.');
     if (!result) throw new Error('Update failed');
 
     await logAuditSuccess({
@@ -373,18 +374,19 @@ export async function updateProject(
     });
 
     // Live-push custom render settings changes to any bound walls
-    // CUTOVER: drop the `customRenderUrl` arm.
     if (
-        'customPort' in updates ||
+        'customRenderUrl' in updates ||
         'customRenderCompat' in updates ||
-        'customRenderUrl' in updates
+        'customRenderProxy' in updates
     ) {
-        const merged = { ...existing, ...updates };
+        getCluster()?.relay({ kind: 'project_runtime', projectId });
         updateProjectCustomRenderSettings(
             projectId,
-            // CUTOVER: back to `isCustomProject(merged) ? serveWallPath(projectId) : undefined`.
-            customRenderTarget(merged, serveWallPath(projectId)),
-            updates.customRenderCompat
+            'customRenderUrl' in updates
+                ? updates.customRenderUrl || undefined
+                : (existing.customRenderUrl ?? undefined),
+            updates.customRenderCompat,
+            updates.customRenderProxy
         );
     }
 
@@ -405,14 +407,6 @@ export function updateStage(...args: Parameters<typeof updateStageSerialized>) {
     return stageWriteQueue.run(args[0], () => updateStageSerialized(...args));
 }
 
-export function setDefaultStage(...args: Parameters<typeof setDefaultStageSerialized>) {
-    return stageWriteQueue.run(args[0], () => setDefaultStageSerialized(...args));
-}
-
-export function archiveStage(...args: Parameters<typeof archiveStageSerialized>) {
-    return stageWriteQueue.run(args[0], () => archiveStageSerialized(...args));
-}
-
 async function createStageSerialized(
     projectId: string,
     input: { name: string; layout: StageLayout },
@@ -421,6 +415,7 @@ async function createStageSerialized(
 ) {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
+    requireDisplayLayout(input.layout, await listWallLayoutTemplates());
     const layout = await validateStageLayout(input.layout);
     const duplicate = project.stages.some(
         (stage) => !stage.archivedAt && stageLayoutsEqual(stage.layout, layout)
@@ -440,9 +435,10 @@ async function createStageSerialized(
     const updated = await dbCol.projects.replaceStages(
         projectId,
         [...project.stages, stage],
-        project.defaultStageId
+        project.defaultStageId,
+        project
     );
-    if (!updated) throw new Error('Project not found');
+    if (!updated) throw new Error('Stages changed. Refresh before saving.');
 
     await logAuditSuccess({
         action: 'STAGE_CREATED',
@@ -460,7 +456,7 @@ async function createStageSerialized(
 async function updateStageSerialized(
     projectId: string,
     stageId: string,
-    input: { name?: string; layout?: StageLayout },
+    input: { name?: string; layout?: StageLayout; snapGrid?: SnapGrid },
     userEmail: string,
     auditContext?: ProjectAuditContext
 ) {
@@ -469,6 +465,8 @@ async function updateStageSerialized(
     const existingStage = getProjectStage(project, stageId);
     if (existingStage.archivedAt) throw new Error('Archived stages cannot be edited');
 
+    if (input.layout)
+        requireDisplayLayout(input.layout, await listWallLayoutTemplates(), existingStage.layout);
     const layout = input.layout
         ? await validateStageLayout(input.layout, existingStage.layout)
         : existingStage.layout;
@@ -480,13 +478,27 @@ async function updateStageSerialized(
 
     const name = input.name === undefined ? existingStage.name : input.name.trim();
     if (!name) throw new Error('Stage name is required');
-    const stages = project.stages.map((stage) =>
-        stage.id === stageId ? { ...stage, name, layout } : stage
+    if (input.snapGrid && !isSnapGridFor(layout, input.snapGrid))
+        throw new Error('The snap grid must divide each screen into whole pixels.');
+    // Decision 87: the grid is kept with the format. One that no longer fits a changed layout
+    // is dropped, so the stage snaps to the default again.
+    const grid = input.snapGrid ?? existingStage.snapGrid;
+    const snapGrid = grid && isSnapGridFor(layout, grid) ? grid : undefined;
+    const stages = project.stages.map((stage) => {
+        if (stage.id !== stageId) return stage;
+        const { snapGrid: _old, ...rest } = stage;
+        return { ...rest, name, layout, ...(snapGrid ? { snapGrid } : {}) };
+    });
+    const updated = await dbCol.projects.replaceStages(
+        projectId,
+        stages,
+        project.defaultStageId,
+        project
     );
-    const updated = await dbCol.projects.replaceStages(projectId, stages, project.defaultStageId);
-    if (!updated) throw new Error('Project not found');
+    if (!updated) throw new Error('Stages changed. Refresh before saving.');
     if (!stageLayoutsEqual(existingStage.layout, layout)) {
         updateRuntimeStageLayout(projectId, stageId, layout);
+        getCluster()?.relay({ kind: 'project_runtime', projectId, stageId });
     }
 
     await logAuditSuccess({
@@ -495,71 +507,7 @@ async function updateStageSerialized(
         projectId,
         resourceType: 'project',
         resourceId: projectId,
-        changes: { stageId, name, layout },
-        ...withProjectAuditContext(auditContext)
-    });
-    process.__BROADCAST_PROJECTS_CHANGED__?.(projectId);
-    return getProjectStage(updated, stageId);
-}
-
-async function setDefaultStageSerialized(
-    projectId: string,
-    stageId: string,
-    userEmail: string,
-    auditContext?: ProjectAuditContext
-) {
-    const project = await dbCol.projects.findById(projectId);
-    if (!project) throw new Error('Project not found');
-    const stage = getProjectStage(project, stageId);
-    if (stage.archivedAt) throw new Error('Archived stages cannot be the default');
-    const updated = await dbCol.projects.replaceStages(projectId, project.stages, stageId);
-    if (!updated) throw new Error('Project not found');
-
-    await logAuditSuccess({
-        action: 'PROJECT_DEFAULT_STAGE_CHANGED',
-        actorId: userEmail,
-        projectId,
-        resourceType: 'project',
-        resourceId: projectId,
-        changes: { defaultStageId: stageId },
-        ...withProjectAuditContext(auditContext)
-    });
-    process.__BROADCAST_PROJECTS_CHANGED__?.(projectId);
-    return updated;
-}
-
-async function archiveStageSerialized(
-    projectId: string,
-    stageId: string,
-    userEmail: string,
-    auditContext?: ProjectAuditContext
-) {
-    const project = await dbCol.projects.findById(projectId);
-    if (!project) throw new Error('Project not found');
-    const stage = getProjectStage(project, stageId);
-    if (stage.archivedAt) return stage;
-    if (project.defaultStageId === stageId) {
-        throw new Error('Choose another default stage before archiving this stage');
-    }
-    if (stage.publishedCommitId) throw new Error('Unpublish the stage before archiving it');
-    if (project.stages.filter((candidate) => !candidate.archivedAt).length <= 1) {
-        throw new Error('A project must retain at least one active stage');
-    }
-
-    const archivedAt = Date.now();
-    const stages = project.stages.map((candidate) =>
-        candidate.id === stageId ? { ...candidate, archivedAt } : candidate
-    );
-    const updated = await dbCol.projects.replaceStages(projectId, stages, project.defaultStageId);
-    if (!updated) throw new Error('Project not found');
-
-    await logAuditSuccess({
-        action: 'STAGE_ARCHIVED',
-        actorId: userEmail,
-        projectId,
-        resourceType: 'project',
-        resourceId: projectId,
-        changes: { stageId, archivedAt },
+        changes: { stageId, name, layout, snapGrid: snapGrid ?? null },
         ...withProjectAuditContext(auditContext)
     });
     process.__BROADCAST_PROJECTS_CHANGED__?.(projectId);
@@ -642,12 +590,16 @@ export async function publishCommit(
     stageId: string,
     commitId: string | null,
     userEmail: string,
-    auditContext?: ProjectAuditContext
+    auditContext?: ProjectAuditContext,
+    expectedPublished?: string | null,
+    expectedPrimary?: boolean
 ) {
     const existing = await dbCol.projects.findById(projectId);
     if (!existing) throw new Error('Project not found');
     const stage = getProjectStage(existing, stageId);
     if (stage.archivedAt) throw new Error('Archived stages cannot be published');
+    if (expectedPublished !== undefined && (stage.publishedCommitId ?? null) === commitId)
+        return commitId !== null;
 
     if (commitId) {
         const commit = await dbCol.commits.findById(commitId);
@@ -655,11 +607,45 @@ export async function publishCommit(
         if (commit.projectId !== projectId || commit.stageId !== stageId) {
             throw new Error('Commit does not belong to this stage');
         }
+        // Only saved versions are published (decision 91); the working copy never is.
+        if (commit.isMutableHead)
+            throw Error('Save a version first (⌘S), then publish that version.');
+        if (commit.isAutoSave) throw Error('Save an immutable revision before publishing');
     }
 
     const isPublishing = commitId !== null;
+    let releaseNumber: number | undefined;
 
-    await dbCol.projects.setStagePublishedCommit(projectId, stageId, commitId);
+    if (commitId) {
+        const saved = await dbCol.commits.findById(commitId);
+        if (!saved || saved.isMutableHead || saved.isAutoSave)
+            throw Error('Select an immutable snapshot');
+        const release = await collections.workspace.releases.findOne({
+            _id: commitId,
+            project: projectId,
+            stage: stageId
+        });
+        if (!release && requiresPrograms(saved.content))
+            throw Error('Review the release and pin all slide programs before publishing.');
+        if (release)
+            await (
+                await import('./workspace/review')
+            ).validatePinned(projectId, saved.content, release);
+        await dbCol.commits.sealRelease(commitId, release?.artifact ?? null);
+    }
+    const publish = (session?: ClientSession) =>
+        dbCol.projects.setStagePublishedCommit(
+            projectId,
+            stageId,
+            commitId,
+            expectedPublished === undefined ? (stage.publishedCommitId ?? null) : expectedPublished,
+            expectedPrimary ?? existing.defaultStageId === stageId,
+            session
+        );
+    // The release number is given in the same transaction as the publish, so a refused publish
+    // takes no number (decision 92).
+    if (commitId) releaseNumber = await dbCol.commits.publishRelease(commitId, publish);
+    else await publish();
 
     await logAuditSuccess({
         action: commitId ? 'STAGE_PUBLISHED' : 'STAGE_UNPUBLISHED',
@@ -667,7 +653,11 @@ export async function publishCommit(
         projectId,
         resourceType: 'project',
         resourceId: projectId,
-        changes: { stageId, publishedCommitId: commitId },
+        changes: {
+            stageId,
+            publishedCommitId: commitId,
+            ...(releaseNumber ? { releaseNumber } : {})
+        },
         ...withProjectAuditContext(auditContext)
     });
 
@@ -676,21 +666,29 @@ export async function publishCommit(
     return isPublishing;
 }
 
+/** What a working copy or commit made from nothing holds: one empty slide, "Slide 1". */
+function firstSlideContent(): CommitDocument['content'] {
+    return { slides: [{ id: crypto.randomUUID(), order: 0, name: 'Slide 1', layers: [] }] };
+}
+
 /**
  * Publish a custom-render project by creating a sentinel commit (one empty slide, no layers)
  * and marking it as the published commit. If already published, this is a no-op.
  */
 export async function publishCustomRenderProject(
     projectId: string,
+    expectedStage: string,
     userEmail: string,
     auditContext?: ProjectAuditContext
 ) {
     const existing = await dbCol.projects.findById(projectId);
     if (!existing) throw new Error('Project not found');
-    if (!isCustomProject(existing)) throw new Error('Project is not a custom project');
+    if (!existing.customRenderUrl) throw new Error('Project has no custom render URL');
     const stage = getDefaultStage(existing);
     if (!stage) throw new Error('Default stage not found');
 
+    if (stage.id !== expectedStage)
+        throw new Error('Default stage changed. Refresh before publishing.');
     // If already published, no-op
     if (stage.publishedCommitId) return true;
 
@@ -700,12 +698,12 @@ export async function publishCustomRenderProject(
         parentId: null,
         authorEmail: userEmail,
         message: 'Published (custom render)',
-        content: { slides: [{ id: crypto.randomUUID(), order: 0, name: 'Slide 1', layers: [] }] },
+        content: firstSlideContent(),
         isAutoSave: false,
         isMutableHead: false
     });
 
-    return publishCommit(projectId, stage.id, sentinel.id, userEmail, auditContext);
+    return publishCommit(projectId, stage.id, sentinel.id, userEmail, auditContext, null, true);
 }
 
 /**
@@ -736,6 +734,7 @@ export async function ensureMutableHead(
             projectId,
             stageId,
             parentId: stage.headCommitId,
+            workspaceBranch: head?.workspaceBranch,
             authorEmail: userEmail,
             message: 'HEAD',
             content: head?.content ?? { slides: [] },
@@ -762,7 +761,7 @@ export async function ensureMutableHead(
         parentId: null,
         authorEmail: userEmail,
         message: 'HEAD',
-        content: { slides: [{ id: crypto.randomUUID(), order: 0, name: 'Slide 1', layers: [] }] },
+        content: firstSlideContent(),
         isAutoSave: false,
         isMutableHead: true
     });
@@ -797,7 +796,13 @@ export async function createBranchHead(
     if (!source) throw new Error('Source commit not found');
     if (source.projectId !== projectId) throw new Error('Commit does not belong to project');
 
+    // Editing an earlier version opens a branch paired with its code (decision 3): a new
+    // workspace branch from the version's pinned code, or its branch's code when none is pinned.
+    const workspaceBranch = crypto.randomUUID().replaceAll('-', '');
+    const { branchWorkspace } = await import('./workspace/branch');
+    await branchWorkspace(projectId, sourceCommitId, source.workspaceBranch, workspaceBranch);
     const branchHead = await dbCol.commits.insert({
+        workspaceBranch,
         projectId,
         stageId: source.stageId,
         parentId: sourceCommitId,
@@ -813,44 +818,68 @@ export async function createBranchHead(
         projectId,
         resourceType: 'commit',
         resourceId: branchHead.id,
-        changes: { sourceCommitId, stageId: source.stageId },
+        changes: {
+            sourceCommitId,
+            stageId: source.stageId,
+            workspaceBranch
+        },
         ...withProjectAuditContext(auditContext)
     });
     return branchHead.id;
 }
 
 /**
- * Promote a branch head to be the project's main HEAD.
- * The old HEAD remains as a branch (isMutableHead stays true).
+ * A paired branch's working copy in a format (decision 2): its own mutable head, made on first
+ * use from the format's main working copy when the branch so far has only code. Two openings at
+ * once (two tabs or two gateways) get the same copy: the commits index allows only one.
  */
-export async function promoteBranchHead(
+export async function openBranchHead(
     projectId: string,
-    branchCommitId: string,
+    stageId: string,
+    workspaceBranch: string,
     userEmail: string,
     auditContext?: ProjectAuditContext
-): Promise<void> {
+): Promise<string> {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
-
-    const branch = await dbCol.commits.findById(branchCommitId);
-    if (!branch) throw new Error('Branch commit not found');
-    if (!branch.isMutableHead) throw new Error('Can only promote a mutable branch head');
-    if (branch.projectId !== projectId) throw new Error('Commit does not belong to project');
-
-    const stage = getProjectStage(project, branch.stageId);
-    if (stage.archivedAt) throw new Error('Archived stages cannot be promoted');
-
-    await dbCol.projects.setStageHeadCommit(projectId, branch.stageId, branchCommitId);
-
+    const stage = getProjectStage(project, stageId);
+    if (stage.archivedAt) throw new Error('Archived formats cannot be edited');
+    const commits = await dbCol.commits.findByProjectStage(projectId, stageId, {
+        sort: { createdAt: -1 }
+    });
+    const existing = commits.find((c) => c.isMutableHead && c.workspaceBranch === workspaceBranch);
+    if (existing) return existing.id;
+    if (
+        !/^[a-f0-9]{32}$/.test(workspaceBranch) ||
+        !(await collections.workspace.heads.findOne(
+            { _id: projectId + ':' + workspaceBranch },
+            { projection: { _id: 1 } }
+        ))
+    )
+        throw new Error('Unknown project branch');
+    const main = stage.headCommitId ? await dbCol.commits.findById(stage.headCommitId) : null;
+    const { commit: head, created } = await dbCol.commits.insertBranchWorkingCopy({
+        workspaceBranch,
+        projectId,
+        stageId,
+        parentId: stage.headCommitId ?? null,
+        authorEmail: userEmail,
+        message: 'HEAD',
+        content: main?.content ?? firstSlideContent(),
+        isAutoSave: false,
+        isMutableHead: true
+    });
+    if (!created) return head.id;
     await logAuditSuccess({
-        action: 'BRANCH_PROMOTED',
+        action: 'BRANCH_HEAD_CREATED',
         actorId: userEmail,
         projectId,
-        resourceType: 'project',
-        resourceId: projectId,
-        changes: { stageId: branch.stageId, headCommitId: branchCommitId },
+        resourceType: 'commit',
+        resourceId: head.id,
+        changes: { stageId, workspaceBranch, sourceCommitId: stage.headCommitId ?? null },
         ...withProjectAuditContext(auditContext)
     });
+    return head.id;
 }
 
 export async function getAudits(projectId: string) {
@@ -885,12 +914,29 @@ export async function getProjectCommits(projectId: string, stageId: string) {
     const project = await dbCol.projects.findById(projectId);
     if (!project) throw new Error('Project not found');
     getProjectStage(project, stageId);
-    return dbCol.commits.findByProjectStage(projectId, stageId, { sort: { createdAt: -1 } });
+    const [sources, commits, releases] = await Promise.all([
+        collections.workspace.heads
+            .find(
+                { _id: { $regex: '^' + projectId + ':[a-f0-9]{32}$' }, refName: { $exists: true } },
+                { projection: { refName: 1 } }
+            )
+            .toArray(),
+        dbCol.commits.findByProjectStage(projectId, stageId, { sort: { createdAt: -1 } }),
+        collections.workspace.releases
+            .find({ project: projectId, stage: stageId }, { projection: { _id: 1, artifact: 1 } })
+            .toArray()
+    ]);
+    const builds = new Map(releases.map((r) => [r._id, r.artifact.slice(0, 12)]));
+    const names = new Map(sources.map((row) => [row._id.slice(projectId.length + 1), row.refName]));
+    return commits.map((commit) => ({
+        ...commit,
+        sourceName: commit.workspaceBranch ? names.get(commit.workspaceBranch) : undefined,
+        pinnedBuild: builds.get(commit.id)
+    }));
 }
 
 /**
  * Copy a slide's layers within a commit, assigning fresh numericIds to all copied layers.
- * Returns the new slide's id.
  */
 export async function copySlideInCommit(
     commitId: string,
@@ -898,80 +944,93 @@ export async function copySlideInCommit(
     newSlideId: string,
     newSlideName: string,
     actorEmail: string,
-    auditContext?: ProjectAuditContext
+    auditContext?: ProjectAuditContext,
+    historyId?: string
 ): Promise<void> {
+    const { flushPeers, flushLocal } = await import('./yjs/canvasSave');
+    if (!(await flushPeers(commitId)) || !(await flushLocal(commitId)))
+        throw Error('Cannot confirm current slide edits. Retry.');
     // Read-modify-write of the whole slides array, so it must serialize against
     // scope saves and other slide mutations on the same commit.
     return runCommitPersistenceTask(commitId, async () => {
-        const commit = await dbCol.commits.findById(commitId);
-        if (!commit?.content?.slides) throw new Error('Commit not found');
+        const projectId = await retrySlideCopy(async () => {
+            const commit = await dbCol.commits.readCanvasHead(commitId);
+            if (!commit?.isMutableHead || !commit.content?.slides)
+                throw new Error('Commit not found');
 
-        const slides = commit.content.slides as Array<{
-            id: string;
-            order: number;
-            name?: string;
-            layers: Array<Record<string, unknown>>;
-        }>;
-        const source = slides.find((s) => s.id === sourceSlideId);
-        if (!source) throw new Error('Source slide not found');
+            const slides = commit.content.slides as Array<{
+                id: string;
+                order: number;
+                name?: string;
+                layers: Array<Record<string, unknown>>;
+            }>;
+            const source = slides.find((s) => s.id === sourceSlideId);
+            if (!source) throw new Error('Source slide not found');
 
-        // Prefer live bus scope layers (may have unsaved changes) over commit data
-        let sourceLayers: Array<Record<string, unknown>> = source.layers ?? [];
-        for (const scope of scopedState.values()) {
-            if (
-                scope.commitId === commitId &&
-                scope.slideId === sourceSlideId &&
-                (scope.dirty || scope.layers.size > 0)
-            ) {
-                sourceLayers = Array.from(scope.layers.values()) as Array<Record<string, unknown>>;
-                break;
-            }
-        }
+            if (slides.some((s) => s.id === newSlideId)) throw Error('Slide already exists');
+            // All gateways flushed before entering the queue. A cached canvas can
+            // lag a newer checkpoint from a peer, especially on a retry.
+            const sourceLayers = source.layers ?? [];
 
-        // Find the highest numericId across ALL slides + live scopes to avoid conflicts
-        let maxId = 0;
-        for (const slide of slides) {
-            for (const layer of slide.layers ?? []) {
-                if (typeof layer.numericId === 'number' && layer.numericId > maxId) {
-                    maxId = layer.numericId;
+            const used = new Set<number>();
+            for (const slide of slides) {
+                for (const layer of slide.layers ?? []) {
+                    if (typeof layer.numericId === 'number') used.add(layer.numericId);
                 }
             }
-        }
-        // Also check all live scopes for the same commit (other slides may have unsaved layers)
-        for (const scope of scopedState.values()) {
-            if (scope.commitId === commitId) {
-                for (const [numericId] of scope.layers) {
-                    if (numericId > maxId) maxId = numericId;
+            // Also check all live scopes for the same commit (other slides may have unsaved layers)
+            for (const scope of scopedState.values()) {
+                if (scope.commitId === commitId) {
+                    for (const [numericId] of scope.layers) {
+                        used.add(numericId);
+                    }
                 }
             }
-        }
 
-        // Deep-copy layers with new numericIds
-        const copiedLayers = sourceLayers.map((layer, i) => ({
-            ...JSON.parse(JSON.stringify(layer)),
-            numericId: maxId + i + 1
-        }));
+            // Deep-copy layers with new numericIds
+            let candidate = 1;
+            const allocate = () => {
+                while (used.has(candidate)) candidate++;
+                if (candidate > 65535) throw Error('No free layer IDs');
+                return candidate++;
+            };
+            const copiedLayers = sourceLayers.map((layer) => ({
+                ...JSON.parse(JSON.stringify(layer)),
+                numericId: allocate()
+            }));
 
-        const newSlide = {
-            id: newSlideId,
-            order: source.order + 0.5,
-            name: newSlideName,
-            layers: copiedLayers
-        };
+            const newSlide = {
+                ...source,
+                id: newSlideId,
+                order: source.order + 0.5,
+                name: newSlideName,
+                layers: copiedLayers
+            };
 
-        const updatedSlides = [...slides, newSlide]
-            .sort((a, b) => a.order - b.order)
-            .map((s, i) => ({ ...s, order: i }));
+            const updatedSlides = [...slides, newSlide]
+                .sort((a, b) => a.order - b.order)
+                .map((s, i) => ({ ...s, order: i }));
 
-        await dbCol.commits.updateSlides(
-            commitId,
-            updatedSlides as CommitDocument['content']['slides']
-        );
+            await dbCol.commits.updateSlides(
+                commitId,
+                updatedSlides as CommitDocument['content']['slides'],
+                commit.contentRevision ?? 0,
+                undefined,
+                undefined,
+                undefined,
+                recordSlides(
+                    commit,
+                    updatedSlides as CommitDocument['content']['slides'],
+                    actorEmail + '#' + (historyId ?? 'legacy')
+                )
+            );
+            return commit.projectId;
+        });
 
         await logAuditSuccess({
             action: 'COMMIT_SLIDE_COPIED',
             actorId: actorEmail,
-            projectId: commit.projectId,
+            projectId,
             resourceType: 'commit',
             resourceId: commitId,
             changes: {
@@ -992,12 +1051,16 @@ export async function deleteSlideFromCommit(
     commitId: string,
     slideId: string,
     actorEmail: string,
-    auditContext?: ProjectAuditContext
+    auditContext?: ProjectAuditContext,
+    historyId?: string
 ): Promise<boolean> {
+    const { flushPeers, flushLocal } = await import('./yjs/canvasSave');
+    if (!(await flushPeers(commitId)) || !(await flushLocal(commitId)))
+        throw Error('Cannot confirm current slide edits. Retry.');
     // Read-modify-write of the whole slides array, so it must serialize against
     // scope saves and other slide mutations on the same commit.
     return runCommitPersistenceTask(commitId, async () => {
-        const commit = await dbCol.commits.findById(commitId);
+        const commit = await dbCol.commits.readCanvasHead(commitId);
         if (!commit?.content?.slides) throw new Error('Commit not found');
 
         const slides = commit.content.slides as Array<{
@@ -1028,7 +1091,16 @@ export async function deleteSlideFromCommit(
 
         await dbCol.commits.updateSlides(
             commitId,
-            updatedSlides as CommitDocument['content']['slides']
+            updatedSlides as CommitDocument['content']['slides'],
+            commit.contentRevision ?? 0,
+            undefined,
+            commit.checkpoints.filter((c) => c.slideId !== slideId),
+            undefined,
+            recordSlides(
+                commit,
+                updatedSlides as CommitDocument['content']['slides'],
+                actorEmail + '#' + (historyId ?? 'legacy')
+            )
         );
 
         // Do not retry persistence for an intentionally removed slide.
@@ -1055,20 +1127,24 @@ export async function deleteSlideFromCommit(
 export async function revokeUploadTokenForActor(
     token: string,
     actorEmail: string,
-    auditContext?: ProjectAuditContext
+    auditContext?: ProjectAuditContext,
+    releaseOnly = false
 ): Promise<void> {
-    const tokenData = validateUploadToken(token);
+    const tokenData = await uploadOwnerForRevocation(token);
     if (!tokenData) return;
 
     if (tokenData.userEmail === actorEmail) {
-        revokeUploadToken(token);
+        await revokeUploadToken(token, releaseOnly);
         await logAuditSuccess({
             action: 'UPLOAD_TOKEN_REVOKED',
             actorId: actorEmail,
             projectId: tokenData.projectId,
             resourceType: 'upload_token',
             resourceId: tokenHint(token),
-            changes: { revokedBy: 'token_owner' },
+            changes: {
+                scope: releaseOnly ? 'link' : 'link_and_transfers',
+                revokedBy: 'token_owner'
+            },
             ...withProjectAuditContext(auditContext)
         });
         return;
@@ -1083,14 +1159,17 @@ export async function revokeUploadTokenForActor(
             (collaborator) => collaborator.email === actorEmail && collaborator.role === 'owner'
         );
         if (isOwner) {
-            revokeUploadToken(token);
+            await revokeUploadToken(token, releaseOnly);
             await logAuditSuccess({
                 action: 'UPLOAD_TOKEN_REVOKED',
                 actorId: actorEmail,
                 projectId: tokenData.projectId,
                 resourceType: 'upload_token',
                 resourceId: tokenHint(token),
-                changes: { revokedBy: 'project_owner' },
+                changes: {
+                    scope: releaseOnly ? 'link' : 'link_and_transfers',
+                    revokedBy: 'project_owner'
+                },
                 ...withProjectAuditContext(auditContext)
             });
             return;
@@ -1102,14 +1181,14 @@ export async function revokeUploadTokenForActor(
         { projection: { _id: 1 } }
     );
     if (admin) {
-        revokeUploadToken(token);
+        await revokeUploadToken(token, releaseOnly);
         await logAuditSuccess({
             action: 'UPLOAD_TOKEN_REVOKED',
             actorId: actorEmail,
             projectId: tokenData.projectId,
             resourceType: 'upload_token',
             resourceId: tokenHint(token),
-            changes: { revokedBy: 'admin' },
+            changes: { scope: releaseOnly ? 'link' : 'link_and_transfers', revokedBy: 'admin' },
             ...withProjectAuditContext(auditContext)
         });
         return;

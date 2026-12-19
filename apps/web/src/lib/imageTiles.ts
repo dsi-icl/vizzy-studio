@@ -1,9 +1,11 @@
 import { OrthographicViewport } from '@deck.gl/core';
 import { _Tileset2D as Tileset2D } from '@deck.gl/geo-layers';
-import { Matrix4 } from '@math.gl/core';
+import { Matrix4 } from '@math.gl/core/matrix';
 import type { ImageDeepZoomLayer } from '@repo/db/schema';
 
 import { imagePreviewUrl, imageTileUrl } from './mediaUtils';
+import { predictTileEdge } from './tilePrediction';
+import { visibleTile } from './visibleTile';
 
 export const MAX_TILE_ATLAS_SIDE = 8192;
 export const MAX_TILE_ATLAS_PIXELS = 16 * 1024 * 1024;
@@ -146,8 +148,18 @@ export function observeImageTileView(
 export function createImageRequestBudget(limit: number) {
     let active = 0;
     const waiting = new Set<() => void>();
-    return async function run<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
+    let prefetching = 0;
+    return async function run<T>(
+        signal: AbortSignal,
+        task: () => Promise<T>,
+        prefetch = false
+    ): Promise<T> {
         signal.throwIfAborted();
+        if (prefetch) {
+            if (waiting.size || active >= limit - 1 || prefetching >= 2)
+                throw Error('No spare image slots');
+            prefetching++;
+        }
         await new Promise<void>((resolve, reject) => {
             const abort = () => {
                 waiting.delete(start);
@@ -169,6 +181,7 @@ export function createImageRequestBudget(limit: number) {
             return await task();
         } finally {
             active--;
+            if (prefetch) prefetching--;
             for (const next of waiting) next();
         }
     };
@@ -198,6 +211,90 @@ export class ImageTileController {
             signal
         );
     private readonly lifetime = new AbortController();
+    private readonly ahead = new Map<
+        string,
+        { cancel: AbortController; result: Promise<Blob | null>; expires: number }
+    >();
+    private lastPrediction = 0;
+    private previousDirection = '';
+    private refreshFrame = 0;
+    private predict(previous: ImageTileView | null, current: ImageTileView | null) {
+        const now = performance.now();
+        const candidates =
+            previous && current && this.frame?.ready
+                ? predictTileEdge(
+                      previous,
+                      current,
+                      (this.tileset.selectedTiles ?? []).map((t) => t.index),
+                      this.source
+                  )
+                : [];
+        const keys = candidates.map((t) =>
+            imageTileUrl(this.source, t.z + this.source.tiles.maxZoom, t.x, t.y)
+        );
+        for (const [key, entry] of this.ahead) {
+            // deck.gl dispatches its selected requests asynchronously. Keep a
+            // prediction that just became visible until tileLoader consumes it.
+            if (
+                current &&
+                entry.expires > now &&
+                this.tileset.selectedTiles?.some(
+                    ({ index: t }) =>
+                        imageTileUrl(this.source, t.z + this.source.tiles.maxZoom, t.x, t.y) === key
+                )
+            )
+                continue;
+            if (!keys.includes(key) || entry.expires <= now) {
+                entry.cancel.abort();
+                this.ahead.delete(key);
+            }
+        }
+        // Require two consecutive samples pointing at the same leading cells.
+        const direction = keys.join('|');
+        const stable = direction === this.previousDirection;
+        this.previousDirection = direction;
+        if (!stable || !keys.length || now - this.lastPrediction < 250) return;
+        this.lastPrediction = now;
+        for (const [i, url] of keys.entries()) {
+            if (this.ahead.size >= 2) break;
+            const t = candidates[i];
+            if (
+                this.ahead.has(url) ||
+                this.tileset.tiles.some(
+                    (tile) =>
+                        tile.index.z === t.z &&
+                        tile.index.x === t.x &&
+                        tile.index.y === t.y &&
+                        (tile.content || tile.isLoading)
+                )
+            )
+                continue;
+            const cancel = new AbortController();
+            const signal = AbortSignal.any([
+                cancel.signal,
+                this.lifetime.signal,
+                AbortSignal.timeout(1200)
+            ]);
+            const result = withImageRequestBudget(
+                signal,
+                async () => {
+                    const response = await fetch(url, {
+                        signal,
+                        credentials: 'same-origin',
+                        priority: 'low',
+                        headers: { 'x-vizzy-tile': 'prefetch' }
+                    });
+                    if (!response.ok) {
+                        await response.body?.cancel();
+                        return null;
+                    }
+                    return response.blob();
+                },
+                true
+            ).catch(() => null);
+            this.ahead.set(url, { cancel, result, expires: now + 1500 });
+        }
+    }
     private readonly urls = new Set<string>();
     private preview: HTMLImageElement | null = null;
     private retained: TileBitmap[] = [];
@@ -231,7 +328,11 @@ export class ImageTileController {
             getTileData: this.tileLoader,
             onTileLoad: () => {
                 this.retryDelay = 2000;
-                this.refresh();
+                if (!this.refreshFrame && !this.lifetime.signal.aborted)
+                    this.refreshFrame = requestAnimationFrame(() => {
+                        this.refreshFrame = 0;
+                        this.refresh();
+                    });
             },
             onTileUnload: (tile) => {
                 const data = tile.content as TileData | null;
@@ -242,12 +343,15 @@ export class ImageTileController {
             },
             onTileError: () => {
                 if (this.lifetime.signal.aborted || this.retry) return;
-                this.retry = setTimeout(() => {
-                    this.retry = undefined;
-                    for (const tile of this.tileset.tiles)
-                        if (!tile.content && !tile.isLoading) tile.setNeedsReload();
-                    this.refresh();
-                }, this.retryDelay);
+                this.retry = setTimeout(
+                    () => {
+                        this.retry = undefined;
+                        for (const tile of this.tileset.tiles)
+                            if (!tile.content && !tile.isLoading) tile.setNeedsReload();
+                        this.refresh();
+                    },
+                    this.retryDelay * (0.8 + Math.random() * 0.4)
+                );
                 this.retryDelay = Math.min(30_000, this.retryDelay * 2);
             }
         });
@@ -261,13 +365,22 @@ export class ImageTileController {
             AbortSignal.timeout(15_000),
             ...(requestSignal ? [requestSignal] : [])
         ]);
+        const predicted = this.ahead.get(url);
+        this.ahead.delete(url);
         return withImageRequestBudget(signal, async () => {
-            const response = await fetch(url, { signal, credentials: 'same-origin' });
-            if (!response.ok) {
-                await response.body?.cancel();
-                throw new Error('Image temporarily unavailable');
+            let blob =
+                predicted && predicted.expires > performance.now() ? await predicted.result : null;
+            signal.throwIfAborted();
+            if (!blob) {
+                const response = await visibleTile(url, signal);
+                if (!response.ok) {
+                    await response.body?.cancel();
+                    throw new Error('Image temporarily unavailable');
+                }
+                blob = await response.blob();
             }
-            const objectUrl = URL.createObjectURL(await response.blob());
+            signal.throwIfAborted();
+            const objectUrl = URL.createObjectURL(blob);
             this.urls.add(objectUrl);
             try {
                 const image = new Image();
@@ -317,9 +430,11 @@ export class ImageTileController {
         const next = valid ? view : null;
         const key = next ? JSON.stringify(next) : '';
         if (key === this.viewKey) return;
+        const previous = this.view;
         this.view = next;
         this.viewKey = key;
         this.refresh();
+        this.predict(previous, next);
     }
 
     private refresh() {
@@ -362,10 +477,12 @@ export class ImageTileController {
                 index: tile.index,
                 image: (tile.content as TileData).image
             }));
+        const partial = ready ? [] : selected.filter((tile) => tile.content);
         const bounds = this.bounds;
         const key = JSON.stringify([
             bounds,
             this.retained.map((tile) => tile.id),
+            partial.map((tile) => tile.id),
             this.previewRevision,
             ready
         ]);
@@ -417,6 +534,14 @@ export class ImageTileController {
                     );
             }
         }
+        // Newly decoded cells replace fallback pixels individually. Clearing
+        // first preserves alpha on transparent images and avoids double drawing.
+        for (const tile of partial) {
+            const x = (tile.index.x - bounds.x) * tileSize,
+                y = (tile.index.y - bounds.y) * tileSize;
+            context.clearRect(x, y, tileSize, tileSize);
+            context.drawImage((tile.content as TileData).image, x, y, tileSize, tileSize);
+        }
         this.frame = {
             canvas,
             x: bounds.x * tileSize * bounds.unitsPerPixel,
@@ -430,6 +555,8 @@ export class ImageTileController {
 
     dispose() {
         this.lifetime.abort();
+        this.ahead.clear();
+        if (this.refreshFrame) cancelAnimationFrame(this.refreshFrame);
         clearTimeout(this.retry);
         clearTimeout(this.previewRetry);
         this.tileset.finalize();

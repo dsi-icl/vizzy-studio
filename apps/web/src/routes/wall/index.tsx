@@ -1,40 +1,54 @@
 'use client';
 
-import { TriangleDashedIcon } from '@phosphor-icons/react';
+import { GridFourIcon } from '@phosphor-icons/react';
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
+import { Logo } from '@repo/ui/components/logo';
 import { createFileRoute } from '@tanstack/react-router';
-import QRCode from 'qrcode';
 import { useEffect, useState, useMemo, useRef, type CSSProperties } from 'react';
 
 import { MapWrapper, type WallMapRenderer } from '~/components/MapWrapper';
+import { QrCode } from '~/components/QrCode';
+import { SpatialLayer } from '~/components/SpatialLayer';
 import { TiledImage } from '~/components/TiledImage';
+import { TimedImage } from '~/components/TimedImage';
+import { TimingOverlay } from '~/components/TimingOverlay';
+import { WallNotice } from '~/components/wall/WallNotice';
 import { WallBackgroundCanvas } from '~/components/WallBackgroundCanvas';
+import { WorkspaceFrame } from '~/components/WorkspaceFrame';
 import { useWallFonts } from '~/hooks/useWallFonts';
 import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { resolveIframeSandbox } from '~/lib/iframeSandbox';
 import { toCssFilterString } from '~/lib/layerFilters';
-import { imagePreviewUrl } from '~/lib/mediaUtils';
-import { createSignedServerFnFetch, signedFetch } from '~/lib/signedFetch';
+import type { Sample } from '~/lib/layerWindow';
+import { poseAt } from '~/lib/motion';
+import { signedFetch } from '~/lib/signedFetch';
+import { navigateSlide, type Placement } from '~/lib/slideNavigation';
 import { getCullingPadding, getLineBounds } from '~/lib/stageGeometry';
 import { TEXT_BASE_STYLE } from '~/lib/textRenderConfig';
-import { getLinePaths, type LayerWithWallComponentState } from '~/lib/types';
+import {
+    getLinePaths,
+    type BuiltInBackground,
+    type LayerWithWallComponentState
+} from '~/lib/types';
 import { WallEngine, type Viewport } from '~/lib/wallEngine';
-import { $issueBoundServeLaunch } from '~/server/serve.fns';
 
 const HYDRATE_FADE_MS = 1000;
 const HYDRATE_IFRAME_TIMEOUT_MS = 2000;
 const WALL_MEDIA_COOKIE_REFRESH_MS = 60 * 60 * 1000;
-const warmedImageUrls = new Set<string>();
+
 type HydrateScopeContext = {
     projectId?: string;
     commitId?: string;
     slideId?: string;
 };
 type HydrateStagePayload = {
+    programPreview?: boolean;
+    program?: import('~/lib/types').SlideProgram;
+    navigation?: import('~/lib/slideNavigation').Navigation;
     layers: LayerWithWallComponentState[];
     customRenderUrl?: string;
     customRenderCompat: boolean;
-    bindingId?: string;
+    customRenderProxy: boolean;
     layout: StageLayout;
 } & HydrateScopeContext;
 
@@ -47,39 +61,30 @@ export const Route = createFileRoute('/wall/')({
 
 function WallApp() {
     const [layers, setLayers] = useState<LayerWithWallComponentState[]>([]);
+    const [placement, setPlacement] = useState<Placement>();
+    const [background, setBackground] = useState<BuiltInBackground>();
+    const [previewing, setPreviewing] = useState(false);
+    const [workspaceCommit, setWorkspaceCommit] = useState<string>();
     const [projectId, setProjectId] = useState<string>();
     const [customRenderUrl, setCustomRenderUrl] = useState<string | undefined>();
     const [customRenderCompat, setCustomRenderCompat] = useState(false);
-    const [customRenderProjectId, setCustomRenderProjectId] = useState<string | undefined>();
-    // A rebind of the same project rotates its Serve grant without changing the project ID.
-    const [customRenderBindingId, setCustomRenderBindingId] = useState<string | undefined>();
-    const [serveLaunch, setServeLaunch] = useState<{
-        projectId: string;
-        bindingId?: string;
-        url: string;
-        keepaliveUrl: string;
-        traceId: string;
-    } | null>(null);
-    const [serveLaunchStatus, setServeLaunchStatus] = useState<
-        'binding' | 'authorizing' | 'loading' | 'ready' | 'failed' | null
-    >(null);
-    const [serveLaunchErrorCode, setServeLaunchErrorCode] = useState<string | null>(null);
-    const [serveGrantRetryCycle, setServeGrantRetryCycle] = useState(0);
+    const [customRenderProxy, setCustomRenderProxy] = useState(false);
     const [stageLayout, setStageLayout] = useState<StageLayout>({ ...DEFAULT_STAGE_LAYOUT });
     const { columns, rows, screenWidth, screenHeight } = stageLayout;
     const [physicalViewport, setPhysicalViewport] = useState({
         width: screenWidth,
         height: screenHeight
     });
+    const [spatial] = useState(() => new Map<number, Sample>());
     const [mapRenderers] = useState(() => new Map<number, WallMapRenderer>());
     const physicalScale = Math.min(
         physicalViewport.width / Math.max(1, screenWidth),
         physicalViewport.height / Math.max(1, screenHeight)
     );
     const [blackOverlayOpacity, setBlackOverlayOpacity] = useState(1);
+    const motionEpoch = useRef<number | null>(null);
+    const [imageEpoch, setImageEpoch] = useState<number | null>(null);
     const [iframeGateCycle, setIframeGateCycle] = useState(0);
-    const serveHydrateRef = useRef<{ bindingId: string; startedAt: number } | null>(null);
-    const lastReportedServeFrameRef = useRef<string | null>(null);
     const [boundProjectId, setBoundProjectId] = useState<string | null>(null);
 
     const transitionPhaseRef = useRef<'visible' | 'fadingOut' | 'waitingIframes' | 'fadingIn'>(
@@ -101,7 +106,7 @@ function WallApp() {
         Record<string, { ok: boolean; reason?: string; fallback?: string }>
     >({});
     const [deviceEnrollmentId, setDeviceEnrollmentId] = useState<string | null>(null);
-    const [enrollmentQrDataUrl, setEnrollmentQrDataUrl] = useState<string | null>(null);
+    const [enrollmentPayload, setEnrollmentPayload] = useState<string | null>(null);
     const isClient = typeof window !== 'undefined';
     const searchParams = useMemo(() => {
         if (!isClient) return null;
@@ -113,7 +118,6 @@ function WallApp() {
         if (!searchParams) return true;
         return !searchParams.has('w') || !searchParams.has('c') || !searchParams.has('r');
     }, [searchParams]);
-    const showVisualDebugger = useMemo(() => searchParams?.get('m') === 'dev', [searchParams]);
     const col = useMemo(() => Number.parseInt(searchParams?.get('c') || '0'), [searchParams]);
     const row = useMemo(() => Number.parseInt(searchParams?.get('r') || '0'), [searchParams]);
 
@@ -182,7 +186,9 @@ function WallApp() {
     };
 
     const hasHydrateContent = (next: HydrateStagePayload) =>
-        !!next.customRenderUrl || next.layers.some((layer) => layer.config.visible);
+        !!next.program ||
+        !!next.customRenderUrl ||
+        next.layers.some((layer) => layer.config.visible);
 
     const shouldFadeHydrate = (next: HydrateStagePayload) => {
         const prev = lastHydrateContextRef.current;
@@ -195,18 +201,19 @@ function WallApp() {
     };
 
     const applyHydrateContent = (next: HydrateStagePayload) => {
-        engine?.layers.clear();
+        engine?.clearLayers();
+        motionEpoch.current = next.navigation?.effectiveAt ?? null;
+        setImageEpoch(motionEpoch.current);
         setLayers(next.layers);
         setProjectId(next.projectId);
+        setPlacement((last) => navigateSlide(last, next));
+        setBackground(next.program?.kind === 'builtin' ? next.program : undefined);
+        setPreviewing(!!next.programPreview);
+        setWorkspaceCommit(next.commitId);
         setBoundProjectId(next.projectId ?? null);
-        // CUTOVER: an unmigrated demo has no grant to wait for; back to `!next.customRenderUrl`.
-        const awaitsLaunch = next.customRenderUrl?.startsWith('/serve/') === true;
-        if (!awaitsLaunch) setServeLaunchStatus(null);
-        else if (next.bindingId !== serveLaunch?.bindingId) setServeLaunchStatus('authorizing');
         setCustomRenderUrl(next.customRenderUrl);
         setCustomRenderCompat(next.customRenderCompat);
-        setCustomRenderProjectId(awaitsLaunch ? next.projectId : undefined);
-        setCustomRenderBindingId(awaitsLaunch ? next.bindingId : undefined);
+        setCustomRenderProxy(next.customRenderProxy);
         setStageLayout(next.layout);
         lastHydrateContextRef.current = {
             hasContent: hasHydrateContent(next),
@@ -332,141 +339,23 @@ function WallApp() {
     }, [engine, wallId]);
 
     useEffect(() => {
-        if (!wallId || !customRenderProjectId) return;
-        let cancelled = false;
-        let retryTimer: number | null = null;
-        let retryDelayMs = 1_000;
-        let activeController: AbortController | null = null;
-        const requestLaunch = () => {
-            const controller = new AbortController();
-            activeController = controller;
-            let timedOut = false;
-            const timeoutId = window.setTimeout(() => {
-                timedOut = true;
-                controller.abort();
-            }, 15_000);
-            const signedServerFnFetch = createSignedServerFnFetch({ deviceKind: 'wall', wallId });
-            const timedFetch = ((input: RequestInfo | URL, init?: RequestInit) =>
-                signedServerFnFetch(input, {
-                    ...init,
-                    signal: init?.signal
-                        ? AbortSignal.any([init.signal, controller.signal])
-                        : controller.signal
-                })) as typeof fetch;
-            void $issueBoundServeLaunch({
-                data: { projectId: customRenderProjectId, wallId, entry: 'screen' },
-                fetch: timedFetch
-            })
-                .then(({ url, keepaliveUrl, traceId }) => {
-                    if (!cancelled) {
-                        setServeLaunch({
-                            projectId: customRenderProjectId,
-                            bindingId: customRenderBindingId,
-                            url,
-                            keepaliveUrl,
-                            traceId
-                        });
-                        setServeLaunchStatus('loading');
-                        setServeLaunchErrorCode(null);
-                    }
-                })
-                .catch((error) => {
-                    if (cancelled) return;
-                    console.warn('[Wall] Failed to obtain demo launch', error);
-                    setServeLaunchStatus('failed');
-                    setServeLaunchErrorCode(
-                        timedOut ? 'authorization-timeout' : 'authorization-failed'
-                    );
-                    retryTimer = window.setTimeout(
-                        requestLaunch,
-                        retryDelayMs + Math.floor(Math.random() * 500)
-                    );
-                    retryDelayMs = Math.min(retryDelayMs * 2, 30_000);
-                })
-                .finally(() => {
-                    window.clearTimeout(timeoutId);
-                    if (activeController === controller) activeController = null;
-                });
-        };
-        requestLaunch();
-        return () => {
-            cancelled = true;
-            activeController?.abort();
-            if (retryTimer !== null) window.clearTimeout(retryTimer);
-        };
-    }, [wallId, customRenderProjectId, customRenderBindingId, serveGrantRetryCycle]);
-
-    useEffect(() => {
-        if (
-            !serveLaunch ||
-            serveLaunch.projectId !== customRenderProjectId ||
-            serveLaunch.bindingId !== customRenderBindingId
-        )
-            return;
-        let cancelled = false;
-        const keepalive = () => {
-            const image = new Image();
-            image.onerror = () => {
-                if (!cancelled) setServeGrantRetryCycle((cycle) => cycle + 1);
-            };
-            const url = new URL(serveLaunch.keepaliveUrl);
-            url.searchParams.set('t', String(Date.now()));
-            image.src = url.toString();
-        };
-        const timer = window.setInterval(keepalive, 60_000);
-        return () => {
-            cancelled = true;
-            window.clearInterval(timer);
-        };
-    }, [serveLaunch, customRenderProjectId, customRenderBindingId]);
-
-    useEffect(() => {
         const unsubscribe = engine?.subscribeToLayoutUpdates((data) => {
             if (data.type === 'hydrate') {
-                // Eagerly warm the browser cache for image URLs before React mounts them
-                for (const layer of data.layers) {
-                    if (layer.type === 'image') {
-                        const url = layer.deepZoom ? imagePreviewUrl(layer.deepZoom) : layer.url;
-                        if (url && !warmedImageUrls.has(url)) {
-                            warmedImageUrls.add(url);
-                            const img = new Image();
-                            img.src = url;
-                        }
-                    }
-                }
-                if (
-                    data.customRender?.url &&
-                    data.bindingId &&
-                    serveHydrateRef.current?.bindingId !== data.bindingId
-                ) {
-                    serveHydrateRef.current = {
-                        bindingId: data.bindingId,
-                        startedAt: performance.now()
-                    };
-                    setServeLaunchStatus('binding');
-                    setServeLaunchErrorCode(null);
-                }
                 stageHydrateRef.current?.({
                     layers: data.layers,
+                    programPreview: data.programPreview,
+                    program: data.program,
+                    navigation: data.navigation,
                     customRenderUrl: data.customRender?.url,
                     customRenderCompat: Boolean(data.customRender?.compat),
-                    bindingId: data.bindingId,
+                    customRenderProxy: Boolean(data.customRender?.proxy),
                     layout: data.layout ?? { ...DEFAULT_STAGE_LAYOUT },
                     projectId: data.projectId,
                     commitId: data.commitId,
                     slideId: data.slideId
                 });
             } else if (data.type === 'upsert_layer') {
-                if (data.layer.type === 'image') {
-                    const url = data.layer.deepZoom
-                        ? imagePreviewUrl(data.layer.deepZoom)
-                        : data.layer.url;
-                    if (url && !warmedImageUrls.has(url)) {
-                        warmedImageUrls.add(url);
-                        const img = new Image();
-                        img.src = url;
-                    }
-                }
+                if (!data.layer.config.visible) engine?.removeLayer(data.layer.numericId);
                 setLayers((prev) => {
                     const existing = prev.find((l) => l.numericId === data.layer.numericId);
                     const nextLayer =
@@ -476,6 +365,7 @@ function WallApp() {
                     return [...prev.filter((l) => l.numericId !== data.layer.numericId), nextLayer];
                 });
             } else if (data.type === 'delete_layer') {
+                engine?.removeLayer(data.numericId);
                 setLayers((prev) => prev.filter((l) => l.numericId !== data.numericId));
             } else if (data.type === 'device_enrollment') {
                 setDeviceEnrollmentId(data.id);
@@ -485,9 +375,12 @@ function WallApp() {
                 else setTimeout(() => window.location.reload(), Math.random() * 1000 + 2000);
             }
         });
+        engine?.invalidateViewport();
         let frameId: number;
-        const loop = () => {
-            engine?.layers.forEach((layer) => {
+        const loop = (frame = performance.now()) => {
+            const now = engine?.frameTime(frame) ?? Date.now();
+            const shadow = engine?.spatialShadow;
+            engine?.renderLayers(now, (layer) => {
                 if (!layer.el) return;
                 if (!layer.config.visible) {
                     layer.el.style.opacity = '0';
@@ -495,7 +388,22 @@ function WallApp() {
                     return;
                 }
 
-                const pos = engine.calculateCurrentPosition(layer);
+                const base = engine.calculateCurrentPosition(layer, now);
+                const track = layer.config.motion;
+                const pose =
+                    track &&
+                    motionEpoch.current !== null &&
+                    (layer.type === 'text' || layer.type === 'shape')
+                        ? poseAt(track, now - motionEpoch.current)
+                        : null;
+                const pos = pose
+                    ? {
+                          ...base,
+                          cx: base.cx + pose.dx,
+                          cy: base.cy + pose.dy,
+                          rotation: base.rotation + pose.turn
+                      }
+                    : base;
                 const effectivePos =
                     layer.type === 'line'
                         ? (() => {
@@ -540,6 +448,14 @@ function WallApp() {
                     effectivePos.cy + radiusY > myViewport.y &&
                     effectivePos.cy - radiusY < myViewport.y + myViewport.h;
 
+                shadow?.observe(layer.numericId, effectivePos, isVisible, cullingPadding, now);
+                const resample = spatial.get(layer.numericId)?.(
+                    effectivePos,
+                    layer.targetPos,
+                    myViewport,
+                    isVisible,
+                    frame
+                );
                 if (isVisible) {
                     const localX = effectivePos.cx - effectivePos.width / 2 - myViewport.x;
                     const localY = effectivePos.cy - effectivePos.height / 2 - myViewport.y;
@@ -548,7 +464,7 @@ function WallApp() {
                     layer.el.style.width = `${effectivePos.width}px`;
                     layer.el.style.height = `${effectivePos.height}px`;
                     layer.el.style.transform = `translate3d(${localX}px, ${localY}px, 0) rotate(${effectivePos.rotation}deg) scale(${effectivePos.scaleX}, ${effectivePos.scaleY})`;
-                    layer.el.style.opacity = '1';
+                    layer.el.style.opacity = String(pose?.opacity ?? 1);
                     if (layer.type === 'map') {
                         mapRenderers.get(layer.numericId)?.({
                             ...layer.config,
@@ -559,6 +475,7 @@ function WallApp() {
                     layer.visible = false;
                     layer.el.style.opacity = '0';
                 }
+                return resample;
             });
             frameId = requestAnimationFrame(loop);
         };
@@ -568,7 +485,7 @@ function WallApp() {
             unsubscribe?.();
             cancelAnimationFrame(frameId);
         };
-    }, [engine, myViewport, mapRenderers]);
+    }, [engine, myViewport, mapRenderers, spatial]);
 
     useEffect(() => {
         const deviceId = deviceEnrollmentId?.trim();
@@ -584,21 +501,13 @@ function WallApp() {
                     did: deviceId,
                     sig: signature
                 });
-                return QRCode.toDataURL(payload, {
-                    margin: 0,
-                    width: 240,
-                    errorCorrectionLevel: 'L',
-                    color: {
-                        dark: '#939393FF',
-                        light: '#00000000'
-                    }
-                });
+                return payload;
             })
-            .then((url) => {
-                if (!cancelled) setEnrollmentQrDataUrl(url);
+            .then((payload) => {
+                if (!cancelled) setEnrollmentPayload(payload);
             })
             .catch(() => {
-                if (!cancelled) setEnrollmentQrDataUrl(null);
+                if (!cancelled) setEnrollmentPayload(null);
             });
         return () => {
             cancelled = true;
@@ -676,34 +585,33 @@ function WallApp() {
 
     if (deviceEnrollmentId) {
         return (
-            <div className="flex h-screen w-screen flex-col items-center justify-center gap-5 bg-neutral-900 px-6 text-neutral-500">
-                <TriangleDashedIcon size={56} weight="thin" />
-                <p className="text-center text-xl font-medium">
-                    This screen hasn't been registered yet
-                </p>
-                <div className="flex flex-col items-center p-10">
-                    {enrollmentQrDataUrl ? (
-                        <img
-                            src={enrollmentQrDataUrl}
-                            alt="Device enrollment QR code"
-                            loading="eager"
-                            fetchPriority="high"
-                            decoding="async"
-                            width={200}
-                            height={200}
-                        />
-                    ) : null}
-                </div>
-            </div>
+            <WallNotice
+                icon={
+                    <QrCode
+                        value={enrollmentPayload}
+                        alt="Enrolment code"
+                        width={240}
+                        height={240}
+                        className="size-[37vmin]"
+                    />
+                }
+                message="Scan to enrol this screen"
+                detail={
+                    <span className="font-mono text-[2.4vmin]">
+                        {deviceEnrollmentId.slice(0, 8)}
+                    </span>
+                }
+            />
         );
     }
 
     if (isClient && hasMissingParams)
         return (
-            <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-neutral-900 text-neutral-400">
-                <TriangleDashedIcon size={64} weight="thin" />
-                <p className="text-lg">This screen hasn't been assigned a position yet</p>
-            </div>
+            <WallNotice
+                icon={<GridFourIcon weight="thin" />}
+                message="This screen has no position yet"
+                detail="Place it on a wall in Operations."
+            />
         );
 
     const stage = layers
@@ -732,31 +640,68 @@ function WallApp() {
             if (layer.type === 'image')
                 return (
                     <div key={layer.numericId} {...commonProps}>
-                        {layer.deepZoom ? (
-                            <TiledImage
-                                image={layer.deepZoom}
-                                onReady={() =>
-                                    markIframeReady(`img:${layer.numericId}`, iframeGateCycle)
-                                }
-                            />
-                        ) : (
-                            <img
-                                src={layer.url}
-                                alt={`Layer ${layer.numericId}`}
-                                loading="eager"
-                                fetchPriority="high"
-                                width="100%"
-                                height="100%"
-                                decoding="async"
-                                className="block h-full w-full object-fill"
-                                onLoad={() =>
-                                    markIframeReady(`img:${layer.numericId}`, iframeGateCycle)
-                                }
-                                onError={() =>
-                                    markIframeReady(`img:${layer.numericId}`, iframeGateCycle)
-                                }
-                            />
-                        )}
+                        <SpatialLayer
+                            id={layer.numericId}
+                            registry={spatial}
+                            engine={engine}
+                            skip={() => markIframeReady('img:' + layer.numericId, iframeGateCycle)}
+                        >
+                            {(visibility) =>
+                                layer.deepZoom ? (
+                                    <TiledImage
+                                        image={layer.deepZoom}
+                                        onReady={() => {
+                                            visibility.ready();
+                                            markIframeReady(
+                                                `img:${layer.numericId}`,
+                                                iframeGateCycle
+                                            );
+                                        }}
+                                    />
+                                ) : engine &&
+                                  imageEpoch !== null &&
+                                  (layer.config.timedImage ??
+                                      /\.(gif|apng)(?:$|[?#])/i.test(layer.url)) ? (
+                                    <TimedImage
+                                        key={layer.url + ':' + imageEpoch}
+                                        src={layer.url}
+                                        engine={engine}
+                                        epoch={imageEpoch}
+                                        ready={() => {
+                                            visibility.ready();
+                                            markIframeReady(
+                                                `img:${layer.numericId}`,
+                                                iframeGateCycle
+                                            );
+                                        }}
+                                    />
+                                ) : (
+                                    <img
+                                        src={layer.url}
+                                        alt={`Layer ${layer.numericId}`}
+                                        loading="eager"
+                                        fetchPriority="high"
+                                        width="100%"
+                                        height="100%"
+                                        decoding="async"
+                                        className="block h-full w-full object-fill"
+                                        onLoad={() => {
+                                            visibility.ready();
+                                            markIframeReady(
+                                                `img:${layer.numericId}`,
+                                                iframeGateCycle
+                                            );
+                                        }}
+                                        onError={() =>
+                                            markIframeReady(
+                                                `img:${layer.numericId}`,
+                                                iframeGateCycle
+                                            )
+                                        }
+                                    />
+                                )
+                            }
+                        </SpatialLayer>
                     </div>
                 );
 
@@ -790,6 +735,51 @@ function WallApp() {
             }
 
             if (layer.type === 'web') {
+                if (layer.url.startsWith('vizzy:') && projectId && wallId) {
+                    return (
+                        <div
+                            key={
+                                layer.numericId +
+                                ':' +
+                                iframeGateCycle +
+                                JSON.stringify(layer.programValues)
+                            }
+                            {...commonProps}
+                        >
+                            <SpatialLayer
+                                id={layer.numericId}
+                                registry={spatial}
+                                engine={engine}
+                                skip={() =>
+                                    markIframeReady('web:' + layer.numericId, iframeGateCycle)
+                                }
+                            >
+                                {(visibility) => (
+                                    <WorkspaceFrame
+                                        visibility={visibility}
+                                        project={projectId}
+                                        commit={workspaceCommit}
+                                        wall={wallId}
+                                        entry={layer.url.slice(6)}
+                                        slide={placement?.event}
+                                        context={{
+                                            col,
+                                            row,
+                                            layout: stageLayout,
+                                            parameters: layer.programValues
+                                        }}
+                                        ready={() =>
+                                            markIframeReady(
+                                                'web:' + layer.numericId,
+                                                iframeGateCycle
+                                            )
+                                        }
+                                    />
+                                )}
+                            </SpatialLayer>
+                        </div>
+                    );
+                }
                 const webScale = layer.scale || 1;
                 const shouldProxy =
                     layer.proxy === true && !!layer.url && /^https?:\/\//i.test(layer.url);
@@ -844,7 +834,7 @@ function WallApp() {
                                 iframe.src = fallback;
                             }
                         }}
-                        className="bg-background"
+                        className="bg-bg"
                     />
                 );
             }
@@ -972,125 +962,44 @@ function WallApp() {
 
     const stageContent = (() => {
         if (!customRenderUrl) return stage;
-        // CUTOVER: delete `legacy` and every branch below that tests it.
-        const legacy = !customRenderUrl.startsWith('/serve/');
-        const serveLaunchReady =
-            !legacy &&
-            !!customRenderProjectId &&
-            serveLaunch?.projectId === customRenderProjectId &&
-            serveLaunch.bindingId === customRenderBindingId;
-        const withTileParams = (base: string, relativeTo?: string) => {
-            const url = new URL(base, relativeTo);
-            if (!customRenderCompat) {
-                url.searchParams.set('c', String(col));
-                url.searchParams.set('r', String(row));
-            }
-            return url.toString();
-        };
-        const finalSrc = legacy
-            ? withTileParams(customRenderUrl, window.location.origin)
-            : serveLaunchReady
-              ? withTileParams(serveLaunch.url)
-              : 'about:blank';
+        const iframeSrc = new URL(customRenderUrl);
+        if (!customRenderCompat) {
+            iframeSrc.searchParams.set('c', String(col));
+            iframeSrc.searchParams.set('r', String(row));
+        }
+        const finalSrc =
+            customRenderProxy && /^https?:\/\//i.test(iframeSrc.toString())
+                ? `/api/proxy?url=${encodeURIComponent(iframeSrc.toString())}`
+                : iframeSrc.toString();
         const worldWidth = screenWidth * columns;
         const worldHeight = screenHeight * rows;
-        const statusText = legacy
-            ? null
-            : serveLaunchStatus === 'binding'
-              ? 'Binding wall…'
-              : serveLaunchStatus === 'authorizing'
-                ? 'Authorizing demo…'
-                : serveLaunchStatus === 'loading'
-                  ? 'Loading demo…'
-                  : serveLaunchStatus === 'failed'
-                    ? `Demo launch failed (${serveLaunchErrorCode ?? 'unknown'}); retrying…`
-                    : null;
         return (
-            <>
-                <iframe
-                    key={`custom-render:${customRenderBindingId ?? 'none'}:${serveGrantRetryCycle}:${serveLaunchReady ? 'launch' : 'pending'}`}
-                    title="Custom Render Wall"
-                    src={finalSrc}
-                    sandbox={resolveIframeSandbox(finalSrc)}
-                    style={{
-                        position: 'absolute',
-                        top: customRenderCompat ? `${-myViewport.y}px` : 0,
-                        left: customRenderCompat ? `${-myViewport.x}px` : 0,
-                        width: customRenderCompat ? `${worldWidth}px` : `${screenWidth}px`,
-                        height: customRenderCompat ? `${worldHeight}px` : `${screenHeight}px`,
-                        cursor: 'none',
-                        pointerEvents: 'none',
-                        border: 'none'
-                    }}
-                    allow="autoplay; fullscreen"
-                    onLoad={() => {
-                        // CUTOVER: delete.
-                        if (legacy) {
-                            markIframeReady('custom-render', iframeGateCycle);
-                            return;
-                        }
-                        if (serveLaunchReady) {
-                            markIframeReady('custom-render', iframeGateCycle);
-                            const bindingId = customRenderBindingId;
-                            if (!bindingId) {
-                                setServeLaunchStatus('ready');
-                                return;
-                            }
-                            const reportKey = `${bindingId}:${serveGrantRetryCycle}`;
-                            if (lastReportedServeFrameRef.current === reportKey) return;
-                            lastReportedServeFrameRef.current = reportKey;
-                            window.requestAnimationFrame(() =>
-                                window.requestAnimationFrame(() => {
-                                    if (serveHydrateRef.current?.bindingId !== bindingId) return;
-                                    const elapsedMs =
-                                        performance.now() - serveHydrateRef.current.startedAt;
-                                    setServeLaunchStatus('ready');
-                                    engine?.sendJSON({
-                                        type: 'wall_serve_loaded',
-                                        bindingId,
-                                        elapsedMs
-                                    });
-                                    console.info(
-                                        '[ServeTiming]',
-                                        JSON.stringify({
-                                            stage: 'iframe-load',
-                                            traceId: serveLaunch.traceId,
-                                            durationMs: Math.round(elapsedMs)
-                                        })
-                                    );
-                                })
-                            );
-                        }
-                    }}
-                    onError={() => {
-                        // CUTOVER: delete.
-                        if (legacy) {
-                            markIframeReady('custom-render', iframeGateCycle);
-                            return;
-                        }
-                        if (serveLaunchReady) {
-                            setServeLaunchStatus('failed');
-                            setServeLaunchErrorCode('iframe-load-failed');
-                            markIframeReady('custom-render', iframeGateCycle);
-                        }
-                    }}
-                />
-                {statusText && (
-                    <div
-                        className="absolute inset-0 flex items-center justify-center bg-neutral-900 text-lg text-neutral-300"
-                        style={{ pointerEvents: 'none' }}
-                    >
-                        {statusText}
-                    </div>
-                )}
-            </>
+            <iframe
+                key={`custom-render:${iframeGateCycle}`}
+                title="Custom Render Wall"
+                src={finalSrc}
+                sandbox={resolveIframeSandbox(finalSrc)}
+                style={{
+                    position: 'absolute',
+                    top: customRenderCompat ? `${-myViewport.y}px` : 0,
+                    left: customRenderCompat ? `${-myViewport.x}px` : 0,
+                    width: customRenderCompat ? `${worldWidth}px` : `${screenWidth}px`,
+                    height: customRenderCompat ? `${worldHeight}px` : `${screenHeight}px`,
+                    cursor: 'none',
+                    pointerEvents: 'none',
+                    border: 'none'
+                }}
+                allow="autoplay; fullscreen"
+                onLoad={() => {
+                    markIframeReady('custom-render', iframeGateCycle);
+                }}
+                onError={() => {
+                    markIframeReady('custom-render', iframeGateCycle);
+                }}
+            />
         );
     })();
 
-    const backgroundLayer = layers.find(
-        (l): l is Extract<LayerWithWallComponentState, { type: 'background' }> =>
-            l.type === 'background' && l.config.visible
-    );
     const physicalLeft = (physicalViewport.width - screenWidth * physicalScale) / 2;
     const physicalTop = (physicalViewport.height - screenHeight * physicalScale) / 2;
 
@@ -1107,29 +1016,52 @@ function WallApp() {
                     transformOrigin: 'top left'
                 }}
             >
-                {/* Visual Debugger: Shows the Screen ID in the corner */}
-                {showVisualDebugger ? (
-                    <div
-                        className="min-blend-plus-lighter absolute top-2 left-2 z-1000000 border-2 border-red-800 p-2 font-mono text-gray-500"
-                        style={{
-                            width: `${screenWidth - 2 * 10}px`,
-                            height: `${screenHeight - 2 * 10}px`
-                        }}
-                    >
-                        SCREEN&gt; C:{col} R:{row}
-                    </div>
-                ) : null}
-                {backgroundLayer && (
+                {engine && (
+                    <TimingOverlay previewing={previewing} engine={engine} col={col} row={row} />
+                )}
+                {background && (
                     <WallBackgroundCanvas
-                        layer={backgroundLayer}
+                        background={background}
                         col={col}
                         row={row}
                         layout={stageLayout}
-                        getNow={engine ? () => engine.getServerTime() : Date.now}
+                        getNow={engine ? (frame) => engine.frameTime(frame) : Date.now}
                     />
                 )}
-                {stageContent}
+                {placement?.name && projectId && workspaceCommit && wallId && !customRenderUrl && (
+                    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                        <WorkspaceFrame
+                            key={placement.key}
+                            project={projectId}
+                            commit={workspaceCommit}
+                            wall={wallId}
+                            entry={'slide/' + placement.name}
+                            slide={placement.event}
+                            context={{ col, row, layout: stageLayout }}
+                        />
+                    </div>
+                )}
+                {!placement?.name && !customRenderUrl && projectId && workspaceCommit && wallId && (
+                    <div className="pointer-events-none absolute inset-0">
+                        <WorkspaceFrame
+                            project={projectId}
+                            commit={workspaceCommit}
+                            wall={wallId}
+                            key={placement?.event.launchId}
+                            entry="application/Project"
+                            slide={placement?.event}
+                            context={{ col, row, layout: stageLayout }}
+                        />
+                    </div>
+                )}
+                <div className="absolute inset-0 isolate">{stageContent}</div>
             </div>
+            {/* An idle screen still reads as Vizzy's: the logo quietly at its foot (D08). */}
+            {!projectId && !customRenderUrl ? (
+                <div className="dark pointer-events-none absolute inset-x-0 bottom-[5.2vmin] flex justify-center">
+                    <Logo className="h-[4.1vmin] text-on-stage opacity-70" />
+                </div>
+            ) : null}
             <div
                 className="pointer-events-none absolute inset-0 z-1000001 bg-black"
                 style={{

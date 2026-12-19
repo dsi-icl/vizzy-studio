@@ -7,10 +7,13 @@ import { nitro } from 'nitro/vite';
 import { defineConfig, loadEnv } from 'vite';
 import mkcert from 'vite-plugin-mkcert';
 
+import { development } from './plugins/development';
 import { nitroAssetRoutesPlugin } from './plugins/nitroAssetRoutes.ts';
+import { sdkArchive } from './plugins/sdkArchive';
 import { thirdPartyNoticesPlugin } from './plugins/thirdPartyNotices.ts';
 import { ttfPlugin } from './plugins/ttf.ts';
 import { resolveBuildMetadata } from './tools/buildMetadata.ts';
+import { packageOcr } from './tools/packageOcr.ts';
 
 const shouldEnableSourceMaps = ['1', 'true', 'yes', 'on'].includes(
     String(process.env.BUILD_SOURCEMAPS ?? '').toLowerCase()
@@ -50,6 +53,7 @@ export default defineConfig(({ mode }) => {
             }
         },
         plugins: [
+            development(env),
             nitroAssetRoutesPlugin(),
             isHttps
                 ? mkcert({
@@ -57,6 +61,7 @@ export default defineConfig(({ mode }) => {
                       certFileName: 'vizzy-studio-dev-cert.pem'
                   })
                 : undefined,
+            sdkArchive(),
             ttfPlugin(),
             thirdPartyNoticesPlugin(),
             devtools({
@@ -68,6 +73,9 @@ export default defineConfig(({ mode }) => {
             // https://tanstack.com/start/latest/docs/framework/react/guide/hosting
             nitro({
                 serverDir: './src/addons',
+                hooks: {
+                    compiled: ({ options }) => packageOcr(options.output.serverDir, process.cwd())
+                },
                 features: { websocket: true }
             }),
             viteReact(),

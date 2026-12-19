@@ -1,6 +1,5 @@
-import { expect, test } from 'playwright/test';
-
 import { actorStorageState } from '../support/harness';
+import { expect, test } from '../support/test';
 
 test('public gallery renders the published fixture', async ({ page }) => {
     await page.goto('/gallery');

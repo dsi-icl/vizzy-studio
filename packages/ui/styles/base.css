@@ -11,131 +11,347 @@
 @custom-variant last-touch (&:is(.last-input-touch *));
 @custom-variant last-mouse (&:is(.last-input-mouse *));
 
+/*
+ * Vizzy design tokens (V2 design pack, 06-interactive-prototype/core/tokens.css).
+ * This file is the only owner of palette, type, spacing, radii, sizes and motion.
+ * Components use the Tailwind names exposed in `@theme inline` below; never a raw colour.
+ *
+ * Tailwind names to use:
+ *   Surfaces   bg-bg (page), bg-panel (bars, rails, inspectors), bg-raised (popovers, sheets,
+ *              dialogs, toasts), bg-field (inputs), bg-hover / bg-press (translucent overlays).
+ *   Lines      border-line (dividers), border-line-2 (control borders), border-line-3 (3:1 borders).
+ *   Text       text-text, text-text-2 (every meaningful secondary text),
+ *              text-text-3 (separators, quiet meta only).
+ *   Accent     ring/outline-accent, bg-accent-bg, text-accent-text: selection and focus only.
+ *   Status     text-warn / bg-warn-bg, text-err / bg-err-bg, text-ok (confirmations only). Always with
+ *              an icon and a word.
+ *   Signal     text-signal, bg-signal-bg, border-signal-frame: magenta is reserved for LIVE.
+ *   Stage      bg-stage, text-on-stage(-2), border-stage-sel: the wall canvas, dark in both themes.
+ *              bg-surround, text-on-surround(-2), border-surround-line(-2): behind the stage; the
+ *              `on-surround` class re-points text and line colours for everything drawn on it.
+ *   Type       text-ui 13/20 (UI, labels), text-body 15/22 (body, row titles), text-title 22/28,
+ *              text-display 30/38 (one per screen), text-hero 40/48 with font-serif (Gallery only).
+ *              text-sm and text-base follow the UI and body sizes. Weights 400, 500, 600.
+ *   Space      Tailwind's 4 px scale is the token scale (sp-1..sp-10 = 1,2,3,4,5,6,8,10,12,16);
+ *              px-gutter = 48 px page gutter.
+ *   Radii      rounded-stage 3, rounded-ctl 6, rounded-box 8, rounded-full (pills).
+ *   Sizes      h-control (32, becomes 48 on touch-only devices), h-control-l 40, h-touch 48 (decision
+ *              53, standard touch control), h-touch-primary 56 (primary touch action), h-bar 52 (global
+ *              bar), h-bar-context 60, h-bar-room 76, w-rail 232, w-rail-compact 64, w-inspector 300,
+ *              w-glyph-box-w × h-glyph-box-h 92 × 20 (the wall glyph box in lists).
+ *   Elevation  shadow-pop (menus, popovers, dialogs, toasts), shadow-sheet (side sheets), bg-scrim.
+ *              Layers: z-(--z-frame) 30, z-(--z-guide) 60, z-(--z-overlay) 70, z-(--z-toast) 80,
+ *              z-(--z-tip) 90.
+ *   Motion     duration-(--dur-fast) 120 ms, duration-(--dur) 180 ms, duration-(--dur-slow) 240 ms,
+ *              ease-standard. Every duration is 0 under prefers-reduced-motion.
+ */
+
 :root {
+    /* Families: system sans for everything (04-design-system/foundations.md), mono only for machine
+       values, serif for the Gallery hero only. */
+    --sans: -apple-system, 'SF Pro Text', system-ui, 'Segoe UI', sans-serif;
+    --mono: 'SF Mono', ui-monospace, Menlo, monospace;
+    --serif: 'New York', 'Iowan Old Style', Georgia, serif;
+
+    /* Type scale: size / line height. At most four sizes per screen. */
+    --fs-s: 13px;
+    --lh-s: 20px;
+    --fs-m: 15px;
+    --lh-m: 22px;
+    --fs-l: 22px;
+    --lh-l: 28px;
+    --fs-xl: 30px;
+    --lh-xl: 38px;
+    --fs-hero: 40px;
+    --lh-hero: 48px;
+
+    /* Radii: stages and thumbnails, controls, boxes (cards, sheets, popovers). */
+    --r-stage: 3px;
+    --r-ctl: 6px;
+    --r-box: 8px;
+
+    /* Sizes. --ctl-h becomes the touch height on touch-only devices (see the base layer). */
+    --ctl-h: 32px;
+    --ctl-h-l: 40px;
+    --ctl-h-touch: 48px;
+    --ctl-h-touch-primary: 56px;
+    --bar-global: 52px;
+    --bar-context: 60px;
+    --bar-room: 76px;
+    --rail-w: 232px;
+    --rail-w-compact: 64px;
+    --inspector-w: 300px;
+    --gutter: 48px;
+    /* Fixed box a wall glyph fits in wherever walls or formats are listed (decision 70). */
+    --glyph-box-w: 92px;
+    --glyph-box-h: 20px;
+
+    /* The stage is a true neutral dark in both themes. */
+    --stage: #121212;
+    --on-stage: #f2f2f2;
+    --on-stage-2: rgba(242, 242, 242, 0.78);
+    --stage-sel: #5a9be0;
+
+    /* Motion: quick and calm. */
+    --dur-fast: 120ms;
+    --dur: 180ms;
+    --dur-slow: 240ms;
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+
+    /* Layers. */
+    --z-frame: 30;
+    --z-guide: 60;
+    --z-overlay: 70;
+    --z-toast: 80;
+    --z-tip: 90;
+
+    /* Light palette. Strictly neutral chrome; one desaturated blue for selection and focus only.
+       Contrast (WCAG AA, checked in the design pack): text, text-2 and text-3 pass 4.5:1 on bg, panel
+       and raised; accent-text, warn, err, ok and signal pass 4.5:1; line-3 and accent pass 3:1. */
     color-scheme: light;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(0.922 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.58 0.22 27);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.809 0.105 251.813);
-    --chart-2: oklch(0.623 0.214 259.815);
-    --chart-3: oklch(0.546 0.245 262.881);
-    --chart-4: oklch(0.488 0.243 264.376);
-    --chart-5: oklch(0.424 0.199 265.638);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --bg: #e8e8e8;
+    --panel: #f2f2f2;
+    --raised: #f7f7f7;
+    --field: #ffffff;
+    --hover: rgba(0, 0, 0, 0.05);
+    --press: rgba(0, 0, 0, 0.08);
+    --line: #d0d0d0;
+    --line-2: #c4c4c4;
+    --line-3: #858585;
+    --text: #1f1f1f;
+    --text-2: #4d4d4d;
+    --text-3: #666666;
+    --surround: #1a1a1a;
+    --on-surround: #e6e6e6;
+    --on-surround-2: #b3b3b3;
+    --surround-line: #3d3d3d;
+    --surround-line-2: #5a5a5a;
+    --primary-bg: #3a3a3a;
+    --primary-fg: #ffffff;
+    --accent: #2f6fb5;
+    --accent-text: #245a94;
+    --accent-bg: rgba(47, 111, 181, 0.12);
+    --on-accent: #ffffff;
+    --warn: #8a5a00;
+    --warn-bg: rgba(138, 90, 0, 0.08);
+    --err: #b03a3a;
+    --err-bg: rgba(176, 58, 58, 0.07);
+    --ok: #2e6b45;
+    --signal: #b8226a;
+    --signal-fill: #b8226a;
+    --signal-frame: #b8226a;
+    --signal-bg: rgba(184, 34, 106, 0.07);
+    --glyph: #6b6b6b;
+    --scrim: rgba(31, 31, 31, 0.3);
+    --skeleton: rgba(0, 0, 0, 0.06);
+    --skeleton-hi: rgba(0, 0, 0, 0.1);
+    --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.14), 0 0 0 1px #c4c4c4;
+    --shadow-sheet: -24px 0 48px rgba(0, 0, 0, 0.1), 0 0 0 1px #c4c4c4;
+    /* Logo ink, as supplied in the design kit (assets/brand/vizzy-*.svg, decision 79). */
+    --brand: #171920;
+    /* Syntax colours for code. */
+    --tk-k: #6b3fa0;
+    --tk-s: #2f6b35;
+    --tk-n: #8f4f12;
+    --tk-f: #245a94;
+    --tk-tag: #9c2f48;
+    --tk-c: #666666;
+    /* Transparency checkerboard (image and colour previews). */
     --checker-color: #e5e5e5;
     --checker-bg: #ffffff;
 }
 
+/* Dark palette: the current Vizzy's near-black (decision 51): page #0a0a0a, panel #171717, raised
+   #262626, press #404040, primary #d4d4d4, lines white 10 % and 15 %. */
 .dark {
     color-scheme: dark;
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(1 0 0 / 10%);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.87 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.371 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.809 0.105 251.813);
-    --chart-2: oklch(0.623 0.214 259.815);
-    --chart-3: oklch(0.546 0.245 262.881);
-    --chart-4: oklch(0.488 0.243 264.376);
-    --chart-5: oklch(0.424 0.199 265.638);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    --bg: #0a0a0a;
+    --panel: #171717;
+    --raised: #262626;
+    --field: #141414;
+    --hover: rgba(255, 255, 255, 0.08);
+    --press: #404040;
+    --line: rgba(255, 255, 255, 0.1);
+    --line-2: rgba(255, 255, 255, 0.15);
+    --line-3: #858585;
+    --text: #fafafa;
+    --text-2: #a1a1a1;
+    --text-3: #8f8f8f;
+    --surround: #000000;
+    --on-surround: #fafafa;
+    --on-surround-2: #a1a1a1;
+    --surround-line: rgba(255, 255, 255, 0.1);
+    --surround-line-2: rgba(255, 255, 255, 0.22);
+    --primary-bg: #d4d4d4;
+    --primary-fg: #171717;
+    --accent: #4a90d9;
+    --accent-text: #7fb0e6;
+    --accent-bg: rgba(74, 144, 217, 0.16);
+    --on-accent: #0a0a0a;
+    --warn: #d4a656;
+    --warn-bg: rgba(212, 166, 86, 0.1);
+    --err: #e88c8c;
+    --err-bg: rgba(232, 140, 140, 0.1);
+    --ok: #8cc49e;
+    --signal: #f37db2;
+    --signal-fill: #c8327a;
+    --signal-frame: #e0559a;
+    --signal-bg: rgba(240, 106, 166, 0.1);
+    --glyph: #8f8f8f;
+    --scrim: rgba(0, 0, 0, 0.65);
+    --skeleton: rgba(255, 255, 255, 0.06);
+    --skeleton-hi: rgba(255, 255, 255, 0.11);
+    --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.15);
+    --shadow-sheet: -24px 0 48px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.15);
+    --brand: #f6f7fa;
+    --tk-k: #c5a3e0;
+    --tk-s: #a9cf9c;
+    --tk-n: #e0b07a;
+    --tk-f: #86b4e6;
+    --tk-tag: #e8939f;
+    --tk-c: #8f8f8f;
     --checker-color: #262626;
     --checker-bg: #171717;
 }
 
+/* Anything drawn on the canvas surround (dark in both themes) re-points text and lines. */
+.on-surround {
+    --text: var(--on-surround);
+    --text-2: var(--on-surround-2);
+    --line: var(--surround-line);
+    --line-2: var(--surround-line-2);
+    --hover: rgba(255, 255, 255, 0.06);
+    --press: rgba(255, 255, 255, 0.1);
+    color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root {
+        --dur-fast: 0ms;
+        --dur: 0ms;
+        --dur-slow: 0ms;
+    }
+}
+
 @theme inline {
-    --color-sidebar-ring: var(--sidebar-ring);
-    --color-sidebar-border: var(--sidebar-border);
-    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-    --color-sidebar-accent: var(--sidebar-accent);
-    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-    --color-sidebar-primary: var(--sidebar-primary);
-    --color-sidebar-foreground: var(--sidebar-foreground);
-    --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
+    --color-bg: var(--bg);
+    --color-primary-bg: var(--primary-bg);
+    --color-primary-fg: var(--primary-fg);
+    --color-panel: var(--panel);
+    --color-raised: var(--raised);
+    --color-field: var(--field);
+    --color-hover: var(--hover);
+    --color-press: var(--press);
+    --color-line: var(--line);
+    --color-line-2: var(--line-2);
+    --color-line-3: var(--line-3);
+    --color-text: var(--text);
+    --color-text-2: var(--text-2);
+    --color-text-3: var(--text-3);
     --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --color-foreground: var(--foreground);
-    --color-background: var(--background);
-    --radius-sm: calc(var(--radius) - 4px);
-    --radius-md: calc(var(--radius) - 2px);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) + 4px);
-    --radius-2xl: calc(var(--radius) + 8px);
-    --radius-3xl: calc(var(--radius) + 12px);
-    --radius-4xl: calc(var(--radius) + 16px);
+    --color-accent-text: var(--accent-text);
+    --color-accent-bg: var(--accent-bg);
+    --color-on-accent: var(--on-accent);
+    --color-warn: var(--warn);
+    --color-warn-bg: var(--warn-bg);
+    --color-err: var(--err);
+    --color-err-bg: var(--err-bg);
+    --color-ok: var(--ok);
+    --color-signal: var(--signal);
+    --color-signal-fill: var(--signal-fill);
+    --color-signal-frame: var(--signal-frame);
+    --color-signal-bg: var(--signal-bg);
+    --color-stage: var(--stage);
+    --color-on-stage: var(--on-stage);
+    --color-on-stage-2: var(--on-stage-2);
+    --color-stage-sel: var(--stage-sel);
+    --color-surround: var(--surround);
+    --color-on-surround: var(--on-surround);
+    --color-on-surround-2: var(--on-surround-2);
+    --color-surround-line: var(--surround-line);
+    --color-surround-line-2: var(--surround-line-2);
+    --color-glyph: var(--glyph);
+    --color-scrim: var(--scrim);
+    --color-skeleton: var(--skeleton);
+    --color-skeleton-hi: var(--skeleton-hi);
+    --color-brand: var(--brand);
+    --color-tk-k: var(--tk-k);
+    --color-tk-s: var(--tk-s);
+    --color-tk-n: var(--tk-n);
+    --color-tk-f: var(--tk-f);
+    --color-tk-tag: var(--tk-tag);
+    --color-tk-c: var(--tk-c);
+
+    --font-sans: var(--sans);
+    --font-mono: var(--mono);
+    --font-serif: var(--serif);
+
+    --text-sm: var(--fs-s);
+    --text-sm--line-height: var(--lh-s);
+    --text-base: var(--fs-m);
+    --text-base--line-height: var(--lh-m);
+    --text-ui: var(--fs-s);
+    --text-ui--line-height: var(--lh-s);
+    --text-body: var(--fs-m);
+    --text-body--line-height: var(--lh-m);
+    --text-title: var(--fs-l);
+    --text-title--line-height: var(--lh-l);
+    --text-title--letter-spacing: -0.01em;
+    --text-display: var(--fs-xl);
+    --text-display--line-height: var(--lh-xl);
+    --text-display--letter-spacing: -0.015em;
+    --text-hero: var(--fs-hero);
+    --text-hero--line-height: var(--lh-hero);
+    --text-hero--letter-spacing: -0.01em;
+
+    --radius-stage: var(--r-stage);
+    --radius-ctl: var(--r-ctl);
+    --radius-box: var(--r-box);
+    --radius-sm: var(--r-stage);
+    --radius-md: var(--r-ctl);
+    --radius-lg: var(--r-box);
+
+    --spacing-control: var(--ctl-h);
+    --spacing-control-l: var(--ctl-h-l);
+    --spacing-touch: var(--ctl-h-touch);
+    --spacing-touch-primary: var(--ctl-h-touch-primary);
+    --spacing-bar: var(--bar-global);
+    --spacing-bar-context: var(--bar-context);
+    --spacing-bar-room: var(--bar-room);
+    --spacing-rail: var(--rail-w);
+    --spacing-rail-compact: var(--rail-w-compact);
+    --spacing-inspector: var(--inspector-w);
+    --spacing-gutter: var(--gutter);
+    --spacing-glyph-box-w: var(--glyph-box-w);
+    --spacing-glyph-box-h: var(--glyph-box-h);
+
+    --shadow-pop: var(--shadow-pop);
+    --shadow-sheet: var(--shadow-sheet);
+
+    --ease-standard: var(--ease);
+    --default-transition-duration: var(--dur-fast);
+    --default-transition-timing-function: var(--ease);
 }
 
 @layer base {
-    * {
-        @apply border-border outline-ring/50;
+    /* Touch density: a touch-only device gets the touch control height everywhere. Set once at
+       load, so a hybrid device keeps desk density and the layout never changes under the hand
+       (decision 53: 48 px standard, 56 px primary). */
+    :root.input-touch-only {
+        --ctl-h: var(--ctl-h-touch);
     }
-    body {
-        @apply bg-background font-sans text-foreground select-none;
+    * {
+        @apply border-line outline-accent;
     }
     html {
         @apply font-sans;
+    }
+    body {
+        @apply bg-bg text-ui text-text antialiased select-none;
+    }
+    :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
     }
     button:not(:disabled),
     [role='button']:not(:disabled) {
@@ -172,5 +388,40 @@
             0 calc(var(--checker-size) / 2),
             calc(var(--checker-size) / 2) calc(var(--checker-size) / -2),
             calc(var(--checker-size) / -2) 0px;
+    }
+}
+
+@keyframes skeleton-shimmer {
+    to {
+        transform: translateX(100%);
+    }
+}
+
+@keyframes progress-sweep {
+    from {
+        left: -30%;
+    }
+    to {
+        left: 100%;
+    }
+}
+
+@layer components {
+    /* Hover reveal: secondary controls of a row stay hidden until the row is hovered or holds
+       focus, and are always shown on touch. Mark the row `reveal-host` and its secondary controls
+       `reveal`; `data-on` keeps a control that shows a state in view. Opacity only, so nothing
+       reflows. */
+    .reveal {
+        opacity: 0;
+        transition: opacity var(--dur-fast) var(--ease);
+    }
+    .reveal-host:hover .reveal,
+    .reveal-host:focus-within .reveal,
+    .reveal-host:has([aria-current='true']) .reveal,
+    .reveal[data-on],
+    .reveal[aria-expanded='true'],
+    :root.input-touch-only .reveal,
+    :root.last-input-touch .reveal {
+        opacity: 1;
     }
 }

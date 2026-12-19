@@ -110,13 +110,13 @@ export function broadcastToWalls(scopeId: ScopeId, data: GSMessage) {
     broadcastToWallsRaw(scopeId, JSON.stringify(data));
 }
 
-export function broadcastToWallsBinary(scopeId: ScopeId, data: ArrayBuffer) {
+export function broadcastToWallsBinary(scopeId: ScopeId, data: ArrayBuffer, anchored?: Uint8Array) {
     const set = wallPeersByScope.get(scopeId);
     if (!set) return;
     let sent = 0;
     for (const entry of set) {
         if (canSendNonCritical(entry.peer)) {
-            entry.peer.send(data);
+            entry.peer.send(entry.anchoredMotion && anchored ? anchored : data);
             sent += 1;
         }
     }
@@ -197,7 +197,8 @@ export function hydrateWallNodes(wallId: string) {
 export function updateProjectCustomRenderSettings(
     projectId: string,
     customRenderUrl: string | undefined,
-    customRenderCompat?: boolean
+    customRenderCompat?: boolean,
+    customRenderProxy?: boolean
 ) {
     const affectedWallIds = new Set<string>();
     for (const [scopeId, scope] of scopedState) {
@@ -205,6 +206,9 @@ export function updateProjectCustomRenderSettings(
         scope.customRenderUrl = customRenderUrl;
         if (customRenderCompat !== undefined) {
             scope.customRenderCompat = customRenderCompat;
+        }
+        if (customRenderProxy !== undefined) {
+            scope.customRenderProxy = customRenderProxy;
         }
         scope.hydrateCache = null;
         // Find walls bound to this scope

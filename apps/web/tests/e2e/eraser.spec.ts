@@ -1,12 +1,12 @@
-import { expect, test, type BrowserContext, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
     readHarnessManifest,
     waitForWallBusReady,
-    waitForWallHydrated
+    waitForWallHydrated,
+    saveVersion
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Page } from '../support/test';
 
 type EditorWindow = Window & {
     __EDITOR_STORE__?: {
@@ -35,8 +35,10 @@ const LINE_PATHS = [
 test.use({ storageState: actorStorageState('user_editor') });
 
 async function save(page: Page) {
-    await page.keyboard.press('ControlOrMeta+s');
-    await expect(page.getByText('Unsaved', { exact: false })).toBeHidden({ timeout: 15_000 });
+    await saveVersion(page);
+    await expect(page.getByText('Shared draft saved · not a version yet')).toBeHidden({
+        timeout: 15_000
+    });
 }
 
 async function openEditor(page: Page, path: string) {
@@ -92,7 +94,7 @@ test('an erased line survives save and reload', async ({ page }) => {
     const lineId = await addLine(page);
     await eraseLine(page, lineId);
 
-    await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
+    await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
     await save(page);
     await page.reload();
     await expect(page.getByText('Loading slide...')).toBeHidden();

@@ -1,21 +1,25 @@
-import { expect, test, type Page } from 'playwright/test';
 import type { StoreApi } from 'zustand';
 
 import type { EditorEngine } from '../../src/lib/editorEngine';
 import type { EditorState } from '../../src/lib/editorStore.types';
 import type { GSMessage, Layer } from '../../src/lib/types';
-import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
+import {
+    actorStorageState,
+    readHarnessManifest,
+    waitForCanvasReady,
+    saveVersion
+} from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 type EditorRuntimeWindow = Window & {
     __EDITOR_STORE__?: StoreApi<EditorState>;
     __EDITOR_ENGINE__?: Pick<
         EditorEngine,
-        'connectionStatus' | 'sendJSON' | 'subscribeToSaveResponse'
+        'connectionStatus' | 'createLayer' | 'subscribeToSaveResponse'
     >;
 };
 
-const MAP: Extract<Layer, { type: 'map' }> = {
-    numericId: 50,
+const MAP: Omit<Extract<Layer, { type: 'map' }>, 'numericId'> = {
     type: 'map',
     config: {
         cx: 640,
@@ -34,7 +38,10 @@ const MAP: Extract<Layer, { type: 'map' }> = {
 
 test.use({ storageState: actorStorageState('user_editor') });
 
+const addresses = new WeakMap<Page, number>();
 test.afterEach(async ({ page }) => {
+    const address = addresses.get(page);
+    if (!address) return;
     const { fixtures } = readHarnessManifest();
     // A fresh editor also recovers from a failed gesture or reload. This slide is
     // shared with other specs, so cleanup must finish before the page is closed.
@@ -65,13 +72,13 @@ test.afterEach(async ({ page }) => {
             store.getState().removeLayer(numericId);
             store.getState().saveProject('Remove map test fixture');
         });
-    }, MAP.numericId);
+    }, address);
 });
 
 async function readMap(page: Page) {
     return page.evaluate((id) => {
         return (window as EditorRuntimeWindow).__EDITOR_STORE__?.getState().layers.get(id);
-    }, MAP.numericId);
+    }, addresses.get(page)!);
 }
 
 const scenarios = (['drag', 'resize', 'rotate'] as const).flatMap((gesture) => [
@@ -93,6 +100,22 @@ for (const { gesture, saveBeforeReload } of scenarios) {
                 if (typeof payload === 'string') received.push(JSON.parse(payload));
             });
         });
+        // Successful answers to this page's own saves. The server's periodic auto-save also
+        // broadcasts stage_save_response, without a requestId, whenever the scope is dirty.
+        const ownSaves = () => {
+            const ids = new Set(
+                sent.flatMap((message) =>
+                    message.type === 'stage_save' ? [message.requestId] : []
+                )
+            );
+            return received.filter(
+                (message) =>
+                    message.type === 'stage_save_response' &&
+                    message.success &&
+                    message.requestId !== undefined &&
+                    ids.has(message.requestId)
+            );
+        };
         // This test checks editor geometry/persistence; no external tile service is needed.
         await page.route('**/api/projects/*/tiles/**', (route) => route.fulfill({ status: 204 }));
         const { fixtures } = readHarnessManifest();
@@ -115,8 +138,13 @@ for (const { gesture, saveBeforeReload } of scenarios) {
             () => (window as EditorRuntimeWindow).__EDITOR_STORE__!.getState().stageLayout
         );
         const scale = bounds.width / (layout.columns * layout.screenWidth);
+        const numericId = await page.evaluate(() =>
+            (window as EditorRuntimeWindow).__EDITOR_STORE__!.getState().allocateId()
+        );
+        addresses.set(page, numericId);
         const map = {
             ...MAP,
+            numericId,
             config: {
                 ...MAP.config,
                 cx: Math.round(250 / scale),
@@ -135,17 +163,10 @@ for (const { gesture, saveBeforeReload } of scenarios) {
                 selectedLayerIds: [String(layer.numericId)],
                 isSnapping: false
             } as Partial<EditorState>);
-            engine.sendJSON({ type: 'upsert_layer', origin: 'test:map_fixture', layer });
+            engine.createLayer('editor:map_fixture', layer);
             store.getState().saveProject('Map fixture');
         }, map);
-        await expect
-            .poll(
-                () =>
-                    received.filter(
-                        (message) => message.type === 'stage_save_response' && message.success
-                    ).length
-            )
-            .toBe(1);
+        await expect.poll(() => ownSaves().length).toBe(1);
         sent.length = 0;
         received.length = 0;
 
@@ -182,17 +203,10 @@ for (const { gesture, saveBeforeReload } of scenarios) {
                     ).length
             )
             .toBe(1);
-        await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
+        await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
         if (saveBeforeReload) {
-            await page.keyboard.press('ControlOrMeta+s');
-            await expect
-                .poll(
-                    () =>
-                        received.filter(
-                            (message) => message.type === 'stage_save_response' && message.success
-                        ).length
-                )
-                .toBe(1);
+            await saveVersion(page);
+            await expect.poll(() => ownSaves().length).toBe(1);
         }
 
         await page.reload();

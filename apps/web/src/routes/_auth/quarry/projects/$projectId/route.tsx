@@ -1,37 +1,22 @@
-import {
-    ArrowLeftIcon,
-    ActivityIcon,
-    FolderIcon,
-    GlobeIcon,
-    GitBranchIcon,
-    ImageIcon,
-    UsersIcon,
-    CodeIcon
-} from '@phosphor-icons/react';
-import { authQueryOptions, authSessionQueryOptions } from '@repo/auth/tanstack/queries';
-import { Badge } from '@repo/ui/components/badge';
-import { Button } from '@repo/ui/components/button';
-import { Tabs, TabsList, TabsTrigger } from '@repo/ui/components/tabs';
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import {
-    createFileRoute,
-    Link,
-    Outlet,
-    useLocation,
-    useNavigate,
-    useRouterState
-} from '@tanstack/react-router';
-import { AnimatePresence, motion } from 'motion/react';
-import { toast } from 'sonner';
+import { createFileRoute, Outlet, useMatches, useNavigate } from '@tanstack/react-router';
 
-import { canPublishProject, canViewProjectAudits, isAdmin } from '~/lib/authz';
-import { isCustomProject } from '~/lib/customProject';
-import { SubHeaderSlotOutlet, SubHeaderSlotProvider } from '~/lib/subHeaderSlot';
-import { $publishCommit, $publishCustomRenderProject } from '~/server/projects.fns';
+import { ProjectUnavailable } from '~/components/ProjectUnavailable';
+import { StudioShell, type StudioPage } from '~/components/StudioShell';
+import { EditorEngine } from '~/lib/editorEngine';
+import { useEditorStore } from '~/lib/editorStore';
+import { sourceSearch } from '~/lib/sourceRequest';
+import { z } from '~/lib/zod';
 import { projectQueryOptions } from '~/server/projects.queries';
-import { $issueAdminServePreview } from '~/server/serve.fns';
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId')({
+    validateSearch: z.object({
+        branch: z
+            .string()
+            .regex(/^[a-f0-9]{32}$/)
+            .optional()
+            .catch(undefined),
+        ...sourceSearch
+    }),
     loader: async ({ context, params }) => {
         const project = await context.queryClient.ensureQueryData(
             projectQueryOptions(params.projectId)
@@ -40,281 +25,76 @@ export const Route = createFileRoute('/_auth/quarry/projects/$projectId')({
             projectName: project?.name ?? 'Project'
         };
     },
+    notFoundComponent: ProjectUnavailable,
     component: ProjectLayout,
     head: ({ loaderData }) => ({
-        meta: [{ title: `${loaderData?.projectName ?? 'Project'} · Quarry · Vizzy Studio` }]
+        meta: [{ title: `${loaderData?.projectName ?? 'Project'} · Studio · Vizzy Studio` }]
     })
 });
 
-const TAB_ORDER = {
-    info: 0,
-    permissions: 1,
-    commits: 2,
-    audits: 3,
-    assets: 4,
-    controller: 5
-} as const;
-type TabKey = keyof typeof TAB_ORDER;
-
-const ALL_TABS: { key: TabKey; label: string; to: string; icon: any }[] = [
-    { key: 'info', label: 'Project Info', to: '.', icon: FolderIcon },
-    { key: 'permissions', label: 'Permissions', to: './permissions', icon: UsersIcon },
-    { key: 'commits', label: 'Stages', to: './commits', icon: GitBranchIcon },
-    { key: 'audits', label: 'Audits', to: './audits', icon: ActivityIcon },
-    { key: 'assets', label: 'Assets', to: './assets', icon: ImageIcon },
-    { key: 'controller', label: 'Controller', to: './controller_editor', icon: CodeIcon }
-];
-
-const CUSTOM_RENDER_HIDDEN_TABS: ReadonlySet<TabKey> = new Set(['commits']);
-
-const TAB_SUBHEADERS: Record<TabKey, { title: string; description?: string }> = {
-    info: {
-        title: 'Project Information',
-        description: 'Manage projects metadata and gallery images.'
-    },
-    permissions: {
-        title: 'Collaborators',
-        description: 'Manage who can view or edit this project.'
-    },
-    commits: {
-        title: 'Stages',
-        description: 'Manage stage layouts, histories, and published presentation revisions.'
-    },
-    audits: {
-        title: 'Audit Log',
-        description: 'A record of all changes made to this project.'
-    },
-    assets: {
-        title: 'Project Media',
-        description: 'Manage the media assets associated with this project.'
-    },
-    controller: {
-        title: 'Controller Editor',
-        description: 'Edit the custom controller for this project.'
-    }
+const PAGES: Record<string, StudioPage> = {
+    source: 'edit',
+    media: 'media',
+    versions: 'versions',
+    run: 'run',
+    settings: 'settings',
+    controller: 'settings',
+    audits: 'overview'
 };
 
-const slidePanelVariants = {
-    enter: () => ({
-        opacity: 0,
-        filter: 'blur(2px)'
-    }),
-    center: {
-        opacity: 1,
-        filter: 'blur(0px)'
-    },
-    exit: () => ({
-        opacity: 0,
-        filter: 'blur(2px)'
-    })
-};
-
-function getTabFromPath(pathname: string): TabKey {
-    if (pathname.endsWith('/permissions')) return 'permissions';
-    if (pathname.endsWith('/commits')) return 'commits';
-    if (pathname.endsWith('/audits')) return 'audits';
-    if (pathname.endsWith('/assets')) return 'assets';
-    if (pathname.endsWith('/controller_editor')) return 'controller';
-    return 'info';
-}
-
+/** Every project page sits in the Studio shell: the context bar and the project menu. */
 function ProjectLayout() {
     const { projectId } = Route.useParams();
-    const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
-    const { data: user } = useSuspenseQuery(authQueryOptions());
-    const { data: sessionData } = useQuery(authSessionQueryOptions());
-    const location = useLocation();
+    const { branch } = Route.useSearch();
     const navigate = useNavigate();
-    const currentTab = getTabFromPath(location.pathname);
-    const hasCustomRender = isCustomProject(project);
-    const defaultStage =
-        project.stages.find(({ id }) => id === project.defaultStageId) ?? project.stages[0];
-    const canPublish = canPublishProject(user);
-    const canViewAudit = canViewProjectAudits(user);
-    const tabs = (
-        hasCustomRender ? ALL_TABS.filter((t) => !CUSTOM_RENDER_HIDDEN_TABS.has(t.key)) : ALL_TABS
-    )
-        .filter((t) => t.key !== 'controller' || isAdmin(user?.role))
-        .filter((t) => t.key !== 'audits' || canViewAudit);
-    const queryClient = useQueryClient();
-    const impersonatedBy =
-        sessionData?.session && typeof sessionData.session === 'object'
-            ? (sessionData.session as { impersonatedBy?: unknown }).impersonatedBy
-            : null;
-    const isImpersonating = typeof impersonatedBy === 'string' && impersonatedBy.length > 0;
-
-    const openDemoPreview = async (entry: 'screen' | 'control') => {
-        const tab = window.open('about:blank', '_blank');
-        if (!tab) {
-            toast.error('Allow pop-ups to open the demo preview');
-            return;
-        }
-        tab.opener = null;
-        tab.document.title = 'Opening demo preview…';
-        try {
-            const { url } = await $issueAdminServePreview({ data: { projectId, entry } });
-            tab.location.replace(url);
-        } catch (error) {
-            tab.close();
-            toast.error(error instanceof Error ? error.message : 'Could not open demo preview');
-        }
-    };
-
-    const publishCustomRender = useMutation({
-        mutationFn: () => $publishCustomRenderProject({ data: { projectId } }),
-        onSuccess: () => {
-            toast.success('Project published');
-            queryClient.invalidateQueries({ queryKey: ['projects'] });
-        }
+    // From the rendered match, not the location: a pending navigation must not move the menu.
+    const page = useMatches({
+        select: (matches) =>
+            (matches.at(-1)?.routeId ?? '').split('/$projectId/')[1]?.replace(/\/$/, '') ?? ''
     });
-
-    const unpublishCustomRender = useMutation({
-        mutationFn: () => {
-            if (!defaultStage) throw new Error('Default stage not found');
-            return $publishCommit({
-                data: { projectId, stageId: defaultStage.id, commitId: null }
-            });
-        },
-        onSuccess: () => {
-            toast.success('Project unpublished');
-            queryClient.invalidateQueries({ queryKey: ['projects'] });
-        }
-    });
-
-    const resolvedPathname = useRouterState({
-        select: (s) => s.location.pathname
-    });
-
+    const source = page === 'source';
+    // The slide kept live from Slides or Split (finding 33): its modes return to it as it is.
+    const kept = useEditorStore((s) =>
+        s.projectId === projectId && s.commitId && s.activeSlideId
+            ? s.commitId + '/' + s.activeSlideId
+            : null
+    );
+    const [commit, slide] = kept?.split('/') ?? [];
+    const editing =
+        source && commit && slide && EditorEngine.getInstance().holds(projectId, commit)
+            ? { commit, slide }
+            : undefined;
     return (
-        <SubHeaderSlotProvider>
+        <StudioShell
+            projectId={projectId}
+            current={PAGES[page] ?? 'overview'}
+            mode={source ? 'source' : undefined}
+            editing={editing}
+            branch={branch ?? ''}
+            onBranch={(key) =>
+                source
+                    ? // Source keeps one editing session per branch: open the branch afresh.
+                      window.location.assign(
+                          '/quarry/projects/' +
+                              projectId +
+                              '/source' +
+                              (key ? '?branch=' + key : '')
+                      )
+                    : void navigate({
+                          to: '.',
+                          search: (old: { branch?: string }) => ({
+                              ...old,
+                              branch: key || undefined
+                          })
+                      })
+            }
+        >
             <div
-                className={`flex h-full flex-col overflow-hidden pb-14 ${isImpersonating ? 'pt-24' : 'pt-14'}`}
+                data-scroll-restoration-id="project-content"
+                className={source ? 'h-full min-h-0' : 'h-full overflow-y-auto'}
             >
-                <div className="mx-auto w-full max-w-6xl shrink-0 px-6 pt-4">
-                    <div className="mb-6 flex items-center gap-3">
-                        <Button
-                            render={<Link to="/quarry" />}
-                            variant="ghost"
-                            size="icon-sm"
-                            nativeButton={false}
-                            className="w-5 justify-start"
-                        >
-                            <ArrowLeftIcon />
-                        </Button>
-                        <h2 className="text-xl font-semibold">{project.name}</h2>
-                        {defaultStage?.publishedCommitId && (
-                            <Badge variant="default" className="text-xs">
-                                Default stage published
-                            </Badge>
-                        )}
-                        {hasCustomRender && isAdmin(user?.role) && (
-                            <>
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => void openDemoPreview('control')}
-                                >
-                                    Preview controller
-                                </Button>
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => void openDemoPreview('screen')}
-                                >
-                                    Preview screen
-                                </Button>
-                            </>
-                        )}
-                        {hasCustomRender &&
-                            canPublish &&
-                            (defaultStage?.publishedCommitId ? (
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="ml-auto"
-                                    disabled={unpublishCustomRender.isPending}
-                                    onClick={() => unpublishCustomRender.mutate()}
-                                >
-                                    <GlobeIcon weight="bold" /> Unpublish
-                                </Button>
-                            ) : (
-                                <Button
-                                    variant="default"
-                                    size="sm"
-                                    className="ml-auto"
-                                    disabled={publishCustomRender.isPending}
-                                    onClick={() => publishCustomRender.mutate()}
-                                >
-                                    <GlobeIcon weight="bold" /> Publish
-                                </Button>
-                            ))}
-                    </div>
-
-                    <Tabs
-                        value={currentTab}
-                        onValueChange={(value) => {
-                            const tab = tabs.find((t) => t.key === value);
-                            if (tab) {
-                                navigate({
-                                    from: '/quarry/projects/$projectId',
-                                    to: tab.to
-                                });
-                            }
-                        }}
-                        className="mb-0"
-                    >
-                        <TabsList variant="line">
-                            {tabs.map((tab) => (
-                                <TabsTrigger key={tab.key} value={tab.key}>
-                                    <span className="flex items-center gap-1.5">
-                                        <tab.icon size={14} />
-                                        {tab.label}
-                                    </span>
-                                </TabsTrigger>
-                            ))}
-                        </TabsList>
-                    </Tabs>
-
-                    <div className="mt-6 flex items-start justify-between">
-                        <div>
-                            <h3 className="text-base font-medium">
-                                {TAB_SUBHEADERS[currentTab].title}
-                            </h3>
-                            {TAB_SUBHEADERS[currentTab].description && (
-                                <p className="mt-1 text-sm text-muted-foreground">
-                                    {TAB_SUBHEADERS[currentTab].description}
-                                </p>
-                            )}
-                        </div>
-                        <SubHeaderSlotOutlet />
-                    </div>
-                </div>
-
-                <div className="relative mx-auto min-h-0 w-full max-w-6xl flex-1">
-                    <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-linear-to-b from-background to-transparent" />
-                    <div
-                        data-scroll-restoration-id="project-content"
-                        className="h-full scrollbar-none overflow-y-auto px-6 pt-8 pb-6"
-                    >
-                        <div className="relative grid">
-                            <AnimatePresence mode="sync" initial={false}>
-                                <motion.div
-                                    key={resolvedPathname}
-                                    className="col-start-1 row-start-1 w-full"
-                                    variants={slidePanelVariants}
-                                    initial="enter"
-                                    animate="center"
-                                    exit="exit"
-                                    transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-                                >
-                                    <Outlet />
-                                </motion.div>
-                            </AnimatePresence>
-                        </div>
-                    </div>
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-6 bg-linear-to-t from-background to-transparent" />
-                </div>
+                <Outlet />
             </div>
-        </SubHeaderSlotProvider>
+        </StudioShell>
     );
 }

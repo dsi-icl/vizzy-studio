@@ -1,16 +1,16 @@
 import { resolve } from 'node:path';
 
-import { expect, test, type BrowserContext, type Locator, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
+    layerRow,
     readHarnessManifest,
     waitForCanvasReady,
     waitForFonts,
     waitForWallBusReady,
     waitForWallHydrated
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Locator, type Page } from '../support/test';
 
 const screenshotStyle = resolve(process.cwd(), 'apps/web/tests/visual.css');
 
@@ -91,7 +91,7 @@ test('four wall units crop one world consistently across seams and overlaps @vis
             units.map(async ({ page, col, row }) => {
                 await page.goto(`/wall?w=${manifest.fixtures.multiWallId}&c=${col}&r=${row}`);
                 await waitForWallBusReady(page);
-                await expect(page.getByText("This screen hasn't been registered yet")).toBeHidden();
+                await expect(page.getByText('Scan to enrol this screen')).toBeHidden();
             })
         );
 
@@ -99,7 +99,7 @@ test('four wall units crop one world consistently across seams and overlaps @vis
             `/quarry/editor/${manifest.fixtures.multiWallProjectId}/${manifest.fixtures.multiWallCommitId}/${manifest.fixtures.multiWallSlideId}`
         );
         await expect(editorPage.getByText('Loading slide...')).toBeHidden();
-        await expect(editorPage.getByText('VERTICAL SEAM', { exact: true })).toBeVisible();
+        await expect(await layerRow(editorPage, 'VERTICAL SEAM')).toBeVisible();
         await waitForFonts(editorPage);
         await waitForCanvasReady(editorPage, '#slate canvas');
         await expect

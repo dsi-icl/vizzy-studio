@@ -1,77 +1,58 @@
 import { expect, test } from 'bun:test';
 
-import { LngLat } from 'maplibre-gl';
-import { MercatorTransform } from 'maplibre-gl/src/geo/projection/mercator_transform';
+import { Map as MapLibreMap, LngLat, Point } from 'maplibre-gl';
 
-import { configureWallMapTransform, type WallMapTransform } from '../../src/lib/wallMapTransform';
+import { configureWallMapTransform } from '../../src/lib/wallMapTransform';
+import { testCamera } from './mapCamera';
 
-test('pitched wall crops place labels in the same full-map coordinates', () => {
-    // The package's source and bundled declarations describe the same runtime transform.
-    const full = new MercatorTransform() as unknown as WallMapTransform;
-    full.resize(900, 600, false);
-    full.setFov(10);
-    full.setZoom(14);
-    full.setCenter(new LngLat(-0.017, 51.49));
-    full.setPitch(60);
-    full.setBearing(25);
-
-    const locations = [
-        new LngLat(-0.017, 51.49),
-        new LngLat(-0.012, 51.491),
-        new LngLat(-0.024, 51.486)
-    ];
-    const crops = [
-        { x: 0, y: 0, width: 470, height: 400 },
-        { x: 430, y: 160, width: 470, height: 400 }
-    ];
-
-    for (const crop of crops) {
-        const wall = full.clone() as WallMapTransform;
-        const restore = configureWallMapTransform(wall, full, () => crop);
-        wall.resize(crop.width, crop.height, false);
-        const placement = wall.clone();
-        expect(placement.width).toBe(full.width);
-        expect(placement.height).toBe(full.height);
-
-        for (const location of locations) {
-            const expected = full.locationToScreenPoint(location);
-            const drawn = wall.locationToScreenPoint(location);
-            const labels = placement.locationToScreenPoint(location);
-            expect(drawn.x + crop.x).toBeCloseTo(expected.x, 5);
-            expect(drawn.y + crop.y).toBeCloseTo(expected.y, 5);
-            expect(labels.x).toBeCloseTo(expected.x, 5);
-            expect(labels.y).toBeCloseTo(expected.y, 5);
+for (const [width, height] of [
+    [900, 600],
+    [30720, 4320]
+]) {
+    test('off-axis projection and label placement at ' + width + 'px', () => {
+        const camera = testCamera(470, 400, 60, 25, 14);
+        const full = testCamera(width, height, 60, 25, 14);
+        const reference = Object.create(MapLibreMap.prototype, { _camera: { value: full } });
+        let placement: typeof camera.projectedCamera | undefined;
+        const map: MapLibreMap = Object.create(MapLibreMap.prototype, {
+            _camera: { value: camera },
+            style: {
+                value: {
+                    _updatePlacement(view: typeof camera.projectedCamera) {
+                        placement = view;
+                        return false;
+                    }
+                }
+            }
+        });
+        const controller = configureWallMapTransform(map);
+        for (const [x, y] of [
+            [0, 0],
+            [width - 470, height - 400],
+            [width / 2 - 235, height / 2 - 200]
+        ]) {
+            const crop = { x, y, width: 470, height: 400 };
+            controller.update({ fullWidth: width, fullHeight: height, crop });
+            const view = camera.projectedCamera;
+            map.style._updatePlacement(view, camera.context.worldCoordinateHelper, false, 0, false);
+            expect(placement?.width).toBe(width === 900 ? width : 470);
+            expect(view.nearZ).toBe(full.projectedCamera.nearZ);
+            expect(view.farZ).toBe(full.projectedCamera.farZ);
+            for (const point of [
+                new LngLat(10, 50),
+                new LngLat(10.012, 50.001),
+                new LngLat(9.993, 49.996)
+            ]) {
+                const expected = reference.project(point);
+                const actual = map.project(point);
+                expect(actual.x + x).toBeCloseTo(expected.x, 5);
+                expect(actual.y + y).toBeCloseTo(expected.y, 5);
+                const restored = camera.unproject(new Point(actual.x, actual.y));
+                expect(restored.lng).toBeCloseTo(point.lng, 6);
+                expect(restored.lat).toBeCloseTo(point.lat, 6);
+            }
         }
-
-        restore();
-    }
-});
-
-test('oversized maps keep a crop-sized collision viewport', () => {
-    const full = new MercatorTransform() as unknown as WallMapTransform;
-    full.resize(10_000, 2_000, false);
-    full.setFov(10);
-    full.setZoom(14);
-    full.setCenter(new LngLat(-0.017, 51.49));
-    full.setPitch(60);
-
-    const crop = { x: 4_800, y: 800, width: 600, height: 400 };
-    const wall = full.clone() as WallMapTransform;
-    const restore = configureWallMapTransform(wall, full, () => crop);
-    wall.resize(crop.width, crop.height, false);
-    const placement = wall.clone();
-    const location = new LngLat(-0.017, 51.49);
-
-    expect(placement.width).toBe(crop.width);
-    expect(placement.height).toBe(crop.height);
-    expect(placement.locationToScreenPoint(location).x).toBeCloseTo(
-        wall.locationToScreenPoint(location).x,
-        5
-    );
-    expect(placement.locationToScreenPoint(location).y).toBeCloseTo(
-        wall.locationToScreenPoint(location).y,
-        5
-    );
-
-    restore();
-});
+        controller.restore();
+        expect(Object.hasOwn(camera, 'projectedCamera')).toBe(false);
+    });
+}

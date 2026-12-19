@@ -72,7 +72,7 @@ export function FilterPanel({ activeLayer }: FilterPanelProps) {
             <PopoverContent className="w-88 p-3" side="bottom" align="start">
                 <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Filters</span>
+                        <span className="text-xs font-medium text-text-2">Filters</span>
                         <Button
                             size="sm"
                             variant={activeFilters.enabled ? 'outline' : 'ghost'}
@@ -89,7 +89,7 @@ export function FilterPanel({ activeLayer }: FilterPanelProps) {
                             <button
                                 key={preset.id}
                                 type="button"
-                                className="cursor-pointer rounded-md border border-border bg-card p-1.5 text-left text-[10px] transition-colors hover:border-primary"
+                                className="cursor-pointer rounded-md border border-line bg-panel p-1.5 text-left text-[10px] transition-colors hover:border-primary-bg"
                                 onClick={() =>
                                     updateActiveLayerFilters(() => ({
                                         ...preset.filters,
@@ -106,7 +106,7 @@ export function FilterPanel({ activeLayer }: FilterPanelProps) {
                                         filter: toCssFilterString(preset.filters)
                                     }}
                                 />
-                                <span className="block text-center text-muted-foreground">
+                                <span className="block text-center text-text-2">
                                     {preset.label}
                                 </span>
                             </button>
@@ -143,7 +143,7 @@ export function FilterPanel({ activeLayer }: FilterPanelProps) {
                     </div>
 
                     <div className="space-y-2">
-                        <label className="text-xs text-muted-foreground">
+                        <label className="text-xs text-text-2">
                             Brightness ({Math.round(activeFilters.brightness)}%)
                         </label>
                         <Slider
@@ -163,7 +163,7 @@ export function FilterPanel({ activeLayer }: FilterPanelProps) {
                     </div>
 
                     <div className="space-y-2">
-                        <label className="text-xs text-muted-foreground">
+                        <label className="text-xs text-text-2">
                             Contrast ({Math.round(activeFilters.contrast)}%)
                         </label>
                         <Slider
@@ -183,7 +183,7 @@ export function FilterPanel({ activeLayer }: FilterPanelProps) {
                     </div>
 
                     <div className="space-y-2">
-                        <label className="text-xs text-muted-foreground">
+                        <label className="text-xs text-text-2">
                             Hue ({Math.round(activeFilters.hueRotate)}deg)
                         </label>
                         <Slider
@@ -203,7 +203,7 @@ export function FilterPanel({ activeLayer }: FilterPanelProps) {
                     </div>
 
                     <div className="space-y-2">
-                        <label className="text-xs text-muted-foreground">
+                        <label className="text-xs text-text-2">
                             Saturation ({Math.round(activeFilters.saturation)}%)
                         </label>
                         <Slider
@@ -223,7 +223,7 @@ export function FilterPanel({ activeLayer }: FilterPanelProps) {
                     </div>
 
                     <div className="space-y-2">
-                        <label className="text-xs text-muted-foreground">
+                        <label className="text-xs text-text-2">
                             Blur ({activeFilters.blur.toFixed(1)}px)
                         </label>
                         <Slider

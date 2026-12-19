@@ -17,3 +17,37 @@ export function fitSizeToViewport(
         height: Math.max(MIN_LAYER_DIMENSION, Math.round(safeH * scale))
     };
 }
+
+/**
+ * A new map or live element fills one screen, so it can be read and used at once,
+ * shrunk only to fit the part of the wall in view.
+ */
+export function liveElementSize(
+    screen: { screenWidth: number; screenHeight: number },
+    viewport: { width: number; height: number }
+): { width: number; height: number } {
+    return fitSizeToViewport(
+        screen.screenWidth,
+        screen.screenHeight,
+        viewport.width,
+        viewport.height
+    );
+}
+
+/**
+ * Stretch a layer to the full wall width, keeping the source aspect ratio.
+ * Vertically centred, except that a tall layer starts at y=0.
+ */
+export function fitSizeToWallWidth(
+    sourceWidth: number,
+    sourceHeight: number,
+    wallWidth: number,
+    wallHeight: number
+): { width: number; height: number; cx: number; cy: number } {
+    const height = Math.max(
+        MIN_LAYER_DIMENSION,
+        Math.round(wallWidth * (sourceHeight / sourceWidth))
+    );
+    const top = Math.max(0, (wallHeight - height) / 2);
+    return { width: wallWidth, height, cx: wallWidth / 2, cy: top + height / 2 };
+}

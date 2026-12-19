@@ -1,12 +1,8 @@
+import { accountRole, hasPermission, type Permission } from '@repo/db/permissions';
 import { createMiddleware } from '@tanstack/react-start';
 import { setResponseStatus } from '@tanstack/react-start/server';
 
 import { _getAuthSession } from './functions';
-
-function normalizeRole(role: unknown): 'admin' | 'operator' | 'user' {
-    if (role === 'admin' || role === 'operator') return role;
-    return 'user';
-}
 
 /**
  * Middleware to force authentication on server requests (including server functions), and add the user to the context.
@@ -31,9 +27,9 @@ export const authMiddleware = createMiddleware().server(async ({ next, context }
             authContext: {
                 user: {
                     email: user.email,
-                    role: normalizeRole(user.role),
+                    role: accountRole(user.role),
+                    permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
-                    ...(user.canManageSignage === true ? { canManageSignage: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
                     authSession.session.impersonatedBy.length > 0
                         ? { impersonatedBy: authSession.session.impersonatedBy }
@@ -71,9 +67,9 @@ export const freshAuthMiddleware = createMiddleware().server(async ({ next, cont
             authContext: {
                 user: {
                     email: user.email,
-                    role: normalizeRole(user.role),
+                    role: accountRole(user.role),
+                    permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
-                    ...(user.canManageSignage === true ? { canManageSignage: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
                     authSession.session.impersonatedBy.length > 0
                         ? { impersonatedBy: authSession.session.impersonatedBy }
@@ -105,9 +101,9 @@ export const adminMiddleware = createMiddleware().server(async ({ next, context 
             authContext: {
                 user: {
                     email: user.email,
-                    role: normalizeRole(user.role),
+                    role: accountRole(user.role),
+                    permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
-                    ...(user.canManageSignage === true ? { canManageSignage: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
                     authSession.session.impersonatedBy.length > 0
                         ? { impersonatedBy: authSession.session.impersonatedBy }
@@ -139,9 +135,9 @@ export const operatorMiddleware = createMiddleware().server(async ({ next, conte
             authContext: {
                 user: {
                     email: user.email,
-                    role: normalizeRole(user.role),
+                    role: accountRole(user.role),
+                    permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
-                    ...(user.canManageSignage === true ? { canManageSignage: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
                     authSession.session.impersonatedBy.length > 0
                         ? { impersonatedBy: authSession.session.impersonatedBy }
@@ -152,37 +148,38 @@ export const operatorMiddleware = createMiddleware().server(async ({ next, conte
     });
 });
 
-/** Allows platform operators and users explicitly granted signage-management access. */
-export const signageMiddleware = createMiddleware().server(async ({ next, context }) => {
-    const authSession = await _getAuthSession();
-    const user = authSession?.user ?? null;
+/** Allows people whose role ladder grants the permission. */
+export const requirePermission = (permission: Permission) =>
+    createMiddleware().server(async ({ next, context }) => {
+        const authSession = await _getAuthSession();
+        const user = authSession?.user ?? null;
 
-    if (!user) {
-        setResponseStatus(401);
-        throw new Error('Unauthorized');
-    }
+        if (!user) {
+            setResponseStatus(401);
+            throw new Error('Unauthorized');
+        }
 
-    if (user.role !== 'admin' && user.role !== 'operator' && user.canManageSignage !== true) {
-        setResponseStatus(403);
-        throw new Error('Forbidden');
-    }
+        if (!hasPermission(user, permission)) {
+            setResponseStatus(403);
+            throw new Error('Forbidden');
+        }
 
-    return next({
-        context: {
-            ...(context ?? {}),
-            user,
-            authContext: {
-                user: {
-                    email: user.email,
-                    role: normalizeRole(user.role),
-                    ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
-                    ...(user.canManageSignage === true ? { canManageSignage: true } : {}),
-                    ...(typeof authSession?.session?.impersonatedBy === 'string' &&
-                    authSession.session.impersonatedBy.length > 0
-                        ? { impersonatedBy: authSession.session.impersonatedBy }
-                        : {})
+        return next({
+            context: {
+                ...(context ?? {}),
+                user,
+                authContext: {
+                    user: {
+                        email: user.email,
+                        role: accountRole(user.role),
+                        permissions: user.permissions,
+                        ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
+                        ...(typeof authSession?.session?.impersonatedBy === 'string' &&
+                        authSession.session.impersonatedBy.length > 0
+                            ? { impersonatedBy: authSession.session.impersonatedBy }
+                            : {})
+                    }
                 }
             }
-        }
+        });
     });
-});

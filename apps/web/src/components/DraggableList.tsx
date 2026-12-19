@@ -2,7 +2,8 @@ import {
     DndContext,
     closestCenter,
     KeyboardSensor,
-    PointerSensor,
+    MouseSensor,
+    TouchSensor,
     useSensor,
     useSensors,
     useDndContext,
@@ -17,6 +18,7 @@ import {
     verticalListSortingStrategy
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { cn } from '@repo/ui/lib/utils';
 import React, { useState } from 'react';
 
 interface DraggableItem {
@@ -31,6 +33,8 @@ interface DraggableListProps<T extends DraggableItem> {
     onItemDoubleClick?: (item: T) => void;
     onItemHover?: (item: T | null) => void;
     isItemDisabled?: (item: T) => boolean;
+    /** The row's accessible name, when its visible content does not say it all. */
+    itemLabel?: (item: T) => string;
     itemRenderer: (item: T, props: { isSelected: boolean }) => React.ReactNode;
     overlayRenderer: (item: T) => React.ReactNode;
     multiDragLabel?: (count: number) => React.ReactNode;
@@ -43,6 +47,7 @@ function SortableItem<T extends DraggableItem>({
     onItemDoubleClick,
     onItemHover,
     isItemDisabled,
+    itemLabel,
     itemRenderer
 }: {
     item: T;
@@ -51,6 +56,7 @@ function SortableItem<T extends DraggableItem>({
     onItemDoubleClick?: (item: T) => void;
     onItemHover?: (item: T | null) => void;
     isItemDisabled?: (item: T) => boolean;
+    itemLabel?: (item: T) => string;
     itemRenderer: (item: T, props: { isSelected: boolean }) => React.ReactNode;
 }) {
     const isDisabled = isItemDisabled?.(item) ?? false;
@@ -93,6 +99,8 @@ function SortableItem<T extends DraggableItem>({
             ref={setNodeRef}
             style={style}
             {...attributes}
+            // A disabled item only refuses dragging: it is still picked by a click or a key.
+            aria-disabled={undefined}
             {...listeners}
             onClick={handleClick}
             onDoubleClick={handleDoubleClick}
@@ -102,7 +110,11 @@ function SortableItem<T extends DraggableItem>({
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
             role="button"
             tabIndex={0}
-            className={isDisabled ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}
+            aria-label={itemLabel?.(item)}
+            className={cn(
+                'rounded-ctl outline-accent focus-visible:outline-2 focus-visible:-outline-offset-2',
+                isDisabled ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+            )}
         >
             {itemRenderer(item, { isSelected })}
         </div>
@@ -117,6 +129,7 @@ export function DraggableList<T extends DraggableItem>({
     onItemDoubleClick,
     onItemHover,
     isItemDisabled,
+    itemLabel,
     itemRenderer,
     overlayRenderer,
     multiDragLabel
@@ -125,9 +138,17 @@ export function DraggableList<T extends DraggableItem>({
     const activeItem = items.find((item) => item.id === activeId);
 
     const sensors = useSensors(
-        useSensor(PointerSensor, {
+        // A mouse drags after moving 5 px; a finger presses and holds first, so a finger that
+        // moves at once scrolls the list instead (touch-adaptive controls, rule 9).
+        useSensor(MouseSensor, {
             activationConstraint: {
                 distance: 5
+            }
+        }),
+        useSensor(TouchSensor, {
+            activationConstraint: {
+                delay: 250,
+                tolerance: 8
             }
         }),
         useSensor(KeyboardSensor, {
@@ -196,6 +217,7 @@ export function DraggableList<T extends DraggableItem>({
                         onItemDoubleClick={onItemDoubleClick}
                         onItemHover={onItemHover}
                         isItemDisabled={isItemDisabled}
+                        itemLabel={itemLabel}
                         itemRenderer={itemRenderer}
                     />
                 ))}

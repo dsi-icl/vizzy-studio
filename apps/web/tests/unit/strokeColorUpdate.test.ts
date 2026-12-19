@@ -13,6 +13,7 @@ mock.module('../../src/lib/editorEngine', () => ({
 }));
 
 const { createUiSlice } = await import('../../src/lib/editorStore.ui');
+const { createLayerSlice } = await import('../../src/lib/editorStore.layers');
 
 const SHAPE: LayerWithEditorState = {
     numericId: 1,
@@ -42,7 +43,8 @@ describe('stroke colour updates', () => {
         let state = {
             layers: new Map([[SHAPE.numericId, SHAPE]]),
             selectedLayerIds: [SHAPE.numericId.toString()],
-            saveStatus: 'saving'
+            saveStatus: 'saving',
+            markDirty: () => {}
         } as unknown as EditorState;
 
         const helpers = {
@@ -65,11 +67,13 @@ describe('stroke colour updates', () => {
             const update = typeof partial === 'function' ? partial(state) : partial;
             state = { ...state, ...update };
         };
-        const actions = createUiSlice(set, () => state, helpers);
-        state = { ...state, ...actions };
+        // The colour is the default for the next shape and styles the selection (decision 89).
+        const { styleSelectedLayers } = createLayerSlice(set, () => state, helpers);
+        state = { ...state, ...createUiSlice(set, () => state, helpers), styleSelectedLayers };
 
         state.setStrokeColor('#ff0000');
 
+        expect(state.strokeColor).toBe('#ff0000');
         expect(state.layers.get(SHAPE.numericId)?.strokeColor).toBe('#ff0000');
         expect(sentLayers).toHaveLength(1);
         expect(sentLayers[0]?.strokeColor).toBe('#ff0000');

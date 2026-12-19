@@ -1,0 +1,58 @@
+{
+    "name": "@dsi-icl/vizzy-sdk",
+    "version": "0.8.1",
+    "description": "Vizzy programmable presentation SDK and local screen preview",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/dsi-icl/vizzy-studio.git",
+        "directory": "packages/sdk"
+    },
+    "bin": {
+        "vizzy-playground": "./playground.ts",
+        "vizzy-vendor": "./vendor.ts"
+    },
+    "files": [
+        "index.js",
+        "index.d.ts",
+        "playground.ts",
+        "vendor.ts",
+        "playground.html",
+        "frame.html",
+        "testing.js",
+        "testing.d.ts",
+        "example",
+        "vite.js",
+        "vite.d.ts",
+        "preview.js",
+        "build-preview.js",
+        "compiler.js",
+        "discovery.ts",
+        "shell.js"
+    ],
+    "type": "module",
+    "exports": {
+        "./testing": {
+            "types": "./testing.d.ts",
+            "default": "./testing.js"
+        },
+        ".": {
+            "types": "./index.d.ts",
+            "default": "./index.js"
+        },
+        "./vite": {
+            "types": "./vite.d.ts",
+            "default": "./vite.js"
+        }
+    },
+    "publishConfig": {
+        "access": "public"
+    },
+    "scripts": {
+        "dev": "bun playground.ts example/project/screen.tsx"
+    },
+    "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:"
+    }
+}

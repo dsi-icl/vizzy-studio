@@ -4,10 +4,6 @@
 
 @source './';
 
-@theme inline {
-    --font-sans: 'Inter Variable', sans-serif;
-}
-
 @property --wave-pos {
     syntax: '<percentage>';
     inherits: false;
@@ -52,5 +48,15 @@
     }
     100% {
         --wave-pos: 130%;
+    }
+}
+
+/* The page-change bar (NavigationProgress): a short stripe crossing the top edge. */
+@keyframes navigation-progress {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(400%);
     }
 }

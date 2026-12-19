@@ -2,9 +2,10 @@ import { createFileRoute } from '@tanstack/react-router';
 
 import { wallBindings } from '~/lib/busState';
 import { getCorsHeaders, getBearerToken, json } from '~/lib/portalHttp';
-import { pruneExpiredPortalTokens, validatePortalToken } from '~/lib/portalTokens';
+import { validatePortalToken } from '~/lib/portalTokens';
 import { z } from '~/lib/zod';
 import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
+import { rebootAcrossGateways } from '~/server/bus/bus.control';
 
 const rebootRequestSchema = z
     .object({
@@ -23,8 +24,6 @@ export const Route = createFileRoute('/api/portal/v1/reboot')({
                     headers: getCorsHeaders(request)
                 }),
             POST: async ({ request }: { request: Request }) => {
-                pruneExpiredPortalTokens();
-
                 const token = getBearerToken(request);
                 if (!token) {
                     await logAuditDenied({
@@ -40,7 +39,7 @@ export const Route = createFileRoute('/api/portal/v1/reboot')({
                     return json(request, 401, { error: 'Missing bearer token' });
                 }
 
-                const validated = validatePortalToken(token, 'control');
+                const validated = await validatePortalToken(token);
                 if (!validated) {
                     await logAuditDenied({
                         action: 'PORTAL_REBOOT_DENIED',
@@ -145,9 +144,11 @@ export const Route = createFileRoute('/api/portal/v1/reboot')({
                     });
                 }
 
-                const sent = hasNodeTarget
-                    ? rebootWall(targetWallId, { c: body.c!, r: body.r! })
-                    : rebootWall(targetWallId);
+                const sent = await rebootAcrossGateways(
+                    rebootWall,
+                    targetWallId,
+                    hasNodeTarget ? { c: body.c!, r: body.r! } : undefined
+                );
 
                 if (sent <= 0) {
                     await logAuditFailure({

@@ -51,35 +51,9 @@ start_as_app_background() {
   "$@" &
 }
 
-resolve_playwright_version() {
-  if [ -n "${PLAYWRIGHT_VERSION:-}" ]; then
-    printf '%s' "$PLAYWRIGHT_VERSION"
-    return 0
-  fi
-
-  if [ -r /app/.playwright-version ]; then
-    v="$(cat /app/.playwright-version 2>/dev/null || true)"
-    if [ -n "$v" ]; then
-      printf '%s' "$v"
-      return 0
-    fi
-  fi
-
-  if [ -r /app/package.json ]; then
-    v="$(bun -e "import pkg from '/app/package.json'; const raw = pkg?.workspaces?.catalog?.playwright; if(!raw){process.exit(1)}; process.stdout.write(String(raw).replace(/^[~^]/,''));" 2>/dev/null || true)"
-    if [ -n "$v" ]; then
-      printf '%s' "$v"
-      return 0
-    fi
-  fi
-
-  printf '%s' latest
-}
-
 normalize_runtime_env
 
 APP_PID=""
-PW_INSTALL_PID=""
 FFMPEG_INSTALL_PID=""
 
 shutdown() {
@@ -89,9 +63,6 @@ shutdown() {
   if [ -n "$APP_PID" ] && kill -0 "$APP_PID" 2>/dev/null; then
     kill -TERM "$APP_PID" 2>/dev/null || true
   fi
-  if [ -n "$PW_INSTALL_PID" ] && kill -0 "$PW_INSTALL_PID" 2>/dev/null; then
-    kill -TERM "$PW_INSTALL_PID" 2>/dev/null || true
-  fi
   if [ -n "$FFMPEG_INSTALL_PID" ] && kill -0 "$FFMPEG_INSTALL_PID" 2>/dev/null; then
     kill -TERM "$FFMPEG_INSTALL_PID" 2>/dev/null || true
   fi
@@ -100,14 +71,17 @@ shutdown() {
 trap 'shutdown TERM' TERM
 trap 'shutdown INT' INT
 trap 'shutdown QUIT' QUIT
+# tini -g also delivers the drain request directly to Bun. Keep the parent alive.
+trap ':' USR2
 
-# Runtime browser cache path. Mount this as a volume to persist binaries.
+# The browser is bundled outside writable runtime data.
 DEPS_ROOT="${APP_DATA_DIR:-/app/data}"
-PW_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$DEPS_ROOT/playwright}"
+PW_PATH="${PLAYWRIGHT_BROWSERS_PATH:-/opt/vizzy-playwright}"
 UPLOAD_PATH="${UPLOAD_DIR:-$DEPS_ROOT/uploads}"
 TMP_PATH="${TMP_DIR:-$DEPS_ROOT/tmp}"
 ASSET_PATH="${ASSET_DIR:-$DEPS_ROOT/assets}"
-BIN_PATH="$(dirname "${FFMPEG_PATH:-$DEPS_ROOT/bin/ffmpeg}")"
+# Only manage the writable cache. A packaged FFmpeg may live under /usr/bin.
+BIN_PATH="$DEPS_ROOT/bin"
 CACHE_PATH="$DEPS_ROOT/cache"
 FFMPEG_CACHE_PATH="$CACHE_PATH/ffmpeg"
 
@@ -117,7 +91,6 @@ mkdir -p \
   "$UPLOAD_PATH" \
   "$TMP_PATH" \
   "$ASSET_PATH" \
-  "$PW_PATH" \
   "$BIN_PATH" \
   "$CACHE_PATH" \
   "$FFMPEG_CACHE_PATH"
@@ -128,7 +101,6 @@ if [ "$(id -u)" = "0" ]; then
     "$UPLOAD_PATH" \
     "$TMP_PATH" \
     "$ASSET_PATH" \
-    "$PW_PATH" \
     "$BIN_PATH" \
     "$CACHE_PATH" \
     "$FFMPEG_CACHE_PATH" >/dev/null 2>&1 || true
@@ -137,19 +109,7 @@ fi
 log "Dependency root: $DEPS_ROOT"
 log "Playwright cache path: $PW_PATH"
 
-# Install Chromium silently in the background on every boot.
-PW_VERSION="$(resolve_playwright_version)"
-log "Playwright version: ${PW_VERSION}"
-(
-  log "Chromium install started (version=${PW_VERSION})"
-  if PLAYWRIGHT_BROWSERS_PATH="$PW_PATH" \
-    as_app bunx "playwright@${PW_VERSION}" install chromium >/dev/null 2>&1; then
-    log "Chromium install completed"
-  else
-    log "Chromium install failed (app will continue; screenshot feature may be unavailable temporarily)"
-  fi
-) &
-PW_INSTALL_PID="$!"
+# Chromium is installed in the image alongside its matching Playwright version.
 
 # Install static ffmpeg silently in the background if missing.
 FFMPEG_BIN="${FFMPEG_PATH:-$DEPS_ROOT/bin/ffmpeg}"
@@ -215,24 +175,19 @@ else
   log "FFmpeg already present at $FFMPEG_BIN"
 fi
 
-# The wall can burst 64 screen documents plus their assets while old demo
-# long-poll requests are still open. Bun's default 256 outgoing fetch slots can
-# queue the new screen documents behind those polls. Keep this overridable so
-# staging can compare 256 and 512 without rebuilding the image.
-export BUN_CONFIG_MAX_HTTP_REQUESTS="${BUN_CONFIG_MAX_HTTP_REQUESTS:-512}"
-log "Bun outgoing fetch limit: ${BUN_CONFIG_MAX_HTTP_REQUESTS}"
 log "Starting app server"
 start_as_app_background bun --dns-result-order="${DNS_RESULT_ORDER:-ipv4first}" .output/server/index.mjs
 APP_PID="$!"
 
 set +e
-wait "$APP_PID"
-APP_EXIT_CODE="$?"
+while :; do
+  wait "$APP_PID"
+  APP_EXIT_CODE="$?"
+  # A trapped signal interrupts wait before the server has finished draining.
+  if ! kill -0 "$APP_PID" 2>/dev/null; then break; fi
+done
 set -e
 
-if [ -n "$PW_INSTALL_PID" ] && kill -0 "$PW_INSTALL_PID" 2>/dev/null; then
-  wait "$PW_INSTALL_PID" 2>/dev/null || true
-fi
 if [ -n "$FFMPEG_INSTALL_PID" ] && kill -0 "$FFMPEG_INSTALL_PID" 2>/dev/null; then
   wait "$FFMPEG_INSTALL_PID" 2>/dev/null || true
 fi

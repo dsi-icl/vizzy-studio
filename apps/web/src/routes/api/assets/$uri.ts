@@ -1,7 +1,4 @@
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
-import { Readable } from 'node:stream';
-import { basename, join, extname } from 'path';
+import { basename, extname } from 'path';
 
 import type { PublicDoc } from '@repo/db/collections';
 import type { AssetDocument, JsonValue } from '@repo/db/documents';
@@ -9,6 +6,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { createServerOnlyFn } from '@tanstack/react-start';
 
 import { ASSET_MIME_TYPES } from '~/lib/assetMime';
+import { assetReader, parseByteRange } from '~/lib/assetStorage';
 import { ASSET_DIR } from '~/lib/serverVariables';
 import { logAuditDenied, logAuditFailure } from '~/server/audit';
 import { dbCol } from '~/server/collections';
@@ -152,20 +150,14 @@ function escapeRegex(value: string): string {
     return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-async function chooseVariantFallbackFilename(requestedFilename: string): Promise<string | null> {
+async function chooseVariantFallbackFilename(
+    requestedFilename: string,
+    assetMeta: PublicDoc<AssetDocument>
+) {
     const parsed = parseVariantFilename(requestedFilename);
     if (!parsed) return null;
 
     const { baseId, requested } = parsed;
-    const escapedBase = escapeRegex(baseId);
-
-    const assetMeta = await dbCol.assets.findOne({
-        $or: [
-            { url: { $regex: `^${escapedBase}\\.[^.]+$`, $options: 'i' } },
-            { previewUrl: { $regex: `^${escapedBase}\\.[^.]+$`, $options: 'i' } }
-        ]
-    });
-    if (!assetMeta) return null;
 
     const sizes = Array.from(
         new Set(
@@ -181,20 +173,14 @@ async function chooseVariantFallbackFilename(requestedFilename: string): Promise
 
     for (const size of candidateSizes) {
         const candidate = `${baseId}_${size}.webp`;
-        const candidatePath = join(ASSET_DIR, candidate);
-        const exists = await stat(candidatePath)
-            .then((s) => s.isFile())
-            .catch(() => false);
-        if (exists) return candidate;
+        if (candidate === requestedFilename) continue;
+        const sizeBytes = await assetReader(ASSET_DIR).size(candidate);
+        if (sizeBytes !== null) return { name: candidate, size: sizeBytes };
     }
 
     const baseOriginal = assetMeta.previewUrl || assetMeta.url || null;
     if (!baseOriginal) return null;
-    const basePath = join(ASSET_DIR, baseOriginal);
-    const baseExists = await stat(basePath)
-        .then((s) => s.isFile())
-        .catch(() => false);
-    return baseExists ? baseOriginal : null;
+    return { name: baseOriginal, size: await assetReader(ASSET_DIR).size(baseOriginal) };
 }
 
 async function getAssetRecordForFilename(
@@ -208,6 +194,11 @@ async function getAssetRecordForFilename(
     const parsed = parseVariantFilename(filename);
     if (!parsed) return null;
     const escapedBase = escapeRegex(parsed.baseId);
+    // Case-sensitive anchored prefixes use the URL indexes on generated names.
+    const prefix = new RegExp('^' + escapedBase + '\\.[^.]+$');
+    const match = await dbCol.assets.findOne({ $or: [{ url: prefix }, { previewUrl: prefix }] });
+    if (match) return match;
+    // Keep legacy case-insensitive matches as a last resort.
     return dbCol.assets.findOne({
         $or: [
             { url: { $regex: `^${escapedBase}\\.[^.]+$`, $options: 'i' } },
@@ -219,6 +210,7 @@ async function getAssetRecordForFilename(
 const getResponse = createServerOnlyFn(
     async ({
         uri,
+        assetRecord,
         range,
         ifNoneMatch,
         request,
@@ -228,6 +220,7 @@ const getResponse = createServerOnlyFn(
         cacheControl
     }: {
         uri: string;
+        assetRecord: PublicDoc<AssetDocument>;
         range: string | null;
         ifNoneMatch: string | null;
         request: Request;
@@ -238,12 +231,20 @@ const getResponse = createServerOnlyFn(
     }) => {
         const requestedFilename = basename(decodeURIComponent(uri));
         let resolvedFilename = requestedFilename;
-        let asset = join(ASSET_DIR, resolvedFilename);
-
-        let stats: Awaited<ReturnType<typeof stat>> | null = null;
         try {
-            stats = await stat(asset);
-            if (!stats.isFile()) {
+            const reader = assetReader(ASSET_DIR);
+            let fileSize = await reader.size(requestedFilename);
+            if (fileSize === null) {
+                const fallback = await chooseVariantFallbackFilename(
+                    requestedFilename,
+                    assetRecord
+                );
+                if (fallback) {
+                    resolvedFilename = fallback.name;
+                    fileSize = fallback.size;
+                }
+            }
+            if (fileSize === null)
                 return logAssetNotFoundResponse({
                     request,
                     authContext,
@@ -252,131 +253,83 @@ const getResponse = createServerOnlyFn(
                     resourceId: resourceId ?? requestedFilename,
                     statusMessage: 'Asset File Not Found'
                 });
-            }
-        } catch (error: any) {
-            if (error.code === 'ENOENT') {
-                const fallback = await chooseVariantFallbackFilename(requestedFilename);
-                if (!fallback) {
-                    return logAssetNotFoundResponse({
-                        request,
-                        authContext,
-                        reasonCode: 'ASSET_FILE_NOT_FOUND',
-                        projectId,
-                        resourceId: resourceId ?? requestedFilename,
-                        statusMessage: 'Asset File Not Found'
-                    });
-                }
-                resolvedFilename = fallback;
-                asset = join(ASSET_DIR, resolvedFilename);
-                try {
-                    stats = await stat(asset);
-                    if (!stats.isFile()) {
-                        return logAssetNotFoundResponse({
-                            request,
-                            authContext,
-                            reasonCode: 'ASSET_FILE_NOT_FOUND',
-                            projectId,
-                            resourceId: resourceId ?? requestedFilename,
-                            details: { resolvedFilename },
-                            statusMessage: 'Asset File Not Found'
-                        });
+
+            // The upload endpoint guarantees unique filename so we use it as ETag
+            const etag = `"${resolvedFilename}"`;
+
+            // If the browser already has this exact file, short circuit here
+            if (ifNoneMatch === etag) {
+                return new Response(null, {
+                    status: 304,
+                    headers: {
+                        'Access-Control-Allow-Origin': '*',
+                        ETag: etag,
+                        Vary: 'Cookie, Authorization',
+                        'Cache-Control': cacheControl
                     }
-                } catch (fallbackError: any) {
-                    if (fallbackError.code === 'ENOENT') {
-                        return logAssetNotFoundResponse({
-                            request,
-                            authContext,
-                            reasonCode: 'ASSET_FILE_NOT_FOUND',
-                            projectId,
-                            resourceId: resourceId ?? requestedFilename,
-                            details: { resolvedFilename },
-                            statusMessage: 'Asset File Not Found'
-                        });
-                    }
-                    console.error('File system fallback error:', fallbackError);
-                    return new Response('Internal Server Error', { status: 500 });
-                }
-            } else {
-                console.error('File system error:', error);
-                return new Response('Internal Server Error', { status: 500 });
-            }
-        }
-
-        // The upload endpoint guarantees unique filename so we use it as ETag
-        const etag = `"${resolvedFilename}"`;
-
-        // If the browser already has this exact file, short circuit here
-        if (ifNoneMatch === etag) {
-            return new Response(null, {
-                status: 304,
-                headers: {
-                    'Access-Control-Allow-Origin': '*',
-                    ETag: etag,
-                    'Cache-Control': cacheControl
-                }
-            });
-        }
-
-        if (!stats) return new Response('Internal Server Error', { status: 500 });
-
-        const fileSize = stats.size;
-        const ext = extname(asset).toLowerCase();
-        const contentType = ASSET_MIME_TYPES[ext] || 'application/octet-stream';
-
-        const isSvg = ext === '.svg' || contentType === 'image/svg+xml';
-
-        // Set long life for downloaded assets here
-        const baseHeaders: Record<string, string> = {
-            'Access-Control-Allow-Origin': '*',
-            'Content-Type': contentType,
-            ETag: etag,
-            'Cache-Control': cacheControl,
-            'Accept-Ranges': 'bytes',
-            'X-Content-Type-Options': 'nosniff',
-            ...(isSvg
-                ? {
-                      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'"
-                  }
-                : {})
-        };
-
-        // If the client asks only for a range we optimise here
-        if (range) {
-            const parts = range.replace(/bytes=/, '').split('-');
-            const start = parseInt(parts[0], 10);
-            const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-
-            if (start >= fileSize || end >= fileSize) {
-                return new Response('Requested range not satisfiable', {
-                    status: 416,
-                    headers: { 'Content-Range': `bytes */${fileSize}` }
                 });
             }
 
-            const chunkSize = end - start + 1;
-            const nodeStream = createReadStream(asset, { start, end });
-            const webStream = Readable.toWeb(nodeStream) as unknown as ReadableStream;
+            const ext = extname(resolvedFilename).toLowerCase();
+            const contentType = ASSET_MIME_TYPES[ext] || 'application/octet-stream';
 
-            return new Response(webStream, {
-                status: 206,
+            const isSvg = ext === '.svg' || contentType === 'image/svg+xml';
+
+            // Revalidate after membership, visibility or publication changes.
+            const baseHeaders: Record<string, string> = {
+                'Access-Control-Allow-Origin': '*',
+                'Content-Type': contentType,
+                ETag: etag,
+                Vary: 'Cookie, Authorization',
+                'Cache-Control': cacheControl,
+                'Accept-Ranges': 'bytes',
+                'X-Content-Type-Options': 'nosniff',
+                ...(ext === '.bin' ? { 'Content-Disposition': 'attachment' } : {}),
+                ...(isSvg
+                    ? {
+                          'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'"
+                      }
+                    : {})
+            };
+
+            // If the client asks only for a range we optimise here
+            if (range) {
+                const interval = parseByteRange(range, fileSize);
+                if (!interval) {
+                    return new Response('Requested range not satisfiable', {
+                        status: 416,
+                        headers: { 'Content-Range': `bytes */${fileSize}` }
+                    });
+                }
+
+                const { start, end } = interval;
+                const chunkSize = end - start + 1;
+                return new Response(
+                    await reader.stream(resolvedFilename, interval, request.signal),
+                    {
+                        status: 206,
+                        headers: {
+                            ...baseHeaders,
+                            'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+                            'Content-Length': chunkSize.toString()
+                        }
+                    }
+                );
+            }
+
+            return new Response(await reader.stream(resolvedFilename, undefined, request.signal), {
+                status: 200,
                 headers: {
                     ...baseHeaders,
-                    'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-                    'Content-Length': chunkSize.toString()
+                    'Content-Length': fileSize.toString()
                 }
             });
+        } catch {
+            return new Response('Asset temporarily unavailable', {
+                status: 503,
+                headers: { 'Cache-Control': 'no-store', 'Retry-After': '2' }
+            });
         }
-
-        const nodeStream = createReadStream(asset);
-        const webStream = Readable.toWeb(nodeStream) as unknown as ReadableStream;
-
-        return new Response(webStream, {
-            status: 200,
-            headers: {
-                ...baseHeaders,
-                'Content-Length': fileSize.toString()
-            }
-        });
     }
 );
 
@@ -406,7 +359,17 @@ export const Route = createFileRoute('/api/assets/$uri')({
                     });
                 }
 
-                const access = await authorizeAssetRead(assetRecord, authContext);
+                const preview = assetRecord.previewUrl;
+                const isPreview =
+                    preview &&
+                    (requestedFilename === preview ||
+                        parseVariantFilename(requestedFilename)?.baseId ===
+                            preview.slice(0, -extname(preview).length));
+                const access = await authorizeAssetRead(
+                    assetRecord,
+                    authContext,
+                    isPreview ? 'preview' : 'file'
+                );
                 if (!access.allowed) {
                     const denied = access.missing
                         ? logAssetNotFoundResponse
@@ -422,13 +385,16 @@ export const Route = createFileRoute('/api/assets/$uri')({
                     });
                 }
                 const projectId = access.projectId;
-                const cacheControl = `${access.public ? 'public' : 'private'}, max-age=31536000, immutable`;
+                const cacheControl = access.public
+                    ? 'public, max-age=0, must-revalidate'
+                    : 'private, no-cache';
 
                 const range = request.headers.get('range');
                 const ifNoneMatch = request.headers.get('if-none-match');
 
                 return getResponse({
                     uri,
+                    assetRecord,
                     range,
                     ifNoneMatch,
                     request,

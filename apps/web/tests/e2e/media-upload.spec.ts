@@ -2,8 +2,6 @@ import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { expect, test, type BrowserContext, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
@@ -11,8 +9,10 @@ import {
     waitForCanvasReady,
     waitForWallBusReady,
     waitForWallCleared,
-    waitForWallHydrated
+    waitForWallHydrated,
+    saveVersion
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Page } from '../support/test';
 
 const VIDEO_FIXTURE_BASE64 =
     'AAAAJGZ0eXBpc29tAAACAGlzb21pc282aXNvMmF2YzFtcDQxAAAC7m1vb3YAAABsbXZoZAAAAAAAAAAAAAAAAAAAA+gAAAAAAAEAAAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAHwdHJhawAAAFx0a2hkAAAAAwAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAABAAAAAQAAAAAABjG1kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAAKAAAAAAAVcQAAAAAAC1oZGxyAAAAAAAAAAB2aWRlAAAAAAAAAAAAAAAAVmlkZW9IYW5kbGVyAAAAATdtaW5mAAAAFHZtaGQAAAABAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAAD3c3RibAAAAKtzdHNkAAAAAAAAAAEAAACbYXZjMQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAABAAEAASAAAAEgAAAAAAAAAARVMYXZjNjIuMjguMTAyIGxpYngyNjQAAAAAAAAAAAAAABj//wAAADVhdmNDAWQACv/hABhnZAAKrNlEJsBEAAADAAQAAAMAKDxIllgBAAZo6+PLIsD9+PgAAAAAEHBhc3AAAAABAAAAAQAAABBzdHRzAAAAAAAAAAAAAAAQc3RzYwAAAAAAAAAAAAAAFHN0c3oAAAAAAAAAAAAAAAAAAAAQc3RjbwAAAAAAAAAAAAAAKG12ZXgAAAAgdHJleAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjIuMTIuMTAyAAAAiG1vb2YAAAAQbWZoZAAAAAAAAAABAAAAcHRyYWYAAAAkdGZoZAAAADkAAAABAAAAAAAAAxIAAAgAAAAC3AEBAAAAAAAUdGZkdAEAAAAAAAAAAAAAAAAAADB0cnVuAAAKBQAAAAMAAACQAgAAAAAAAtwAABAAAAAADgAAGAAAAAAMAAAIAAAAAv5tZGF0AAACrQYF//+p3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NSByMzIyMyAwNDgwY2IwIC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyNSAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTEgcmVmPTMgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MzoweDExMyBtZT1oZXggc3VibWU9NyBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0xIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MSA4eDhkY3Q9MSBjcW09MCBkZWFkem9uZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0tMiB0aHJlYWRzPTIgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBpbnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIGNvbnN0cmFpbmVkX2ludHJhPTAgYmZyYW1lcz0zIGJfcHlyYW1pZD0yIGJfYWRhcHQ9MSBiX2JpYXM9MCBkaXJlY3Q9MSB3ZWlnaHRiPTEgb3Blbl9nb3A9MCB3ZWlnaHRwPTIga2V5aW50PTI1MCBrZXlpbnRfbWluPTUgc2NlbmVjdXQ9NDAgaW50cmFfcmVmc mVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAnZYiEABH//ufj/ApnYB8TeQWPh/ptdyoujXHtijNqS8fduEPbEZ/BAAAACkGaImxD//6pnTQAAAAIAZ5BeQ//BMUAAABDbWZyYQAAACt0ZnJhAQAAAAAAAAEAAAAAAAAAAQAAAAAAABAAAAAAAAAAAxIBAQEAAAAQbWZybwAAAAAAAABD'.replace(
@@ -97,18 +97,30 @@ test('uploads image and video assets, persists metadata, and renders media on a 
             const state = store.getState();
             for (const layer of state.layers.values()) state.removeLayer(layer.numericId);
         });
-        const dirtyIndicator = editorPage.getByText('Unsaved', { exact: false });
+        const dirtyIndicator = editorPage.getByText('Shared draft saved · not a version yet');
         if (await dirtyIndicator.isVisible()) {
-            await editorPage.keyboard.press('ControlOrMeta+s');
+            await saveVersion(editorPage);
             await expect(dirtyIndicator).toBeHidden({ timeout: 15_000 });
         }
 
-        const fileInput = editorPage.locator('#titlebar input[type="file"]');
-        await fileInput.setInputFiles({
+        // Images are uploaded in the inspector's Media tab and placed by clicking them; videos
+        // upload straight onto the slide through the Video tool's file chooser.
+        await editorPage.getByRole('tab', { name: 'Media' }).click();
+        const media = editorPage.getByRole('tabpanel', { name: 'Media' });
+        await media
+            .getByRole('button', { name: /^(Upload|Drop files or click to upload)$/ })
+            .first()
+            .click();
+        const upload = editorPage.getByRole('dialog', { name: 'Upload media' });
+        await expect(upload.getByAltText('Code for uploading from a phone')).toBeVisible();
+        await upload.locator('input[type="file"]').setInputFiles({
             name: imageName,
             mimeType: 'image/png',
             buffer: readFileSync(resolve(process.cwd(), 'apps/web/public/favicon-96x96.png'))
         });
+        await expect(upload.getByText(/^(Ready|Transferred.*)$/)).toBeVisible({ timeout: 45_000 });
+        await editorPage.keyboard.press('Escape');
+        await media.getByTitle(imageName, { exact: true }).click();
         await expect
             .poll(() => readUploadedLayer(editorPage, 'image'))
             .toMatchObject({
@@ -121,7 +133,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
         expect(imageResponse.status()).toBe(200);
         expect(imageResponse.headers()['content-type']).toContain('image/png');
 
-        await fileInput.setInputFiles({
+        await editorPage.getByLabel('Choose a video').setInputFiles({
             name: videoName,
             mimeType: 'video/mp4',
             buffer: Buffer.from(VIDEO_FIXTURE_BASE64, 'base64')
@@ -274,7 +286,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
             .toBe('paused');
 
         if (await dirtyIndicator.isVisible()) {
-            await editorPage.keyboard.press('ControlOrMeta+s');
+            await saveVersion(editorPage);
             await expect(dirtyIndicator).toBeHidden({ timeout: 15_000 });
         }
 
@@ -329,10 +341,10 @@ test('uploads image and video assets, persists metadata, and renders media on a 
             const state = store.getState();
             for (const layer of state.layers.values()) state.removeLayer(layer.numericId);
         });
-        await editorPage.keyboard.press('ControlOrMeta+s');
+        await saveVersion(editorPage);
         await expect(dirtyIndicator).toBeHidden({ timeout: 15_000 });
 
-        await editorPage.goto(`/quarry/projects/${manifest.fixtures.mediaProjectId}/assets`);
+        await editorPage.goto(`/quarry/projects/${manifest.fixtures.mediaProjectId}/media`);
         const deleteAsset = async (name: string) => {
             const row = editorPage.getByRole('row').filter({ hasText: name });
             await expect(row).toBeVisible({ timeout: 15_000 });

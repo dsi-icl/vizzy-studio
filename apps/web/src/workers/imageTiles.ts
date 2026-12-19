@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
 import {
     access,
     constants,
@@ -14,7 +15,8 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -24,14 +26,17 @@ import { env } from '@repo/env';
 import { ObjectId, type ChangeStream } from 'mongodb';
 import sharp from 'sharp';
 
+import { verifyDestination } from '../../../../packages/db/src/storageDestination';
+import { objectStore, publishAsset, assetKey, tileKey } from '../lib/assetStorage';
 import {
     type ImageTileSettings,
-    type ImageTileManifest,
     runImageTileWorker,
     createConcurrentJobDrain,
     cleanImageTileScratch,
     readImageTileSettings
 } from '../lib/jobs/imageTileRuntime';
+import { startWorkerPresence } from '../lib/jobs/mediaPool';
+import { publishTiles } from '../lib/jobs/publishTiles';
 import {
     claimNextJob,
     heartbeatJob,
@@ -72,7 +77,7 @@ if (process.argv.includes('--healthcheck')) {
 
     const clearHealth = () => rm(healthFile, { force: true });
     const writeHealth = async () => {
-        await db.command({ ping: 1 });
+        await verifyDestination(db, objectStore()?.namespace, false);
         if (stopping) return;
         const temporary = `${healthFile}.${process.pid}`;
         await writeFile(temporary, JSON.stringify({ pid: process.pid, checkedAt: Date.now() }));
@@ -98,6 +103,7 @@ if (process.argv.includes('--healthcheck')) {
         if (!hello.setName && hello.msg !== 'isdbgrid')
             throw new Error('Image jobs require a MongoDB replica set or mongos.');
 
+        await verifyDestination(db, objectStore()?.namespace);
         const work = join(APP_DATA_DIR, 'image-tile-work');
         const tiles = join(APP_DATA_DIR, 'image-tiles');
         const previews = join(APP_DATA_DIR, 'previews');
@@ -121,26 +127,7 @@ if (process.argv.includes('--healthcheck')) {
                 rm(previewTarget, { force: true })
             ]);
         }
-        const deadline = Date.now() + 30_000;
-        let martinReady = false;
-        while (!stopping && Date.now() < deadline) {
-            try {
-                const response = await fetch(`${settings.martinUrl}/health`, {
-                    signal: AbortSignal.timeout(2000),
-                    redirect: 'error'
-                });
-                await response.body?.cancel();
-                if (response.ok) {
-                    martinReady = true;
-                    break;
-                }
-            } catch {
-                /* Allow local development services to start together. */
-            }
-            await sleep(250);
-        }
         if (stopping) return;
-        if (!martinReady) throw new Error('Image Martin did not become healthy within 30 seconds.');
         const queue = await startImageTileQueue(settings, writeHealth, clearHealth);
         console.log(
             `[ImageTiles] Worker started: node=${settings.nodeId}, concurrency=${settings.workers}, data=${APP_DATA_DIR}`
@@ -268,6 +255,7 @@ async function startImageTileQueue(
                 polling = undefined;
             });
     };
+    const leave = startWorkerPresence('tiles', settings.nodeId, settings.workers);
     const timer = setInterval(poll, 5000);
     poll();
     let stopping: Promise<void> | undefined;
@@ -275,6 +263,7 @@ async function startImageTileQueue(
         stop() {
             if (stopping) return stopping;
             clearInterval(timer);
+            leave();
             const idle = drain.stop();
             shutdown.abort(new Error('Image worker is shutting down.'));
             const closed = stream
@@ -300,32 +289,6 @@ async function publishPreview(source: string, filename: string) {
     }
 }
 
-async function waitForImageTile(
-    manifest: ImageTileManifest,
-    settings: ImageTileSettings,
-    signal: AbortSignal
-) {
-    const deadline = Date.now() + settings.readinessTimeoutMs;
-    while (Date.now() < deadline) {
-        signal.throwIfAborted();
-        try {
-            const response = await fetch(`${settings.martinUrl}/${manifest.sourceId}/0/0/0`, {
-                signal: AbortSignal.any([signal, AbortSignal.timeout(2000)])
-            });
-            if (response.ok && response.headers.get('content-type')?.startsWith('image/webp')) {
-                const { info } = await sharp(Buffer.from(await response.arrayBuffer()))
-                    .raw()
-                    .toBuffer({ resolveWithObject: true });
-                if (info.width === manifest.tileSize && info.height === manifest.tileSize) return;
-            } else await response.body?.cancel();
-        } catch {
-            signal.throwIfAborted();
-        }
-        await sleep(250, undefined, { signal });
-    }
-    throw new Error('Published image tiles are not yet available from Martin.');
-}
-
 async function processImageTileJob(
     job: JobDocument,
     owner: string,
@@ -338,13 +301,14 @@ async function processImageTileJob(
     const signal = shutdownSignal
         ? AbortSignal.any([controller.signal, shutdownSignal])
         : controller.signal;
+    let staging: string | undefined;
     let heartbeatPending = false;
     let finished = false;
     let watchdog = setTimeout(() => controller.abort(), 25_000);
     const heartbeat = setInterval(() => {
         if (heartbeatPending) return;
         heartbeatPending = true;
-        void heartbeatJob(job._id, owner, undefined, true)
+        void heartbeatJob(job._id, owner)
             .then((owned) => {
                 if (finished) return;
                 if (!owned) {
@@ -363,15 +327,28 @@ async function processImageTileJob(
         signal.throwIfAborted();
         console.log(`[ImageTiles] Claimed job ${String(job._id)} (attempt ${job.attempts})`);
         await startImageTileJob(job, owner);
+        const store = objectStore();
+        if (store) {
+            // The worker can have a completely different local data directory.
+            const key = assetKey(payload.sourceFilename);
+            staging = await mkdtemp(join(APP_DATA_DIR, '.tile-attempt-'));
+            const response = await store.read(key, undefined, signal);
+            await pipeline(
+                response.body!,
+                createWriteStream(join(staging, payload.sourceFilename), { flags: 'wx' }),
+                { signal }
+            );
+        }
         const previewFilename = `${payload.sourceId}.webp`;
         const manifest = await runImageTileWorker({
             payload,
-            dataDir: APP_DATA_DIR,
-            assetDir: ASSET_DIR,
+            dataDir: staging ?? APP_DATA_DIR,
+            assetDir: staging ?? ASSET_DIR,
             settings,
             signal,
             onPreview: async (preview) => {
-                await publishPreview(preview, previewFilename);
+                if (!store) await publishPreview(preview, previewFilename);
+                await publishAsset(previewFilename, preview, signal);
                 const blurhash = await computeBlurhash(preview);
                 await updateImageTileAsset(
                     job,
@@ -381,7 +358,40 @@ async function processImageTileJob(
                 );
             }
         });
-        await waitForImageTile(manifest, settings, signal);
+        if (store) {
+            await publishTiles(store, manifest.output, payload.sourceId, signal);
+            const root = await store.read(
+                tileKey({ sourceId: payload.sourceId, z: 0, x: 0, y: 0 }),
+                undefined,
+                signal
+            );
+            const meta = await sharp(Buffer.from(await root.arrayBuffer())).metadata();
+            if (
+                meta.width !== manifest.tileSize ||
+                meta.height !== manifest.tileSize ||
+                meta.format !== 'webp'
+            )
+                throw Error('Invalid published root tile');
+        } else {
+            const archive = new DatabaseSync(manifest.output, { readOnly: true });
+            try {
+                const row = archive
+                    .prepare(
+                        'SELECT tile_data FROM tiles WHERE zoom_level=0 AND tile_column=0 AND tile_row=0 AND length(tile_data) BETWEEN 12 AND 2097152'
+                    )
+                    .get();
+                if (!(row?.tile_data instanceof Uint8Array))
+                    throw Error('Missing archive root tile');
+                const image = sharp(row.tile_data, { limitInputPixels: manifest.tileSize ** 2 });
+                if ((await image.metadata()).format !== 'webp')
+                    throw Error('Invalid root tile format');
+                const { info } = await image.raw().toBuffer({ resolveWithObject: true });
+                if (info.width !== manifest.tileSize || info.height !== manifest.tileSize)
+                    throw Error('Invalid archive root tile');
+            } finally {
+                archive.close();
+            }
+        }
         signal.throwIfAborted();
         const ready = ImageDeepZoomAsset.parse({
             ...dimensions,
@@ -412,5 +422,9 @@ async function processImageTileJob(
         clearInterval(heartbeat);
         clearTimeout(watchdog);
         controller.abort();
+        if (staging)
+            await rm(staging, { recursive: true, force: true }).catch((error) =>
+                console.warn('[ImageTiles] Scratch cleanup failed', error)
+            );
     }
 }

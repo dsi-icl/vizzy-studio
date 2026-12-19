@@ -10,13 +10,11 @@ import {
     broadcastToScopeRaw,
     broadcastToWallNodesRaw,
     broadcastToWallsRaw,
-    cancelWallUnbindGrace,
     clearActiveVideosForScope,
     clearControllerTransientForScope,
     deleteControllerTransientLayer,
     deleteControllerTransientLayerForScope,
     deleteYDocForLayer,
-    editorsByScope,
     EMPTY_HYDRATE,
     estimatePlaybackLeadMs,
     getEditorHydratePayload,
@@ -25,7 +23,6 @@ import {
     internScope,
     invalidateHydrateCache,
     logPeerCounts,
-    notifyControllers,
     notifyControllersByCommit,
     peers,
     persistScopeNow,
@@ -37,26 +34,27 @@ import {
     sendJSON,
     sendVideoSyncToRelevantWalls,
     setEditorScope,
-    unbindWall,
     unregisterActiveVideo,
     unregisterPeer,
-    galleriesByWallId,
     signageBlankWalls,
     wallBindings,
-    wallBindingIds,
     wallBindingSources,
     type PeerEntry
 } from '~/lib/busState';
+import { replaySlideHistory } from '~/lib/busState.persistence';
 import {
     broadcastProjectContext,
     getOrLoadProjectContext,
     projectContextPayload,
     recordProjectColour
 } from '~/lib/busState.projectContext';
+import { wallRevisions } from '~/lib/busState.state';
+import { changedFields, patchLayer } from '~/lib/canvasFields';
 import { preserveImageDeepZoom } from '~/lib/mediaUtils';
 import { validatePortalToken } from '~/lib/portalTokens';
 import { markScopeDirty } from '~/lib/scopePersistence';
 import { canBindWall } from '~/lib/signageAccess';
+import { LayerSchema } from '~/lib/types';
 import {
     GSMessageSchema,
     HelloSchema,
@@ -65,25 +63,27 @@ import {
     type Layer
 } from '~/lib/types';
 import { logAuditDenied } from '~/server/audit';
-import { dbCol } from '~/server/collections';
+import { getCluster } from '~/server/cluster/access';
+import { collections, dbCol } from '~/server/collections';
 import { ensureDeviceByPublicKey } from '~/server/devices';
 import { resolveAuthContextFromRequest } from '~/server/requestAuthContext';
-import { recordServeTiming, serveTraceId } from '~/server/serveTiming';
 
+import { canvasFor, storeLayer, projectCanvas } from '../yjs/canvasBridge';
+import { flushLocal, flushPeers } from '../yjs/canvasSave';
+import { requiresRoomApproval } from './bus.approval';
 import { editorProjectPermissions, enforceWsRateLimit } from './bus.authz';
 import {
-    broadcastWallBindingToEditors,
-    broadcastWallBindingToGalleries,
-    broadcastWallNodeCountToEditors,
-    clearPendingBindOverride,
-    BIND_OVERRIDE_TIMEOUT_MS,
-    pendingBindOverrides,
-    pendingBindOverrideByWall,
+    applyDecision,
+    type BindOutcome,
+    galleryPresenters,
     performLiveBind,
+    navigateBoundSlide,
+    refreshBinding,
+    refreshLivePrograms,
+    releaseWallBinding,
     findWallForBind,
     isWallTargetedBySignage,
     resolveBoundSlideId,
-    sendBindOverrideResult,
     sendSlidesSnapshotToControllerPeer
 } from './bus.binding';
 import {
@@ -92,16 +92,31 @@ import {
     pendingHelloAuthByPeer,
     verifyDeviceSignature
 } from './bus.crypto';
+import { refreshOwnWall } from './bus.galleryScope';
 import {
     completeHelloRegistration,
     handleEditorScopeVacated,
     registerEditorPeer
 } from './bus.peers';
+import { relayOverlay, relayScope } from './bus.relay';
+import {
+    askOperators,
+    askTheRoom,
+    bindRequestWithdrawn,
+    closeBindRequest,
+    gatewayBoot,
+    openBindRequest,
+    pendingBindOverrides,
+    roomPresence,
+    sendBindOverrideResult,
+    withdrawBindOverride
+} from './bus.takeover';
 import {
     applyControllerTransientLayer,
     relayControllerTransientLayer
 } from './bus.transientLayers';
 import { classifyCreation, forgetCreation } from './layerCreation';
+import { forgetPlayback } from './playbackOrder';
 
 export interface HandlerCtx {
     entry: PeerEntry;
@@ -112,6 +127,59 @@ export interface HandlerCtx {
 
 export type Handler = (ctx: HandlerCtx) => void;
 
+const historyTabs = new WeakMap<PeerEntry, string>();
+function historyActor(entry: PeerEntry) {
+    const email = entry.meta.authContext?.user?.email;
+    return email ? email + '#' + (historyTabs.get(entry) ?? 'legacy') : undefined;
+}
+// Queue only while a new address is being claimed. A following property edit, save
+// or undo from this tab must not outrun creation while Mongo acknowledges it.
+const admissions = new WeakMap<PeerEntry, Promise<void>>();
+export function dispatchOrdered(handler: Handler, ctx: HandlerCtx) {
+    const { entry, data, scopeId } = ctx;
+    const scope = entry.meta.specimen === 'editor' ? entry.meta.scope : undefined;
+    if (!scope || scopeId !== scope.scopeId) return handler(ctx);
+    const previous = admissions.get(entry);
+    const request =
+        data.type === 'upsert_layer' && typeof data.createRequestId === 'string'
+            ? data.createRequestId
+            : undefined;
+    if (!previous && !request) return handler(ctx);
+    const current = Promise.resolve(previous)
+        .then(async () => {
+            if (entry.meta.specimen !== 'editor' || entry.meta.scope !== scope) return;
+            if (request) {
+                let ok = false;
+                try {
+                    ok = await dbCol.commits.reserveLayerAddress(
+                        scope.commitId,
+                        scope.slideId,
+                        data.layer?.numericId,
+                        request
+                    );
+                } catch {
+                    console.warn('[Bus] Layer address reservation unavailable');
+                }
+                if (entry.meta.specimen !== 'editor' || entry.meta.scope !== scope) return;
+                if (!ok) {
+                    sendJSON(entry.peer, {
+                        type: 'layer_create_response',
+                        createRequestId: request,
+                        numericId: data.layer?.numericId,
+                        success: false,
+                        error: 'Could not reserve a layer address. Please retry the addition.'
+                    });
+                    return;
+                }
+            }
+            handler(ctx);
+        })
+        .catch(() => console.error('[Bus] Queued editor command failed'))
+        .finally(() => {
+            if (admissions.get(entry) === current) admissions.delete(entry);
+        });
+    admissions.set(entry, current);
+}
 export const handlers = new Map<string, Handler>();
 
 /**
@@ -120,30 +188,8 @@ export const handlers = new Map<string, Handler>();
  */
 const POINTER_RELAY_FLOOR_MS = 50;
 
-const lastPlaybackCommandAt = new Map<string, number>();
-
-function playbackCommandKey(scopeId: number, numericId: number): string {
-    return `${scopeId}:${numericId}`;
-}
-
-function shouldApplyPlaybackCommand(
-    scopeId: number,
-    numericId: number,
-    issuedAt: unknown
-): boolean {
-    const now = Date.now();
-    const fromClient = typeof issuedAt === 'number' && Number.isFinite(issuedAt) ? issuedAt : null;
-    // Protect against cross-device clock skew: trust client timestamp only if it is near server now.
-    const stamp = fromClient !== null && Math.abs(fromClient - now) <= 15_000 ? fromClient : now;
-    const key = playbackCommandKey(scopeId, numericId);
-    const prev = lastPlaybackCommandAt.get(key);
-    if (prev !== undefined && stamp < prev) return false;
-    lastPlaybackCommandAt.set(key, stamp);
-    return true;
-}
-
 function clearPlaybackCommand(scopeId: number, numericId: number) {
-    lastPlaybackCommandAt.delete(playbackCommandKey(scopeId, numericId));
+    forgetPlayback(scopedState.get(scopeId), numericId);
 }
 
 // ── Handler registrations ───────────────────────────────────────────────────
@@ -180,19 +226,6 @@ handlers.set('rehydrate_please', ({ entry }) => {
     }
 });
 
-handlers.set('wall_serve_loaded', ({ entry, data }) => {
-    if (entry.meta.specimen !== 'wall') return;
-    const parsed = GSMessageSchema.safeParse(data);
-    if (!parsed.success || parsed.data.type !== 'wall_serve_loaded') return;
-    if (wallBindingIds.get(entry.meta.wallId) !== parsed.data.bindingId) return;
-    recordServeTiming('iframe-load', parsed.data.elapsedMs, {
-        traceId: serveTraceId(parsed.data.bindingId),
-        wallId: entry.meta.wallId,
-        col: entry.meta.col,
-        row: entry.meta.row
-    });
-});
-
 handlers.set('clear_stage', ({ entry, scopeId }) => {
     if (scopeId === null) return;
     const scope = scopedState.get(scopeId);
@@ -201,6 +234,7 @@ handlers.set('clear_stage', ({ entry, scopeId }) => {
             clearPlaybackCommand(scopeId, numericId);
         }
         forgetCreation(scope.layers);
+        canvasFor(scope)?.replace([]);
         scope.layers.clear();
         markScopeDirty(scope);
     }
@@ -210,7 +244,56 @@ handlers.set('clear_stage', ({ entry, scopeId }) => {
     invalidateHydrateCache(scopeId);
     const clearPayload = { type: 'hydrate', layers: [] } satisfies GSMessage;
     broadcastToScope(scopeId, clearPayload, entry);
+    if (!scope || !canvasFor(scope)) relayScope(scopeId, JSON.stringify(clearPayload));
     broadcastToControllersByScopeRaw(scopeId, JSON.stringify(clearPayload));
+});
+
+handlers.set('transform_history', ({ entry, data, scopeId }) => {
+    const editor = entry.meta.specimen === 'editor' ? entry.meta.scope : undefined;
+    if (
+        !editor ||
+        editor.scopeId !== scopeId ||
+        editor.projectId !== data.projectId ||
+        editor.commitId !== data.commitId ||
+        editor.slideId !== data.slideId ||
+        (data.direction !== 'undo' && data.direction !== 'redo')
+    )
+        return;
+    const scope = scopedState.get(editor.scopeId);
+    if (!scope) return;
+    if (data.target === 'slides') {
+        const email = historyActor(entry);
+        const commitId = editor.commitId;
+        const notice = (reason: 'empty' | 'conflict') =>
+            sendJSON(entry.peer, { type: 'transform_history_notice', reason });
+        void (async () => {
+            if (!email || !(await flushPeers(commitId)) || !(await flushLocal(commitId)))
+                return notice('conflict');
+            const result = await replaySlideHistory(commitId, email, data.direction);
+            if (typeof result === 'string') return notice(result);
+            const payload = JSON.stringify({
+                type: 'slides_updated',
+                commitId,
+                slides: result.slides,
+                revision: result.revision
+            });
+            broadcastToEditorsByCommit(commitId, payload);
+            notifyControllersByCommit(commitId, payload);
+            getCluster()?.relay({ kind: 'slides', commitId, payload });
+            refreshProgramBindings(commitId, result.changedPrograms);
+        })().catch(() => notice('conflict'));
+        return;
+    }
+    if (scope.retired) return;
+    const layer =
+        canvasFor(scope)?.replay(historyActor(entry) ?? editor, data.direction) ?? 'empty';
+    if (typeof layer === 'string') {
+        if (layer === 'conflict') markScopeDirty(scope);
+        sendJSON(entry.peer, { type: 'transform_history_notice', reason: layer });
+        return;
+    }
+    markScopeDirty(scope);
+    projectCanvas(scope, editor.scopeId, 'editor:transform_' + data.direction);
 });
 
 handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
@@ -240,8 +323,20 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                 const createRequestId =
                     typeof data.createRequestId === 'string' ? data.createRequestId : null;
                 const numericId = layer.numericId;
+                if (
+                    scope.retired ||
+                    (data.entityId && canvasFor(scope)?.identity(numericId) !== data.entityId)
+                ) {
+                    entry.peer.send(getEditorHydratePayload(scopeId));
+                    return;
+                }
                 if (createRequestId) {
-                    const action = classifyCreation(scope.layers, numericId, createRequestId);
+                    const action =
+                        canvasFor(scope)?.identity(numericId) === createRequestId
+                            ? 'retry'
+                            : !scope.layers.has(numericId) && canvasFor(scope)?.reserved(numericId)
+                              ? 'conflict'
+                              : classifyCreation(scope.layers, numericId, createRequestId);
                     if (action === 'conflict') {
                         sendJSON(entry.peer, {
                             type: 'layer_create_response',
@@ -259,12 +354,42 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                                 type: 'layer_create_response',
                                 createRequestId,
                                 numericId,
+                                entityId: canvasFor(scope)?.identity(numericId),
                                 success: result.success,
                                 error: result.error
                             });
                         });
                         return;
                     }
+                }
+                const current = scope.layers.get(numericId);
+                if (!current && canvasFor(scope) && !createRequestId) {
+                    entry.peer.send(getEditorHydratePayload(scopeId));
+                    return;
+                }
+                if (!createRequestId && Array.isArray(data.fields)) {
+                    if (!current || current.type !== layer.type) {
+                        entry.peer.send(getEditorHydratePayload(scopeId));
+                        return;
+                    }
+                    const result = LayerSchema.safeParse(patchLayer(current, layer, data.fields));
+                    if (!result.success) {
+                        entry.peer.send(getEditorHydratePayload(scopeId));
+                        return;
+                    }
+                    const corrected = changedFields(layer, result.data).length > 0;
+                    layer = result.data;
+                    if (corrected)
+                        sendJSON(entry.peer, {
+                            type: 'upsert_layer',
+                            origin: 'editor:canvas_sync',
+                            layer
+                        });
+                    relayPayload = JSON.stringify({
+                        type: 'upsert_layer',
+                        origin: data.origin,
+                        layer
+                    });
                 }
                 const resourceLayer = preserveImageDeepZoom(
                     scope.layers.get(layer.numericId),
@@ -294,20 +419,48 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
                     }
                 }
                 const isNewLayer = !scope.layers.has(layer.numericId);
-                scope.layers.set(layer.numericId, layer);
+                storeLayer(
+                    scope,
+                    layer,
+                    entry.meta.specimen === 'editor'
+                        ? (historyActor(entry) ?? entry.meta.scope)
+                        : undefined,
+                    typeof data.gesture === 'string' && data.gesture.length <= 36
+                        ? data.gesture
+                        : undefined,
+                    createRequestId ?? undefined
+                );
                 markScopeDirty(scope);
                 invalidateHydrateCache(scopeId);
-                // A new layer exists only in memory until the 30s autosave tick.
-                // Anything reading it from the commit — the Yjs text session
-                // does — would fail for that whole window, so make it durable
-                // now. Updates to an existing layer can wait for the tick.
+                if (isNewLayer)
+                    relayPayload = JSON.stringify({
+                        ...data,
+                        layer,
+                        entityId: canvasFor(scope)?.identity(numericId)
+                    });
+                // Persist additions immediately so rich text can open before the next checkpoint.
+
                 if (isNewLayer) {
+                    const canvas = canvasFor(scope);
+                    const identity = canvas?.identity(numericId);
                     persistScopeNow(scopeId, 'Layer added', (result) => {
+                        if (canvas && canvas.identity(numericId) !== identity) {
+                            if (createRequestId)
+                                sendJSON(entry.peer, {
+                                    type: 'layer_create_response',
+                                    createRequestId,
+                                    numericId,
+                                    success: false,
+                                    error: 'The layer ID changed during creation. Reload and retry.'
+                                });
+                            return;
+                        }
                         if (!createRequestId) return;
                         sendJSON(entry.peer, {
                             type: 'layer_create_response',
                             createRequestId,
                             numericId,
+                            entityId: canvasFor(scope)?.identity(numericId),
                             success: result.success,
                             error: result.error
                         });
@@ -328,6 +481,8 @@ handlers.set('upsert_layer', ({ entry, data, scopeId, rawText }) => {
             return;
         }
         broadcastToScopeRaw(scopeId, relayPayload, entry);
+        broadcastToControllersByScopeRaw(scopeId, relayPayload);
+        if (!scope || !canvasFor(scope)) relayScope(scopeId, relayPayload);
     }
 });
 
@@ -348,6 +503,22 @@ handlers.set('delete_layer', ({ entry, data, scopeId, rawText }) => {
                 data.numericId
             );
         } else {
+            if (
+                scope.retired ||
+                (data.entityId && canvasFor(scope)?.identity(data.numericId) !== data.entityId)
+            ) {
+                entry.peer.send(getEditorHydratePayload(scopeId));
+                return;
+            }
+            canvasFor(scope)?.remove(
+                data.numericId,
+                entry.meta.specimen === 'editor'
+                    ? (historyActor(entry) ?? entry.meta.scope)
+                    : undefined,
+                typeof data.gesture === 'string' && data.gesture.length <= 36
+                    ? data.gesture
+                    : undefined
+            );
             deletedPersistentLayer = scope.layers.delete(data.numericId);
             if (deletedPersistentLayer) {
                 forgetCreation(scope.layers, data.numericId);
@@ -370,9 +541,12 @@ handlers.set('delete_layer', ({ entry, data, scopeId, rawText }) => {
     if (isControllerTransientDelete || (deletedControllerTransient && !deletedPersistentLayer)) {
         if (entry.meta.specimen !== 'controller') return;
         broadcastToWallNodesRaw(entry.meta.wallId, rawText);
+        relayOverlay(entry.meta.wallId, rawText);
         broadcastToControllersByWallRaw(entry.meta.wallId, rawText, entry);
     } else {
         broadcastToScopeRaw(scopeId, rawText, entry);
+        broadcastToControllersByScopeRaw(scopeId, rawText);
+        if (!scope || !canvasFor(scope)) relayScope(scopeId, rawText);
     }
 });
 
@@ -386,6 +560,7 @@ handlers.set('seed_scope', ({ entry, data, scopeId }) => {
     );
     // Replace membership wholesale while preserving known image resource metadata.
     forgetCreation(scope.layers);
+    canvasFor(scope)?.replace(layers);
     scope.layers.clear();
     for (const layer of layers) {
         if (typeof layer?.numericId === 'number') {
@@ -398,6 +573,9 @@ handlers.set('seed_scope', ({ entry, data, scopeId }) => {
     clearControllerTransientForScope(scopeId);
     invalidateHydrateCache(scopeId);
 
+    const seed = JSON.stringify({ type: 'hydrate', layers: Array.from(scope.layers.values()) });
+    broadcastToControllersByScopeRaw(scopeId, seed);
+    if (!scope || !canvasFor(scope)) relayScope(scopeId, seed);
     // Cascade hydrate to all bound walls
     for (const [wallId, boundScope] of wallBindings) {
         if (boundScope === scopeId) {
@@ -413,12 +591,35 @@ handlers.set('seed_scope', ({ entry, data, scopeId }) => {
     );
 });
 
+function refreshProgramBindings(commitId: string, changed: string[]) {
+    if (changed.length)
+        void refreshLivePrograms(commitId, changed).catch((error) =>
+            console.error('[Bus] Failed to refresh live backgrounds', error)
+        );
+}
+
 handlers.set('update_slides', ({ entry, data }) => {
-    const { commitId, slides } = data;
-    if (!commitId || !Array.isArray(slides)) return;
+    if (entry.meta.specimen !== 'editor' || entry.meta.scope?.commitId !== data.commitId) return;
+    const checked = GSMessageSchema.safeParse(data);
+    if (!checked.success || checked.data.type !== 'update_slides') return;
+    const { commitId, slides } = checked.data;
 
     // Persist metadata to DB (no layer changes)
-    persistSlideMetadata(commitId, slides, data.createSlideIds ?? data.createSlideId).then((ok) => {
+    let changed: string[] = [];
+    let canonical = slides,
+        revision = 0;
+    persistSlideMetadata(
+        commitId,
+        slides,
+        checked.data.createSlideIds ?? checked.data.createSlideId,
+        checked.data.intent,
+        (list, r, programs) => {
+            changed = programs;
+            canonical = list;
+            revision = r;
+        },
+        historyActor(entry)
+    ).then((ok) => {
         if (data.requestId)
             sendJSON(entry.peer, {
                 type: 'slide_update_response',
@@ -431,15 +632,30 @@ handlers.set('update_slides', ({ entry, data }) => {
         }
 
         // Broadcast slides_updated to all editors + controllers on this commit
-        const payload = JSON.stringify({ type: 'slides_updated', commitId, slides });
-        broadcastToEditorsByCommit(commitId, payload, entry);
+        const payload = JSON.stringify({
+            type: 'slides_updated',
+            commitId,
+            slides: canonical,
+            revision
+        });
+        broadcastToEditorsByCommit(commitId, payload);
         notifyControllersByCommit(commitId, payload);
+        getCluster()?.relay({ kind: 'slides', commitId, payload });
+        refreshProgramBindings(commitId, changed);
     });
 });
 
-handlers.set('reboot', ({ scopeId, rawText }) => {
+handlers.set('reboot', ({ entry, data, scopeId, rawText }) => {
+    // The Gallery's and the standalone controller's *Refresh* reload every screen of their own
+    // wall on every gateway, whatever it shows (decisions 94 and 98); authorisation has already
+    // checked the wall is theirs.
+    if (entry.meta.specimen === 'gallery' || entry.meta.specimen === 'controller') {
+        void refreshOwnWall(entry.meta, data.wallId);
+        return;
+    }
     if (scopeId !== null) {
         broadcastToWallsRaw(scopeId, rawText);
+        relayScope(scopeId, rawText);
     }
 });
 
@@ -505,12 +721,26 @@ handlers.set('stage_save', ({ entry, data, scopeId }) => {
     const capturedScopeId = scopeId;
     const capturedEntry = entry;
 
-    saveScope(
-        capturedScopeId,
-        data.message,
-        data.isAutoSave ?? false,
-        capturedEntry.meta.authContext?.user?.email ?? null
-    ).then((result) => {
+    const scope = scopedState.get(capturedScopeId);
+    async function capture() {
+        if (
+            !scope ||
+            (!data.isAutoSave && !(await flushPeers(scope.commitId))) ||
+            scopedState.get(capturedScopeId) !== scope
+        )
+            return {
+                success: false,
+                commitId: undefined,
+                error: 'Could not confirm changes on all gateways. Retry the save.'
+            };
+        return saveScope(
+            capturedScopeId,
+            data.message,
+            data.isAutoSave ?? false,
+            capturedEntry.meta.authContext?.user?.email ?? null
+        );
+    }
+    void capture().then((result) => {
         const response: GSMessage = {
             type: 'stage_save_response',
             requestId: data.requestId,
@@ -527,23 +757,97 @@ handlers.set('stage_save', ({ entry, data, scopeId }) => {
 });
 
 handlers.set('bind_wall', ({ entry, data }) => {
-    // Editors should route through request_bind_wall (approval gate).
-    // Keep bind_wall for controllers and system/internal callers.
+    // Controllers and the wall's own Gallery bind directly; Studio asks via request_bind_wall.
+    // The sender hears the outcome (GAL-20); wall_binding_changed confirms it to everyone.
+    const reply = (
+        outcome: Pick<BindOutcome, 'ok' | 'error'> | { ok: false; error: 'not_allowed' }
+    ) =>
+        sendJSON(entry.peer, {
+            type: 'bind_wall_result',
+            requestId: data.requestId,
+            wallId: data.wallId,
+            ok: outcome.ok,
+            ...(outcome.ok ? {} : { reason: outcome.error })
+        });
     void (async () => {
         if (
             entry.meta.authContext?.portal?.wallId &&
             data.wallId !== entry.meta.authContext.portal.wallId
+        )
+            return reply({ ok: false, error: 'not_allowed' });
+        if (
+            entry.meta.specimen === 'controller' &&
+            wallBindingSources.get(data.wallId) === 'gallery'
         ) {
-            return;
+            const auth = entry.meta.authContext;
+            if (entry.meta.wallId !== data.wallId)
+                return reply({ ok: false, error: 'not_allowed' });
+            return reply(
+                await navigateBoundSlide(
+                    data.wallId,
+                    data.projectId,
+                    data.commitId,
+                    data.slideId,
+                    auth?.portal?.revision ?? wallRevisions.get(data.wallId) ?? 0
+                )
+            );
         }
-        const source =
-            entry.meta.specimen === 'gallery'
-                ? 'gallery'
-                : entry.meta.specimen === 'controller' &&
-                    wallBindingSources.get(data.wallId) === 'gallery'
-                  ? 'gallery'
-                  : 'live';
-        await performLiveBind(data.wallId, data.projectId, data.commitId, data.slideId, source);
+        const gallery = entry.meta.specimen === 'gallery';
+        if (gallery) {
+            // What the wall shows comes from the database: after a restart memory knows nothing.
+            await refreshBinding(data.wallId);
+            // Another Gallery's presentation is the room's to give away (flow review #12).
+            const boundScope = wallBindings.get(data.wallId);
+            const current = scopedState.get(boundScope ?? -1);
+            const approval = requiresRoomApproval(
+                {
+                    signage: false,
+                    holder:
+                        boundScope === undefined
+                            ? null
+                            : (wallBindingSources.get(data.wallId) ?? null),
+                    ownedByRequester:
+                        galleryPresenters.get(data.wallId) === entry.peer.id ||
+                        (current?.projectId === data.projectId &&
+                            current?.commitId === data.commitId),
+                    otherGalleries: roomPresence(data.wallId, entry.peer.id)
+                },
+                'gallery'
+            );
+            if (approval.route === 'approve-in-room') {
+                const slideId = await resolveBoundSlideId(
+                    data.projectId,
+                    data.commitId,
+                    data.slideId
+                );
+                if (!slideId) return reply({ ok: false, error: 'invalid_slide' });
+                askTheRoom(
+                    entry.peer.id,
+                    {
+                        requestId: data.requestId,
+                        revision: wallRevisions.get(data.wallId) ?? 0,
+                        wallId: data.wallId,
+                        projectId: data.projectId,
+                        commitId: data.commitId,
+                        slideId,
+                        source: 'gallery'
+                    },
+                    'Another Gallery'
+                );
+                return;
+            }
+        }
+        const outcome = await performLiveBind(
+            data.wallId,
+            data.projectId,
+            data.commitId,
+            data.slideId,
+            gallery ? 'gallery' : 'live',
+            false,
+            gallery ? undefined : (wallRevisions.get(data.wallId) ?? 0)
+        );
+        if (outcome.ok && gallery) galleryPresenters.set(data.wallId, entry.peer.id);
+        reply(outcome);
     })();
 });
 
@@ -561,6 +865,9 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
     const user = entry.meta.authContext?.user;
     const userEmail = entry.meta.specimen === 'editor' ? user?.email : undefined;
 
+    // Cancel or a disconnect can arrive while the checks below await the database.
+    openBindRequest(data.requestId, entry.peer.id, data.wallId);
+    const withdrawn = () => bindRequestWithdrawn(data.requestId);
     void (async () => {
         if (!canBindWall(user, await findWallForBind(data.wallId))) {
             await logAuditDenied({
@@ -604,52 +911,39 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
         }
 
         const targetScopeId = internScope(data.projectId, data.commitId, resolvedSlideId);
+        await refreshBinding(data.wallId);
+        const revision = wallRevisions.get(data.wallId) ?? 0;
         const currentScopeId = wallBindings.get(data.wallId);
-        const hasConflict = currentScopeId !== undefined && currentScopeId !== targetScopeId;
+        const holder =
+            currentScopeId === undefined ? null : (wallBindingSources.get(data.wallId) ?? null);
+        const signage = await isWallTargetedBySignage(data.wallId);
+        // Scope membership moves asynchronously and may be hosted by another gateway.
+        const ownedByRequester =
+            holder === 'live' &&
+            (currentScopeId === targetScopeId ||
+                (!!userEmail &&
+                    (await dbCol.walls.ownsLiveBinding(data.wallId, revision, userEmail))));
+        const approval = requiresRoomApproval(
+            {
+                signage,
+                holder,
+                ownedByRequester,
+                otherGalleries: roomPresence(data.wallId)
+            },
+            'studio'
+        );
 
-        if (await isWallTargetedBySignage(data.wallId)) {
-            process.__SIGNAGE_SUPPRESS_WALL__?.(data.wallId);
+        if (approval.route === 'direct') {
+            if (withdrawn()) return;
             const result = await performLiveBind(
                 data.wallId,
                 data.projectId,
                 data.commitId,
                 resolvedSlideId,
                 'live',
-                true
-            );
-            if (!result.ok) process.__SIGNAGE_RESUME_WALL__?.(data.wallId);
-            sendBindOverrideResult(entry.peer.id, {
-                type: 'bind_override_result',
-                requestId: data.requestId,
-                wallId: data.wallId,
-                allow: result.ok,
-                reason: result.ok
-                    ? 'not_required'
-                    : result.error === 'unknown_wall'
-                      ? 'unknown_wall'
-                      : 'invalid'
-            });
-            return;
-        }
-
-        // If the wall is live-bound and the requester is already in the currently-bound
-        // scope (i.e. same user navigating slides — switch_scope is async so their scope
-        // entry still reflects the old slide when this message is processed), let them
-        // re-bind without going through the gallery override flow.
-        const isSameUser =
-            hasConflict &&
-            userEmail !== undefined &&
-            wallBindingSources.get(data.wallId) === 'live' &&
-            [...(editorsByScope.get(currentScopeId!) ?? [])].some(
-                (e) => e.meta.specimen === 'editor' && e.meta.authContext?.user?.email === userEmail
-            );
-
-        if (!hasConflict || isSameUser) {
-            const result = await performLiveBind(
-                data.wallId,
-                data.projectId,
-                data.commitId,
-                resolvedSlideId
+                signage,
+                revision,
+                userEmail
             );
             sendBindOverrideResult(entry.peer.id, {
                 type: 'bind_override_result',
@@ -657,7 +951,9 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
                 wallId: data.wallId,
                 allow: result.ok,
                 reason: result.ok
-                    ? 'not_required'
+                    ? approval.reason === 'no_gallery'
+                        ? 'no_gallery'
+                        : 'not_required'
                     : result.error === 'unknown_wall'
                       ? 'unknown_wall'
                       : 'invalid'
@@ -665,161 +961,108 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             return;
         }
 
-        const galleries = galleriesByWallId.get(data.wallId);
-        const hasGalleryApprover = Boolean(galleries && galleries.size > 0);
-        if (!hasGalleryApprover) {
-            const result = await performLiveBind(
-                data.wallId,
-                data.projectId,
-                data.commitId,
-                resolvedSlideId
-            );
-            sendBindOverrideResult(entry.peer.id, {
-                type: 'bind_override_result',
-                requestId: data.requestId,
-                wallId: data.wallId,
-                allow: result.ok,
-                reason: result.ok
-                    ? 'not_required'
-                    : result.error === 'unknown_wall'
-                      ? 'unknown_wall'
-                      : 'invalid'
-            });
-            return;
-        }
-
-        const existingRequestId = pendingBindOverrideByWall.get(data.wallId);
-        if (existingRequestId) {
-            clearPendingBindOverride(existingRequestId);
-        }
-
-        const expiresAt = Date.now() + BIND_OVERRIDE_TIMEOUT_MS;
-        const timer = setTimeout(() => {
-            const pending = clearPendingBindOverride(data.requestId);
-            if (!pending) return;
-            sendBindOverrideResult(pending.requesterPeerId, {
-                type: 'bind_override_result',
-                requestId: pending.requestId,
-                wallId: pending.wallId,
-                allow: false,
-                reason: 'timeout'
-            });
-        }, BIND_OVERRIDE_TIMEOUT_MS);
-
-        pendingBindOverrides.set(data.requestId, {
+        // Room devices see the requester's name, never their email (GAL-40, GAL-45).
+        const requesterName = userEmail
+            ? (
+                  await collections.users.findOne({ email: userEmail }, { projection: { name: 1 } })
+              )?.name?.trim()
+            : undefined;
+        const roomName = requesterName && !requesterName.includes('@') ? requesterName : null;
+        const request = {
             requestId: data.requestId,
-            requesterPeerId: entry.peer.id,
+            revision,
+            requesterEmail: userEmail,
             wallId: data.wallId,
             projectId: data.projectId,
             commitId: data.commitId,
             slideId: resolvedSlideId,
-            timer
+            source: 'live' as const
+        };
+
+        if (approval.route === 'approve-in-room') {
+            askTheRoom(entry.peer.id, request, roomName);
+            return;
+        }
+
+        // A signage wall: an operator approves within 30 minutes (GAL-66, GAL-88, OPS-77).
+        const loopName =
+            (await dbCol.signageSlideshows.findEnabledByTargetWall(data.wallId))?.name ?? null;
+        const expiresAt = askOperators(entry.peer.id, { ...request, loopName }, () => {
+            void dbCol.walls
+                .closeTakeoverRequest(data.wallId, data.requestId)
+                .catch((error) => console.warn('[WS] Could not close a takeover request', error));
         });
-        pendingBindOverrideByWall.set(data.wallId, data.requestId);
-
-        const requestPayload = JSON.stringify({
-            type: 'bind_override_requested',
+        if (expiresAt === null) return;
+        await dbCol.walls.openTakeoverRequest(data.wallId, {
             requestId: data.requestId,
-            wallId: data.wallId,
+            requesterEmail: userEmail ?? null,
+            requesterName: roomName,
             projectId: data.projectId,
             commitId: data.commitId,
             slideId: resolvedSlideId,
+            loopName,
+            requestedAt: Date.now(),
             expiresAt,
-            ...(userEmail ? { requesterEmail: userEmail } : {})
-        } satisfies GSMessage);
+            gateway: gatewayBoot()
+        });
+        // Settled while it was being written: take it out of the queue again.
+        if (!pendingBindOverrides.has(data.requestId))
+            await dbCol.walls.closeTakeoverRequest(data.wallId, data.requestId);
+    })().finally(() => closeBindRequest(data.requestId));
+});
 
-        for (const galleryEntry of galleries!) {
-            galleryEntry.peer.send(requestPayload);
-        }
-    })();
+// *Cancel* while asking the room: only the requester's own connection withdraws its request.
+handlers.set('withdraw_bind_request', ({ entry, data }) => {
+    if (entry.meta.specimen !== 'editor') return;
+    withdrawBindOverride(entry.peer.id, data.requestId, data.wallId);
 });
 
 handlers.set('bind_override_decision', ({ entry, data }) => {
     if (entry.meta.specimen !== 'gallery') return;
     if (entry.meta.wallId !== data.wallId) return;
 
-    let pending = clearPendingBindOverride(data.requestId);
-    // The gallery UI can act on a slightly stale requestId while a newer request
-    // for the same wall is already pending. In that case, apply the decision to
-    // the current wall-scoped pending request instead of silently dropping it.
-    // TO-DO review if the assumption of gallery stalness is trulye correct
-    if (!pending) {
-        const latestRequestId = pendingBindOverrideByWall.get(data.wallId);
-        if (latestRequestId) {
-            pending = clearPendingBindOverride(latestRequestId);
-        }
-    }
-    if (!pending) return;
-    if (pending.wallId !== data.wallId) return;
-
-    if (!data.allow) {
-        sendBindOverrideResult(pending.requesterPeerId, {
-            type: 'bind_override_result',
-            requestId: pending.requestId,
-            wallId: pending.wallId,
-            allow: false,
-            reason: 'denied'
-        });
-        return;
-    }
-
-    void (async () => {
-        const result = await performLiveBind(
-            pending.wallId,
-            pending.projectId,
-            pending.commitId,
-            pending.slideId
-        );
-        sendBindOverrideResult(pending.requesterPeerId, {
-            type: 'bind_override_result',
-            requestId: pending.requestId,
-            wallId: pending.wallId,
-            allow: result.ok,
-            reason: result.ok
-                ? 'approved'
-                : result.error === 'unknown_wall'
-                  ? 'unknown_wall'
-                  : 'invalid'
-        });
-    })();
+    // The Gallery that asked cannot answer its own request (flow review #12).
+    if (pendingBindOverrides.get(data.requestId)?.requesterPeerId === entry.peer.id) return;
+    const decision = {
+        wallId: data.wallId,
+        requestId: data.requestId,
+        allow: data.allow === true,
+        approver: 'room' as const
+    };
+    getCluster()?.relay({ kind: 'decision', ...decision });
+    applyDecision(decision);
 });
 
 handlers.set('unbind_wall', ({ data }) => {
     void (async () => {
         if (await isWallTargetedBySignage(data.wallId)) {
-            process.__SIGNAGE_RESUME_WALL__?.(data.wallId);
+            await releaseWallBinding(data.wallId, true);
+            process.__SIGNAGE_CONFIG_CHANGED__?.();
             return;
         }
-        cancelWallUnbindGrace(data.wallId);
-        unbindWall(data.wallId);
-        hydrateWallNodes(data.wallId);
-        broadcastToControllersByWallRaw(
-            data.wallId,
-            JSON.stringify({ type: 'hydrate', layers: [] } satisfies GSMessage)
-        );
-        notifyControllers(data.wallId, false);
-        await dbCol.walls.updateByWallId(data.wallId, {
-            boundProjectId: null,
-            boundCommitId: null,
-            boundSlideId: null,
-            boundSource: null
-        });
-        broadcastWallBindingToEditors(data.wallId);
-        broadcastWallBindingToGalleries(data.wallId);
-        broadcastWallNodeCountToEditors(data.wallId);
-        console.log(`[WS] Wall ${data.wallId} unbound`);
-    })();
+        await releaseWallBinding(data.wallId);
+    })().catch((error) => console.warn('[WS] Unbind failed', error));
 });
 
 handlers.set('video_play', ({ data, scopeId }) => {
     if (scopeId === null) return;
-    if (!shouldApplyPlaybackCommand(scopeId, data.numericId, data.issuedAt)) return;
     const layer = scopedState.get(scopeId)?.layers.get(data.numericId);
     if (layer?.type === 'video') {
+        if (layer.playback.status === 'playing') return;
+        if (layer.duration > 0 && layer.playback.anchorMediaTime >= layer.duration)
+            layer.playback.anchorMediaTime = 0;
         const leadMs = estimatePlaybackLeadMs(scopeId);
         layer.playback.status = 'playing';
         layer.playback.anchorServerTime = Date.now() + leadMs;
         registerActiveVideo(data.numericId, scopeId, layer);
+        invalidateHydrateCache(scopeId);
+        const payload = JSON.stringify({
+            type: 'video_sync',
+            numericId: data.numericId,
+            playback: layer.playback
+        });
+        broadcastToControllersByScopeRaw(scopeId, payload);
+        relayScope(scopeId, payload, undefined, undefined, undefined, data.numericId);
         sendVideoSyncToRelevantWalls(data.numericId, scopeId, layer.playback, {
             criticalToWalls: true
         });
@@ -828,17 +1071,30 @@ handlers.set('video_play', ({ data, scopeId }) => {
 
 handlers.set('video_pause', ({ data, scopeId }) => {
     if (scopeId === null) return;
-    if (!shouldApplyPlaybackCommand(scopeId, data.numericId, data.issuedAt)) return;
     const layer = scopedState.get(scopeId)?.layers.get(data.numericId);
     if (layer?.type === 'video' && layer.playback.status === 'playing') {
         let elapsed = (Date.now() - layer.playback.anchorServerTime) / 1000;
         if (elapsed < 0) elapsed = 0;
 
         layer.playback.status = 'paused';
-        layer.playback.anchorMediaTime += elapsed;
+        const position = layer.playback.anchorMediaTime + elapsed;
+        layer.playback.anchorMediaTime =
+            layer.duration > 0
+                ? (layer.loop ?? true)
+                    ? position % layer.duration
+                    : Math.min(position, layer.duration)
+                : position;
         layer.playback.anchorServerTime = 0;
 
         unregisterActiveVideo(data.numericId, scopeId);
+        invalidateHydrateCache(scopeId);
+        const payload = JSON.stringify({
+            type: 'video_sync',
+            numericId: data.numericId,
+            playback: layer.playback
+        });
+        broadcastToControllersByScopeRaw(scopeId, payload);
+        relayScope(scopeId, payload, undefined, undefined, undefined, data.numericId);
         sendVideoSyncToRelevantWalls(data.numericId, scopeId, layer.playback, {
             criticalToWalls: true
         });
@@ -847,7 +1103,6 @@ handlers.set('video_pause', ({ data, scopeId }) => {
 
 handlers.set('video_seek', ({ data, scopeId }) => {
     if (scopeId === null) return;
-    if (!shouldApplyPlaybackCommand(scopeId, data.numericId, data.issuedAt)) return;
     const layer = scopedState.get(scopeId)?.layers.get(data.numericId);
     if (layer?.type === 'video') {
         layer.playback.status = 'paused';
@@ -855,6 +1110,14 @@ handlers.set('video_seek', ({ data, scopeId }) => {
         layer.playback.anchorServerTime = 0;
 
         unregisterActiveVideo(data.numericId, scopeId);
+        invalidateHydrateCache(scopeId);
+        const payload = JSON.stringify({
+            type: 'video_sync',
+            numericId: data.numericId,
+            playback: layer.playback
+        });
+        broadcastToControllersByScopeRaw(scopeId, payload);
+        relayScope(scopeId, payload, undefined, undefined, undefined, data.numericId);
         sendVideoSyncToRelevantWalls(data.numericId, scopeId, layer.playback, {
             criticalToWalls: true
         });
@@ -981,9 +1244,13 @@ export async function handleHelloAuth(peer: Peer, data: Record<string, any>) {
 
     if (parsed.proof.portalToken) {
         if (pending.hello.specimen === 'controller') {
-            const validated = validatePortalToken(parsed.proof.portalToken, 'control');
+            const validated = await validatePortalToken(parsed.proof.portalToken);
             if (validated && validated.wallId === pending.hello.wallId) {
-                resolvedAuth.portal = { wallId: validated.wallId };
+                resolvedAuth.portal = {
+                    wallId: validated.wallId,
+                    revision: validated.revision,
+                    expiresAt: validated.expiresAt
+                };
                 if (!authenticated) {
                     authenticated = true;
                 }
@@ -1082,6 +1349,7 @@ export async function handleSwitchScope(peer: Peer, data: Record<string, any>) {
         return;
     }
 
+    if (parsed.historyId) historyTabs.set(existing, parsed.historyId);
     const registered = await registerEditorPeer(peer, {
         projectId: parsed.projectId,
         commitId: parsed.commitId,

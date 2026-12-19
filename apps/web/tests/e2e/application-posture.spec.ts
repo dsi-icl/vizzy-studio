@@ -1,5 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Request } from 'playwright/test';
+
+import { returnTo } from '../../src/lib/returnTo';
+import { expect, test, type Request } from '../support/test';
 
 const loginPostureHeading = /^Welcome to (?:Vizzy Studio|Onboarding)$/;
 
@@ -10,10 +12,6 @@ test.describe('@cross-browser public application posture', () => {
         browserName,
         page
     }) => {
-        test.fail(
-            browserName === 'webkit',
-            'Known main-branch gap: WebKit does not hydrate the seeded public gallery result.'
-        );
         const runtimeErrors: string[] = [];
         const inFlightServerFunctions = new Set<Request>();
         const isServerFunctionRequest = (request: Request) =>
@@ -49,8 +47,10 @@ test.describe('@cross-browser public application posture', () => {
             if (message.type() === 'error') runtimeErrors.push(`console: ${message.text()}`);
         });
 
-        await page.goto('/gallery');
-        await expect(page.getByRole('heading', { name: 'Filters' })).toBeVisible();
+        const response = await page.goto('/gallery');
+        // Assert server HTML includes the public fixture before client hydration.
+        expect(await response!.text()).toContain('Harness Public Project');
+        await expect(page.getByRole('complementary', { name: 'Filters' })).toBeVisible();
         await expect(page.getByRole('main')).toBeVisible();
         await expect(
             page.getByText('Harness Public Project', { exact: true }).first()
@@ -71,11 +71,20 @@ test.describe('@cross-browser public application posture', () => {
             .toBe(true);
         await waitForServerFunctionsToSettle();
 
-        const loginLink = page.getByRole('link', { name: 'Log in' });
-        await expect(loginLink).toHaveAttribute('href', '/login');
-        if (browserName === 'webkit') await page.goto('/login');
+        // Sign in returns to this page (PLT-06): the link carries exactly this page's own path and
+        // search, as a same-origin relative path that the return rules accept unchanged.
+        const loginLink = page.getByRole('link', { name: 'Sign in' });
+        const href = await loginLink.getAttribute('href');
+        const here = await page.evaluate(() => location.pathname + location.search);
+        // The router writes the search value with encodeURIComponent, as the sign-in redirect does.
+        expect(href).toBe('/login?redirect=' + encodeURIComponent(here));
+        expect(returnTo(here)).toBe(here);
+        const signIn = new RegExp(
+            '/(?:' + href!.slice(1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '|bootstrap)$'
+        );
+        if (browserName === 'webkit') await page.goto(href!);
         else await loginLink.click();
-        await expect(page).toHaveURL(/\/(?:login|bootstrap)$/);
+        await expect(page).toHaveURL(signIn);
         await expect(page.getByRole('heading', { name: loginPostureHeading })).toBeVisible();
         await waitForServerFunctionsToSettle();
         if (browserName !== 'webkit') {
@@ -92,7 +101,7 @@ test.describe('@cross-browser public application posture', () => {
         // Reusing the same document for a second streamed SSR hydration intermittently
         // races TanStack's bootstrap barrier in this engine; Chromium and Firefox keep
         // the explicit back/forward contract while WebKit retains navigation + reload.
-        await expect(page).toHaveURL(/\/(?:login|bootstrap)$/);
+        await expect(page).toHaveURL(signIn);
         await expect(page.getByRole('heading', { name: loginPostureHeading })).toBeVisible();
         await waitForServerFunctionsToSettle();
         await page.reload();
@@ -108,24 +117,7 @@ test.describe('@cross-browser public application posture', () => {
                     )
                 )
         );
-        const knownBootstrapHydrationErrors = actionableErrors.filter(
-            (message) =>
-                message.startsWith('console: Error: Minified React error #418;') ||
-                (browserName === 'firefox' && message === 'console: Error')
-        );
-        const unknownErrors = actionableErrors.filter(
-            (message) => !knownBootstrapHydrationErrors.includes(message)
-        );
-        // WebKit surfaces a canceled same-origin server-function fetch as an
-        // access-control pageerror, sometimes after the destination URL is installed.
-        // The exact cancellation signature above is non-actionable; all other runtime
-        // errors remain gated.
-        expect(unknownErrors).toEqual([]);
-        test.fail(
-            knownBootstrapHydrationErrors.length > 0,
-            'Known main-branch gap: the fresh-install login redirect can hydrate the onboarding route against login markup.'
-        );
-        expect(knownBootstrapHydrationErrors).toEqual([]);
+        expect(actionableErrors).toEqual([]);
     });
 });
 

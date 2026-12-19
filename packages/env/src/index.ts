@@ -14,13 +14,15 @@ const RawEnvSchema = z.object({
     SERVER_DATABASE_URL: z.string().min(1).optional(),
     SERVER_AUTH_SECRET: z.string().min(1).optional(),
     SERVER_CONFIG_ENCRYPTION_KEY: z.string().min(1).optional(),
+    // Preserve existing vector map settings during upgrades.
     MARTIN_BASE_URL: z.string().optional(),
     MARTIN_TILE_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
+    MAP_TILE_ARCHIVE: z.string().optional(),
+    MAP_TILE_BASE_URL: z.string().optional(),
+    MAP_TILE_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
 
     ALLOWED_HOSTS: z.string().optional(),
     TRUSTED_ORIGINS: z.string().optional(),
-
-    DEMOS_HOSTS: z.string().optional(),
 
     APP_DATA_DIR: z.string().optional(),
     UPLOAD_DIR: z.string().optional(),
@@ -38,7 +40,6 @@ const RawEnvSchema = z.object({
     IMAGE_DEEP_ZOOM_TIMEOUT_MS: z.string().optional(),
     IMAGE_TILE_WORKER_NODE: z.string().optional(),
     IMAGE_TILE_WORKER_PATH: z.string().optional(),
-    IMAGE_MARTIN_URL: z.string().optional(),
 
     PLAYWRIGHT_BROWSERS_PATH: z.string().optional(),
     FFMPEG_PATH: z.string().optional(),
@@ -78,7 +79,7 @@ export const env = {
     NODE_ENV: raw.NODE_ENV ?? 'development',
     PORT: raw.PORT ?? 3000,
     VITE_BASE_URL: raw.VITE_BASE_URL ?? 'http://localhost:3000',
-    BOOT_NETWORK_CHECK_ENABLED: raw.BOOT_NETWORK_CHECK_ENABLED ?? 'true',
+    BOOT_NETWORK_CHECK_ENABLED: raw.BOOT_NETWORK_CHECK_ENABLED ?? 'false',
     BOOT_NETWORK_CHECK_HOST: raw.BOOT_NETWORK_CHECK_HOST ?? 'example.com',
     BOOT_NETWORK_CHECK_PORT: raw.BOOT_NETWORK_CHECK_PORT ?? 443,
     BOOT_NETWORK_CHECK_TIMEOUT_MS: raw.BOOT_NETWORK_CHECK_TIMEOUT_MS ?? 5000,
@@ -86,13 +87,12 @@ export const env = {
     SERVER_DATABASE_URL: raw.SERVER_DATABASE_URL ?? '',
     SERVER_AUTH_SECRET: raw.SERVER_AUTH_SECRET ?? '',
     SERVER_CONFIG_ENCRYPTION_KEY: raw.SERVER_CONFIG_ENCRYPTION_KEY ?? '',
-    MARTIN_BASE_URL: raw.MARTIN_BASE_URL ?? '',
-    MARTIN_TILE_TIMEOUT_MS: raw.MARTIN_TILE_TIMEOUT_MS ?? 8000,
+    MAP_TILE_ARCHIVE: raw.MAP_TILE_ARCHIVE ?? '',
+    MAP_TILE_BASE_URL: raw.MAP_TILE_BASE_URL ?? raw.MARTIN_BASE_URL ?? '',
+    MAP_TILE_TIMEOUT_MS: raw.MAP_TILE_TIMEOUT_MS ?? raw.MARTIN_TILE_TIMEOUT_MS ?? 8000,
 
     ALLOWED_HOSTS: raw.ALLOWED_HOSTS ?? raw.VITE_BASE_URL ?? 'http://localhost:3000',
     TRUSTED_ORIGINS: raw.TRUSTED_ORIGINS ?? raw.VITE_BASE_URL ?? 'http://localhost:3000',
-
-    DEMOS_HOSTS: splitCsv(raw.DEMOS_HOSTS ?? ''),
 
     APP_DATA_DIR: raw.APP_DATA_DIR ?? join(process.cwd(), '.data'),
     UPLOAD_DIR: raw.UPLOAD_DIR ?? '',
@@ -111,7 +111,6 @@ export const env = {
     IMAGE_DEEP_ZOOM_TIMEOUT_MS: raw.IMAGE_DEEP_ZOOM_TIMEOUT_MS ?? '3600000',
     IMAGE_TILE_WORKER_NODE: raw.IMAGE_TILE_WORKER_NODE ?? '',
     IMAGE_TILE_WORKER_PATH: raw.IMAGE_TILE_WORKER_PATH ?? '',
-    IMAGE_MARTIN_URL: raw.IMAGE_MARTIN_URL ?? '',
 
     PLAYWRIGHT_BROWSERS_PATH: raw.PLAYWRIGHT_BROWSERS_PATH ?? '',
     FFMPEG_PATH: raw.FFMPEG_PATH ?? '',

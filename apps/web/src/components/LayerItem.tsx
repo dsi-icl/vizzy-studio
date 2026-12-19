@@ -1,165 +1,179 @@
 import {
     BugBeetleIcon,
+    CircleIcon,
+    CodeIcon,
+    DotsSixVerticalIcon,
+    DotsThreeIcon,
     EyeIcon,
     EyeSlashIcon,
+    FilmSlateIcon,
+    GlobeIcon,
+    ImageIcon,
     LockIcon,
     LockOpenIcon,
-    FilmSlateIcon,
-    ImageIcon,
     MapTrifoldIcon,
-    TextTIcon,
-    GraphIcon,
-    CopyIcon,
-    ScribbleIcon,
-    TrashIcon,
     RectangleIcon,
+    ScribbleIcon,
     ShapesIcon,
-    CircleIcon,
-    GlobeIcon,
-    WaveSineIcon
+    TextTIcon
 } from '@phosphor-icons/react';
-import { TipButton } from '@repo/ui/components/tip-button';
-import React from 'react';
+import { Button } from '@repo/ui/components/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger
+} from '@repo/ui/components/dropdown-menu';
+import { cn } from '@repo/ui/lib/utils';
+import { useState } from 'react';
 
+import type { ActionId } from '~/lib/editorActions';
 import { useEditorStore } from '~/lib/editorStore';
+import { layerName } from '~/lib/layerNames';
 import type { LayerWithEditorState } from '~/lib/types';
+
+import { ActionMenuItem, rowMenuEvents } from './editor/ActionMenuItem';
+import { listRowClass } from './listRow';
+
+/** The icon of a layer's kind. */
+export function LayerIcon({ layer }: { layer: LayerWithEditorState }) {
+    const props = { className: 'size-4 shrink-0', 'aria-hidden': true } as const;
+    switch (layer.type) {
+        case 'text':
+            return <TextTIcon {...props} />;
+        case 'image':
+            return <ImageIcon {...props} />;
+        case 'video':
+            return <FilmSlateIcon {...props} />;
+        case 'map':
+            return <MapTrifoldIcon {...props} />;
+        case 'web':
+            return layer.url.startsWith('vizzy:') ? (
+                <CodeIcon {...props} />
+            ) : (
+                <GlobeIcon {...props} />
+            );
+        case 'shape':
+            return layer.shape === 'oval' ? (
+                <CircleIcon {...props} />
+            ) : layer.shape === 'rectangle' ? (
+                <RectangleIcon {...props} />
+            ) : (
+                <ShapesIcon {...props} />
+            );
+        case 'line':
+            return <ScribbleIcon {...props} />;
+        default:
+            return <BugBeetleIcon {...props} />;
+    }
+}
+
+/** The row menu: registry actions on the row's layer (decision 89); null is a separator. */
+const ROW_MENU: (ActionId | null)[] = [
+    'copy',
+    'duplicate',
+    'hide',
+    'lock',
+    'rename',
+    null,
+    'delete'
+];
 
 interface LayerItemProps {
     layer: LayerWithEditorState;
     isSelected: boolean;
 }
 
+/**
+ * A row of the Layers tab (touch-adaptive controls §4): the row selects and drags; Hide and Lock
+ * show on hover, focus, touch and the selected row, and stay shown while on; the row menu (⋯, or
+ * right-click) adds Copy, Duplicate, Rename and Delete from the editor's actions.
+ */
 export function LayerItem({ layer, isSelected }: LayerItemProps) {
-    const removeLayer = useEditorStore((s) => s.removeLayer);
-    const copyLayer = useEditorStore((s) => s.copyLayer);
-    const toggleLayerVisibility = useEditorStore((s) => s.toggleLayerVisibility);
-    const toggleLayerLock = useEditorStore((s) => s.toggleLayerLock);
+    const s = useEditorStore.getState;
     const isHidden = !layer.config.visible;
     const isLocked = Boolean(layer.config.locked);
-
-    const getLayerIcon = (type: LayerWithEditorState['type']): React.ReactNode => {
-        switch (type) {
-            case 'text':
-                return <TextTIcon size={16} weight="bold" />;
-            case 'image':
-                return <ImageIcon size={16} weight="bold" />;
-            case 'video':
-                return <FilmSlateIcon size={16} weight="bold" />;
-            case 'graph':
-                return <GraphIcon size={16} weight="bold" />;
-            case 'map':
-                return <MapTrifoldIcon size={16} weight="bold" />;
-            case 'web':
-                return <GlobeIcon size={16} weight="bold" />;
-            case 'shape': {
-                switch ((layer as Extract<LayerWithEditorState, { type: 'shape' }>).shape) {
-                    case 'oval':
-                        return <CircleIcon size={16} weight="bold" />;
-                    case 'rectangle':
-                        return <RectangleIcon size={16} weight="bold" />;
-                    default:
-                        return <ShapesIcon size={16} weight="bold" />;
-                }
-            }
-            case 'line':
-                return <ScribbleIcon size={16} weight="bold" />;
-            case 'background':
-                return <WaveSineIcon size={16} weight="bold" />;
-            default:
-                return <BugBeetleIcon size={16} weight="bold" />;
-        }
-    };
-
-    const getLayerName = (layer: LayerWithEditorState): string => {
-        switch (layer.type) {
-            case 'text':
-                return layer.textHtml.replace(/<[^>]*>/g, '').slice(0, 40) || 'Text';
-            case 'image':
-                return layer.name?.trim() || 'Image';
-            case 'video':
-                return layer.name?.trim() || 'Video';
-            case 'graph':
-                return 'Graph';
-            case 'map':
-                return 'Map';
-            case 'web':
-                return (layer as Extract<LayerWithEditorState, { type: 'web' }>).url;
-            case 'shape': {
-                switch ((layer as Extract<LayerWithEditorState, { type: 'shape' }>).shape) {
-                    case 'oval':
-                        return 'Oval';
-                    case 'rectangle':
-                        return 'Rectangle';
-                    default:
-                        return 'Shape';
-                }
-            }
-            case 'line':
-                return 'Line';
-            case 'background':
-                return 'Background';
-            default:
-                return 'Unknown Layer';
-        }
+    const name = layerName(layer);
+    const [menu, setMenu] = useState(false);
+    // The row menu acts on the selection, so opening it selects this row's layer first.
+    const openMenu = (open: boolean) => {
+        if (open && !isSelected) s().toggleLayerSelection(String(layer.numericId), false, false);
+        setMenu(open);
     };
 
     return (
         <div
-            className={`group flex items-center rounded-md border px-2 py-1 transition-colors ${
-                isSelected
-                    ? 'border-ring bg-accent text-accent-foreground'
-                    : 'border-transparent bg-card hover:border-border hover:bg-muted'
-            } ${isHidden ? 'opacity-50' : ''}`}
+            aria-current={isSelected || undefined}
+            onContextMenu={(e) => {
+                e.preventDefault();
+                openMenu(true);
+            }}
+            className={listRowClass(
+                isSelected,
+                cn(
+                    'flex min-h-control items-center gap-1.5 pr-1 pl-1 touch-only:min-h-touch',
+                    isHidden && 'text-text-3'
+                )
+            )}
         >
-            <div className="mr-1.5 text-muted-foreground">{getLayerIcon(layer.type)}</div>
-            <div className="flex-1 truncate text-sm font-medium">
-                <span>{getLayerName(layer)}</span>
-            </div>
-            <div className="flex items-center gap-1">
-                <TipButton
-                    tip={layer.isUploading ? 'Wait for upload to finish' : 'Copy layer (Ctrl+C)'}
-                    variant="ghost"
-                    disabled={layer.isUploading}
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        copyLayer(layer.numericId);
-                    }}
-                    className="opacity-0 group-hover:opacity-100 touch-only:opacity-100 last-touch:opacity-100"
-                >
-                    <CopyIcon />
-                </TipButton>
-                <TipButton
-                    tip={isLocked ? 'Unlock layer' : 'Lock layer'}
-                    variant="ghost"
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        toggleLayerLock(layer.numericId);
-                    }}
-                    className={
-                        isLocked
-                            ? 'opacity-100'
-                            : 'opacity-0 group-hover:opacity-100 touch-only:opacity-100 last-touch:opacity-100'
+            <DotsSixVerticalIcon aria-hidden className="reveal size-4 shrink-0 text-text-3" />
+            <LayerIcon layer={layer} />
+            <span className="min-w-0 flex-1 truncate">{name}</span>
+            <Button
+                variant="ghost"
+                size="icon-sm"
+                className="reveal touch-only:size-touch"
+                data-on={isHidden || isSelected || undefined}
+                aria-pressed={isHidden}
+                aria-label={`Hide ${name}`}
+                title={isHidden ? 'Show' : 'Hide'}
+                onClick={(e) => {
+                    e.stopPropagation();
+                    s().toggleLayerVisibility(layer.numericId);
+                }}
+            >
+                {isHidden ? <EyeSlashIcon /> : <EyeIcon />}
+            </Button>
+            <Button
+                variant="ghost"
+                size="icon-sm"
+                className="reveal touch-only:size-touch"
+                data-on={isLocked || isSelected || undefined}
+                aria-pressed={isLocked}
+                aria-label={`Lock ${name}`}
+                title={isLocked ? 'Unlock' : 'Lock'}
+                onClick={(e) => {
+                    e.stopPropagation();
+                    s().toggleLayerLock(layer.numericId);
+                }}
+            >
+                {isLocked ? <LockIcon /> : <LockOpenIcon />}
+            </Button>
+            <DropdownMenu open={menu} onOpenChange={openMenu}>
+                <DropdownMenuTrigger
+                    render={
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="reveal touch-only:size-touch"
+                            data-on={isSelected || undefined}
+                            aria-label={`Actions for ${name}`}
+                            onClick={(e) => e.stopPropagation()}
+                        />
                     }
                 >
-                    {isLocked ? <LockIcon /> : <LockOpenIcon />}
-                </TipButton>
-                <TipButton
-                    tip={isHidden ? 'Show layer' : 'Hide layer'}
-                    variant="ghost"
-                    onClick={() => toggleLayerVisibility(layer.numericId)}
-                    className="opacity-0 group-hover:opacity-100 touch-only:opacity-100 last-touch:opacity-100"
-                >
-                    {isHidden ? <EyeSlashIcon /> : <EyeIcon />}
-                </TipButton>
-                <TipButton
-                    tip="Delete layer"
-                    variant="destructive"
-                    onClick={() => removeLayer(layer.numericId)}
-                    className="opacity-0 group-hover:opacity-100 touch-only:opacity-100 last-touch:opacity-100"
-                >
-                    <TrashIcon />
-                </TipButton>
-            </div>
+                    <DotsThreeIcon />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" {...rowMenuEvents}>
+                    {ROW_MENU.map((id) =>
+                        id === null ? (
+                            <DropdownMenuSeparator key="separator" />
+                        ) : (
+                            <ActionMenuItem key={id} id={id} />
+                        )
+                    )}
+                </DropdownMenuContent>
+            </DropdownMenu>
         </div>
     );
 }

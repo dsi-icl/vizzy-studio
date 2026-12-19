@@ -1,23 +1,42 @@
-import type { StageLayout } from '@repo/db/schema';
+import type { SnapGrid, StageLayout } from '@repo/db/schema';
 
 import type { ConnectionStatus } from './reconnectingWs';
-import type { Layer, LayerWithEditorState, Slide } from './types';
+import type { Layer, LayerWithEditorState, ScreenProgram, Slide } from './types';
 
 export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
+
+/** The inspector's tabs beside the canvas (prototype `VK.inspector`). */
+export type InspectorTab = 'element' | 'slide' | 'layers' | 'media';
 
 export interface LayerClipboard {
     projectId: string;
     layers: LayerWithEditorState[];
     pasteCount: number;
+    /** What the copy wrote to the system clipboard, or null if it could not (decision 89). */
+    marker: string | null;
 }
+
+/** Quick styles from the slide menu; each applies to the selected shapes and drawn lines. */
+export type LayerStyle = Partial<{
+    fill: string;
+    strokeColor: string;
+    strokeWidth: number;
+    strokeDash: number[];
+}>;
+
+/** Elements placed by clicking the slide after choosing their tool. */
+export type PlaceKind = 'text' | 'rectangle' | 'oval';
 
 export interface EditorState {
     // ── State ──
     projectId: string | null;
+    workspaceBranch?: string;
     projectName: string | null;
     stageId: string | null;
     stageName: string | null;
     stageLayout: StageLayout;
+    /** The stage's own snap divisions (decision 87); resolve with `snapGridOf`. */
+    stageSnapGrid: SnapGrid | undefined;
     parentSaveMessage: string | null;
     layers: Map<number, LayerWithEditorState>;
     selectedLayerIds: string[];
@@ -32,6 +51,8 @@ export interface EditorState {
     showGrid: boolean;
     isDrawing: boolean;
     isErasing: boolean;
+    /** A chosen insert tool waiting for a click on the slide, which places it there. */
+    placing: PlaceKind | null;
     eraserWidth: number;
     isSnapping: boolean;
     strokeColor: string;
@@ -43,10 +64,10 @@ export interface EditorState {
     shapeStroke: string;
     rectangleCornerRadius: number;
     editingTextLayerId: number | null;
+    inspectorTab: InspectorTab;
 
     // ── Wall binding ──
     boundWallId: string | null;
-    wallNodeCounts: Record<string, number>;
 
     // ── Connection state ──
     connectionStatus: ConnectionStatus;
@@ -69,7 +90,7 @@ export interface EditorState {
     hydrate: (layers: LayerWithEditorState[]) => void;
     upsertLayer: (layer: LayerWithEditorState) => void;
     removeLayer: (numericId: number) => void;
-    updateProgress: (numericId: number, progress: number) => void;
+    updateProgress: (numericId: number, progress: number, mediaProgress?: number) => void;
     updateLayerConfig: (numericId: number, config: Layer['config']) => void;
     updateMapView: (
         numericId: number,
@@ -84,18 +105,26 @@ export interface EditorState {
     setHoveredLayerId: (id: string | null) => void;
     copySelectedLayers: () => number;
     copyLayer: (numericId: number) => boolean;
-    pasteLayers: () => string[];
+    /** Pastes the layer clipboard, cascading from the copy or centred on `at` (wall pixels). */
+    pasteLayers: (at?: { x: number; y: number }) => string[];
+    cutSelectedLayers: () => number;
+    duplicateSelectedLayers: () => string[];
+    selectAllLayers: () => void;
+    bringForward: () => void;
+    sendBackward: () => void;
+    distributeSelectedLayers: (axis: 'horizontal' | 'vertical') => void;
+    renameLayer: (numericId: number, label: string) => void;
+    styleSelectedLayers: (style: LayerStyle) => void;
     deleteSelectedLayer: () => void;
     bringToFront: () => void;
     sendToBack: () => void;
     alignSelectedLayers: (
         mode: 'left' | 'right' | 'top' | 'bottom' | 'center-horizontal' | 'center-vertical'
     ) => void;
-    addTextLayer: () => void;
+    addTextLayer: (text?: string) => void;
     addMapLayer: () => void;
     addShapeLayer: (shape: 'rectangle' | 'oval') => void;
-    addWebLayer: () => void;
-    addBackgroundLayer: () => void;
+    addWebLayer: (entry?: string) => void;
     addLineLayer: (line: Array<number>) => void;
     commitLineErase: (numericId: number, linePaths: number[][]) => void;
     clearStage: () => void;
@@ -115,7 +144,8 @@ export interface EditorState {
     saveProject: (message: string) => void;
     allocateId: () => number;
     allocateZIndex: () => number;
-    addSlide: () => void;
+    addSlide: (program?: ScreenProgram) => void;
+    setBackground: (id: string, program?: Slide['program']) => void;
     copySlide: (slide: Slide) => Promise<void>;
     deleteSlide: (slideId: string) => Promise<void>;
     renameSlide: (slideId: string, name: string) => void;
@@ -129,6 +159,11 @@ export interface EditorState {
     toggleSpacePreview: () => void;
     startTextEditing: (numericId: number) => void;
     stopTextEditing: () => void;
+    setInspectorTab: (tab: InspectorTab) => void;
+    /** The select tool: neither drawing nor erasing. */
+    selectTool: () => void;
+    /** Arms an insert tool: the next click on the slide places the element there. */
+    armPlacement: (kind: PlaceKind) => void;
 }
 
 /** Helpers threaded from editorStore.ts into each slice factory. */
@@ -138,7 +173,16 @@ export interface SliceHelpers {
     queueMapLayerUpdate: (numericId: number) => void;
     flushMapViewUpdate: () => void;
     /** Broadcast slide metadata to bus — needs get() for commitId. */
-    broadcastSlides: (slides: Slide[], createSlideId?: string) => void;
+    broadcastSlides: (
+        slides: Slide[],
+        createSlideId?: string,
+        renameId?: string,
+        binding?: {
+            id: string;
+            before: NonNullable<Slide['program']> | null;
+            after: NonNullable<Slide['program']> | null;
+        }
+    ) => void;
     /** ID counter access — module-level state owned by editorStore.ts. */
     allocateId: () => number;
     allocateZIndex: () => number;

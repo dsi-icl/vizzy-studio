@@ -29,7 +29,7 @@ Core responsibilities:
 - track wall bindings and binding source (`live` or `gallery`)
 - fan out hydrate/binding/playback updates
 - bridge Yjs text updates into scope layers
-- run cleanup loops (autosave, stale-peer reaping, unbind grace)
+- run cleanup loops (autosave, stale-peer reaping)
 
 ## 3) Scope Model
 
@@ -61,7 +61,7 @@ HMR-persisted state includes:
 - wall binding maps (`wallBindings`, `wallBindingSources`)
 - playback state (`activeVideos`, playback command ordering)
 - transient controller overlays (`controllerTransientByWallId`)
-- timers (`scopeCleanupTimers`, `wallUnbindTimers`)
+- timers (`scopeCleanupTimers`)
 - liveness (`lastPingSeen`, peer counts)
 
 ## 5) Transport Ownership (`/bus`)
@@ -114,8 +114,9 @@ Authorization is centralized in `isWsMessageAuthorized(...)`:
 
 - editor mutations require cached `canEdit`
 - viewer actions require `canView` or device/portal actor depending on role
-- `bind_override_decision` requires gallery admin user or enrolled gallery device
-- `bind_wall`/`unbind_wall`/`reboot` are role-gated (controller/gallery/admin policy)
+- `bind_override_decision`, and a Gallery's `bind_wall`, `unbind_wall` and `reboot`, must name the Gallery's own wall: the wall an enrolled device is assigned to, or the wall an administrator's Gallery is opened for (`galleryMayActOnWall`). No role acts on another wall (PLT-82)
+- `withdraw_bind_request` requires an editor peer, and only withdraws that connection's own request; a withdrawal or disconnect that arrives while the request is still being checked marks it, so the room is never asked and nothing is bound
+- `bind_wall` comes from controllers and Galleries only; Studio, administrators included, asks through `request_bind_wall`. `unbind_wall`/`reboot` are role-gated; a Studio connection, an administrator's included, may end only the wall it is bound to, and an administrator stops another wall's presentation through the confirmed, audited stop (decision 102); a Gallery's or a standalone controller's `unbind_wall` (_Hold to end_) and `reboot` (_Refresh screens_) must name its own wall (`mayActOnOwnWall`), and `reboot` reloads every screen of that wall across gateways, never another wall (decisions 94 and 98). A Gallery's embedded controller, on a portal grant, sends neither
 
 Rate limiting:
 
@@ -132,29 +133,37 @@ Binding source is tracked as:
 
 ### 8.1 Bind flow (`performLiveBind`)
 
-1. cancel wall unbind grace timer
-2. validate wall + commit/project + slide
-3. resolve/ensure scope and seed from DB if needed
-4. `bindWall(wallId, scopeId, source)`
-5. notify controllers and hydrate wall peers
-6. push controller slide snapshot
-7. persist wall binding fields in DB (`bound*`, `boundSource`)
-8. broadcast binding updates to editors and galleries
+1. validate wall + commit/project + slide
+2. resolve/ensure scope and seed from DB if needed
+3. `bindWall(wallId, scopeId, source)`
+4. notify controllers and hydrate wall peers
+5. push controller slide snapshot
+6. persist wall binding fields in DB (`bound*`, `boundSource`)
+7. broadcast binding updates to editors and galleries
 
-### 8.2 Override flow (`request_bind_wall`)
+Screens leaving never release a binding. A wall whose screens reload or lose power keeps its presentation and shows it again when they reconnect (GAL-56). A Gallery presentation ends only when someone ends it; a live binding ends when its editors leave.
 
-1. editor requests bind with `requestId`
-2. server checks conflict against current wall binding
-3. if no conflict (or same-user live continuation), bind immediately
-4. if conflict and gallery approver exists, send `bind_override_requested`
-5. gallery sends `bind_override_decision`
-6. server sends `bind_override_result` and binds on approval
-7. timeout auto-denies after `BIND_OVERRIDE_TIMEOUT_MS` (20s)
+### 8.2 Room approval (`request_bind_wall`, and a Gallery's `bind_wall`)
+
+One policy, `requiresRoomApproval` (`server/bus/bus.approval.ts`, GAL-47), decides every route to a busy wall:
+
+- **direct**: the wall is idle, the requester already holds it (its own live session, or the Gallery that started the presentation), or no Gallery of the wall is in the room on any gateway. Studio then hears `bind_override_result` with `no_gallery` and says "No Gallery in the room. You go live directly"; nothing waits for a timeout
+- **approve-in-room**: someone else holds the wall and a Gallery of it is in the room. A Gallery counts as in the room while connected and for `GALLERY_RECONNECT_GRACE_MS` (15 s, `server/bus/bus.takeover.ts`) after the last one leaves, so a kiosk reload or a network blip is still asked; each gateway reports such walls in its cluster presence. A Gallery that joins while its room is asked is prompted with the time left. Unknown or incomplete presence from any gateway counts as a Gallery present (GAL-48). A second Gallery of the same wall asks the Gallery presenting there (flow review #12); with no other Gallery in the room, it is the room and binds directly
+- **approve-by-operator**: a signage loop targets the wall (GAL-66, OPS-89). No role, and no absent Gallery, skips it
+
+Steps:
+
+1. the requester sends `request_bind_wall` (Studio) or `bind_wall` (Gallery) with a `requestId`
+2. a direct route binds at once and answers `bind_override_result` (`not_required`, or `no_gallery` with nobody to ask) or `bind_wall_result`
+3. a room request sends `bind_override_requested` to the wall's Galleries, never to a requesting Gallery, and `bind_override_pending` (`remainingMs`, `approver: 'room'`) to the requester; it lapses after `BIND_OVERRIDE_TIMEOUT_MS` (20 s)
+4. an operator request is stored on the wall document (`takeoverRequest`) and listed under **Operations → Signage → Takeover requests**; the requester gets `bind_override_pending` with `approver: 'operator'` and the loop's name. It lapses after `OPERATOR_TAKEOVER_TIMEOUT_MS` (30 minutes, decision 24); the loop keeps playing and nothing shows in any room
+5. a Gallery answers with `bind_override_decision`; an operator answers through `$decideSignageTakeover`, which takes the request off the wall document once and relays the decision. Each request accepts only its own approver's answer, and the Gallery that asked cannot answer it
+6. the requester may send `withdraw_bind_request` (_Cancel_); leaving withdraws too
+7. the server sends `bind_override_result` and binds on approval. Room results reach the wall's Galleries on every gateway (relayed as `approval`); operator results reach only the requester
 
 ### 8.3 Unbind paths
 
 - explicit `unbind_wall` message
-- wall disconnect grace expiry
 - last-editor-leaves-scope auto-unbind for `live` bindings
 - admin/server flows calling shared unbind logic
 

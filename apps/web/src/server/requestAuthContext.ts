@@ -1,5 +1,8 @@
 import { auth } from '@repo/auth/auth';
+import { db } from '@repo/db';
 import type { AuthContext } from '@repo/db/documents';
+import { accountRole } from '@repo/db/permissions';
+import { RolesCollection } from '@repo/db/roles';
 
 import { validatePortalToken } from '~/lib/portalTokens';
 import {
@@ -216,16 +219,22 @@ async function resolveDeviceContextFromRequest(request: Request) {
 
 export async function resolveAuthContextFromRequest(request: Request) {
     const raw = await auth.api.getSession({
+        ...(request.method === 'POST' && new URL(request.url).pathname.includes('/workspace/')
+            ? { query: { disableCookieCache: true } }
+            : {}),
         headers: request.headers
     });
     const session =
         raw && typeof raw === 'object' && 'response' in (raw as Record<string, unknown>)
             ? ((raw as { response?: unknown }).response ?? null)
             : raw;
-    const user =
+    const identity =
         session && typeof session === 'object'
             ? ((session as { user?: unknown }).user ?? null)
             : null;
+    const user = identity
+        ? await new RolesCollection(db).resolve(identity as { email: string })
+        : null;
     const authSession =
         session && typeof session === 'object'
             ? ((session as { session?: unknown }).session ?? null)
@@ -238,18 +247,11 @@ export async function resolveAuthContextFromRequest(request: Request) {
         authContext: {
             user: user
                 ? {
-                      email: (user as { email: string }).email,
-                      role:
-                          (user as { role?: unknown }).role === 'admin'
-                              ? ('admin' as const)
-                              : (user as { role?: unknown }).role === 'operator'
-                                ? ('operator' as const)
-                                : ('user' as const),
+                      email: user.email,
+                      permissions: user.permissions,
+                      role: accountRole((user as { role?: unknown }).role),
                       trustedPublisher: Boolean(
                           (user as { trustedPublisher?: unknown }).trustedPublisher
-                      ),
-                      canManageSignage: Boolean(
-                          (user as { canManageSignage?: unknown }).canManageSignage
                       ),
                       ...(typeof impersonatedBy === 'string' && impersonatedBy.length > 0
                           ? { impersonatedBy }
@@ -272,11 +274,32 @@ export async function resolveRequestAuthContext(request: Request) {
         device: deviceAuthContext.device
     };
 
-    const pathname = new URL(request.url).pathname;
+    const { pathname, searchParams } = new URL(request.url);
+    // The Gallery embeds a controller on the current wall. Its grant never authorizes source access.
+    const workspaceController =
+        /^\/api\/projects\/[a-f0-9]{24}\/workspace\/(program|call)$/.test(pathname) &&
+        searchParams.get('entry')?.startsWith('controller/') &&
+        !searchParams.get('preview');
+    // A controller presenting a grant must stand on that grant alone, even with an editor cookie.
+    if (workspaceController && request.headers.has('authorization')) {
+        const token = readBearerToken(request);
+        const grant = token && (await validatePortalToken(token));
+        const scoped: AuthContext =
+            grant && grant.wallId === searchParams.get('wall')
+                ? {
+                      portal: {
+                          wallId: grant.wallId,
+                          revision: grant.revision,
+                          expiresAt: grant.expiresAt
+                      }
+                  }
+                : { guest: true };
+        return { authContext: scoped };
+    }
     if (pathname.startsWith('/api/portal/')) {
         const token = readBearerToken(request);
         if (token) {
-            const validated = validatePortalToken(token, 'control');
+            const validated = await validatePortalToken(token);
             if (validated) {
                 authContext.portal = { wallId: validated.wallId };
             }

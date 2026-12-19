@@ -1,0 +1,168 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; font-src blob:; base-uri 'none'; form-action 'none'"
+/>
+<style>
+    html,
+    body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+    }
+</style>
+<body>
+    <script>
+        if (origin === 'null' && parent !== window) {
+            addEventListener('message', function launch(event) {
+                if (event.source !== parent || !event.ports[0] || event.origin !== location.origin)
+                    return;
+                removeEventListener('message', launch);
+                window.vizzyContext = event.data.context;
+                window.vizzyPort = event.ports[0];
+                if (event.data.stillPreview) {
+                    addEventListener('message', (request) => {
+                        if (
+                            request.source !== parent ||
+                            request.origin !== location.origin ||
+                            request.data !== 'capture-background' ||
+                            !request.ports[0]
+                        )
+                            return;
+                        const reply = request.ports[0];
+                        // Invisible editor frames can have their animation frames suspended.
+                        setTimeout(() => {
+                            try {
+                                // Keep the document inside the frame. Only return bounded pixels.
+                                const scale = Math.min(1, 1280 / innerWidth, 720 / innerHeight);
+                                const copy = new OffscreenCanvas(
+                                    Math.max(1, Math.round(innerWidth * scale)),
+                                    Math.max(1, Math.round(innerHeight * scale))
+                                );
+                                const ctx = copy.getContext('2d');
+                                ctx.scale(scale, scale);
+                                let painted = false,
+                                    remaining = 1500;
+                                function draw(node, depth) {
+                                    if (--remaining < 0 || depth > 40) return;
+                                    if (node.nodeType === Node.TEXT_NODE) {
+                                        const text = node.textContent.trim().slice(0, 2048);
+                                        if (!text) return;
+                                        const style = getComputedStyle(node.parentElement);
+                                        const range = document.createRange();
+                                        range.selectNodeContents(node);
+                                        const rect = range.getBoundingClientRect();
+                                        if (!rect.width || !rect.height) return;
+                                        ctx.font =
+                                            style.fontWeight +
+                                            ' ' +
+                                            style.fontSize +
+                                            ' ' +
+                                            style.fontFamily;
+                                        ctx.fillStyle = style.color;
+                                        ctx.textBaseline = 'middle';
+                                        ctx.fillText(
+                                            text,
+                                            rect.x,
+                                            rect.y + rect.height / 2,
+                                            rect.width
+                                        );
+                                        painted = true;
+                                        return;
+                                    }
+                                    if (!(node instanceof Element)) return;
+                                    const style = getComputedStyle(node);
+                                    if (
+                                        style.display === 'none' ||
+                                        style.visibility === 'hidden' ||
+                                        Number(style.opacity) === 0
+                                    )
+                                        return;
+                                    const { x, y, width, height } = node.getBoundingClientRect();
+                                    ctx.save();
+                                    ctx.globalAlpha *= Number(style.opacity);
+                                    if (
+                                        width &&
+                                        height &&
+                                        style.backgroundColor !== 'rgba(0, 0, 0, 0)'
+                                    ) {
+                                        ctx.fillStyle = style.backgroundColor;
+                                        ctx.fillRect(x, y, width, height);
+                                        painted = true;
+                                    }
+                                    if (
+                                        node instanceof HTMLCanvasElement ||
+                                        node instanceof HTMLImageElement ||
+                                        node instanceof HTMLVideoElement
+                                    ) {
+                                        if (width && height) {
+                                            try {
+                                                ctx.drawImage(node, x, y, width, height);
+                                                painted = true;
+                                            } catch {}
+                                        }
+                                    } else {
+                                        if (style.overflow === 'hidden') {
+                                            ctx.beginPath();
+                                            ctx.rect(x, y, width, height);
+                                            ctx.clip();
+                                        }
+                                        for (const child of node.childNodes) {
+                                            if (remaining <= 0) break;
+                                            draw(child, depth + 1);
+                                        }
+                                    }
+                                    ctx.restore();
+                                }
+                                draw(document.body, 0);
+                                if (!painted) throw Error();
+                                const image = copy.transferToImageBitmap();
+                                reply.postMessage(image, [image]);
+                            } catch {
+                                reply.postMessage(null);
+                            }
+                            reply.close();
+                        });
+                    });
+                }
+                const script = document.createElement('script');
+                script.textContent = event.data.code;
+                let failed = false;
+                addEventListener(
+                    'error',
+                    () => {
+                        failed = true;
+                    },
+                    { once: true }
+                );
+                addEventListener(
+                    'unhandledrejection',
+                    () => {
+                        failed = true;
+                    },
+                    { once: true }
+                );
+                // Opt in synchronously during setup. Most programs use the two-frame default.
+                const preparation = [];
+                window.vizzyWaitUntil = (promise) => preparation.push(Promise.resolve(promise));
+                document.body.append(script);
+                delete window.vizzyWaitUntil;
+                Promise.all(preparation).then(
+                    () => {
+                        requestAnimationFrame(() =>
+                            requestAnimationFrame(() => {
+                                if (!failed) event.ports[0].postMessage({ type: 'studio_ready' });
+                            })
+                        );
+                    },
+                    () => {
+                        failed = true;
+                    }
+                );
+            });
+        }
+    </script>
+</body>

@@ -5,7 +5,11 @@ import { OrthographicViewport } from '@deck.gl/core';
 import { ImageDeepZoomAsset, type ImageDeepZoomLayer } from '@repo/db/schema';
 import sharp from 'sharp';
 
-import { createPastedLayers, snapshotCopyableLayers } from '../../src/lib/editorClipboard';
+import {
+    cascadeOffset,
+    createPastedLayers,
+    snapshotCopyableLayers
+} from '../../src/lib/editorClipboard';
 import {
     createEditorPlacementSession,
     createImagePlacementDraft,
@@ -581,7 +585,7 @@ describe('Image placement and scope', () => {
         expect(preserveImageDeepZoom<typeof layer>(undefined, oldClient).deepZoom).toBeUndefined();
         const copied = createPastedLayers(
             snapshotCopyableLayers([updated]),
-            1,
+            cascadeOffset(1),
             () => 20,
             () => 30
         )[0]!;
@@ -685,23 +689,22 @@ describe('Tile selection and request limits', () => {
             tileSize: 512,
             extent: [0, 0, width, height],
             getTileData: () => null,
+            minZoom: -maxZoom,
+            maxZoom: 0,
             zoomOffset
         });
         try {
-            return tileset.getTileIndices({
-                viewport: new OrthographicViewport({
+            tileset.update(
+                new OrthographicViewport({
                     width: 1920 * pixelRatio,
                     height: 1080 * pixelRatio,
                     target: [viewportX + 960, 540, 0],
                     zoom: Math.log2(pixelRatio),
                     flipY: true
                 }),
-                minZoom: -maxZoom,
-                maxZoom: 0,
-                zRange: null,
-                modelMatrix: matrix,
-                modelMatrixInverse: matrix.clone().invert()
-            });
+                { zRange: null, modelMatrix: matrix }
+            );
+            return (tileset.selectedTiles ?? []).map((tile) => tile.index);
         } finally {
             tileset.finalize();
         }

@@ -1,10 +1,45 @@
 # Vizzy Studio
 
+[Install, upgrade or recover Vizzy](docs/OPERATIONS.md) · [Permission model](docs/PERMISSIONS.md) · [Configure roles](docs/ROLES.md) · [Release candidate checklist](docs/STUDIO_RC.md)
+
+[Live editing, programmable backgrounds and custom controllers](docs/STUDIO_LIVE.md)
+
 Collaborative, multi-tenant presentation system for large video walls.
 
 Vizzy Studio lets multiple users edit decks in real time and publish synchronized output to distributed wall nodes. The platform is optimized for low-latency editing, fast wall playback, and commit-based versioning.
 
+## Start developing
+
+For a new checkout install Bun 1.4.5, Node.js 26, Git and Docker Compose, then run
+
+```sh
+bun install --frozen-lockfile
+bun run dev:local
+```
+
+Open the [local sandbox](http://localhost:3670/dev) for preconfigured walls, Gallery projects and development accounts. Follow the [development guide](./docs/DEVELOPMENT.md) for seeded accounts, the local inbox, worker, Linux execution and test commands. Studio and the media worker run on the host. Compose provisions development MongoDB, SeaweedFS and Mailpit. The managed local server uses disposable Linux Docker guests for programmable builds and execution on Windows, macOS and Linux. Use `bun run dev:stop` after stopping the local processes.
+
+Already have a Vizzy project? Use [the author workflow](./docs/DEVELOPMENT.md#create-and-preview-a-project). For implementation and acceptance status see [Integration status](./docs/INTEGRATION_STATUS.md).
+
+## Programmable presentations
+
+[Persistent services](./docs/PERSISTENT_SERVICES.md) can collect data before a wall launches. The published default stage selects one immutable VFS source for every service in a project.
+
+For SDK maintainers, see [publishing to npm and GitHub Packages](./docs/SDK_RELEASE.md).
+
+Start with the [workspace filesystem conventions](./packages/sdk/README.md#workspace-layout) and [local preview](./packages/sdk/README.md#local-preview). The SDK provides the wall simulator. Projects supply the screen, controller and backend code. See [workspace staging](./docs/WORKSPACE_STAGING.md) for Git, release review and deployment checks.
+
+Local previews and Studio share the [workspace compiler](./packages/sdk/compiler.js) and [SDK runtime](./packages/sdk/index.js).
+
+- **Local development** mounts [the SDK Vite plugin](./packages/sdk/vite.js) at `/`, `/wall` and `/controller` under the Vite base. Use `shell: false` to keep a host homepage and open `/__vizzy/` instead. The [standalone CLI](./packages/sdk/playground.ts) remains available for checkouts without Vite. Both use the [same preview page](./packages/sdk/playground.html) with one or two controllers.
+- **Studio release review** loads the SDK runtime as raw source in [the workspace compiler](./apps/web/src/server/workspace/build.ts). The isolated Bun build resolves the SDK and project modules. [ReleaseReview](./apps/web/src/components/ReleaseReview.tsx) displays the compiled artifact through [WorkspaceFrame](./apps/web/src/components/WorkspaceFrame.tsx). The local development middleware is excluded from production. See [routing, permissions and audit](./docs/WORKSPACE_STAGING.md#routing-permissions-and-audit).
+
 ## Architecture Docs
+
+- [Two-balancer rehearsal](./docs/CLUSTER_STAGING.md#test-a-worker-partition-and-two-round-robin-balancers) tests non-sticky routing, gateway retirement and service takeover on disposable infrastructure.
+- [Deploying Vizzy with APT](./docs/DEBIAN.md) covers signed releases, rootless Podman setup, activation and rollback.
+
+- [Staging the cluster](./docs/CLUSTER_STAGING.md) covers discovery, wall routing, signage failover, shared Portal grants, Yjs and job recovery tests.
 
 - [Architecture Overview](./docs/ARCHITECTURE_OVERVIEW.md): high-level system structure, ownership boundaries, and onboarding path.
 - [Realtime Protocol](./docs/REALTIME_PROTOCOL.md): `/bus` and `/yjs` transport/message semantics.
@@ -38,8 +73,11 @@ Vizzy Studio lets multiple users edit decks in real time and publish synchronize
 
 ```sh
 ├── apps
-│    ├── web                    # TanStack Start web app + Nitro websocket routes
+│    ├── agent                  # Deployment CLI and rootless execution supervisor
+│    └── web                    # TanStack Start web app + Nitro websocket routes
 ├── packages
+│    ├── sdk                    # Presentation SDK, compiler and Vite playground
+│    ├── runtime-protocol       # Gateway and execution guest protocol
 │    ├── auth                   # Better Auth
 │    ├── db                     # MongoDB
 │    ├── emails                 # Template for emails
@@ -85,20 +123,9 @@ For full flow maps (bind/unbind, hydrate, scope internals, YJS bridge path), see
       These are intentionally separate because unbind and live-transition flows require different state transitions.
 - Full transition contract is documented in [Gallery State Machine](./docs/GALLERY_STATE_MACHINE.md).
 
-### Portal API (Controller Tokens)
+### Gallery, controllers and the Portal API
 
-- Gallery now issues short-lived controller API tokens (`viz_ctrl_*`) when opening a controller session.
-- Token is injected into controller URL as `_viz_t=<token>`.
-- Tokens are bound to the current wall + bus scope and are revoked automatically when:
-    - wall is rebound,
-    - wall is unbound,
-    - or scope is garbage-collected.
-- Current proof-of-concept endpoint:
-    - `POST /api/portal/v1/reboot`
-    - Auth via `Authorization: Bearer <token>` (query fallback `_viz_t` is also accepted).
-    - Optional node targeting using `{ c, r }` in JSON body for wall node coordinates.
-- CORS is enabled for `/api/portal/v1/reboot` to support external custom controllers on other domains.
-- Compatibility with older `_gem_t=<token>` is conserved
+Gallery obtains a short-lived grant for the active wall launch. The host handles renewal and presents the grant when loading the project or slide controller. The inner programmable frame communicates over a private message port and receives no Portal credential. Standalone screens and controllers use device enrollment. See [grant scope, revocation and audit](./docs/WORKSPACE_STAGING.md#gallery-grants-and-the-sdk).
 
 ### 2) Editor State (`apps/web/src/lib/editorStore.ts`)
 
@@ -159,11 +186,7 @@ For full flow maps (bind/unbind, hydrate, scope internals, YJS bridge path), see
 
 ## Local Development
 
-### Prerequisites
-
-- Bun
-- MongoDB replica set
-- Environment variables configured in `.env`
+Use [local setup](./docs/DEVELOPMENT.md) for a new installation. The commands below also support existing manually configured environments.
 
 ### Commands
 
@@ -175,6 +198,7 @@ For full flow maps (bind/unbind, hydrate, scope internals, YJS bridge path), see
 - Quality checks: `bun run check`
 - Build web (generates legal notice artifacts): `bun run --filter=@repo/web build`
 - Unit tests: `bun run test:unit`
+- [UI regressions](./docs/testing/playwright-integration-strategy.md#general-ui-regressions) against the seeded stack with `bun run test:ui`
 - Full test harness (unit + containerized integration + Playwright): `bun run test:all`
 - Browser smoke tests against a prepared stack: `bun run test:e2e:smoke`
 - Visual regression tests against a prepared stack: `bun run test:visual`
@@ -190,27 +214,25 @@ for coverage, determinism rules, product-intent triage, and planned increments.
 
 ### Image Deep Zoom worker
 
-Web accepts image uploads; a separate worker consumes image tile jobs from MongoDB,
-and Martin serves the generated MBTiles. Ordinary image/video jobs continue to run in Web.
+Web accepts image uploads. A separate worker consumes image tile jobs from MongoDB.
+In [shared storage mode](./docs/SHARED_STORAGE.md) the worker publishes WebP tiles to a private S3 bucket
+and Vizzy serves them directly. In filesystem mode the gateway reads the worker’s MBTiles archives directly.
+Ordinary image/video jobs continue to run in Web.
 
-For local development, configure `apps/web/.env` with
-`IMAGE_DEEP_ZOOM_UPLOADS_ENABLED=true`, a stable `IMAGE_DEEP_ZOOM_NODE_ID`, and
-`IMAGE_MARTIN_URL=http://127.0.0.1:3300`. Install Martin once with `bun run martin:install`,
-then use three terminals:
+For manual filesystem development, configure `apps/web/.env` with
+`IMAGE_DEEP_ZOOM_UPLOADS_ENABLED=true` and a stable `IMAGE_DEEP_ZOOM_NODE_ID`. Start these in separate terminals:
 
 ```sh
-bun run dev
-bun run martin:dev
+bun run dev:studio
 bun run image-worker:dev
 ```
 
 The worker requires Node 26+ and reads `apps/web/.env`. Restart its command after changing
-worker code; it rebuilds the bundle before starting.
+worker code. It rebuilds the bundle before starting.
 
 The Dockerfile builds Web with target `production` and the worker with target `image-worker`.
-Use the existing server's container service configuration to run them. Web and worker need
-the same database, data mount and stable `IMAGE_DEEP_ZOOM_NODE_ID`. Set `IMAGE_MARTIN_URL`
-to the image Martin service. Martin reads `image-tiles/`; keep that directory, `previews/`
+In filesystem mode Web and worker need
+the same database, data mount and stable `IMAGE_DEEP_ZOOM_NODE_ID`. Keep `image-tiles/`, `previews/`
 and `image-tile-work/` on one filesystem for hard-link publication.
 
 ### Container Source Maps (Debug Builds)
@@ -267,12 +289,7 @@ The notices are generated from tree-shaken modules detected in production bundle
 
 - While a controller is bound to a wall under active editor live broadcast, controller slide state can drift from scope reality; `slides_updated` metadata events are now partially reconciled client-side, but structural slide changes still require full commit refetch and can momentarily desync.
 - Gallery takeover confirmation modal currently uses a custom layering treatment instead of the shared app dialog stack; this was introduced to work around dialog z-index conflicts with project cards and should be replaced by a unified, application-level dialog layering fix.
-- Upload/session tokens are currently in-memory and unsigned (including upload tokens and portal tokens), so process restart or multi-instance deployment can invalidate active tokens unexpectedly.
-
-### Things to look at in the future
-
-- Upload dialog (`apps/web/src/components/UploadDialog.tsx`): progress tracking is keyed by filename, so same-name files can collide in UI status updates.
-- Upload flow token lifecycle: upload tokens are short-lived (15 minutes), and finalize validation occurs server-side; long uploads may fail at finalize if token expiry is hit mid-transfer. Consider a refresh/reissue strategy or finalize-window policy.
+- Upload tokens and incomplete transfers are host-local. Keep resumable uploads on their originating gateway. Portal grants use MongoDB and follow the active wall binding.
 
 ### Things to look at in the future
 
@@ -281,9 +298,9 @@ The notices are generated from tree-shaken modules detected in production bundle
 
 ## Security Considerations
 
-- Controller endpoints are intentionally public-facing for wall operation flows, but this currently means custom/public controller paths may attempt to access protected app assets without an explicit authz contract.
-- A dedicated authorization flow is still required for controller sessions (and likely other public runtime surfaces), so unauthenticated clients cannot access private assets/configuration.
-- Recommendation: introduce scoped, short-lived controller/session tokens with explicit asset permissions and origin constraints, then apply the same pattern consistently across other public endpoints.
+See [playback timing and animation](./docs/PLAYBACK_TIMING.md) for clock ownership, video drift, late joins and the [source and presentation history model](./docs/WORKSPACE_STAGING.md#source-and-presentation-history).
+
+Review [workspace permissions and Portal grants](./docs/WORKSPACE_STAGING.md#routing-permissions-and-audit) when changing controller routes. Each release makes its linked assets readable to all browser entries in that release. Review bindings before publication. See [workspace media](./docs/WORKSPACE_MEDIA.md) for the scope of library links.
 
 ### Access Control Audit Note (Public/Published vs Membership)
 

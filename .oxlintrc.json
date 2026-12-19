@@ -46,6 +46,7 @@
         "repo/no-direct-db-collection": "error",
         "repo/no-direct-audit-insert": "error",
         "repo/no-direct-zod-import": "error",
+        "repo/e2e-shared-test": "error",
         // ref: https://github.com/TheAlexLichter/oxlint-react-compiler-rules/issues/1
         // Recommended rules (from LintRulePreset.Recommended)
         "react-hooks-js/config": "error",

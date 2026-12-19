@@ -19,6 +19,7 @@ export type EditorStateCreator = ReturnType<ReturnType<typeof create<EditorState
 // ── Module-level allocator state ─────────────────────────────────────────────
 
 let _nextId = 1;
+const reserved = new Set<number>();
 let _nextZIndex = 10;
 
 // ── Store creation ────────────────────────────────────────────────────────────
@@ -68,7 +69,9 @@ export const useEditorStore =
               /** Broadcast slide metadata — needs get() for commitId */
               function broadcastSlides(
                   slides: Parameters<SliceHelpers['broadcastSlides']>[0],
-                  createSlideId?: string
+                  createSlideId?: string,
+                  renameId?: string,
+                  binding?: Parameters<SliceHelpers['broadcastSlides']>[3]
               ) {
                   const engine = EditorEngine.getInstance();
                   const commitId = get().commitId;
@@ -77,9 +80,18 @@ export const useEditorStore =
                   engine.slideUpdates.send(
                       {
                           type: 'update_slides',
+                          intent: {
+                              names: renameId ? [renameId] : [],
+                              order:
+                                  !binding &&
+                                  !renameId &&
+                                  (!createSlideId ||
+                                      !!slides.find((s) => s.id === createSlideId)?.program),
+                              bindings: binding ? [binding] : undefined
+                          },
                           createSlideId,
                           commitId,
-                          slides: slides.map((s) => ({ id: s.id, order: s.order, name: s.name }))
+                          slides
                       },
                       (message) => engine.sendJSON(message),
                       (retry) => {
@@ -101,10 +113,28 @@ export const useEditorStore =
                   queueMapLayerUpdate,
                   flushMapViewUpdate: () => sendMapViewUpdate.flush(),
                   broadcastSlides,
-                  allocateId: () => _nextId++,
+                  allocateId: () => {
+                      // Keep motion packets uint16-compatible. Editors sharing a hydration must
+                      // not all propose the same next ID when adding layers concurrently.
+                      const layers = get().layers;
+                      const start = crypto.getRandomValues(new Uint16Array(1))[0];
+                      for (let i = 0; i < 65535; i++) {
+                          const id = 1 + ((start + i) % 65535);
+                          if (
+                              !layers.has(id) &&
+                              !reserved.has(id) &&
+                              !EditorEngine.getInstance().addressReserved(id)
+                          ) {
+                              reserved.add(id);
+                              return id;
+                          }
+                      }
+                      throw Error('No free layer addresses on this slide');
+                  },
                   allocateZIndex: () => _nextZIndex++,
                   setNextId: (n) => {
                       _nextId = n;
+                      reserved.clear();
                   },
                   setNextZIndex: (n) => {
                       _nextZIndex = n;
@@ -120,6 +150,7 @@ export const useEditorStore =
                   stageId: null,
                   stageName: null,
                   stageLayout: { ...DEFAULT_STAGE_LAYOUT },
+                  stageSnapGrid: undefined,
                   parentSaveMessage: null,
                   layers: new Map(),
                   selectedLayerIds: [],
@@ -134,6 +165,7 @@ export const useEditorStore =
                   showGrid: true,
                   isDrawing: false,
                   isErasing: false,
+                  placing: null,
                   eraserWidth: ERASER_DEFAULT_WIDTH,
                   isSnapping: false,
                   strokeColor: '#ff0000',
@@ -144,8 +176,8 @@ export const useEditorStore =
                   shapeStroke: '#000000',
                   rectangleCornerRadius: 0,
                   editingTextLayerId: null,
+                  inspectorTab: 'slide',
                   boundWallId: null,
-                  wallNodeCounts: {},
                   connectionStatus: 'connecting' as ConnectionStatus,
                   commitId: null,
                   loading: true,

@@ -2,7 +2,7 @@ name: vizzy-studio-test
 
 services:
     external-site:
-        image: oven/bun:1.3.13
+        image: oven/bun:1.4.5
         command: ['bun', 'run', '/fixture/server.mjs']
         networks:
             external_fixture_network:
@@ -25,7 +25,7 @@ services:
 
     mongo:
         # MongoDB 8 exits on Linux 6.19+ runners; 7.0 supports those kernels.
-        image: mongo:7.0
+        image: mongo:7.0.50
         command: ['mongod', '--replSet', 'rs0', '--bind_ip_all', '--port', '27017']
         networks:
             - vizzy_network
@@ -44,7 +44,7 @@ services:
             retries: 20
 
     mongo-init:
-        image: mongo:7.0
+        image: mongo:7.0.50
         depends_on:
             mongo:
                 condition: service_healthy
@@ -92,6 +92,7 @@ services:
             - external_fixture_network
         environment:
             NODE_ENV: production
+            VIZZY_TEST_LOOPBACK_HTTP: '1'
             PORT: 3000
             VITE_BASE_URL: http://localhost:${WEB_HOST_PORT:-3870}
             SERVER_DATABASE_URL: mongodb://mongo:27017/vizzy?replicaSet=rs0&directConnection=true
@@ -100,7 +101,6 @@ services:
             ALLOWED_HOSTS: ${ALLOWED_HOSTS:-http://localhost:${WEB_HOST_PORT:-3870}}
             TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-http://localhost:${WEB_HOST_PORT:-3870}}
             WEB_SCREENSHOT_ALLOWLIST: ${WEB_SCREENSHOT_ALLOWLIST:-external-site}
-            DEMOS_HOSTS: 203.0.113.10
             APP_DATA_DIR: /app/data
         ports:
             - '${WEB_HOST_PORT:-3870}:3000'

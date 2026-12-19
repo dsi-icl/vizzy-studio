@@ -29,8 +29,12 @@ const imageAdapter = {
     ...baseImageAdapter,
     createSvg: () => normalizeSvgNamespace(baseImageAdapter.createSvg())
 };
+// The Vizzy mark (decision 79): dark ink for light tab bars, light ink for dark ones.
 const masterSvg = normalizeSvgNamespace(
-    await loadAndConvertToSvg(`${parentDir}/src/assets/logo.svg`)
+    await loadAndConvertToSvg(`${parentDir}/src/assets/vizzy-mark.svg`)
+);
+const darkSvg = normalizeSvgNamespace(
+    await loadAndConvertToSvg(`${parentDir}/src/assets/vizzy-mark-on-dark.svg`)
 );
 
 // svgdom 0.1.28 rejects namespace-unaware `xmlns` attributes when
@@ -39,7 +43,8 @@ const masterSvg = normalizeSvgNamespace(
 
 // This is the icon that will be transformed into the various favicon files
 const masterIcon: MasterIcon = {
-    icon: masterSvg
+    icon: masterSvg,
+    darkIcon: darkSvg
 };
 
 type DeepPartial<T> = T extends object
@@ -54,10 +59,9 @@ const faviconSettings: DeepPartial<FaviconSettings> = {
             regularIconTransformation: {
                 type: IconTransformationType.None
             },
-            darkIconType: 'regular',
+            darkIconType: 'specific',
             darkIconTransformation: {
-                type: IconTransformationType.Brightness,
-                brightness: 1.3
+                type: IconTransformationType.None
             }
         },
         touch: {

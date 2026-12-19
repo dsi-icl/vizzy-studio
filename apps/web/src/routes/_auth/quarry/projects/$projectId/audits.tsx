@@ -3,6 +3,7 @@ import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
 import { DateDisplay } from '@repo/ui/components/date-display';
+import { PageHead } from '@repo/ui/components/page-head';
 import {
     Select,
     SelectContent,
@@ -10,10 +11,12 @@ import {
     SelectTrigger,
     SelectValue
 } from '@repo/ui/components/select';
+import { cn } from '@repo/ui/lib/utils';
 import { useQueryClient, useSuspenseInfiniteQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { STUDIO_PAGE } from '~/components/StudioShell';
 import { canViewProjectAudits } from '~/lib/authz';
 import {
     auditsInfiniteQueryOptions,
@@ -83,12 +86,9 @@ function labelize(raw: string | null | undefined): string {
 }
 
 function outcomeBadgeClass(outcome: string | null | undefined): string {
-    if (outcome === 'success')
-        return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300';
-    if (outcome === 'denied')
-        return 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300';
-    if (outcome === 'failure' || outcome === 'error')
-        return 'border-destructive/50 bg-destructive/10 text-destructive dark:bg-destructive/20';
+    if (outcome === 'success') return 'border-line text-ok';
+    if (outcome === 'denied') return 'border-warn bg-warn-bg text-warn';
+    if (outcome === 'failure' || outcome === 'error') return 'border-err bg-err-bg text-err';
     return '';
 }
 
@@ -215,22 +215,12 @@ function AuditsTab() {
         return () => observer.disconnect();
     }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
-    if (logs.length === 0) {
-        return (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed p-12 text-muted-foreground">
-                <p>No audit events found</p>
-                <p className="text-xs">
-                    Try adjusting filters, or perform an action on this project.
-                </p>
-            </div>
-        );
-    }
-
     return (
-        <div className="flex flex-col gap-4">
-            <div className="sticky top-2 z-10 rounded-xl border bg-background/90 p-3 backdrop-blur">
+        <div className={cn(STUDIO_PAGE, 'flex flex-col gap-4')}>
+            <PageHead title="Audit log" />
+            <div className="sticky top-2 z-10 rounded-box border bg-panel p-3 backdrop-blur">
                 <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-foreground">Audit Filters</span>
+                    <span className="font-medium text-text">Filters</span>
                     <Button
                         variant="outline"
                         size="sm"
@@ -241,7 +231,7 @@ function AuditsTab() {
                 </div>
                 {filtersOpen ? (
                     <div className="mt-3 flex flex-wrap items-center gap-3">
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <div className="flex items-center gap-2 text-text-2">
                             <span>Outcome</span>
                             <Select
                                 items={OUTCOME_FILTERS.map((opt) => ({
@@ -255,10 +245,7 @@ function AuditsTab() {
                                     )
                                 }
                             >
-                                <SelectTrigger
-                                    size="sm"
-                                    className="w-40 justify-start bg-background"
-                                >
+                                <SelectTrigger size="sm" className="w-40 justify-start bg-bg">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -270,7 +257,7 @@ function AuditsTab() {
                                 </SelectContent>
                             </Select>
                         </div>
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <div className="flex items-center gap-2 text-text-2">
                             <span>Resource</span>
                             <Select
                                 items={RESOURCE_FILTERS.map((opt) => ({
@@ -284,10 +271,7 @@ function AuditsTab() {
                                     )
                                 }
                             >
-                                <SelectTrigger
-                                    size="sm"
-                                    className="w-40 justify-start bg-background"
-                                >
+                                <SelectTrigger size="sm" className="w-40 justify-start bg-bg">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -299,7 +283,7 @@ function AuditsTab() {
                                 </SelectContent>
                             </Select>
                         </div>
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-text-2">
                             Loaded {logs.length} event{logs.length === 1 ? '' : 's'}
                         </span>
                         <Button
@@ -315,6 +299,12 @@ function AuditsTab() {
                 ) : null}
             </div>
             <div className="space-y-3">
+                {logs.length === 0 && (
+                    <div className="flex flex-col items-center justify-center gap-2 rounded-box border border-dashed border-line p-12 text-text-2">
+                        <p>No audit events found</p>
+                        <p>Try other filters, or perform an action on this project.</p>
+                    </div>
+                )}
                 {groupedLogs.map((group) => {
                     const log = group.events[0];
                     const deviceKind =
@@ -324,12 +314,12 @@ function AuditsTab() {
                     return (
                         <div
                             key={group.id}
-                            className="flex items-start gap-3 overflow-hidden rounded-xl border p-4 text-sm shadow-sm select-text"
+                            className="flex items-start gap-3 overflow-hidden rounded-box border border-line p-4 select-text"
                         >
-                            <ClockIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                            <div className="flex-1">
-                                <div className="flex items-center justify-between">
-                                    <div className="flex items-center gap-2">
+                            <ClockIcon className="mt-0.5 size-4 shrink-0 text-text-2" />
+                            <div className="min-w-0 flex-1 wrap-anywhere">
+                                <div className="flex flex-wrap items-center justify-between gap-x-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <span className="font-medium">{labelize(log.action)}</span>
                                         <Badge
                                             variant={
@@ -360,12 +350,9 @@ function AuditsTab() {
                                             </Badge>
                                         )}
                                     </div>
-                                    <DateDisplay
-                                        value={log.createdAt}
-                                        className="text-xs text-muted-foreground"
-                                    />
+                                    <DateDisplay value={log.createdAt} className="text-text-2" />
                                 </div>
-                                <p className="mt-1 text-xs text-muted-foreground">
+                                <p className="mt-1 text-text-2">
                                     Actor:{' '}
                                     {typeof log.actorId === 'string'
                                         ? log.actorId
@@ -375,7 +362,7 @@ function AuditsTab() {
                                     log.executionContext?.method ||
                                     log.executionContext?.path ||
                                     log.reasonCode) && (
-                                    <p className="mt-1 text-xs text-muted-foreground">
+                                    <p className="mt-1 text-text-2">
                                         {log.executionContext?.operation
                                             ? `Operation: ${log.executionContext.operation}`
                                             : ''}
@@ -392,10 +379,10 @@ function AuditsTab() {
                                 )}
                                 {hasPayload(log) && (
                                     <details className="mt-2">
-                                        <summary className="cursor-pointer text-xs text-muted-foreground">
+                                        <summary className="cursor-pointer text-text-2">
                                             View payload
                                         </summary>
-                                        <pre className="mt-2 max-h-40 max-w-full overflow-auto rounded-lg bg-muted/50 p-2 text-xs break-words whitespace-pre-wrap select-text">
+                                        <pre className="mt-2 max-h-40 max-w-full overflow-auto rounded-ctl bg-hover p-2 break-words whitespace-pre-wrap select-text">
                                             {JSON.stringify(
                                                 {
                                                     changes: log.changes ?? null,
@@ -410,7 +397,7 @@ function AuditsTab() {
                                     </details>
                                 )}
                                 {isCollapsedGroup && (
-                                    <div className="mt-3 border-t pt-2 text-xs text-muted-foreground">
+                                    <div className="mt-3 border-t border-line pt-2 text-text-2">
                                         <div className="flex items-center justify-between gap-2">
                                             <span>
                                                 Collapsed {group.events.length - 1} repeated success
@@ -439,7 +426,7 @@ function AuditsTab() {
                                                 {group.events.slice(1).map((repeatLog) => (
                                                     <div
                                                         key={repeatLog.id}
-                                                        className="rounded-md border bg-muted/30 px-2 py-2"
+                                                        className="rounded-ctl border border-line bg-hover px-2 py-2"
                                                     >
                                                         <div className="flex items-center justify-between gap-2">
                                                             <span className="truncate">
@@ -448,12 +435,12 @@ function AuditsTab() {
                                                             </span>
                                                             <DateDisplay
                                                                 value={repeatLog.createdAt}
-                                                                className="text-[11px] text-muted-foreground"
+                                                                className="text-[11px] text-text-2"
                                                             />
                                                         </div>
                                                         {(repeatLog.executionContext?.operation ||
                                                             repeatLog.reasonCode) && (
-                                                            <p className="mt-1 text-[11px] text-muted-foreground">
+                                                            <p className="mt-1 text-text-2">
                                                                 {repeatLog.executionContext
                                                                     ?.operation
                                                                     ? `Operation: ${repeatLog.executionContext.operation}`
@@ -465,10 +452,10 @@ function AuditsTab() {
                                                         )}
                                                         {(repeatLog.changes || repeatLog.error) && (
                                                             <details className="mt-1">
-                                                                <summary className="cursor-pointer text-[11px] text-muted-foreground">
+                                                                <summary className="cursor-pointer text-text-2">
                                                                     View payload
                                                                 </summary>
-                                                                <pre className="mt-1 max-h-32 max-w-full overflow-auto rounded bg-muted/50 p-2 text-[11px] break-words whitespace-pre-wrap select-text">
+                                                                <pre className="mt-1 max-h-32 max-w-full overflow-auto rounded bg-hover p-2 break-words whitespace-pre-wrap select-text">
                                                                     {JSON.stringify(
                                                                         {
                                                                             changes:
@@ -495,7 +482,7 @@ function AuditsTab() {
                     );
                 })}
                 <div ref={sentinelRef} className="h-10" />
-                <div className="pb-6 text-center text-xs text-muted-foreground">
+                <div className="pb-6 text-center text-text-2">
                     {isFetchingNextPage
                         ? 'Loading more events...'
                         : hasNextPage

@@ -9,7 +9,7 @@ import { hasAuthenticatedActor } from '~/server/requestAuthContext';
 import { resolveWallMediaCookieAuthContext } from '~/server/wallMediaCookie';
 
 const isDev = process.env.NODE_ENV === 'development';
-const MARTIN_SOURCE = 'protomaps';
+const MAP_TILE_SOURCE = 'protomaps';
 const TILE_COORDINATE_MAX_ZOOM = 15;
 
 function parseTileCoord(value: unknown, max: number): number | null {
@@ -26,8 +26,8 @@ function makeStatusHeaders(message: string): HeadersInit {
     };
 }
 
-function getMartinBaseUrl(): string | null {
-    const raw = env.MARTIN_BASE_URL.trim();
+function getMapTileBaseUrl(): string | null {
+    const raw = env.MAP_TILE_BASE_URL.trim();
     if (!raw) return null;
     try {
         const parsed = new URL(raw);
@@ -132,7 +132,7 @@ export const Route = createFileRoute('/api/projects/$projectId/tiles/$layer/$z/$
 
                 const { projectId, layer } = params;
                 const z = parseTileCoord(params.z, TILE_COORDINATE_MAX_ZOOM);
-                if (!projectId || layer !== MARTIN_SOURCE || z === null) {
+                if (!projectId || layer !== MAP_TILE_SOURCE || z === null) {
                     await logTileDenied({
                         request,
                         authContext,
@@ -181,25 +181,44 @@ export const Route = createFileRoute('/api/projects/$projectId/tiles/$layer/$z/$
                     });
                 }
 
-                const martinBaseUrl = getMartinBaseUrl();
-                if (!martinBaseUrl) {
+                if (env.MAP_TILE_ARCHIVE) {
+                    try {
+                        const { vectorTile } = await import('~/server/tileArchive');
+                        return vectorTile(env.MAP_TILE_ARCHIVE, z, x, y);
+                    } catch {
+                        await logTileFailure({
+                            request,
+                            authContext,
+                            projectId,
+                            layer,
+                            reasonCode: 'MAP_ARCHIVE_FAILED',
+                            statusMessage: 'Map archive unavailable'
+                        });
+                        return new Response('Tile service unavailable', {
+                            status: 503,
+                            headers: makeStatusHeaders('Map archive unavailable')
+                        });
+                    }
+                }
+                const mapTileBaseUrl = getMapTileBaseUrl();
+                if (!mapTileBaseUrl) {
                     await logTileFailure({
                         request,
                         authContext,
                         projectId,
                         layer,
-                        reasonCode: 'MARTIN_BASE_URL_MISSING',
-                        statusMessage: 'Martin Base URL Missing'
+                        reasonCode: 'MAP_TILE_BASE_URL_MISSING',
+                        statusMessage: 'Map Tile Base URL Missing'
                     });
                     return new Response('Tile service unavailable', {
                         status: 503,
-                        headers: makeStatusHeaders('Martin Base URL Missing')
+                        headers: makeStatusHeaders('Map Tile Base URL Missing')
                     });
                 }
 
                 const controller = new AbortController();
-                const timeout = setTimeout(() => controller.abort(), env.MARTIN_TILE_TIMEOUT_MS);
-                const upstreamUrl = `${martinBaseUrl}/${layer}/${z}/${x}/${y}`;
+                const timeout = setTimeout(() => controller.abort(), env.MAP_TILE_TIMEOUT_MS);
+                const upstreamUrl = `${mapTileBaseUrl}/${layer}/${z}/${x}/${y}`;
 
                 try {
                     const upstream = await fetch(upstreamUrl, {

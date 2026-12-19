@@ -27,11 +27,19 @@ export function stageLayoutsEqual(left: StageLayout, right: StageLayout): boolea
     return stageLayoutKey(left) === stageLayoutKey(right);
 }
 
+/** Snap divisions per screen (decision 87); absent means the default for the layout. */
+export const SnapGrid = z.object({
+    across: z.int().positive(),
+    down: z.int().positive()
+});
+export type SnapGrid = z.infer<typeof SnapGrid>;
+
 export const ProjectStage = z.object({
     id: z.string().min(1),
     name: z.string().trim().min(1).max(100),
     order: z.number().int().nonnegative(),
     layout: StageLayout,
+    snapGrid: SnapGrid.optional(),
     headCommitId: z.string().nullable(),
     publishedCommitId: z.string().nullable(),
     archivedAt: z.number().nullable().optional()
