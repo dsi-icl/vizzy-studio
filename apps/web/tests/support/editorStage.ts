@@ -30,22 +30,37 @@ export async function openInteractionEditor(page: Page, search = '') {
 
 /** Adds new layers through the editor's own creation path, and selects them. */
 export async function placeLayers(page: Page, layers: readonly Record<string, unknown>[]) {
+    const ids = layers.map((layer) => Number(layer.numericId));
     await page.evaluate((layers) => {
         const harnessWindow = window as unknown as {
-            __EDITOR_STORE__: {
-                getState: () => { upsertLayer: (layer: unknown) => void };
-                setState: (state: { selectedLayerIds: string[] }) => void;
-            };
+            __EDITOR_STORE__: { getState: () => { upsertLayer: (layer: unknown) => void } };
             __EDITOR_ENGINE__: { createLayer: (origin: string, layer: unknown) => void };
         };
         for (const layer of layers) {
             harnessWindow.__EDITOR_STORE__.getState().upsertLayer(layer);
             harnessWindow.__EDITOR_ENGINE__.createLayer('test:editor_stage', layer);
         }
-        harnessWindow.__EDITOR_STORE__.setState({
-            selectedLayerIds: layers.map((layer) => String(layer.numericId))
-        });
     }, layers);
+    // Select only once the server holds them: its reply would otherwise reset the selection.
+    await expect
+        .poll(() =>
+            page.evaluate((ids) => {
+                const { projected } = (
+                    window as unknown as {
+                        __EDITOR_ENGINE__: { projected: Map<number, unknown> };
+                    }
+                ).__EDITOR_ENGINE__;
+                return ids.every((id) => projected.has(id));
+            }, ids)
+        )
+        .toBe(true);
+    await page.evaluate((ids) => {
+        (
+            window as unknown as {
+                __EDITOR_STORE__: { setState: (state: { selectedLayerIds: string[] }) => void };
+            }
+        ).__EDITOR_STORE__.setState({ selectedLayerIds: ids.map(String) });
+    }, ids);
 }
 
 /** Page coordinates of a stage point, or of a Transformer anchor when `anchor` is given. */
