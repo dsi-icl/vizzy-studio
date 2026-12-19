@@ -1,5 +1,3 @@
-import { expect, test, type Browser, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
@@ -8,6 +6,7 @@ import {
     waitForWallBusReady,
     type HarnessManifest
 } from '../support/harness';
+import { expect, test, type Browser, type Page } from '../support/test';
 
 // A signage wall is an operator's to give away (GAL-66, OPS-77): Studio's request waits in
 // Operations → Signage, where an operator approves or declines it. The 30-minute expiry is

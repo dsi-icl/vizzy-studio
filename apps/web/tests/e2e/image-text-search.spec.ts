@@ -1,13 +1,12 @@
 import { Buffer } from 'node:buffer';
 
-import { expect, test, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     readHarnessManifest,
     saveVersion,
     waitForCanvasReady
 } from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 // Recognisable words that no seeded slide, layer or asset name contains.
 const POSTER_TEXT = 'Glacier Observatory';

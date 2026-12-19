@@ -7,8 +7,8 @@ import {
     ArrowDownIcon
 } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
-import { useLocalStorageValue } from '@repo/ui/hooks/use-localstorage-value';
 
+import { usePreference } from '~/lib/preferenceStore';
 import { z } from '~/lib/zod';
 
 const settings = z.object({
@@ -25,12 +25,12 @@ const defaults: Preferences = {
     columnSizing: {}
 };
 export function useTableDisplay(key: string) {
-    const [raw, save] = useLocalStorageValue<string>(key, '{}');
+    const [raw, save] = usePreference<string>(key, '{}');
     let state = defaults;
     try {
         state = settings.safeParse(JSON.parse(raw)).data ?? defaults;
     } catch {
-        /* Ignore invalid preferences from earlier versions. */
+        /* A stored value that no longer fits shows the defaults. */
     }
     return {
         state,

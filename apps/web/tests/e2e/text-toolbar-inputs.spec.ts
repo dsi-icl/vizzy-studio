@@ -1,7 +1,5 @@
 import { resolve } from 'node:path';
 
-import { expect, type Locator, type Page, test } from 'playwright/test';
-
 import {
     actorStorageState,
     layerRow,
@@ -9,6 +7,7 @@ import {
     readHarnessManifest,
     waitForFonts
 } from '../support/harness';
+import { expect, type Locator, type Page, test } from '../support/test';
 
 const TOOLBAR_SELECTION_HIGHLIGHT = 'lexical-toolbar-selection';
 const screenshotStyle = resolve(process.cwd(), 'apps/web/tests/visual.css');

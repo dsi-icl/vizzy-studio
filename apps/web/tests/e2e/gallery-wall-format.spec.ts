@@ -1,6 +1,5 @@
-import { expect, test } from 'playwright/test';
-
 import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { expect, test } from '../support/test';
 
 const PUBLIC_PROJECT = 'Harness Public Project';
 

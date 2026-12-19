@@ -1,11 +1,10 @@
-import { test, expect } from 'playwright/test';
-
 import {
     actorStorageState,
     readHarnessManifest,
     installDeviceIdentity,
     sourceEditor
 } from '../support/harness';
+import { test, expect } from '../support/test';
 test.use({ storageState: actorStorageState('user_admin') });
 test('live code survives a bad edit and follows two gateways without publishing', async ({
     page,

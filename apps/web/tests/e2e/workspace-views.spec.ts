@@ -1,6 +1,5 @@
-import { test, expect } from 'playwright/test';
-
 import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { test, expect } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_admin'), viewport: { width: 1560, height: 940 } });
 test('preview project screens, backgrounds and both controller scopes', async ({ page }) => {

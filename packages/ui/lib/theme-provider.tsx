@@ -1,14 +1,13 @@
-import { createContext, use, useCallback, useEffect, useMemo, useState } from 'react';
-
-import { preferences } from '../lib/browser-storage';
+import { createContext, use, useCallback, useEffect, useMemo } from 'react';
 
 type Theme = 'dark' | 'light' | 'system';
 const MEDIA = '(prefers-color-scheme: dark)';
 
 type ThemeProviderProps = {
     children: React.ReactNode;
-    defaultTheme?: Theme;
-    storageKey?: string;
+    /** The chosen theme; the app keeps it (on the account, decision 105). */
+    theme: Theme;
+    setTheme: (theme: Theme) => void;
 };
 
 type ThemeProviderState = {
@@ -23,30 +22,22 @@ const initialState: ThemeProviderState = {
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState);
 
+function apply(target: 'light' | 'dark') {
+    const root = window.document.documentElement;
+    if (!root.classList.contains(target)) {
+        root.classList.remove('light', 'dark');
+        root.classList.add(target);
+    }
+}
+
 // references:
 // https://ui.shadcn.com/docs/dark-mode/vite
 // https://github.com/pacocoursey/next-themes/blob/main/next-themes/src/index.tsx
-export function ThemeProvider({
-    children,
-    defaultTheme = 'system',
-    storageKey = 'theme',
-    ...props
-}: ThemeProviderProps) {
-    const [theme, setTheme] = useState<Theme>(
-        () =>
-            (typeof window !== 'undefined' ? (preferences.getItem(storageKey) as Theme) : null) ||
-            defaultTheme
-    );
-
+/** Applies the chosen theme to the document, following the device while it is `system`. */
+export function ThemeProvider({ children, theme, setTheme }: ThemeProviderProps) {
     const handleMediaQuery = useCallback(
         (e: MediaQueryListEvent | MediaQueryList) => {
-            if (theme !== 'system') return;
-            const root = window.document.documentElement;
-            const targetTheme = e.matches ? 'dark' : 'light';
-            if (!root.classList.contains(targetTheme)) {
-                root.classList.remove('light', 'dark');
-                root.classList.add(targetTheme);
-            }
+            if (theme === 'system') apply(e.matches ? 'dark' : 'light');
         },
         [theme]
     );
@@ -62,38 +53,12 @@ export function ThemeProvider({
     }, [handleMediaQuery]);
 
     useEffect(() => {
-        const root = window.document.documentElement;
+        if (theme !== 'system') apply(theme);
+    }, [theme]);
 
-        let targetTheme: string;
+    const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
 
-        if (theme === 'system') {
-            preferences.removeItem(storageKey);
-            targetTheme = window.matchMedia(MEDIA).matches ? 'dark' : 'light';
-        } else {
-            preferences.setItem(storageKey, theme);
-            targetTheme = theme;
-        }
-
-        // Only update if the target theme is not already applied
-        if (!root.classList.contains(targetTheme)) {
-            root.classList.remove('light', 'dark');
-            root.classList.add(targetTheme);
-        }
-    }, [theme, storageKey]);
-
-    const value = useMemo(
-        () => ({
-            theme,
-            setTheme
-        }),
-        [theme]
-    );
-
-    return (
-        <ThemeProviderContext {...props} value={value}>
-            {children}
-        </ThemeProviderContext>
-    );
+    return <ThemeProviderContext value={value}>{children}</ThemeProviderContext>;
 }
 
 export const useTheme = () => {

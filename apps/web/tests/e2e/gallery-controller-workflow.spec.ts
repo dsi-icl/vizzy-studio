@@ -1,5 +1,3 @@
-import { expect, test, type BrowserContext, type Page } from 'playwright/test';
-
 import {
     endGalleryPresentation,
     forceRuntimeReconnect,
@@ -10,6 +8,7 @@ import {
     waitForWallCleared,
     waitForWallHydrated
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Page } from '../support/test';
 
 test('gallery binding converges across the wall and enrolled controller while portal access is issued', async ({
     browser

@@ -1,6 +1,5 @@
-import { expect, test, type BrowserContext } from 'playwright/test';
-
 import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { expect, test, type BrowserContext } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_admin') });
 

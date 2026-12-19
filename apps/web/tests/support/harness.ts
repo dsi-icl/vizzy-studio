@@ -103,6 +103,7 @@ export function actorStorageState(
         | 'user_viewer'
         | 'recovery_owner'
         | 'user_signout'
+        | 'user_preferences'
 ): string {
     return resolve(process.cwd(), `apps/web/tests/.auth/${actor}.json`);
 }

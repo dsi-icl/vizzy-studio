@@ -42,15 +42,15 @@ import {
     TableRow
 } from '@repo/ui/components/table';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
-import { preferences } from '@repo/ui/lib/browser-storage';
 import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { toast } from 'sonner';
 
 import { UnpublishDialog, useMayPublish } from '~/components/PublishDialog';
 import { hasPermission } from '~/lib/permissions';
+import { usePreference } from '~/lib/preferenceStore';
 import { CARD_FORMATS_CHARACTERS, formatsChip } from '~/lib/projectFormats';
 import { projectRoleOf } from '~/lib/projectRole';
 import { $archiveProject, $restoreProject } from '~/server/projects.fns';
@@ -87,15 +87,7 @@ function ProjectList() {
     const { data: user } = useSuspenseQuery(authQueryOptions());
     // Every User creates projects; an unknown stored role does not (decision 107).
     const creates = hasPermission(user, 'projects.edit');
-    const viewKey = `studio-projects-view:${user?.id ?? 'anyone'}`;
-    const [view, setViewState] = useState<View>('grid');
-    useEffect(() => {
-        if (preferences.getItem(viewKey) === 'table') setViewState('table');
-    }, [viewKey]);
-    const setView = (next: View) => {
-        setViewState(next);
-        preferences.setItem(viewKey, next);
-    };
+    const [view, setView] = usePreference<View>('studio-projects-view', 'grid');
     const [showArchived, setShowArchived] = useState(false);
     const [search, setSearch] = useState('');
     const [scope, setScope] = useState<Scope>('all');

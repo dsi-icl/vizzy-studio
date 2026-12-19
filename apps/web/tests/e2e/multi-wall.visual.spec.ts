@@ -1,7 +1,5 @@
 import { resolve } from 'node:path';
 
-import { expect, test, type BrowserContext, type Locator, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
@@ -12,6 +10,7 @@ import {
     waitForWallBusReady,
     waitForWallHydrated
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Locator, type Page } from '../support/test';
 
 const screenshotStyle = resolve(process.cwd(), 'apps/web/tests/visual.css');
 

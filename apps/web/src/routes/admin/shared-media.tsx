@@ -33,7 +33,6 @@ import { PageHead } from '@repo/ui/components/page-head';
 import { ProjectImage } from '@repo/ui/components/project-image';
 import { SegmentedControl, SegmentedControlItem } from '@repo/ui/components/segmented-control';
 import { SkeletonRows } from '@repo/ui/components/skeleton';
-import { useLocalStorageValue } from '@repo/ui/hooks/use-localstorage-value';
 import { cn } from '@repo/ui/lib/utils';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
@@ -62,6 +61,7 @@ import {
     sortAssetsFontsLast,
     toLibraryAsset
 } from '~/lib/mediaUtils';
+import { usePreference } from '~/lib/preferenceStore';
 import { $adminDeletePublicAsset, $adminGetUploadToken } from '~/server/admin.fns';
 import { adminPublicAssetsQueryOptions } from '~/server/admin.queries';
 
@@ -97,8 +97,8 @@ function SharedMedia() {
         refetchInterval: 5000
     });
     const client = useQueryClient();
-    const [view, setView] = useLocalStorageValue<View>('assets-view', 'list');
-    const [kind, setKind] = useLocalStorageValue<Kind>('admin-assets-kind-filter', 'media');
+    const [view, setView] = usePreference<View>('assets-view', 'list');
+    const [kind, setKind] = usePreference<Kind>('admin-assets-kind-filter', 'media');
     const [sort, setSort] = useAdminState<{ key: Sort; desc: boolean } | null>('assets:sort', null);
     const [search, setSearch] = useAdminState('assets:term', '');
     const [folder, setFolder] = useAdminState<string | null>('assets:folder', null);

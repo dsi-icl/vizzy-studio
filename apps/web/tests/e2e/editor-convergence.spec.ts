@@ -1,5 +1,3 @@
-import { expect, test, type BrowserContext, type Locator, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     forceRuntimeReconnect,
@@ -9,6 +7,7 @@ import {
     waitForCanvasReady,
     waitForFonts
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Locator, type Page } from '../support/test';
 
 async function prepareEditor(page: Page, path: string) {
     await page.goto(path);

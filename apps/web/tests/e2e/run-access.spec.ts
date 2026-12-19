@@ -1,6 +1,5 @@
-import { expect, test } from 'playwright/test';
-
 import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { expect, test } from '../support/test';
 
 const control = { headers: { 'x-vizzy-workspace': '1' }, data: {} };
 

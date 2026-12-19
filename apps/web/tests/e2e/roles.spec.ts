@@ -1,6 +1,5 @@
-import { test, expect, type Request } from 'playwright/test';
-
 import { actorStorageState } from '../support/harness';
+import { test, expect, type Request } from '../support/test';
 test.use({ storageState: 'apps/web/tests/.auth/user_admin.json' });
 test('roles are a fixed ladder, shown read-only, and People changes a person’s role', async ({
     page

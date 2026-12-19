@@ -1,5 +1,3 @@
-import { expect, test, type BrowserContext, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     endGalleryPresentation,
@@ -10,6 +8,7 @@ import {
     waitForWallCleared,
     waitForWallHydrated
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Page } from '../support/test';
 
 test('editor takeover approval and last-editor disconnect hand ownership back to the gallery', async ({
     browser

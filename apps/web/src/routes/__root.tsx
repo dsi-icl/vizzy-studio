@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
+import { authQueryOptions } from '@repo/auth/tanstack/queries';
 import { Toaster } from '@repo/ui/components/sonner';
-import { ThemeProvider } from '@repo/ui/lib/theme-provider';
 // import { TanStackDevtools } from '@tanstack/react-devtools';
 // import { formDevtoolsPlugin } from '@tanstack/react-form-devtools';
 // import { ReactQueryDevtoolsPanel } from '@tanstack/react-query-devtools';
@@ -18,16 +18,27 @@ import extraHead from '~/assets/extraHead.json';
 import { AppShell } from '~/components/AppShell';
 import { NavigationProgress } from '~/components/NavigationProgress';
 import { useInputModeClasses } from '~/lib/inputMode';
+import { PreferencesProvider, preferencesQueryOptions, useInitialTheme } from '~/lib/preferences';
 import { RootRouteContext } from '~/types';
 
 import appCss from '~/styles.css?url';
 
 export const Route = createRootRouteWithContext<RootRouteContext>()({
-    // Typically we don't need the user immediately in landing pages.
+    // The signed-in person's preferences (decision 105) draw the first frame: theme and panel sizes.
     // For protected routes with loader data, see /_auth/route.tsx
-    // beforeLoad: ({ context }) => {
-    //   context.queryClient.prefetchQuery(authQueryOptions());
-    // },
+    beforeLoad: async ({ context }) => {
+        try {
+            const { queryClient } = context;
+            const user = await queryClient.query({ ...authQueryOptions(), staleTime: 'static' });
+            if (user)
+                await queryClient.query({
+                    ...preferencesQueryOptions(user.id),
+                    staleTime: 'static'
+                });
+        } catch {
+            // Pages still render with the defaults; protected routes report the auth failure.
+        }
+    },
     loader: ({ context }) => {
         return {
             origin: context.origin
@@ -82,6 +93,7 @@ function RootComponent() {
 
 function RootDocument({ children }: { readonly children: React.ReactNode }) {
     useInputModeClasses();
+    const accountTheme = useInitialTheme();
     // The Gallery device and its controller (`?l=gallery`) sit in a dark room (decision 51) with
     // toasts at the bottom centre.
     const galleryDevice = useLocation({
@@ -106,9 +118,9 @@ function RootDocument({ children }: { readonly children: React.ReactNode }) {
                         'dark',
                         (() => {
                             if (new URLSearchParams(location.search).get('l') === 'gallery') return true;
-                            let theme;
-                            try { theme = localStorage.getItem('vizzy:browser:theme')?.replace(/^v1:/, '') ?? localStorage.getItem('theme') } catch {}
-                            return theme === 'dark' || (!theme && window.matchMedia('(prefers-color-scheme: dark)').matches) })()
+                            let theme = ${JSON.stringify(accountTheme)};
+                            if (!theme) try { theme = localStorage.getItem('vizzy:browser:theme')?.replace(/^v1:/, '') ?? localStorage.getItem('theme') } catch {}
+                            return theme === 'dark' || ((!theme || theme === 'system') && window.matchMedia('(prefers-color-scheme: dark)').matches) })()
                     );
                     const hasTouch = navigator.maxTouchPoints > 0 || window.matchMedia('(any-pointer: coarse)').matches;
                     const hasHover = window.matchMedia('(any-hover: hover)').matches;
@@ -124,11 +136,11 @@ function RootDocument({ children }: { readonly children: React.ReactNode }) {
                         oldError(...args); }
                     `}
                 </ScriptOnce>
-                <ThemeProvider>
+                <PreferencesProvider>
                     <NavigationProgress />
                     <AppShell>{children}</AppShell>
                     <Toaster position={galleryDevice ? 'bottom-center' : 'bottom-right'} />
-                </ThemeProvider>
+                </PreferencesProvider>
 
                 {/* <TanStackDevtools
                     plugins={[

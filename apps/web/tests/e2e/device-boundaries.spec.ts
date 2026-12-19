@@ -1,10 +1,9 @@
-import { expect, test, type Page } from 'playwright/test';
-
 import {
     installDeviceIdentity,
     readHarnessManifest,
     waitForWallBusReady
 } from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 type DeviceHandshakeOutcome =
     | 'accepted'

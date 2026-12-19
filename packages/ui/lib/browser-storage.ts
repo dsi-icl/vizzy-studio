@@ -46,5 +46,9 @@ export function browserStorage(
         removeItem: (key: string) => write(key, null)
     };
 }
-export const preferences = browserStorage('localStorage');
+/**
+ * What this browser keeps for itself: device choices, open files and the signed-out theme. A
+ * person's preferences live on their account instead (decision 105).
+ */
+export const browserState = browserStorage('localStorage');
 export const tabState = browserStorage('sessionStorage');

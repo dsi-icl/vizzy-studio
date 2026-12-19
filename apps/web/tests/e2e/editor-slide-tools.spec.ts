@@ -1,7 +1,6 @@
-import { expect, test, type Page } from 'playwright/test';
-
 import { openInteractionEditor, placeLayers, stagePoint } from '../support/editorStage';
 import { actorStorageState } from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_editor') });
 

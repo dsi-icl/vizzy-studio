@@ -1,6 +1,5 @@
-import { expect, test } from 'playwright/test';
-
 import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { expect, test } from '../support/test';
 
 // The harness editor owns the project but is not a trusted publisher.
 test.use({ storageState: actorStorageState('user_editor') });

@@ -1,8 +1,7 @@
 import { resolve } from 'node:path';
 
-import { test, expect } from 'playwright/test';
-
 import { waitForGalleryReady, actorStorageState, waitForFonts } from '../support/harness';
+import { test, expect } from '../support/test';
 
 const stylePath = ['visual', 'project-surfaces'].map((name) =>
     resolve(process.cwd(), 'apps/web/tests/' + name + '.css')

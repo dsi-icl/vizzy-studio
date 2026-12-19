@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { MongoClient, ObjectId } from 'mongodb';
-import { test, expect } from 'playwright/test';
 
 import { actorStorageState, layerRow, readHarnessManifest, saveVersion } from '../support/harness';
+import { test, expect } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_admin') });
 test('link an external Git branch, compare builds and restore a pin without moving source', async ({

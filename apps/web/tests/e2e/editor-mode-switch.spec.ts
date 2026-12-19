@@ -1,7 +1,6 @@
-import { expect, test } from 'playwright/test';
-
 import { openInteractionEditor } from '../support/editorStage';
 import { actorStorageState } from '../support/harness';
+import { expect, test } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_editor') });
 

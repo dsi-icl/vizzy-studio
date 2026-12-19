@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { MongoClient, ObjectId, type Document } from 'mongodb';
-import { test, expect, type Page } from 'playwright/test';
 
 import { createObjectStore } from '../../src/lib/assetStorage';
 import {
@@ -12,6 +11,7 @@ import {
     readHarnessManifest,
     saveVersion
 } from '../support/harness';
+import { test, expect, type Page } from '../support/test';
 
 // Read raw persisted state from the isolated Playwright database, independently of gateway caches.
 function fixtureCollection<T extends Document = Document>(db: import('mongodb').Db, name: string) {

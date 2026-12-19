@@ -1,6 +1,5 @@
-import { expect, test } from 'playwright/test';
-
 import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { expect, test } from '../support/test';
 
 // Operations pages arrive with their heading and figures, so nothing is blank while scripts load.
 test('Operations pages paint their heading and figures before scripts run', async ({ browser }) => {

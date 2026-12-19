@@ -5,7 +5,6 @@ import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import { MongoClient, ObjectId } from 'mongodb';
-import { chromium, test, expect, type Browser, type Page } from 'playwright/test';
 import sharp from 'sharp';
 
 import {
@@ -14,6 +13,7 @@ import {
     readHarnessManifest,
     saveVersion
 } from '../support/harness';
+import { chromium, test, expect, type Browser, type Page } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_admin') });
 // Optional external contract, using a local checkout and a loopback-only disposable project.

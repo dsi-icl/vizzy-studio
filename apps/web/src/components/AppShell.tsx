@@ -1,5 +1,3 @@
-import { useAuth } from '@repo/auth/tanstack/hooks';
-import { PaneOwnerProvider } from '@repo/ui/components/resizable';
 import { cn } from '@repo/ui/lib/utils';
 import { useLocation } from '@tanstack/react-router';
 
@@ -24,7 +22,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const location = useLocation({
         select: ({ pathname, searchStr }) => ({ pathname, searchStr })
     });
-    const { user } = useAuth();
     const wall = location.pathname.startsWith('/wall');
     const mount = new URLSearchParams(location.searchStr).get('l');
     const desk = !wall && mount !== 'gallery' && mount !== 'wall';
@@ -32,7 +29,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const landing = location.pathname === '/';
 
     return (
-        <PaneOwnerProvider owner={user?.id}>
+        <>
             <div className="flex h-full min-h-0 flex-col">
                 {wall ? null : <ActingBanner />}
                 {desk ? (
@@ -52,6 +49,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {desk ? <Footer /> : null}
             </div>
             <ScreenVeil />
-        </PaneOwnerProvider>
+        </>
     );
 }

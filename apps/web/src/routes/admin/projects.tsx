@@ -2,7 +2,6 @@ import { SidebarIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import { PageHead } from '@repo/ui/components/page-head';
 import { Tabs, TabsList, TabsTrigger } from '@repo/ui/components/tabs';
-import { useLocalStorageValue } from '@repo/ui/hooks/use-localstorage-value';
 import { useDebouncedValue } from '@tanstack/react-pacer';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { ClientOnly, createFileRoute } from '@tanstack/react-router';
@@ -24,6 +23,7 @@ import {
 import { BulkHistory, ProjectReport, reportQuery } from '~/components/operations/Report';
 import { FilterSelect } from '~/components/ResourceTable';
 import { useTableDisplay } from '~/components/TableDisplay';
+import { usePreference } from '~/lib/preferenceStore';
 import {
     reviewLabels,
     reviewFilter,
@@ -61,7 +61,7 @@ function AdminProjects() {
     const { user } = Route.useRouteContext();
     const initial = Route.useSearch();
     if (!user || (user.role !== 'admin' && user.role !== 'operator')) return null;
-    // Display preferences are browser-local. Keep the shell rendered while they hydrate.
+    // Keep the shell rendered while the library hydrates.
     return (
         <ClientOnly
             fallback={
@@ -89,11 +89,8 @@ function StaffLibrary({
     email: string;
     admin: boolean;
 }) {
-    const display = useTableDisplay('project-layout:' + email);
-    const [sort, saveSort] = useLocalStorageValue<string>(
-        'project-sort:' + email,
-        'updatedAt:desc'
-    );
+    const display = useTableDisplay('staff-project-layout');
+    const [sort, saveSort] = usePreference<string>('staff-project-sort', 'updatedAt:desc');
     const key = 'projects:' + JSON.stringify(initial);
     const [filters, setFilters] = useAdminState<StaffFilters>(key, () => ({
         ...initial,

@@ -1,12 +1,12 @@
 'use client';
 import { useState, useEffect, useCallback, useRef } from 'react';
 
-import { preferences } from '../lib/browser-storage';
+import { browserState } from '../lib/browser-storage';
 
 export function useLocalStorageToggle(key: string, defaultValue = false) {
     const [value, setValue] = useState(() => {
         if (typeof window === 'undefined') return false;
-        const saved = preferences.getItem(key);
+        const saved = browserState.getItem(key);
         return saved !== null ? (JSON.parse(saved) as boolean) : defaultValue;
     });
 
@@ -17,7 +17,7 @@ export function useLocalStorageToggle(key: string, defaultValue = false) {
         if (typeof window === 'undefined') return;
         setValue((prev) => {
             const newValue = !prev;
-            preferences.setItem(key, JSON.stringify(newValue));
+            browserState.setItem(key, JSON.stringify(newValue));
 
             // Set the flag, dispatch, then reset after the event loop tick
             isBroadcasting.current = true;
@@ -34,7 +34,7 @@ export function useLocalStorageToggle(key: string, defaultValue = false) {
             // If THIS instance triggered the change, don't update state again
             if (isBroadcasting.current) return;
 
-            const saved = preferences.getItem(key);
+            const saved = browserState.getItem(key);
             const current = saved !== null ? (JSON.parse(saved) as boolean) : defaultValue;
 
             setValue(current);

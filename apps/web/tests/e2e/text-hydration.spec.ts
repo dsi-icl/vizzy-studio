@@ -1,5 +1,3 @@
-import { expect, test, type BrowserContext, type Locator, type Page } from 'playwright/test';
-
 import { stagePoint } from '../support/editorStage';
 import {
     actorStorageState,
@@ -8,6 +6,7 @@ import {
     readHarnessManifest,
     waitForFonts
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Locator, type Page } from '../support/test';
 
 const LOADING_TEXT = 'Loading text…';
 const UNAVAILABLE_TEXT = 'Text could not be loaded.';

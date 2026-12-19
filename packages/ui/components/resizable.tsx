@@ -1,6 +1,5 @@
 'use client';
 
-import { preferences } from '@repo/ui/lib/browser-storage';
 import { cn } from '@repo/ui/lib/utils';
 import * as React from 'react';
 import * as ResizablePrimitive from 'react-resizable-panels';
@@ -8,12 +7,12 @@ import * as ResizablePrimitive from 'react-resizable-panels';
 /**
  * Resizable panes (prototype `VK.split`), over react-resizable-panels.
  *
- * Sizes are remembered per person (decision 55): give the group a `remember` name (kebab-case,
- * one per layout, e.g. `studio-source`) and give every panel an `id`. The layout is stored in this
- * browser under the signed-in person set by `PaneOwnerProvider`, so two people sharing a browser
- * keep their own sizes. Only sizes the person chose are saved, never those from a window resize.
- * When panels are rendered conditionally, list the ids present in `panelIds` so each combination
- * keeps its own layout.
+ * Sizes are remembered per person (decisions 55 and 105): give the group a `remember` name
+ * (kebab-case, one per layout, e.g. `studio-source`) and give every panel an `id`. The layout is
+ * kept by the `PaneMemoryProvider` above it, which the app backs with the signed-in person's
+ * account, per window size class. Only sizes the person chose are saved, never those from a window
+ * resize. When panels are rendered conditionally, list the ids present in `panelIds` so each
+ * combination keeps its own layout.
  *
  *   <ResizablePanelGroup orientation="horizontal" remember="studio-source" panelIds={ids}>
  *       <ResizablePanel id="files" defaultSize={256} minSize={188} />
@@ -21,25 +20,25 @@ import * as ResizablePrimitive from 'react-resizable-panels';
  *       <ResizablePanel id="code" minSize={280} />
  *   </ResizablePanelGroup>
  */
-const PaneOwner = React.createContext('anyone');
+export type PaneMemory = {
+    /** The remembered layout of a group, by its name. */
+    layoutOf: (group: string) => ResizablePrimitive.Layout | undefined;
+    /** Remembers a layout the person chose. */
+    remember: (group: string, layout: ResizablePrimitive.Layout) => void;
+};
+const forgetful: PaneMemory = { layoutOf: () => undefined, remember: () => undefined };
+const PaneMemoryContext = React.createContext<PaneMemory>(forgetful);
 
-/** Sets whose pane sizes are read and saved below it: the signed-in person's id. */
-function PaneOwnerProvider({
-    owner,
+/** Keeps the layouts of remembered groups below it. */
+function PaneMemoryProvider({
+    memory,
     children
 }: {
-    owner: string | null | undefined;
+    memory: PaneMemory;
     children: React.ReactNode;
 }) {
-    return <PaneOwner value={owner || 'anyone'}>{children}</PaneOwner>;
+    return <PaneMemoryContext value={memory}>{children}</PaneMemoryContext>;
 }
-
-// The library's default storage reads localStorage during server rendering; this one is safe there
-// and when the browser refuses persistent storage (the layout then lasts for the session).
-const paneStorage: ResizablePrimitive.LayoutStorage = {
-    getItem: (key) => (typeof window === 'undefined' ? null : preferences.getItem(key)),
-    setItem: (key, value) => preferences.setItem(key, value)
-};
 
 const groupClass = 'flex h-full w-full aria-[orientation=vertical]:flex-col';
 
@@ -76,20 +75,36 @@ function RememberedGroup({
     onLayoutChanged,
     ...props
 }: GroupProps & { remember: string }) {
-    const owner = React.use(PaneOwner);
-    const layout = ResizablePrimitive.useDefaultLayout({
-        id: `panes:${owner}:${remember}`,
-        storage: paneStorage,
-        panelIds,
-        onlySaveAfterUserInteractions: true
-    });
+    const memory = React.use(PaneMemoryContext);
+    const name = (ids: readonly string[] | undefined) =>
+        ids ? remember + ':' + [...ids].sort().join(',') : remember;
+    // A fresh object with the same sizes must not look like a new default to the library.
+    const stored = JSON.stringify(memory.layoutOf(name(panelIds)) ?? null);
+    const defaultLayout = React.useMemo(
+        () => (JSON.parse(stored) as ResizablePrimitive.Layout | null) ?? undefined,
+        [stored]
+    );
+    // The server cannot know the window, so a hydrating page renders the default sizes and the
+    // memory has no layout yet; it applies the remembered one once it knows the window. The
+    // library reads `defaultLayout` only when the group mounts.
+    const group = React.useRef<ResizablePrimitive.GroupImperativeHandle>(null);
+    React.useEffect(() => {
+        const handle = group.current;
+        if (!defaultLayout || !handle) return;
+        // Only a layout for exactly the panels shown applies; the library refuses any other.
+        const shown = Object.keys(handle.getLayout()).sort().join(',');
+        if (shown === Object.keys(defaultLayout).sort().join(',')) handle.setLayout(defaultLayout);
+    }, [defaultLayout]);
     return (
         <ResizablePrimitive.Group
             data-slot="resizable-panel-group"
             className={cn(groupClass, className)}
-            defaultLayout={layout.defaultLayout}
+            groupRef={group}
+            defaultLayout={defaultLayout}
             onLayoutChanged={(next, meta) => {
-                layout.onLayoutChanged(next, meta);
+                const chosen = meta.requestedLayout ?? next;
+                if (meta.isUserInteraction)
+                    memory.remember(name(panelIds && Object.keys(chosen)), chosen);
                 onLayoutChanged?.(next, meta);
             }}
             {...props}
@@ -129,4 +144,4 @@ function ResizableHandle({
     );
 }
 
-export { PaneOwnerProvider, ResizableHandle, ResizablePanel, ResizablePanelGroup };
+export { PaneMemoryProvider, ResizableHandle, ResizablePanel, ResizablePanelGroup };

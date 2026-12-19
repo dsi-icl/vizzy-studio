@@ -1,6 +1,5 @@
-import { expect, test } from 'playwright/test';
-
 import { actorStorageState } from '../support/harness';
+import { expect, test } from '../support/test';
 
 test('signing in is asked for with the page the person came from (PLT-06)', async ({ page }) => {
     await page.goto('/admin/walls');

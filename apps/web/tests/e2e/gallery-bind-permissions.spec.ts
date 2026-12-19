@@ -1,7 +1,5 @@
 import { readFileSync } from 'node:fs';
 
-import { expect, test, type Browser, type BrowserContext, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
@@ -9,6 +7,7 @@ import {
     type HarnessDevice,
     type HarnessManifest
 } from '../support/harness';
+import { expect, test, type Browser, type BrowserContext, type Page } from '../support/test';
 
 const PUBLIC_PROJECT = 'Harness Public Project';
 const PRIVATE_PUBLISHED_PROJECT = 'Harness Private Published Project';

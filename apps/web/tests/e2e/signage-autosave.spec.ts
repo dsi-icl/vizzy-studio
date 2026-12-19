@@ -1,6 +1,5 @@
-import { expect, test, type Page } from 'playwright/test';
-
 import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 // The owner's loop editor saves as they go (GAL-63/69): leaving saves what is waiting, and a save
 // made from an older copy of the loop is refused and said so.

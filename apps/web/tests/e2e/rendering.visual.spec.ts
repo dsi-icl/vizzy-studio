@@ -1,7 +1,5 @@
 import { resolve } from 'node:path';
 
-import { expect, test } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
@@ -10,6 +8,7 @@ import {
     waitForCanvasReady,
     waitForFonts
 } from '../support/harness';
+import { expect, test } from '../support/test';
 
 const screenshotStyle = resolve(process.cwd(), 'apps/web/tests/visual.css');
 

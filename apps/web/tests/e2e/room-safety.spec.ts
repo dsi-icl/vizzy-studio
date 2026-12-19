@@ -1,13 +1,4 @@
 import {
-    expect,
-    test,
-    type Browser,
-    type BrowserContext,
-    type Locator,
-    type Page
-} from 'playwright/test';
-
-import {
     actorStorageState,
     endGalleryPresentation,
     installDeviceIdentity,
@@ -19,6 +10,14 @@ import {
     type HarnessManifest
 } from '../support/harness';
 import { clearWall, openGallery, PUBLIC_PROJECT, showProject } from '../support/room';
+import {
+    expect,
+    test,
+    type Browser,
+    type BrowserContext,
+    type Locator,
+    type Page
+} from '../support/test';
 
 // Decided room behaviour (decision 5 and the gallery register): a presentation survives its
 // screens reloading, only the room or an operator gives a wall away, and every refusal says why.

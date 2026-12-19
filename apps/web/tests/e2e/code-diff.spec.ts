@@ -1,6 +1,5 @@
-import { test, expect, type Locator, type Page } from 'playwright/test';
-
 import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { test, expect, type Locator, type Page } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_admin') });
 

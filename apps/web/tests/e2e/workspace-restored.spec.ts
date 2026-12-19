@@ -1,7 +1,7 @@
 import { MongoClient, ObjectId } from 'mongodb';
-import { test, expect } from 'playwright/test';
 
 import { actorStorageState, installDeviceIdentity, readHarnessManifest } from '../support/harness';
+import { test, expect } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_admin') });
 test('restored installation serves the original release and advances its checkpoint', async ({

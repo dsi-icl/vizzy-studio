@@ -1,6 +1,5 @@
-import { expect, test, type Page } from 'playwright/test';
-
 import { actorStorageState, holdHydration, readHarnessManifest } from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 test.describe('custom-render project navigation', () => {
     test.use({ storageState: actorStorageState('user_editor') });

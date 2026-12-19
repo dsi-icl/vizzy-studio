@@ -1,5 +1,4 @@
 import { MongoClient } from 'mongodb';
-import { expect, test, type Browser } from 'playwright/test';
 
 import {
     actorStorageState,
@@ -8,6 +7,7 @@ import {
     readHarnessManifest,
     type HarnessManifest
 } from '../support/harness';
+import { expect, test, type Browser } from '../support/test';
 
 const PROJECT = 'Harness Public Project';
 

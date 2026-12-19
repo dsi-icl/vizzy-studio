@@ -43,7 +43,6 @@ import {
 } from '@repo/ui/components/select';
 import { Skeleton } from '@repo/ui/components/skeleton';
 import { Status } from '@repo/ui/components/status';
-import { useLocalStorageValue } from '@repo/ui/hooks/use-localstorage-value';
 import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, useHydrated } from '@tanstack/react-router';
@@ -68,6 +67,7 @@ import {
     sortAssetsFontsLast,
     toLibraryAsset
 } from '~/lib/mediaUtils';
+import { usePreference } from '~/lib/preferenceStore';
 import { mayRetryProcessing } from '~/lib/processingRetry';
 import { canEditIn } from '~/lib/projectRole';
 import { $retryAssetProcessing } from '~/server/operations.fns';
@@ -145,9 +145,9 @@ function MediaPage() {
     const queryClient = useQueryClient();
     const hydrated = useHydrated();
 
-    const [view, setView] = useLocalStorageValue<View>('media-view', 'grid');
-    const [kind, setKind] = useLocalStorageValue<Kind>('project-assets-kind-filter', 'media');
-    const [sort, setSort] = useLocalStorageValue<Sort>('media-sort', 'date-desc');
+    const [view, setView] = usePreference<View>('media-view', 'grid');
+    const [kind, setKind] = usePreference<Kind>('project-assets-kind-filter', 'media');
+    const [sort, setSort] = usePreference<Sort>('media-sort', 'date-desc');
     const [folder, setFolder] = useState<string | null>(null);
     const [preview, setPreview] = useState<{
         src: string;

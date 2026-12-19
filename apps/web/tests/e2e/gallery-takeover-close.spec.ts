@@ -1,5 +1,3 @@
-import { expect, test, type BrowserContext, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
@@ -10,6 +8,7 @@ import {
     waitForWallCleared,
     waitForWallHydrated
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Page } from '../support/test';
 
 const PROJECT = 'Harness Public Project';
 

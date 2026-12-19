@@ -1,5 +1,3 @@
-import { expect, test, type Browser, type Page, type Request } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
@@ -9,6 +7,7 @@ import {
     type HarnessManifest
 } from '../support/harness';
 import { clearWall, openGallery, PUBLIC_PROJECT, showProject } from '../support/room';
+import { expect, test, type Browser, type Page, type Request } from '../support/test';
 
 // Decision 102: a presentation is the room's to give away. Takeovers still ask the room; an
 // administrator may stop one from Studio, and operators and administrators may clear a wall from

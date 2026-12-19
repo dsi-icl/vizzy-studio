@@ -9,13 +9,13 @@ import {
     SelectValue
 } from '@repo/ui/components/select';
 import { Switch } from '@repo/ui/components/switch';
-import { preferences } from '@repo/ui/lib/browser-storage';
 import { Throttler } from '@tanstack/pacer';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 
 import { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
 import { fitSizeToWallWidth } from '~/lib/fitSizeToViewport';
+import { useFlagPreference } from '~/lib/preferenceStore';
 import {
     DEFAULT_MAP_STYLE_ID,
     MAP_STYLE_OPTIONS,
@@ -47,13 +47,7 @@ export function ParametersPanel() {
     const isSelectedLayerLocked = Boolean(selectedLayer?.config.locked);
     const canFitToCanvasWidth = selectedLayer !== null && selectedLayer.type !== 'line';
 
-    const [pixels, setPixels] = useState(
-        () => typeof window !== 'undefined' && preferences.getItem(PIXELS_KEY) === '1'
-    );
-    const showPixels = (on: boolean) => {
-        preferences.setItem(PIXELS_KEY, on ? '1' : '0');
-        setPixels(on);
-    };
+    const [pixels, showPixels] = useFlagPreference(PIXELS_KEY);
 
     const gesture = useRef<string | undefined>(undefined);
     const startGesture = () => {

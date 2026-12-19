@@ -1,4 +1,4 @@
-import { preferences } from '@repo/ui/lib/browser-storage';
+import { browserState } from '@repo/ui/lib/browser-storage';
 import { create } from 'zustand';
 
 /** Where the code was left in a file: its selection and how far it was scrolled. */
@@ -8,7 +8,7 @@ export type FileView = { anchor: number; head: number; scrollTop: number };
  * The code editor's open files (prototype S08/S09 "Open files"), shared by Source and Split so
  * moving between Slides, Split and Source keeps them: the tabs, the file shown, where each file was
  * left and which ones carry edits not yet saved as a version. Kept per working copy (`project` or
- * `project:branch`) in this browser, like the panel sizes, so a reload keeps them too.
+ * `project:branch`) in this browser, so a reload keeps them too: working state, not a preference.
  */
 export type OpenFiles = {
     tabs: string[];
@@ -22,7 +22,7 @@ const key = (id: string) => 'studio-open-files:' + id;
 
 function read(id: string): OpenFiles {
     try {
-        const raw = preferences.getItem(key(id));
+        const raw = browserState.getItem(key(id));
         if (!raw) return EMPTY;
         const value = JSON.parse(raw) as Partial<OpenFiles>;
         const tabs = Array.isArray(value.tabs)
@@ -55,7 +55,7 @@ export function openFilesOf(id: string): OpenFiles {
 function update(id: string, change: (files: OpenFiles) => OpenFiles) {
     const next = change(openFilesOf(id));
     useStore.setState((s) => ({ byId: { ...s.byId, [id]: next } }));
-    preferences.setItem(key(id), JSON.stringify(next));
+    browserState.setItem(key(id), JSON.stringify(next));
 }
 
 export function useOpenFiles(id: string): OpenFiles {

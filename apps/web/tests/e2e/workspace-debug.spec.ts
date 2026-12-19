@@ -1,6 +1,5 @@
-import { test, expect } from 'playwright/test';
-
 import { actorStorageState, readHarnessManifest, waitForFonts } from '../support/harness';
+import { test, expect } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_admin') });
 test('server dry run maps an exception and keeps test logs out of live history', async ({

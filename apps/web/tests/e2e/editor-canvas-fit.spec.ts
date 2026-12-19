@@ -1,6 +1,5 @@
-import { expect, test, type Page } from 'playwright/test';
-
 import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 // The size the 2 × 1 format looked wrong at: the wall in a band, a black void under it.
 test.use({

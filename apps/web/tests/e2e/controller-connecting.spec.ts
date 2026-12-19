@@ -1,6 +1,5 @@
-import { expect, test } from 'playwright/test';
-
 import { installDeviceIdentity, readHarnessManifest } from '../support/harness';
+import { expect, test } from '../support/test';
 
 // Until the wall's state arrives, the controller says it is connecting. It must never guess the
 // wall idle, which would contradict a Gallery that is presenting (flow review 15).

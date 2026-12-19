@@ -1,7 +1,5 @@
 import { readFile } from 'node:fs/promises';
 
-import { expect, test } from 'playwright/test';
-
 import {
     installDeviceIdentity,
     readHarnessManifest,
@@ -9,6 +7,7 @@ import {
     waitForWallCleared,
     waitForWallHydrated
 } from '../support/harness';
+import { expect, test } from '../support/test';
 
 test('controller image zoom transforms the targeted bound image layer', async ({ browser }) => {
     test.setTimeout(60_000);

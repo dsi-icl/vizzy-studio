@@ -1,4 +1,3 @@
-import { expect, test, type Page, type Response } from 'playwright/test';
 import sharp from 'sharp';
 
 import {
@@ -8,6 +7,7 @@ import {
     waitForFonts,
     saveVersion
 } from '../support/harness';
+import { expect, test, type Page, type Response } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_editor') });
 

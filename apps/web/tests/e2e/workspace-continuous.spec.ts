@@ -1,7 +1,7 @@
 import { MongoClient } from 'mongodb';
-import { test, expect } from 'playwright/test';
 
 import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { test, expect } from '../support/test';
 test.use({ storageState: actorStorageState('user_admin') });
 test('two gateways share a preview, hot replace a backend and preserve the prior checkpoint on failure', async ({
     page,

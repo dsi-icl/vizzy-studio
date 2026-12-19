@@ -1,6 +1,5 @@
-import { expect, test, type Locator, type Page } from 'playwright/test';
-
 import { actorStorageState } from '../support/harness';
+import { expect, test, type Locator, type Page } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_editor') });
 

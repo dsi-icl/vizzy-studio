@@ -1,6 +1,5 @@
-import { expect, test, type Request } from 'playwright/test';
-
 import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
+import { expect, test, type Request } from '../support/test';
 
 // Decisions 100 and 107: a User who is a project viewer opens the editor to look at the slides,
 // with every editing control gone and the server still refusing their changes; a User who owns

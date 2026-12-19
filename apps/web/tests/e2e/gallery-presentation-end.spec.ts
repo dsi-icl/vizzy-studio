@@ -1,5 +1,3 @@
-import { expect, test, type Browser, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     endGalleryPresentation,
@@ -7,6 +5,7 @@ import {
     readHarnessManifest,
     type HarnessManifest
 } from '../support/harness';
+import { expect, test, type Browser, type Page } from '../support/test';
 
 const PROJECT = 'Harness Public Project';
 

@@ -1,5 +1,3 @@
-import { expect, test, type BrowserContext, type Page } from 'playwright/test';
-
 import {
     endGalleryPresentation,
     installDeviceIdentity,
@@ -9,6 +7,7 @@ import {
     waitForWallHydrated,
     type HarnessDevice
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Page } from '../support/test';
 
 const PROJECT = 'Harness Public Project';
 

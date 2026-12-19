@@ -1,6 +1,5 @@
-import { expect, test, type Locator } from 'playwright/test';
-
 import { waitForGalleryReady, actorStorageState } from '../support/harness';
+import { expect, test, type Locator } from '../support/test';
 
 async function fits(control: Locator) {
     await expect(control).toBeVisible();

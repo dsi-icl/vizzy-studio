@@ -1,4 +1,3 @@
-import { expect, test, type Page } from 'playwright/test';
 import sharp from 'sharp';
 
 import {
@@ -8,6 +7,7 @@ import {
     saveVersion,
     waitForCanvasReady
 } from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 const SHAPE_LAYER = {
     numericId: 2,

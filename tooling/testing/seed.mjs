@@ -214,6 +214,14 @@ async function seed() {
             email: 'signout@test.local',
             name: 'Sign Out Test',
             role: 'admin'
+        }),
+        // Account preferences change this person's theme and panel sizes (decision 105); other
+        // tests keep the defaults.
+        user_preferences: await createActor(testHelpers, {
+            id: 'usr_preferences',
+            email: 'preferences@test.local',
+            name: 'Preferences Test',
+            role: 'admin'
         })
     };
 
@@ -1250,7 +1258,7 @@ async function seed() {
             JSON.stringify(toPlaywrightStorageState(baseUrl, cookies))
         );
     }
-    for (const name of ['user_operator']) {
+    for (const name of ['user_operator', 'user_preferences']) {
         await writeFile(
             resolve(authDir, name + '.json'),
             JSON.stringify(toPlaywrightStorageState(baseUrl, actors[name].cookies), null, 2) + '\n',

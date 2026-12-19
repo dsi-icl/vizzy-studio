@@ -132,9 +132,10 @@ Every other page keeps the solid bar.
 - Operations navigation on the `SideRail` component (the admin area still uses its tabs).
 - Gallery device menu with the kiosk tools, and the Gallery footer line (GAL-P113).
 - `Sheet` adoption for side dialogs such as the staff tools panel.
-- Resizable panes are remembered per person in this browser (`panes:<user>:<group>`). The Source
-  page uses them; the editor's panels do not yet. Remembering across browsers needs a server-side
-  preferences store.
+- Decision 105: the theme, list views and sorts, hidden panels and resizable pane sizes are stored
+  on the person's account (`lib/accountPreferences.ts` owns the shape and limits) and follow them
+  between machines. Pane sizes are kept per window size class (compact, medium, wide, large), so a
+  laptop and a large monitor each keep their own. Signed out, the theme stays in the browser.
 - The editor stage can be clipped at the right when the window is narrow; seen at 1024 px,
   not investigated.
 - The sign-in page logs a hydration warning when the on-screen keyboard is on (the keyboard

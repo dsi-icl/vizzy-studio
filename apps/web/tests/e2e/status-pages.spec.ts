@@ -1,6 +1,5 @@
-import { expect, test } from 'playwright/test';
-
 import { actorStorageState } from '../support/harness';
+import { expect, test } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_editor') });
 test('the not-found page is drawn in the design system, inside the app frame (PLT-41)', async ({

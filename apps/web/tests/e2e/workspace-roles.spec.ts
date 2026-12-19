@@ -1,11 +1,10 @@
-import { expect, test } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
     openLayer,
     readHarnessManifest
 } from '../support/harness';
+import { expect, test } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_admin') });
 test('a role change propagates across gateways while editing and enrolled displays stay connected', async ({

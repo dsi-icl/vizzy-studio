@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Request } from 'playwright/test';
 
 import { returnTo } from '../../src/lib/returnTo';
+import { expect, test, type Request } from '../support/test';
 
 const loginPostureHeading = /^Welcome to (?:Vizzy Studio|Onboarding)$/;
 

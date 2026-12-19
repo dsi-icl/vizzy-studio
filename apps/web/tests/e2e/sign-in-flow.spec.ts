@@ -1,6 +1,5 @@
-import { expect, test, type Page } from 'playwright/test';
-
 import { actorStorageState } from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 const SEND_CODE = '**/api/auth/email-otp/send-verification-otp';
 const CHECK_CODE = '**/api/auth/sign-in/email-otp';

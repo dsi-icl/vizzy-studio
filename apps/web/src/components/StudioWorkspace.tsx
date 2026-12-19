@@ -4,10 +4,10 @@ import {
     ResizablePanelGroup
 } from '@repo/ui/components/resizable';
 import { useMediaQuery } from '@repo/ui/hooks/use-media-query';
-import { preferences } from '@repo/ui/lib/browser-storage';
 import { createContext, use, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useFlagPreference } from '~/lib/preferenceStore';
 import type { StudioMode } from '~/lib/studioLinks';
 
 /**
@@ -51,17 +51,9 @@ export function StudioWorkspace({
 }) {
     const [files, setFiles] = useState<HTMLElement | null>(null);
     const phone = useMediaQuery('(max-width: 767px)');
-    const [hiddenPref, setHidden] = useState(
-        () => typeof window !== 'undefined' && preferences.getItem(HIDDEN_KEY) === '1'
-    );
+    const [hiddenPref, setHidden] = useFlagPreference(HIDDEN_KEY);
     const hidden = mode !== 'split' && !phone && hiddenPref;
-    const panel = {
-        hidden,
-        toggle: () => {
-            preferences.setItem(HIDDEN_KEY, hidden ? '0' : '1');
-            setHidden(!hidden);
-        }
-    };
+    const panel = { hidden, toggle: () => setHidden(!hidden) };
     const filesArea = (
         <section
             ref={setFiles}

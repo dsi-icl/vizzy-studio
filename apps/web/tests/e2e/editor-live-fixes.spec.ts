@@ -1,7 +1,7 @@
 import { MongoClient } from 'mongodb';
-import { expect, test, type Page } from 'playwright/test';
 
 import { actorStorageState, readHarnessManifest, waitForCanvasReady } from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_editor') });
 

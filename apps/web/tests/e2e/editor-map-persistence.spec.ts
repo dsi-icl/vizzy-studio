@@ -1,4 +1,3 @@
-import { expect, test, type Page } from 'playwright/test';
 import type { StoreApi } from 'zustand';
 
 import type { EditorEngine } from '../../src/lib/editorEngine';
@@ -10,6 +9,7 @@ import {
     waitForCanvasReady,
     saveVersion
 } from '../support/harness';
+import { expect, test, type Page } from '../support/test';
 
 type EditorRuntimeWindow = Window & {
     __EDITOR_STORE__?: StoreApi<EditorState>;

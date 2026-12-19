@@ -4,11 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import { test, expect, type Page } from 'playwright/test';
-
 import { STUDIO_EDIT } from '../../src/lib/studioWire';
 import { actorStorageState, readHarnessManifest, sourceEditor } from '../support/harness';
 import { checkRecovery } from '../support/recovery';
+import { test, expect, type Page } from '../support/test';
 
 test.use({ storageState: actorStorageState('user_admin') });
 test('Git push refreshes connected editors and fences concurrent resolutions', async ({

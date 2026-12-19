@@ -6,10 +6,9 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
-import { expect, test } from 'playwright/test';
-
 import { makeUniqueMediaLayerName } from '../../src/lib/mediaUtils';
 import { layerRow, saveVersion } from '../support/harness';
+import { expect, test } from '../support/test';
 
 interface SeedManifest {
     fixtures: {

@@ -1,5 +1,3 @@
-import { expect, test, type BrowserContext, type Page } from 'playwright/test';
-
 import {
     actorStorageState,
     installDeviceIdentity,
@@ -8,6 +6,7 @@ import {
     waitForWallHydrated,
     saveVersion
 } from '../support/harness';
+import { expect, test, type BrowserContext, type Page } from '../support/test';
 
 type EditorWindow = Window & {
     __EDITOR_STORE__?: {

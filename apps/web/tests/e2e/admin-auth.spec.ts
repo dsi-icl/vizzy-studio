@@ -1,4 +1,4 @@
-import { expect, test } from 'playwright/test';
+import { expect, test } from '../support/test';
 
 test.use({ storageState: 'apps/web/tests/.auth/user_admin.json' });
 
