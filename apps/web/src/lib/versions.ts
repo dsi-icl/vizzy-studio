@@ -40,6 +40,18 @@ export function versionsOf(
 }
 
 /**
+ * A format's published version, found among that format's own versions: each format numbers its
+ * versions separately, so another format's list cannot name it.
+ */
+export function publishedVersion(
+    stage: Pick<ProjectStage, 'headCommitId' | 'publishedCommitId'>,
+    commits: Commit[] | undefined
+): Version | undefined {
+    if (!stage.publishedCommitId || !commits) return undefined;
+    return versionsOf(commits, stage).find((v) => v.id === stage.publishedCommitId);
+}
+
+/**
  * "Release 3 (Version 7)" for a published version: the release number is stored on the server
  * when the version is first published, one sequence per format (decisions 41, 92). A version
  * published before numbers were stored and not yet backfilled shows its version name only.

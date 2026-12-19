@@ -34,7 +34,13 @@ import { Skeleton } from '@repo/ui/components/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@repo/ui/components/tabs';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { cn } from '@repo/ui/lib/utils';
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import {
+    useMutation,
+    useQueries,
+    useQuery,
+    useQueryClient,
+    useSuspenseQuery
+} from '@tanstack/react-query';
 import { createFileRoute, Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -52,7 +58,13 @@ import { WorkspaceGit } from '~/components/WorkspaceGit';
 import { branchState } from '~/lib/branchState';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { editLink } from '~/lib/studioLinks';
-import { releaseName, versionName, versionsOf, type Version } from '~/lib/versions';
+import {
+    publishedVersion,
+    releaseName,
+    versionName,
+    versionsOf,
+    type Version
+} from '~/lib/versions';
 import { changeBranchRef, workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { $createBranchHead } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
@@ -132,7 +144,7 @@ function History({ projectId }: { projectId: string }) {
 
     return (
         <>
-            <Releases projectId={projectId} versions={versions} />
+            <Releases projectId={projectId} />
             <section
                 aria-labelledby="branches"
                 className="grid gap-8 lg:grid-cols-[18rem_minmax(0,1fr)]"
@@ -224,7 +236,7 @@ function History({ projectId }: { projectId: string }) {
 type Deployment = ReturnType<typeof deploymentOverview<Awaited<ReturnType<typeof deployment>>>>;
 
 /** Releases on top (decision 61): each format's release, with Preview, Publish and Unpublish. */
-function Releases({ projectId, versions }: { projectId: string; versions: Version[] }) {
+function Releases({ projectId }: { projectId: string }) {
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const mayPublish = useMayPublish();
     const [publishing, setPublishing] = useState<string>();
@@ -235,13 +247,22 @@ function Releases({ projectId, versions }: { projectId: string; versions: Versio
         retry: false
     });
     const stages = project.stages.filter((s) => !s.archivedAt).sort((a, b) => a.order - b.order);
+    // Every published format's own versions name its release, not only the selected format's.
+    const commits = useQueries({
+        queries: stages.map((stage) => ({
+            ...commitsQueryOptions(projectId, stage.id),
+            enabled: !!stage.publishedCommitId && !project.customRenderUrl
+        }))
+    });
     return (
         <section aria-labelledby="releases">
             <SectionHead id="releases" title="Releases" />
             <ul className="divide-y divide-line rounded-box border border-line">
-                {stages.map((stage) => {
+                {stages.map((stage, index) => {
                     const published = stage.publishedCommitId;
-                    const version = versions.find((v) => v.id === published);
+                    const version = publishedVersion(stage, commits[index]?.data);
+                    const naming =
+                        !!published && !project.customRenderUrl && !!commits[index]?.isPending;
                     const walls =
                         runtime.data?.walls.filter((w) => w.commit === published).length ?? 0;
                     return (
@@ -262,11 +283,15 @@ function Releases({ projectId, versions }: { projectId: string; versions: Versio
                             </span>
                             <span className="flex min-w-40 flex-1 flex-col">
                                 <span>
-                                    {!published
-                                        ? 'No release published'
-                                        : project.customRenderUrl || !version
-                                          ? 'Published'
-                                          : releaseName(version) + ' in the Gallery'}
+                                    {!published ? (
+                                        'No release published'
+                                    ) : naming ? (
+                                        <Skeleton className="h-4 w-40" />
+                                    ) : project.customRenderUrl || !version ? (
+                                        'Published'
+                                    ) : (
+                                        releaseName(version) + ' in the Gallery'
+                                    )}
                                 </span>
                                 <span className="text-text-2">
                                     {!published
