@@ -34,3 +34,15 @@ export function canEditIn(project: { collaborators: Member[] }, person: Person) 
 export function formatLabel(layout: StageLayout) {
     return `${layout.columns} × ${layout.rows}`;
 }
+
+/**
+ * A new format's name: the wall it was made for ("Laboratory"), so it reads "Laboratory 2 × 2"
+ * beside its size (decision 11). A size no wall has is "Custom".
+ */
+export function formatNameFor(
+    layout: StageLayout,
+    walls: ReadonlyArray<{ name: string; layout: StageLayout }>
+) {
+    const key = (l: StageLayout) => [l.columns, l.rows, l.screenWidth, l.screenHeight].join('/');
+    return walls.find((wall) => key(wall.layout) === key(layout))?.name ?? 'Custom';
+}

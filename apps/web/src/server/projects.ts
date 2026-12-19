@@ -17,14 +17,13 @@ import {
 import '@tanstack/react-start/server-only';
 import type { ClientSession } from 'mongodb';
 
+import { formatNameFor } from '~/lib/projectRole';
 import { requiresPrograms } from '~/lib/releaseChecks';
 import type { AuditExecutionContextInput } from '~/server/audit';
 
 import { getCluster } from './cluster/access';
 import { retrySlideCopy } from './yjs/retrySlideCopy';
 import { recordSlides } from './yjs/slideHistory';
-
-const INITIAL_STAGE_NAME = 'DO';
 
 interface CreateProjectInput {
     name: string;
@@ -331,7 +330,7 @@ export async function createProject(
         stages: [
             {
                 id: 'main',
-                name: INITIAL_STAGE_NAME,
+                name: formatNameFor(layout, await listWallLayoutTemplates()),
                 order: 0,
                 layout,
                 headCommitId: null,
