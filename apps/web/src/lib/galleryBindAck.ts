@@ -24,10 +24,21 @@ interface BindWallMessage {
     slideId: string;
 }
 
+/** The room was asked for the wall, or answered (flow review #12). */
+type BindOverride =
+    | { type: 'bind_override_pending'; requestId: string; expiresAt: number; now: number }
+    | {
+          type: 'bind_override_result';
+          requestId: string;
+          allow: boolean;
+          reason?: 'approved' | 'denied' | 'timeout' | 'withdrawn' | string;
+      };
+
 interface GalleryBindingClient {
     sendJSON(message: BindWallMessage): boolean | void;
     onWallBindingChanged(callback: (change: WallBindingChanged) => void): () => void;
     onBindWallResult(callback: (result: BindWallResult) => void): () => void;
+    onBindOverride(callback: (message: BindOverride) => void): () => void;
 }
 
 /** The wall's layout, to say which presentation it needs. */
@@ -52,7 +63,10 @@ export function bindFailureMessage(reason: BindWallFailure | null, wall?: WallSh
         layout_mismatch: wall
             ? `this wall needs a ${wall.columns} × ${wall.rows} presentation`
             : 'this presentation does not fit this wall',
-        bind_failed: 'the wall did not respond'
+        bind_failed: 'the wall did not respond',
+        room_kept: 'the Gallery presenting on this wall kept it',
+        no_answer: 'nobody at the other Gallery answered',
+        replaced: 'a newer request for this wall replaced yours'
     } satisfies Record<BindWallFailure, string>;
     return `Nothing changed, because ${reason ? because[reason] : because.bind_failed}.`;
 }
@@ -84,6 +98,14 @@ export function bindGalleryWallAndWait(
             clearTimeout(timeoutId);
             unsubscribe();
             unsubscribeResult();
+            unsubscribeOverride();
+        };
+        const lapse = (ms: number) => {
+            clearTimeout(timeoutId);
+            timeoutId = setTimeout(() => {
+                stop();
+                reject(new BindWallRefused(null));
+            }, ms);
         };
         const unsubscribe = client.onWallBindingChanged((change) => {
             if (
@@ -102,10 +124,28 @@ export function bindGalleryWallAndWait(
             stop();
             reject(new BindWallRefused(result.reason ?? null));
         });
-        timeoutId = setTimeout(() => {
+        // Another Gallery presents on this wall: it has the server's window to answer.
+        const unsubscribeOverride = client.onBindOverride((message) => {
+            if (message.requestId !== requestId) return;
+            if (message.type === 'bind_override_pending') {
+                lapse(Math.max(0, message.expiresAt - message.now) + timeoutMs);
+                return;
+            }
             stop();
-            reject(new BindWallRefused(null));
-        }, timeoutMs);
+            if (message.allow) return resolve();
+            reject(
+                new BindWallRefused(
+                    message.reason === 'denied'
+                        ? 'room_kept'
+                        : message.reason === 'timeout'
+                          ? 'no_answer'
+                          : message.reason === 'withdrawn'
+                            ? 'replaced'
+                            : 'bind_failed'
+                )
+            );
+        });
+        lapse(timeoutMs);
         try {
             const { slideId = 'default', ...target } = input;
             if (client.sendJSON({ type: 'bind_wall', requestId, ...target, slideId }) === false) {

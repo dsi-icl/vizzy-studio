@@ -47,6 +47,7 @@ import {
     wsRateLimitStrikes
 } from '~/server/bus/bus.authz';
 import {
+    applyDecision,
     broadcastProjectsChanged,
     broadcastWallBindingToEditors,
     broadcastWallBindingToGalleries,
@@ -589,6 +590,13 @@ process.__BROADCAST_ASSET_ADDED__ = (projectId: string, asset: Record<string, un
 process.__BROADCAST_WALL_BINDING_CHANGED__ = (wallId: string) => {
     broadcastWallBindingToEditors(wallId);
     broadcastWallBindingToGalleries(wallId);
+};
+
+// An operator answered a signage takeover over HTTP; the requester's gateway binds or tells them.
+process.__SIGNAGE_TAKEOVER_DECIDED__ = (input) => {
+    const decision = { ...input, approver: 'operator' as const };
+    getCluster()?.relay({ kind: 'decision', ...decision });
+    applyDecision(decision);
 };
 
 process.__BROADCAST_PROJECTS_CHANGED__ = (projectId?: string) => {

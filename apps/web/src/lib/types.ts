@@ -357,7 +357,11 @@ export const BindWallFailureSchema = z.enum([
     'invalid_stage',
     'stale_binding',
     'layout_mismatch',
-    'bind_failed'
+    'bind_failed',
+    // A Gallery asked the Gallery presenting on its wall (flow review #12).
+    'room_kept',
+    'no_answer',
+    'replaced'
 ]);
 export type BindWallFailure = z.infer<typeof BindWallFailureSchema>;
 
@@ -680,6 +684,10 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         commitId: z.string(),
         slideId: z.string(),
         expiresAt: z.number(),
+        /** The server's clock when it asked, so the device counts down without trusting its own. */
+        now: z.number(),
+        /** What would replace the presentation: Studio's live draft or another Gallery's choice. */
+        source: z.enum(['live', 'gallery']),
         requesterName: z.string().min(1).optional()
     }),
     z.object({
@@ -687,7 +695,11 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         requestId: z.string(),
         wallId: z.string(),
         expiresAt: z.number(),
-        now: z.number()
+        now: z.number(),
+        /** The room's Galleries (20 s), or an operator for a signage wall (30 minutes). */
+        approver: z.enum(['room', 'operator']),
+        /** The signage loop a takeover interrupts. */
+        loopName: z.string().optional()
     }),
     z.object({
         type: z.literal('withdraw_bind_request'),

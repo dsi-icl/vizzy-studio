@@ -39,6 +39,9 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         requestId: string;
         wallId: string;
         clock?: { deadline: number; window: number };
+        /** Who was asked: the room's Gallery, or an operator for a signage wall (GAL-66). */
+        approver?: 'room' | 'operator';
+        loopName?: string;
     } | null>(null);
     const [lastBindAttempt, setLastBindAttempt] = useState<{
         wallId: string;
@@ -109,16 +112,23 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
             if (result.type === 'bind_override_pending') {
                 const clock = takeoverDeadline(result, Date.now());
                 setBindPending((prev) =>
-                    prev?.requestId === result.requestId ? { ...prev, clock } : prev
+                    prev?.requestId === result.requestId
+                        ? { ...prev, clock, approver: result.approver, loopName: result.loopName }
+                        : prev
                 );
                 return;
             }
 
+            const operator = bindPending.approver === 'operator';
             if (result.allow) {
                 setBindPending(null);
                 setLastBindAttempt((prev) => (prev ? { ...prev, denied: false } : prev));
                 if (result.reason === 'approved') {
-                    toast.success('The room said yes. You are live.');
+                    toast.success(
+                        operator
+                            ? 'An operator approved. You are live.'
+                            : 'The room said yes. You are live.'
+                    );
                 }
                 return;
             }
@@ -127,9 +137,17 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
             const at = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             setLastBindAttempt((prev) => (prev ? { ...prev, denied: true, at } : prev));
             if (result.reason === 'timeout') {
-                toast.error('Nobody in the room answered within 20 seconds.');
+                toast.error(
+                    operator
+                        ? `No operator answered in 30 minutes. ${bindPending.loopName ? `The ${bindPending.loopName} loop` : 'The loop'} keeps playing.`
+                        : 'Nobody in the room answered within 20 seconds.'
+                );
             } else if (result.reason === 'denied') {
-                toast.error('The room declined.');
+                toast.error(
+                    operator
+                        ? 'An operator declined. The loop keeps playing.'
+                        : 'The room declined.'
+                );
             } else if (result.reason === 'withdrawn') {
                 toast.error('A newer request for this wall replaced yours.');
             } else if (result.reason === 'unknown_wall') {
@@ -195,9 +213,11 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
             >
                 {bindPending.clock ? <Countdown clock={bindPending.clock} /> : null}
                 <span className="truncate">
-                    {bindPending.clock
-                        ? 'Asking the room on ' + wallName(bindPending.wallId)
-                        : 'Connecting to ' + wallName(bindPending.wallId) + '…'}
+                    {!bindPending.clock
+                        ? 'Connecting to ' + wallName(bindPending.wallId) + '…'
+                        : bindPending.approver === 'operator'
+                          ? 'Waiting for an operator to approve ' + wallName(bindPending.wallId)
+                          : 'Asking the room on ' + wallName(bindPending.wallId)}
                 </span>
                 <Button variant="ghost" size="sm" className="shrink-0" onClick={cancelPendingBind}>
                     Cancel
@@ -246,11 +266,15 @@ function Countdown({ clock }: { clock: { deadline: number; window: number } }) {
         return () => clearInterval(timer);
     }, []);
     const { seconds: left, fraction } = takeoverLeft(clock, now);
+    // An operator has 30 minutes (decision 24): count those in minutes.
+    const minutes = clock.window > 120_000 ? Math.ceil(left / 60) : null;
     const c = 2 * Math.PI * 8;
     return (
         <span
             role="timer"
-            aria-label={`Lapses in ${left} seconds`}
+            aria-label={
+                minutes === null ? `Lapses in ${left} seconds` : `Lapses in ${minutes} minutes`
+            }
             className="relative inline-flex size-6 shrink-0 items-center justify-center"
         >
             <svg viewBox="0 0 20 20" className="absolute inset-0 size-6 -rotate-90" aria-hidden>
@@ -273,7 +297,7 @@ function Countdown({ clock }: { clock: { deadline: number; window: number } }) {
                     strokeDashoffset={c * (1 - fraction)}
                 />
             </svg>
-            <span className="font-mono text-[10px]">{left}</span>
+            <span className="font-mono text-[10px]">{minutes === null ? left : minutes + 'm'}</span>
         </span>
     );
 }

@@ -6,12 +6,16 @@ import type { BindWallFailure } from './types';
 
 type Change = { wallId: string; bound: boolean; projectId?: string; commitId?: string };
 type Result = { requestId: string; wallId: string; ok: boolean; reason?: BindWallFailure };
+type Override =
+    | { type: 'bind_override_pending'; requestId: string; expiresAt: number; now: number }
+    | { type: 'bind_override_result'; requestId: string; allow: boolean; reason?: string };
 
 /** A Gallery socket stand-in: records what was sent and lets the test answer. */
 function fakeClient(send: (message: { requestId: string; wallId: string }) => boolean | void) {
     const state = {
         onChange: null as ((change: Change) => void) | null,
         onResult: null as ((result: Result) => void) | null,
+        onOverride: null as ((message: Override) => void) | null,
         subscribed: 0
     };
     return {
@@ -25,6 +29,11 @@ function fakeClient(send: (message: { requestId: string; wallId: string }) => bo
             },
             onBindWallResult: (callback: (result: Result) => void) => {
                 state.onResult = callback;
+                state.subscribed += 1;
+                return () => void (state.subscribed -= 1);
+            },
+            onBindOverride: (callback: (message: Override) => void) => {
+                state.onOverride = callback;
                 state.subscribed += 1;
                 return () => void (state.subscribed -= 1);
             }
@@ -120,4 +129,27 @@ test('gallery stops waiting when the server never answers', async () => {
         );
         assert.equal(state.subscribed, 0);
     }
+});
+
+// Flow review #12: a second Gallery waits for the Gallery presenting on the wall to answer.
+test('a Gallery waits through the room’s window and says when it kept the wall', async () => {
+    let requestId = '';
+    const { client, state } = fakeClient((message) => {
+        requestId = message.requestId;
+        return true;
+    });
+    const pending = bindGalleryWallAndWait(client, target, 5);
+    state.onOverride!({ type: 'bind_override_pending', requestId, expiresAt: 20_050, now: 20_000 });
+    // Past the plain acknowledgement timeout, it is still waiting for the room.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    state.onOverride!({ type: 'bind_override_result', requestId, allow: false, reason: 'denied' });
+    await assert.rejects(
+        pending,
+        (error) => error instanceof BindWallRefused && error.reason === 'room_kept'
+    );
+    assert.equal(state.subscribed, 0);
+    assert.equal(
+        bindFailureMessage('room_kept'),
+        'Nothing changed, because the Gallery presenting on this wall kept it.'
+    );
 });

@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { EmptyList } from '~/components/library/AdminFeedback';
 import { useAdminRows } from '~/components/ResourceTable';
 import { NewLoopDialog } from '~/components/signage/NewLoopDialog';
+import { TakeoverQueue } from '~/components/signage/TakeoverQueue';
 import { signageSlideshowsQueryOptions } from '~/server/signage.queries';
 
 export const Route = createFileRoute('/admin/signage/')({
@@ -46,6 +47,7 @@ function SignageIndex() {
                 }
             />
             <NewLoopDialog open={creating} onOpenChange={setCreating} chooseOwner />
+            <TakeoverQueue />
             {slideshows.length === 0 ? (
                 <EmptyState
                     icon={SlideshowIcon}

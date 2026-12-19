@@ -71,10 +71,12 @@ import { resolveAuthContextFromRequest } from '~/server/requestAuthContext';
 
 import { canvasFor, storeLayer, projectCanvas } from '../yjs/canvasBridge';
 import { flushLocal, flushPeers } from '../yjs/canvasSave';
+import { requiresRoomApproval } from './bus.approval';
 import { editorProjectPermissions, enforceWsRateLimit } from './bus.authz';
 import {
     applyDecision,
     type BindOutcome,
+    galleryPresenters,
     performLiveBind,
     navigateBoundSlide,
     refreshBinding,
@@ -99,10 +101,12 @@ import {
 } from './bus.peers';
 import { relayOverlay, relayScope } from './bus.relay';
 import {
+    askOperators,
     askTheRoom,
     bindRequestWithdrawn,
     closeBindRequest,
     openBindRequest,
+    pendingBindOverrides,
     sendBindOverrideResult,
     withdrawBindOverride
 } from './bus.takeover';
@@ -787,19 +791,73 @@ handlers.set('bind_wall', ({ entry, data }) => {
             );
         }
         const gallery = entry.meta.specimen === 'gallery';
-        reply(
-            await performLiveBind(
-                data.wallId,
-                data.projectId,
-                data.commitId,
-                data.slideId,
-                gallery ? 'gallery' : 'live',
-                false,
-                gallery ? undefined : (wallRevisions.get(data.wallId) ?? 0)
-            )
+        if (gallery) {
+            // Another Gallery's presentation is the room's to give away (flow review #12).
+            const boundScope = wallBindings.get(data.wallId);
+            const current = scopedState.get(boundScope ?? -1);
+            const approval = requiresRoomApproval(
+                {
+                    signage: false,
+                    holder:
+                        boundScope === undefined
+                            ? null
+                            : (wallBindingSources.get(data.wallId) ?? null),
+                    ownedByRequester:
+                        galleryPresenters.get(data.wallId) === entry.peer.id ||
+                        (current?.projectId === data.projectId &&
+                            current?.commitId === data.commitId),
+                    otherGalleries: galleriesOfWall(data.wallId, entry.peer.id)
+                },
+                'gallery'
+            );
+            if (approval.route === 'approve-in-room') {
+                const slideId = await resolveBoundSlideId(
+                    data.projectId,
+                    data.commitId,
+                    data.slideId
+                );
+                if (!slideId) return reply({ ok: false, error: 'invalid_slide' });
+                askTheRoom(
+                    entry.peer.id,
+                    {
+                        requestId: data.requestId,
+                        revision: wallRevisions.get(data.wallId) ?? 0,
+                        wallId: data.wallId,
+                        projectId: data.projectId,
+                        commitId: data.commitId,
+                        slideId,
+                        source: 'gallery'
+                    },
+                    'Another Gallery'
+                );
+                return;
+            }
+        }
+        const outcome = await performLiveBind(
+            data.wallId,
+            data.projectId,
+            data.commitId,
+            data.slideId,
+            gallery ? 'gallery' : 'live',
+            false,
+            gallery ? undefined : (wallRevisions.get(data.wallId) ?? 0)
         );
+        if (outcome.ok && gallery) galleryPresenters.set(data.wallId, entry.peer.id);
+        reply(outcome);
     })();
 });
+
+/**
+ * Whether a Gallery of the wall, other than `except`, is connected on any gateway; null when the
+ * cluster cannot say.
+ */
+function galleriesOfWall(wallId: string, except?: string): boolean | null {
+    for (const gallery of galleriesByWallId.get(wallId) ?? [])
+        if (gallery.peer.id !== except) return true;
+    const remote = getCluster()?.remotePresence();
+    if (remote === null) return null;
+    return Boolean(remote?.some((p) => p.galleries.includes(wallId)));
+}
 
 handlers.set('request_bind_wall', ({ entry, data }) => {
     if (entry.meta.specimen !== 'editor') {
@@ -864,74 +922,21 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
         await refreshBinding(data.wallId);
         const revision = wallRevisions.get(data.wallId) ?? 0;
         const currentScopeId = wallBindings.get(data.wallId);
-        const hasConflict = currentScopeId !== undefined && currentScopeId !== targetScopeId;
-
-        if (await isWallTargetedBySignage(data.wallId)) {
-            if (withdrawn()) return;
-            const result = await performLiveBind(
-                data.wallId,
-                data.projectId,
-                data.commitId,
-                resolvedSlideId,
-                'live',
-                true,
-                revision,
-                userEmail
-            );
-            sendBindOverrideResult(entry.peer.id, {
-                type: 'bind_override_result',
-                requestId: data.requestId,
-                wallId: data.wallId,
-                allow: result.ok,
-                reason: result.ok
-                    ? 'not_required'
-                    : result.error === 'unknown_wall'
-                      ? 'unknown_wall'
-                      : 'invalid'
-            });
-            return;
-        }
-
+        const holder =
+            currentScopeId === undefined ? null : (wallBindingSources.get(data.wallId) ?? null);
+        const signage = await isWallTargetedBySignage(data.wallId);
         // Scope membership moves asynchronously and may be hosted by another gateway.
-        const isSameUser =
-            hasConflict &&
-            !!userEmail &&
-            wallBindingSources.get(data.wallId) === 'live' &&
-            (await dbCol.walls.ownsLiveBinding(data.wallId, revision, userEmail));
-        if (!hasConflict || isSameUser) {
-            if (withdrawn()) return;
-            const result = await performLiveBind(
-                data.wallId,
-                data.projectId,
-                data.commitId,
-                resolvedSlideId,
-                'live',
-                false,
-                revision,
-                userEmail
-            );
-            sendBindOverrideResult(entry.peer.id, {
-                type: 'bind_override_result',
-                requestId: data.requestId,
-                wallId: data.wallId,
-                allow: result.ok,
-                reason: result.ok
-                    ? 'not_required'
-                    : result.error === 'unknown_wall'
-                      ? 'unknown_wall'
-                      : 'invalid'
-            });
-            return;
-        }
-
-        const galleries = galleriesByWallId.get(data.wallId);
-        const remote = getCluster()?.remotePresence();
-        const hasGalleryApprover = Boolean(
-            galleries?.size ||
-            remote?.some((p) => p.galleries.includes(data.wallId)) ||
-            remote === null
+        const ownedByRequester =
+            holder === 'live' &&
+            (currentScopeId === targetScopeId ||
+                (!!userEmail &&
+                    (await dbCol.walls.ownsLiveBinding(data.wallId, revision, userEmail))));
+        const approval = requiresRoomApproval(
+            { signage, holder, ownedByRequester, otherGalleries: galleriesOfWall(data.wallId) },
+            'studio'
         );
-        if (!hasGalleryApprover) {
+
+        if (approval.route === 'direct') {
             if (withdrawn()) return;
             const result = await performLiveBind(
                 data.wallId,
@@ -939,7 +944,7 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
                 data.commitId,
                 resolvedSlideId,
                 'live',
-                false,
+                signage,
                 revision,
                 userEmail
             );
@@ -964,20 +969,45 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
               )?.name?.trim()
             : undefined;
         const roomName = requesterName && !requesterName.includes('@') ? requesterName : null;
+        const request = {
+            requestId: data.requestId,
+            revision,
+            requesterEmail: userEmail,
+            wallId: data.wallId,
+            projectId: data.projectId,
+            commitId: data.commitId,
+            slideId: resolvedSlideId,
+            source: 'live' as const
+        };
 
-        askTheRoom(
-            entry.peer.id,
-            {
-                requestId: data.requestId,
-                revision,
-                requesterEmail: userEmail,
-                wallId: data.wallId,
-                projectId: data.projectId,
-                commitId: data.commitId,
-                slideId: resolvedSlideId
-            },
-            roomName
-        );
+        if (approval.route === 'approve-in-room') {
+            askTheRoom(entry.peer.id, request, roomName);
+            return;
+        }
+
+        // A signage wall: an operator approves within 30 minutes (GAL-66, GAL-88, OPS-77).
+        const loopName =
+            (await dbCol.signageSlideshows.findEnabledByTargetWall(data.wallId))?.name ?? null;
+        const expiresAt = askOperators(entry.peer.id, { ...request, loopName }, () => {
+            void dbCol.walls
+                .closeTakeoverRequest(data.wallId, data.requestId)
+                .catch((error) => console.warn('[WS] Could not close a takeover request', error));
+        });
+        if (expiresAt === null) return;
+        await dbCol.walls.openTakeoverRequest(data.wallId, {
+            requestId: data.requestId,
+            requesterEmail: userEmail ?? null,
+            requesterName: roomName,
+            projectId: data.projectId,
+            commitId: data.commitId,
+            slideId: resolvedSlideId,
+            loopName,
+            requestedAt: Date.now(),
+            expiresAt
+        });
+        // Settled while it was being written: take it out of the queue again.
+        if (!pendingBindOverrides.has(data.requestId))
+            await dbCol.walls.closeTakeoverRequest(data.wallId, data.requestId);
     })().finally(() => closeBindRequest(data.requestId));
 });
 
@@ -991,7 +1021,14 @@ handlers.set('bind_override_decision', ({ entry, data }) => {
     if (entry.meta.specimen !== 'gallery') return;
     if (entry.meta.wallId !== data.wallId) return;
 
-    const decision = { wallId: data.wallId, requestId: data.requestId, allow: data.allow === true };
+    // The Gallery that asked cannot answer its own request (flow review #12).
+    if (pendingBindOverrides.get(data.requestId)?.requesterPeerId === entry.peer.id) return;
+    const decision = {
+        wallId: data.wallId,
+        requestId: data.requestId,
+        allow: data.allow === true,
+        approver: 'room' as const
+    };
     getCluster()?.relay({ kind: 'decision', ...decision });
     applyDecision(decision);
 });

@@ -5,8 +5,10 @@ import type { Peer } from 'crossws';
 import { galleriesByWallId, peers, type PeerEntry } from '~/lib/busState.state';
 
 import {
+    askOperators,
     askTheRoom,
     BIND_OVERRIDE_TIMEOUT_MS,
+    OPERATOR_TAKEOVER_TIMEOUT_MS,
     bindOverridePending,
     bindRequestWithdrawn,
     closeBindRequest,
@@ -37,7 +39,9 @@ function ask(requestId: string, requesterPeerId: string) {
         slideId: 's',
         revision: 1,
         expiresAt,
-        timer: setTimeout(() => (fired = true), 50)
+        timer: setTimeout(() => (fired = true), 50),
+        approver: 'room',
+        source: 'live'
     });
     pendingBindOverrideByWall.set(wallId, requestId);
     return expiresAt;
@@ -88,7 +92,8 @@ const request = (requestId: string) => ({
     projectId: 'p',
     commitId: 'c',
     slideId: 's',
-    revision: 1
+    revision: 1,
+    source: 'live' as const
 });
 
 test('Cancel before the room is asked: the room is never prompted and nothing can bind', () => {
@@ -165,14 +170,87 @@ test('the room is asked, then the request lapses and both sides are told', async
 
 test('the pending message carries the server clock', () => {
     const expiresAt = Date.now() + BIND_OVERRIDE_TIMEOUT_MS;
-    expect(bindOverridePending({ requestId: 'r2', wallId, expiresAt }, expiresAt - 20_000)).toEqual(
-        {
-            type: 'bind_override_pending',
-            requestId: 'r2',
-            wallId,
-            expiresAt,
-            now: expiresAt - 20_000
-        }
-    );
+    expect(
+        bindOverridePending(
+            { requestId: 'r2', wallId, expiresAt, approver: 'room' },
+            expiresAt - 20_000
+        )
+    ).toEqual({
+        type: 'bind_override_pending',
+        requestId: 'r2',
+        wallId,
+        expiresAt,
+        now: expiresAt - 20_000,
+        approver: 'room'
+    });
     expect(BIND_OVERRIDE_TIMEOUT_MS).toBe(20_000);
+});
+
+// GAL-66, GAL-88: a signage takeover waits for an operator, 30 minutes at most (decision 24).
+test('a signage request waits 30 minutes for an operator and never reaches the room', async () => {
+    expect(OPERATOR_TAKEOVER_TIMEOUT_MS).toBe(30 * 60_000);
+    const requester = entry('requester', { specimen: 'editor' });
+    const gallery = entry('gallery', { specimen: 'gallery', wallId });
+    peers.set('requester', requester.entry);
+    galleriesByWallId.set(wallId, new Set([gallery.entry]));
+    let closed = 0;
+    const expiresAt = askOperators(
+        'requester',
+        { ...request('o1'), loopName: 'Welcome' },
+        () => (closed += 1),
+        30
+    );
+    expect(expiresAt).toBeNumber();
+    expect(pendingBindOverrides.get('o1')?.approver).toBe('operator');
+    expect(requester.sent).toEqual([
+        expect.objectContaining({
+            type: 'bind_override_pending',
+            requestId: 'o1',
+            approver: 'operator',
+            loopName: 'Welcome'
+        })
+    ]);
+
+    // With no answer it expires: the requester is told, the queue drops it, the room sees nothing.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(requester.sent[1]).toEqual({
+        type: 'bind_override_result',
+        requestId: 'o1',
+        wallId,
+        allow: false,
+        reason: 'timeout'
+    });
+    expect(closed).toBe(1);
+    expect(gallery.sent).toEqual([]);
+    expect(pendingBindOverrides.has('o1')).toBe(false);
+});
+
+test('a withdrawn signage request leaves the operators’ queue at once', () => {
+    peers.set('requester', entry('requester', { specimen: 'editor' }).entry);
+    let closed = 0;
+    askOperators('requester', request('o2'), () => (closed += 1));
+    expect(withdrawBindOverride('requester', 'o2', wallId)).toBe(true);
+    expect(closed).toBe(1);
+});
+
+// Flow review #12: a Gallery asking for its own wall prompts the other Galleries, not itself.
+test('the Gallery that asks is not prompted with its own request', () => {
+    const asking = entry('asking', { specimen: 'gallery', wallId });
+    const presenting = entry('presenting', { specimen: 'gallery', wallId });
+    peers.set('asking', asking.entry);
+    galleriesByWallId.set(wallId, new Set([asking.entry, presenting.entry]));
+    expect(askTheRoom('asking', { ...request('g1'), source: 'gallery' }, 'Another Gallery')).toBe(
+        true
+    );
+    expect(presenting.sent).toEqual([
+        expect.objectContaining({ type: 'bind_override_requested', requestId: 'g1' })
+    ]);
+    expect(asking.sent).toEqual([
+        expect.objectContaining({
+            type: 'bind_override_pending',
+            requestId: 'g1',
+            approver: 'room'
+        })
+    ]);
+    peers.delete('asking');
 });

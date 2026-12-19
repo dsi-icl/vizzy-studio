@@ -346,3 +346,43 @@ export async function listSignageSources(actor: SignageActor, layout: StageLayou
     }
     return sources;
 }
+
+function assertOperator(actor: SignageActor) {
+    if (!managesAllSignage(actor)) throw new Error('Only Operations answers signage takeovers');
+}
+
+/** Signage takeovers waiting for an operator (GAL-66, OPS-77): the A09 queue. */
+export async function listSignageTakeovers(actor: SignageActor) {
+    assertOperator(actor);
+    return dbCol.walls.listTakeoverRequests(Date.now());
+}
+
+/**
+ * An operator approves or declines a signage takeover. The request is taken from the queue once,
+ * then whichever gateway holds the requester binds or tells them (decision 5).
+ */
+export async function decideSignageTakeover(
+    actor: SignageActor,
+    input: { wallId: string; requestId: string; allow: boolean }
+) {
+    assertOperator(actor);
+    const request = await dbCol.walls.closeTakeoverRequest(
+        input.wallId,
+        input.requestId,
+        Date.now()
+    );
+    if (!request) throw new Error('This request was withdrawn or has expired');
+    process.__SIGNAGE_TAKEOVER_DECIDED__?.(input);
+    await logAuditSuccess({
+        action: input.allow ? 'SIGNAGE_TAKEOVER_APPROVED' : 'SIGNAGE_TAKEOVER_DECLINED',
+        actorId: actor.email,
+        resourceType: 'wall',
+        resourceId: input.wallId,
+        executionContext: {
+            surface: 'http',
+            operation: 'decideSignageTakeover',
+            details: { requestId: input.requestId, requester: request.requesterEmail }
+        }
+    });
+    return { ok: true };
+}

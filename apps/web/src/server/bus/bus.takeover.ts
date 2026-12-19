@@ -1,12 +1,19 @@
-// Takeover requests (decisions 5, 25, 38, 93): Studio asks the room for a wall, the Gallery bound
-// to it approves within a fixed 20 s, and the server owns the request from start to end. The
-// requester's countdown is drawn from the server's expiry; *Cancel* withdraws the request here,
-// and every Gallery of that wall, on any gateway, drops its prompt at once.
+// Takeover requests (decisions 5, 24, 25, 38, 93): someone asks for a busy wall and the server
+// owns the request from start to end. A Gallery presentation is the room's to give away: the
+// wall's Galleries approve within a fixed 20 s. A signage loop is an operator's: the request waits
+// up to 30 minutes for an operator (GAL-66, GAL-88). The requester's countdown is drawn from the
+// server's expiry; *Cancel* withdraws the request here, and every Gallery of that wall, on any
+// gateway, drops its prompt at once.
 import { galleriesByWallId, markOutgoing, peers } from '~/lib/busState.state';
 import type { GSMessage } from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
 
 export const BIND_OVERRIDE_TIMEOUT_MS = 20_000;
+/** Decision 24: a signage takeover request waits this long for an operator. Not a setting. */
+export const OPERATOR_TAKEOVER_TIMEOUT_MS = 30 * 60_000;
+
+/** Who may grant the wall: the room's Galleries, or an operator for a signage wall. */
+export type TakeoverApprover = 'room' | 'operator';
 
 export interface PendingBindOverride {
     requestId: string;
@@ -19,6 +26,13 @@ export interface PendingBindOverride {
     expiresAt: number;
     timer: ReturnType<typeof setTimeout>;
     revision: number;
+    approver: TakeoverApprover;
+    /** What the wall shows once granted: Studio's live draft, or another Gallery's choice. */
+    source: 'live' | 'gallery';
+    /** The signage loop the takeover interrupts, to name it to the requester. */
+    loopName?: string | null;
+    /** Runs once when the request settles, however it settles. */
+    onClose?: () => void;
 }
 
 export const pendingBindOverrides = new Map<string, PendingBindOverride>();
@@ -32,26 +46,30 @@ export function clearPendingBindOverride(requestId: string): PendingBindOverride
     if (pendingBindOverrideByWall.get(pending.wallId) === requestId) {
         pendingBindOverrideByWall.delete(pending.wallId);
     }
+    pending.onClose?.();
     return pending;
 }
 
-/** The outcome goes to the requester and to every Gallery of the wall, here and on peers. */
+/**
+ * The outcome goes to the requester and, for a request the room was asked, to every Gallery of
+ * the wall, here and on peers. An operator's request never reaches the room (PD-45).
+ */
 export function sendBindOverrideResult(
     requesterPeerId: string,
-    payload: Extract<GSMessage, { type: 'bind_override_result' }>
+    payload: Extract<GSMessage, { type: 'bind_override_result' }>,
+    approver: TakeoverApprover = 'room'
 ) {
-    getCluster()?.relay({
-        kind: 'approval',
-        wallId: payload.wallId,
-        payload: JSON.stringify(payload)
-    });
     const raw = JSON.stringify(payload);
+    if (approver === 'room')
+        getCluster()?.relay({ kind: 'approval', wallId: payload.wallId, payload: raw });
     const requester = peers.get(requesterPeerId);
     if (requester) {
         markOutgoing(1, 0);
         requester.peer.send(raw);
     }
-    for (const gallery of galleriesByWallId.get(payload.wallId) ?? []) gallery.peer.send(raw);
+    if (approver === 'room')
+        for (const gallery of galleriesByWallId.get(payload.wallId) ?? [])
+            if (gallery.peer.id !== requesterPeerId) gallery.peer.send(raw);
 }
 
 /**
@@ -59,7 +77,9 @@ export function sendBindOverrideResult(
  * clock, so the requester can draw the time left without trusting its own clock.
  */
 export function bindOverridePending(
-    pending: Pick<PendingBindOverride, 'requestId' | 'wallId' | 'expiresAt'>,
+    pending: Pick<PendingBindOverride, 'requestId' | 'wallId' | 'expiresAt' | 'approver'> & {
+        loopName?: string | null;
+    },
     now = Date.now()
 ): Extract<GSMessage, { type: 'bind_override_pending' }> {
     return {
@@ -67,7 +87,9 @@ export function bindOverridePending(
         requestId: pending.requestId,
         wallId: pending.wallId,
         expiresAt: pending.expiresAt,
-        now
+        now,
+        approver: pending.approver,
+        ...(pending.loopName ? { loopName: pending.loopName } : {})
     };
 }
 
@@ -94,18 +116,23 @@ export function bindRequestWithdrawn(requestId: string) {
     return openingBindRequests.get(requestId)?.withdrawn ?? false;
 }
 
+type TakeoverRequest = Omit<
+    PendingBindOverride,
+    'requesterPeerId' | 'expiresAt' | 'timer' | 'approver' | 'onClose'
+>;
+
 /**
- * Ask the room: register the request, tell the requester when it lapses and prompt every Gallery
- * of the wall, here and on peers. Returns false, asking nobody, if the requester withdrew it
- * while it was being checked.
+ * Register a request, start its lapse and tell the requester when it lapses. Returns the expiry,
+ * or null, asking nobody, if the requester withdrew it while it was being checked.
  */
-export function askTheRoom(
+function openRequest(
     requesterPeerId: string,
-    request: Omit<PendingBindOverride, 'requesterPeerId' | 'expiresAt' | 'timer'>,
-    requesterName: string | null,
-    timeoutMs = BIND_OVERRIDE_TIMEOUT_MS
+    request: TakeoverRequest,
+    approver: TakeoverApprover,
+    timeoutMs: number,
+    onClose?: () => void
 ) {
-    if (bindRequestWithdrawn(request.requestId)) return false;
+    if (bindRequestWithdrawn(request.requestId)) return null;
     // A newer request replaces an older one; its requester and the room are told at once.
     const existingRequestId = pendingBindOverrideByWall.get(request.wallId);
     const existing = existingRequestId && pendingBindOverrides.get(existingRequestId);
@@ -116,23 +143,54 @@ export function askTheRoom(
     const timer = setTimeout(() => {
         const pending = clearPendingBindOverride(request.requestId);
         if (!pending) return;
-        sendBindOverrideResult(pending.requesterPeerId, {
-            type: 'bind_override_result',
-            requestId: pending.requestId,
-            wallId: pending.wallId,
-            allow: false,
-            reason: 'timeout'
-        });
+        // A lapsed signage request reaches only its requester; nothing shows in any room (PD-45).
+        sendBindOverrideResult(
+            pending.requesterPeerId,
+            {
+                type: 'bind_override_result',
+                requestId: pending.requestId,
+                wallId: pending.wallId,
+                allow: false,
+                reason: 'timeout'
+            },
+            pending.approver
+        );
     }, timeoutMs);
-    pendingBindOverrides.set(request.requestId, { ...request, requesterPeerId, expiresAt, timer });
+    timer.unref?.();
+    pendingBindOverrides.set(request.requestId, {
+        ...request,
+        requesterPeerId,
+        expiresAt,
+        timer,
+        approver,
+        onClose
+    });
     pendingBindOverrideByWall.set(request.wallId, request.requestId);
 
     // The requester draws its countdown from this expiry, not from a local timer.
     const requester = peers.get(requesterPeerId);
     if (requester) {
         markOutgoing(1, 0);
-        requester.peer.send(JSON.stringify(bindOverridePending({ ...request, expiresAt })));
+        requester.peer.send(
+            JSON.stringify(bindOverridePending({ ...request, approver, expiresAt }))
+        );
     }
+    return expiresAt;
+}
+
+/**
+ * Ask the room: register the request, tell the requester when it lapses and prompt every Gallery
+ * of the wall, here and on peers, but never the Gallery that asked (flow review #12). Returns
+ * false, asking nobody, if the requester withdrew it while it was being checked.
+ */
+export function askTheRoom(
+    requesterPeerId: string,
+    request: TakeoverRequest,
+    requesterName: string | null,
+    timeoutMs = BIND_OVERRIDE_TIMEOUT_MS
+) {
+    const expiresAt = openRequest(requesterPeerId, request, 'room', timeoutMs);
+    if (expiresAt === null) return false;
     const prompt = JSON.stringify({
         type: 'bind_override_requested',
         requestId: request.requestId,
@@ -141,11 +199,27 @@ export function askTheRoom(
         commitId: request.commitId,
         slideId: request.slideId,
         expiresAt,
+        now: Date.now(),
+        source: request.source,
         ...(requesterName ? { requesterName } : {})
     } satisfies GSMessage);
     getCluster()?.relay({ kind: 'approval', wallId: request.wallId, payload: prompt });
-    for (const gallery of galleriesByWallId.get(request.wallId) ?? []) gallery.peer.send(prompt);
+    for (const gallery of galleriesByWallId.get(request.wallId) ?? [])
+        if (gallery.peer.id !== requesterPeerId) gallery.peer.send(prompt);
     return true;
+}
+
+/**
+ * Ask an operator for a signage wall (GAL-66, decision 5). The request waits 30 minutes
+ * (decision 24); `onClose` runs once it settles, so its persisted copy leaves the queue.
+ */
+export function askOperators(
+    requesterPeerId: string,
+    request: TakeoverRequest,
+    onClose: () => void,
+    timeoutMs = OPERATOR_TAKEOVER_TIMEOUT_MS
+) {
+    return openRequest(requesterPeerId, request, 'operator', timeoutMs, onClose);
 }
 
 /** A requester that leaves withdraws every request it has, asked or still being checked. */
@@ -190,12 +264,10 @@ export function withdrawBindOverride(requesterPeerId: string, requestId: string,
     if (!pending || pending.requesterPeerId !== requesterPeerId || pending.wallId !== wallId)
         return false;
     clearPendingBindOverride(requestId);
-    sendBindOverrideResult(requesterPeerId, {
-        type: 'bind_override_result',
-        requestId,
-        wallId,
-        allow: false,
-        reason: 'withdrawn'
-    });
+    sendBindOverrideResult(
+        requesterPeerId,
+        { type: 'bind_override_result', requestId, wallId, allow: false, reason: 'withdrawn' },
+        pending.approver
+    );
     return true;
 }

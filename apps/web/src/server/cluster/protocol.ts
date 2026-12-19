@@ -75,7 +75,8 @@ export const relaySchema = z.discriminatedUnion('kind', [
         kind: z.literal('decision'),
         wallId: wall,
         requestId: z.string(),
-        allow: z.boolean()
+        allow: z.boolean(),
+        approver: z.enum(['room', 'operator'])
     }),
     z.object({ kind: z.literal('slides'), commitId: z.string(), payload: z.string() })
 ]);

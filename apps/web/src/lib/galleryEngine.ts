@@ -15,6 +15,7 @@ type ProjectsChanged = Extract<GSMessage, { type: 'projects_changed' }>;
 type BindOverrideRequested = Extract<GSMessage, { type: 'bind_override_requested' }>;
 type BindOverrideResult = Extract<GSMessage, { type: 'bind_override_result' }>;
 type BindWallResult = Extract<GSMessage, { type: 'bind_wall_result' }>;
+type BindOverridePending = Extract<GSMessage, { type: 'bind_override_pending' }>;
 type ServerMessageCallback = (data: GSMessage) => void;
 
 type WallBindingChangedCallback = (data: WallBindingChanged) => void;
@@ -35,6 +36,9 @@ export class GalleryEngine {
     private bindOverrideRequestedCallbacks = new Set<BindOverrideRequestedCallback>();
     private bindOverrideResultCallbacks = new Set<BindOverrideResultCallback>();
     private bindWallResultCallbacks = new Set<BindWallResultCallback>();
+    private bindOverrideCallbacks = new Set<
+        (data: BindOverridePending | BindOverrideResult) => void
+    >();
     private galleryStateCallbacks = new Set<GalleryStateCallback>();
 
     private constructor() {
@@ -108,8 +112,14 @@ export class GalleryEngine {
                     return;
                 }
 
+                if (data.type === 'bind_override_pending') {
+                    this.bindOverrideCallbacks.forEach((cb) => cb(data));
+                    return;
+                }
+
                 if (data.type === 'bind_override_result') {
                     this.bindOverrideResultCallbacks.forEach((cb) => cb(data));
+                    this.bindOverrideCallbacks.forEach((cb) => cb(data));
                     return;
                 }
 
@@ -142,6 +152,7 @@ export class GalleryEngine {
         this.bindOverrideRequestedCallbacks.clear();
         this.bindOverrideResultCallbacks.clear();
         this.bindWallResultCallbacks.clear();
+        this.bindOverrideCallbacks.clear();
         this.galleryStateCallbacks.clear();
     }
 
@@ -203,6 +214,12 @@ export class GalleryEngine {
     public onBindOverrideResult(cb: BindOverrideResultCallback) {
         this.bindOverrideResultCallbacks.add(cb);
         return () => this.bindOverrideResultCallbacks.delete(cb);
+    }
+
+    /** This Gallery's own request for its wall: asked, then answered (flow review #12). */
+    public onBindOverride(cb: (data: BindOverridePending | BindOverrideResult) => void) {
+        this.bindOverrideCallbacks.add(cb);
+        return () => this.bindOverrideCallbacks.delete(cb);
     }
 
     public onBindWallResult(cb: BindWallResultCallback) {

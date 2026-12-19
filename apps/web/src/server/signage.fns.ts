@@ -6,10 +6,12 @@ import { z } from '~/lib/zod';
 
 import {
     createSignageSlideshow,
+    decideSignageTakeover,
     deleteSignageSlideshow,
     getSignageSlideshow,
     listSignageSlideshows,
     listSignageSources,
+    listSignageTakeovers,
     resolveSignageEntries,
     updateSignageSlideshow
 } from './signage';
@@ -84,3 +86,12 @@ export const $listSignageSources = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])
     .validator(z.object({ layout: StageLayout }))
     .handler(({ data, context }) => listSignageSources(context.authContext.user!, data.layout));
+
+export const $listSignageTakeovers = createServerFn({ method: 'GET' })
+    .middleware([authMiddleware])
+    .handler(({ context }) => listSignageTakeovers(context.authContext.user!));
+
+export const $decideSignageTakeover = createServerFn({ method: 'POST' })
+    .middleware([authMiddleware])
+    .validator(z.object({ wallId: z.string(), requestId: z.string(), allow: z.boolean() }))
+    .handler(({ data, context }) => decideSignageTakeover(context.authContext.user!, data));

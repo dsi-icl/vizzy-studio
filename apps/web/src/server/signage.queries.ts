@@ -5,6 +5,7 @@ import {
     $getSignageSlideshow,
     $listSignageSlideshows,
     $listSignageSources,
+    $listSignageTakeovers,
     $resolveSignageEntries
 } from './signage.fns';
 
@@ -42,4 +43,12 @@ export const signageSourcesQueryOptions = (layout: {
     queryOptions({
         queryKey: ['signage', 'sources', layout],
         queryFn: () => $listSignageSources({ data: { layout } })
+    });
+
+/** Signage takeovers waiting for an operator; refreshed so expiries leave the queue. */
+export const signageTakeoversQueryOptions = () =>
+    queryOptions({
+        queryKey: ['signage', 'takeovers'],
+        queryFn: () => $listSignageTakeovers(),
+        refetchInterval: 5_000
     });

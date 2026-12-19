@@ -4,6 +4,18 @@ import type { ClientSession, Db, Document } from 'mongodb';
 import type { WallDocument } from '../documents';
 import { type MigrationMap, type PublicDoc, toEpoch, BaseCollection } from './_base';
 
+export interface TakeoverRequest {
+    requestId: string;
+    requesterEmail: string | null;
+    requesterName: string | null;
+    projectId: string;
+    commitId: string;
+    slideId: string;
+    loopName: string | null;
+    requestedAt: number;
+    expiresAt: number;
+}
+
 export class WallsCollection extends BaseCollection<WallDocument> {
     readonly collectionName = 'walls';
     readonly currentVersion = 2;
@@ -42,6 +54,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             boundByEmail: _owner,
             workspaceTaskFence: _fence,
             navigationLog: _log,
+            takeoverRequest: _request,
             ...visible
         } = doc;
         const base = super.fromDB(visible) as unknown as WallDocument & {
@@ -60,6 +73,46 @@ export class WallsCollection extends BaseCollection<WallDocument> {
             boundCommitId: base.boundCommitId ? String(base.boundCommitId) : null,
             boundSlideId: base.boundSlideId ? String(base.boundSlideId) : null
         };
+    }
+
+    /**
+     * A signage takeover waiting for an operator (GAL-66, GAL-88), persisted so any gateway's
+     * Operations view lists it and an operator's answer is taken once. A newer request replaces it.
+     */
+    async openTakeoverRequest(wallId: string, request: TakeoverRequest) {
+        await this.raw.updateOne({ wallId }, { $set: { takeoverRequest: request } });
+    }
+
+    /** Settle a request: it leaves the queue. Returns it if it was still waiting. */
+    async closeTakeoverRequest(wallId: string, requestId: string, unexpiredAt?: number) {
+        const row = await this.raw.findOneAndUpdate(
+            {
+                wallId,
+                'takeoverRequest.requestId': requestId,
+                ...(unexpiredAt === undefined
+                    ? {}
+                    : { 'takeoverRequest.expiresAt': { $gt: unexpiredAt } })
+            },
+            { $unset: { takeoverRequest: '' } },
+            { projection: { takeoverRequest: 1 } }
+        );
+        return (row?.takeoverRequest as TakeoverRequest | undefined) ?? null;
+    }
+
+    async listTakeoverRequests(now: number) {
+        const rows = await this.raw
+            .find({ 'takeoverRequest.expiresAt': { $gt: now } })
+            .project<{ wallId: string; name: string; takeoverRequest: TakeoverRequest }>({
+                wallId: 1,
+                name: 1,
+                takeoverRequest: 1
+            })
+            .toArray();
+        return rows.map(({ wallId, name, takeoverRequest }) => ({
+            wallId,
+            wallName: name,
+            ...takeoverRequest
+        }));
     }
 
     async ownsLiveBinding(wallId: string, bindingRevision: number, boundByEmail: string) {

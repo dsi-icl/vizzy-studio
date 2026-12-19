@@ -1,4 +1,3 @@
-import { stageLayoutsEqual } from '@repo/db/schema';
 import type { Peer } from 'crossws';
 
 import {
@@ -39,10 +38,12 @@ import { getCluster } from '~/server/cluster/access';
 import { clusterWallPresence, distinctScreens } from '~/server/cluster/presence';
 import { dbCol } from '~/server/collections';
 
+import { checkBindTarget } from './bus.bindChecks';
 import {
     clearPendingBindOverride,
     pendingBindOverrides,
-    sendBindOverrideResult
+    sendBindOverrideResult,
+    type TakeoverApprover
 } from './bus.takeover';
 
 const wallBindQueues = new Map<string, Promise<unknown>>();
@@ -306,16 +307,14 @@ async function performLiveBindNow(
         if (!project || !commit || commit.projectId !== projectId) {
             return { ok: false, error: 'invalid_commit' };
         }
-        const stage = project.stages.find(({ id }) => id === commit.stageId);
-        if (!stage) return { ok: false, error: 'invalid_stage' };
-        const revision = wallExists.bindingRevision ?? 0;
-        if (expectedRevision !== undefined && expectedRevision !== revision)
-            return { ok: false, error: 'stale_binding' };
-        // Every source, Gallery included, needs the wall's layout when it has one (GAL-23).
-        const wallLayout = wallExists.layoutTemplate;
-        if (wallLayout && !stageLayoutsEqual(stage.layout, wallLayout)) {
-            return { ok: false, error: 'layout_mismatch' };
-        }
+        const target = checkBindTarget(
+            project.stages,
+            commit.stageId,
+            wallExists,
+            expectedRevision
+        );
+        if (target.error) return { ok: false, error: target.error };
+        const { stage, revision } = target;
 
         const scopeId = internScope(projectId, commitId, resolvedSlideId);
         const scope = getOrCreateScope(
@@ -577,43 +576,68 @@ export function releaseIfVacant(wallId: string, revision: number) {
         console.error('[Cluster] Release failed', e)
     );
 }
-export function applyDecision(data: { wallId: string; requestId: string; allow: boolean }) {
+/** The Gallery connection that started each Gallery presentation on this gateway. */
+export const galleryPresenters = new Map<string, string>();
+
+/**
+ * Grant or refuse a waiting request. Only the approver it was routed to may answer: the room for
+ * a Gallery presentation, an operator for a signage wall (decision 5).
+ */
+export function applyDecision(data: {
+    wallId: string;
+    requestId: string;
+    allow: boolean;
+    approver: TakeoverApprover;
+}) {
     const pending = pendingBindOverrides.get(data.requestId);
-    if (!pending || pending.wallId !== data.wallId) return;
+    if (!pending || pending.wallId !== data.wallId || pending.approver !== data.approver) return;
     clearPendingBindOverride(data.requestId);
     if (!data.allow) {
-        sendBindOverrideResult(pending.requesterPeerId, {
-            type: 'bind_override_result',
-            requestId: pending.requestId,
-            wallId: pending.wallId,
-            allow: false,
-            reason: 'denied'
-        });
+        sendBindOverrideResult(
+            pending.requesterPeerId,
+            {
+                type: 'bind_override_result',
+                requestId: pending.requestId,
+                wallId: pending.wallId,
+                allow: false,
+                reason: 'denied'
+            },
+            pending.approver
+        );
         return;
     }
 
     void (async () => {
+        const operator = pending.approver === 'operator';
         const result = await performLiveBind(
             pending.wallId,
             pending.projectId,
             pending.commitId,
             pending.slideId,
-            'live',
-            false,
-            pending.revision,
-            pending.requesterEmail
+            pending.source,
+            // An approved signage takeover suspends the loop; the loop advances the wall's
+            // revision while the request waits, so the operator's answer is the fence.
+            operator,
+            operator ? undefined : pending.revision,
+            pending.source === 'live' ? pending.requesterEmail : undefined
         );
-        sendBindOverrideResult(pending.requesterPeerId, {
-            type: 'bind_override_result',
-            requestId: pending.requestId,
-            wallId: pending.wallId,
-            allow: result.ok,
-            reason: result.ok
-                ? 'approved'
-                : result.error === 'unknown_wall'
-                  ? 'unknown_wall'
-                  : 'invalid'
-        });
+        if (result.ok && pending.source === 'gallery')
+            galleryPresenters.set(pending.wallId, pending.requesterPeerId);
+        sendBindOverrideResult(
+            pending.requesterPeerId,
+            {
+                type: 'bind_override_result',
+                requestId: pending.requestId,
+                wallId: pending.wallId,
+                allow: result.ok,
+                reason: result.ok
+                    ? 'approved'
+                    : result.error === 'unknown_wall'
+                      ? 'unknown_wall'
+                      : 'invalid'
+            },
+            pending.approver
+        );
     })();
 }
 
