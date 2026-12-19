@@ -11,9 +11,9 @@ describe('whole-wall strip', () => {
         expect(size.width / size.height).toBeCloseTo(wall.width / wall.height, 6);
     });
 
-    test('is at most 128 px tall, centred by the caller', () => {
+    test('is at most 76 px tall above the canvas, centred by the caller', () => {
         const size = stripSize(wall, { width: 2000, height: 1000 });
-        expect(size.height).toBe(128);
+        expect(size.height).toBe(76);
         expect(size.width / size.height).toBeCloseTo(wall.width / wall.height, 6);
     });
 

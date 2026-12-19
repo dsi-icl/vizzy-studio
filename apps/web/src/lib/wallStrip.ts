@@ -1,5 +1,5 @@
-/** The strip is at most this tall, as in the prototype's whole-wall strip (S05). */
-const MAX_STRIP_HEIGHT = 128;
+/** The strip is at most this tall, as the prototype's strip above the editor's canvas (`.canvas .strip`). */
+const MAX_STRIP_HEIGHT = 76;
 /** …and never more than this share of the editor column, so Split keeps room for the stage. */
 const MAX_STRIP_SHARE = 0.2;
 

@@ -23,6 +23,24 @@ async function open(page: Page, project: 'slideRail' | 'interaction') {
     await waitForCanvasReady(page, '#slate canvas');
 }
 
+/** The stage's box within the slot's visible area (without its scroll gutter), and the strip. */
+function fit(page: Page) {
+    return page.locator('#slate').evaluate((slot) => {
+        const view = slot.getBoundingClientRect();
+        const stage = slot.querySelector('.editor-composition')!.getBoundingClientRect();
+        const strip = slot.closest('main')!.querySelector('.konvajs-content')!;
+        return {
+            width: slot.clientWidth,
+            height: slot.clientHeight,
+            left: stage.left - view.left + slot.scrollLeft,
+            top: stage.top - view.top,
+            stageWidth: stage.width,
+            stageHeight: stage.height,
+            stripHeight: strip.getBoundingClientRect().height
+        };
+    });
+}
+
 /** The colour on screen at a page point. */
 async function colourAt(page: Page, x: number, y: number) {
     const png = await page.screenshot({ clip: { x, y, width: 1, height: 1 } });
@@ -37,6 +55,12 @@ async function colourAt(page: Page, x: number, y: number) {
         return Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3));
     }, png.toString('base64'));
 }
+
+test('the whole-wall strip above the canvas is as small as the prototype’s', async ({ page }) => {
+    await open(page, 'slideRail');
+    await expect.poll(async () => (await fit(page)).stripHeight).toBeGreaterThan(10);
+    expect((await fit(page)).stripHeight).toBeLessThanOrEqual(76);
+});
 
 test('the slide’s built-in background shows on the canvas, not black', async ({ page }) => {
     await open(page, 'slideRail');
