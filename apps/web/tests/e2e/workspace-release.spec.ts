@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { MongoClient, ObjectId } from 'mongodb';
 import { test, expect } from 'playwright/test';
 
-import { actorStorageState, layerRow, readHarnessManifest } from '../support/harness';
+import { actorStorageState, layerRow, readHarnessManifest, saveVersion } from '../support/harness';
 
 test.use({ storageState: actorStorageState('user_admin') });
 test('link an external Git branch, compare builds and restore a pin without moving source', async ({
@@ -285,7 +285,18 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                 timeout: 15000
             })
             .toContain('London tally');
-        // Versions on the paired branch: Publish… offers that branch's latest edits too.
+        // Only saved versions are published (decision 91): save the branch's slides as a
+        // version in Edit before each publication.
+        const saveBranchVersion = async () => {
+            if (!page.url().includes('/editor/')) {
+                await page.goto('/quarry/editor/' + project + '?branch=' + key);
+                await page.waitForURL('**/editor/*/*/**');
+                await expect(await layerRow(page, 'Editable harness layer')).toBeVisible();
+            }
+            await saveVersion(page);
+            await expect(page.getByRole('dialog', { name: 'Save version' })).toBeHidden();
+        };
+        // Versions on the paired branch: Publish… offers that branch's saved version.
         const stages = '/quarry/projects/' + project + '/versions?branch=' + key;
         // Lose the first acknowledgements after Mongo has committed. Retry the actual browser requests.
         const replayed = new Set<string>();
@@ -342,8 +353,10 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
             await reviewing.getByRole('button', { name: 'Pin and publish' }).click();
             await expect(reviewing).toBeHidden({ timeout: 20000 });
         }
+        await saveBranchVersion();
         await publish();
-        expect([...replayed]).toEqual(['freeze', 'releases']);
+        // A saved version is already immutable, so the review pins it without a freeze.
+        expect([...replayed]).toEqual(['releases']);
         const live = await review(first.version);
         expect(live.comparison.changes).toEqual([]);
         const media = async (name: string, input: unknown) =>
@@ -513,6 +526,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         expect(comparison.comparison.changes).toContainEqual(
             expect.objectContaining({ action: 'Changed', label: 'element/Chart' })
         );
+        await saveBranchVersion();
         await publish();
         const next = (await review(second.version)).published;
         expect(next).not.toBe(live.published);
