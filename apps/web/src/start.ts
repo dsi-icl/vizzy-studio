@@ -124,11 +124,13 @@ const cspMiddleware = createMiddleware().server(({ next, request }) => {
     });
     // WebKit upgrades even localhost asset URLs. Only the disposable HTTP
     // harness lacks a TLS listener. Keep every other directive enforced.
+    // A report-only policy cannot upgrade, and browsers warn when it asks to.
     if (
-        process.env.VIZZY_TEST_LOOPBACK_HTTP === '1' &&
-        protocol === 'http' &&
-        /^localhost:\d+$/.test(host) &&
-        process.env.VITE_BASE_URL === 'http://' + host
+        isDev ||
+        (process.env.VIZZY_TEST_LOOPBACK_HTTP === '1' &&
+            protocol === 'http' &&
+            /^localhost:\d+$/.test(host) &&
+            process.env.VITE_BASE_URL === 'http://' + host)
     )
         delete cspDirectives['upgrade-insecure-requests'];
     const headerName = isDev ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy';

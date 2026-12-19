@@ -390,6 +390,7 @@ export function StudioShell({
                                 <SegmentedControlItem
                                     key={m}
                                     value={m}
+                                    nativeButton={false}
                                     render={<Link {...editLink(projectId, m, place, code)} />}
                                 >
                                     {m === 'slides' ? 'Slides' : m === 'split' ? 'Split' : 'Source'}
