@@ -167,6 +167,12 @@ function Controller() {
     const stageLastX = useRef(0);
 
     const stageSlot = useRef<HTMLDivElement>(null);
+    // The slot remounts when the layout switches at 1024 px; the scale follows the current one.
+    const [stageSlotNode, setStageSlotNode] = useState<HTMLDivElement | null>(null);
+    const attachStageSlot = useCallback((node: HTMLDivElement | null) => {
+        stageSlot.current = node;
+        setStageSlotNode(node);
+    }, []);
     const [stageScaleFactor, setStageScaleFactor] = useState(DEFAULT_STAGE_SCALE_FACTOR);
     const [wholeWall, setWholeWall] = useState(false);
     const [stageLayout, setStageLayout] = useState<StageLayout>({ ...DEFAULT_STAGE_LAYOUT });
@@ -922,7 +928,7 @@ function Controller() {
     );
 
     useLayoutEffect(() => {
-        const slot = stageSlot.current;
+        const slot = stageSlotNode;
         if (!slot) return;
 
         const recomputeScale = () => {
@@ -940,7 +946,7 @@ function Controller() {
         observer.observe(slot);
 
         return () => observer.disconnect();
-    }, [columns, rows, screenWidth, screenHeight]);
+    }, [stageSlotNode, columns, rows, screenWidth, screenHeight]);
 
     const codeLayer = slides
         .find((s) => s.id === activeSlideId)
@@ -1090,7 +1096,7 @@ function Controller() {
                     />
                 )}
                 <div
-                    ref={stageSlot}
+                    ref={attachStageSlot}
                     className={cn(
                         'min-h-0 flex-1 overflow-x-auto overflow-y-hidden',
                         wholeWall && 'grid place-items-center'

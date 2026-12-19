@@ -12,12 +12,21 @@ export function postGalleryControllerAction(action: GalleryControllerAction) {
     window.parent.postMessage({ type: GALLERY_CONTROLLER_MESSAGE, action }, window.location.origin);
 }
 
-/** In the Gallery, Esc inside the controller minimises the presentation as it does outside it. */
+/** An open popover, menu or dialog: Esc is its own, to close it. */
+const OPEN_POPUP = '[data-open]:is([role="dialog"], [role="menu"], [role="listbox"])';
+
+/**
+ * In the Gallery, Esc inside the controller minimises the presentation as it does outside it,
+ * unless something already took it or it closes an open popover.
+ */
 export function useGalleryEscape(active: boolean) {
     useEffect(() => {
         if (!active) return;
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') postGalleryControllerAction('minimise');
+            if (event.key !== 'Escape' || event.defaultPrevented) return;
+            // Popups close on Esc before React renders them closed, so they are still open here.
+            if (document.querySelector(OPEN_POPUP)) return;
+            postGalleryControllerAction('minimise');
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);

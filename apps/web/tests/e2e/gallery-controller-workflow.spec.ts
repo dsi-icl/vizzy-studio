@@ -125,6 +125,18 @@ test('gallery binding converges across the wall and enrolled controller while po
             nativeController.getByRole('button', { name: 'Rendering baseline' })
         ).toBeVisible({ timeout: 20000 });
 
+        // Final review D: Esc closes a controller popover and leaves the presentation full screen.
+        await nativeController.getByRole('button', { name: 'Pen' }).click();
+        await nativeController.getByRole('button', { name: 'Line Style' }).click();
+        await expect(nativeController.getByText('Stroke Width')).toBeVisible();
+        await galleryPage.keyboard.press('Escape');
+        await expect(nativeController.getByText('Stroke Width')).toBeHidden();
+        await expect(
+            galleryPage.getByRole('button', { name: 'Resume Harness Public Project' })
+        ).toHaveCount(0);
+        await expect(embeddedController).toBeVisible();
+        await nativeController.getByRole('button', { name: 'Pen' }).click();
+
         await forceRuntimeReconnect(galleryPage, '__GALLERY_ENGINE__');
 
         const alternateSlide = controllerPage.getByRole('button', { name: 'Alternate' });
@@ -164,6 +176,19 @@ test('gallery binding converges across the wall and enrolled controller while po
         await expect(recoveredSlide).toBeVisible({ timeout: 20_000 });
         await waitForCanvasReady(controllerPage, '.konvajs-content canvas');
         await expect(recoveredSlide).toHaveAttribute('aria-current', 'true');
+
+        // Final review E: the stage follows the layout switch below 1024 px, so on a portrait
+        // screen the whole 16 × 4 wall fits across it.
+        const portrait = controllerPage;
+        await portrait.setViewportSize({ width: 600, height: 900 });
+        await expect
+            .poll(() =>
+                portrait
+                    .locator('.konvajs-content')
+                    .first()
+                    .evaluate((stage) => stage.getBoundingClientRect().width)
+            )
+            .toBeLessThanOrEqual(600);
 
         // Ending the presentation is the product unbind action.
         await endGalleryPresentation(galleryPage);
