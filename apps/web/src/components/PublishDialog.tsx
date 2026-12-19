@@ -335,7 +335,7 @@ function usePublish(projectId: string, stageId: string) {
             });
         },
         onSuccess: () => {
-            toast.success('Published. The Gallery shows it from the next session.');
+            toast.success('Published. The Gallery shows this version now.');
             void queryClient.invalidateQueries({ queryKey: ['projects'] });
         },
         onError: (e) => {

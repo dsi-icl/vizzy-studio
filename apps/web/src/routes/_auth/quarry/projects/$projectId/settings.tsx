@@ -6,7 +6,6 @@ import {
     type CollaboratorRole,
     type StageLayout
 } from '@repo/db/schema';
-import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import {
@@ -385,7 +384,7 @@ function People({ project, owner, self }: { project: Project; owner: boolean; se
                         variant="outline"
                         disabled={!address || known || save.isPending}
                     >
-                        Add
+                        {save.isPending && address ? 'Adding…' : 'Add'}
                     </Button>
                 </form>
             )}
@@ -398,7 +397,6 @@ function People({ project, owner, self }: { project: Project; owner: boolean; se
                             <span className="min-w-0 flex-1">
                                 <span className="flex items-center gap-2">
                                     <span className="truncate">{c.email}</span>
-                                    {c.role === 'owner' && <Badge variant="outline">Owner</Badge>}
                                     {c.email === self && <span className="text-text-2">You</span>}
                                 </span>
                             </span>
