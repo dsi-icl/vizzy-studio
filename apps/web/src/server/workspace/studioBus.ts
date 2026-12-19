@@ -226,9 +226,15 @@ export async function studioMessage(entry: PeerEntry, input: unknown) {
     const [project, branch] = source.split(':');
     const now = Date.now();
     let sub = subscriptions.get(entry.peer);
-    if (!sub || sub.source !== source || sub.expires < now) {
-        if (!(await canEditProject(actor, project))) return;
-        sub = { source, expires: now + 10000, sent: 0 };
+    // Recheck access while the current grant still has time left. The editor pulses every
+    // 3 s, so a connected editor never falls into a gap that silently drops studio events.
+    if (!sub || sub.source !== source || sub.expires < now + 5000) {
+        if (!(await canEditProject(actor, project))) {
+            subscriptions.delete(entry.peer);
+            return;
+        }
+        const sent = sub?.source === source ? sub.sent : 0;
+        sub = { source, expires: Date.now() + 10000, sent };
         subscriptions.set(entry.peer, sub);
     }
     if (update && request && version !== undefined) {
