@@ -54,7 +54,6 @@ export function LandingRoom({
     const openRef = useRef(false);
     const still = useSyncExternalStore(subscribeStill, readStill, () => false);
     const [open, setOpen] = useState(false);
-    const [wash, setWash] = useState(LIGHT.ambientTint);
 
     useEffect(() => {
         const stage = stageRef.current;
@@ -69,7 +68,9 @@ export function LandingRoom({
                 if (caption.textContent !== title) caption.textContent = title;
                 caption.style.opacity = opacity.toFixed(3);
             },
-            wash: setWash,
+            // The wall's light changes many times a second: it goes straight to the element's
+            // `--wash`, never through React state.
+            wash: (rgb) => root.style.setProperty('--wash', rgb),
             frame: (box) => {
                 const model = modelRef.current;
                 if (!model) return;
@@ -272,7 +273,7 @@ export function LandingRoom({
     }, []);
 
     const pulsing = !still && !open;
-    const ring = `color-mix(in srgb, var(--color-text) 45%, rgb(${wash}))`;
+    const ring = 'color-mix(in srgb, var(--color-text) 45%, rgb(var(--wash)))';
     // Hover warms the Gallery up where there is a mouse.
     const hover = (e: React.PointerEvent) => {
         if (e.pointerType === 'mouse') prepare();
@@ -282,7 +283,7 @@ export function LandingRoom({
         <div
             ref={rootRef}
             className="dark relative h-full min-h-[320px] w-full overflow-hidden text-text select-none"
-            style={{ background: LIGHT.room }}
+            style={{ background: LIGHT.room, '--wash': LIGHT.ambientTint } as React.CSSProperties}
         >
             <canvas
                 ref={stageRef}
