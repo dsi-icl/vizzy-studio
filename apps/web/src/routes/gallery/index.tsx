@@ -684,13 +684,14 @@ function HomePage() {
                     onDecide={decideOverride}
                 />
             ) : null}
-            <div className="flex min-h-0 flex-1 flex-col gap-gutter px-gutter pt-4 md:flex-row">
+            {/* Below desktop width the filters sit in a bar above the feed (D01/D02 responsive states). */}
+            <div className="flex min-h-0 flex-1 flex-col gap-gutter px-gutter pt-4 lg:flex-row">
                 <aside
                     ref={filtersAsideRef}
                     aria-label="Filters"
-                    className="flex w-full shrink-0 flex-col gap-3 md:min-h-0 md:w-60 xl:w-72"
+                    className="flex w-full shrink-0 flex-col gap-3 lg:min-h-0 lg:w-60 xl:w-72"
                 >
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="flex gap-1.5 lg:grid lg:grid-cols-3">
                         <Button
                             variant="ghost"
                             aria-pressed={!activeTag && !activeBucket}
@@ -712,9 +713,9 @@ function HomePage() {
                             </Button>
                         ))}
                     </div>
-                    <div className="relative border-t border-line md:min-h-0 md:flex-1">
-                        <div className="gallery-gradient pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-3 bg-linear-to-b from-bg to-transparent md:block" />
-                        <div className="flex scrollbar-none gap-1 overflow-x-auto py-2 md:h-full md:flex-col md:overflow-x-visible md:overflow-y-auto md:py-3">
+                    <div className="relative border-t border-line lg:min-h-0 lg:flex-1">
+                        <div className="gallery-gradient pointer-events-none absolute inset-x-0 top-0 z-10 hidden h-3 bg-linear-to-b from-bg to-transparent lg:block" />
+                        <div className="flex scrollbar-none gap-1 overflow-x-auto py-2 lg:h-full lg:flex-col lg:overflow-x-visible lg:overflow-y-auto lg:py-3">
                             <AnimatePresence mode="popLayout" initial={false}>
                                 {visibleTags.map((tag) => (
                                     <motion.div
@@ -728,7 +729,7 @@ function HomePage() {
                                             duration: 0.3,
                                             bounce: 0.2
                                         }}
-                                        className="shrink-0 md:w-full"
+                                        className="shrink-0 lg:w-full"
                                     >
                                         <Button
                                             variant="ghost"
@@ -746,7 +747,7 @@ function HomePage() {
                                 ))}
                             </AnimatePresence>
                         </div>
-                        <div className="gallery-gradient pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden h-4 bg-linear-to-t from-bg to-transparent md:block" />
+                        <div className="gallery-gradient pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden h-4 bg-linear-to-t from-bg to-transparent lg:block" />
                     </div>
                 </aside>
                 <main className="relative min-h-0 w-full flex-1">
@@ -768,7 +769,8 @@ function HomePage() {
                             />
                         ) : (
                             <div className="grid gap-x-5 gap-y-7 min-[2400px]:grid-cols-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-                                <AnimatePresence mode="popLayout">
+                                {/* The server-rendered cards are the first paint; only filtering animates. */}
+                                <AnimatePresence mode="popLayout" initial={false}>
                                     {filteredProjects.map((project) => (
                                         <motion.div
                                             key={project.id}
