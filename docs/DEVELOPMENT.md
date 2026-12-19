@@ -8,7 +8,7 @@ Choose the workflow that matches what you are changing.
 
 ## Start a local installation
 
-Run from the repository root. Install Git, Bun 1.4.5, Node.js 26 and Docker with Compose. Use a local engine on a trusted development machine. Install FFmpeg and ffprobe for video processing and Tesseract for OCR. You can exercise ordinary project creation and the SDK without those media tools.
+Run from the repository root. Install Git, Bun 1.4.5, Node.js 26 and Docker with Compose. Use a local engine on a trusted development machine. Install FFmpeg and ffprobe for video processing. You can exercise ordinary project creation and the SDK without them. Image text recognition needs no system package: the media worker runs the bundled Tesseract WebAssembly engine and English model from `bun install`.
 
 ```sh
 bun install --frozen-lockfile
