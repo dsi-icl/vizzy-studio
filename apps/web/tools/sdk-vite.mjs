@@ -1,6 +1,6 @@
 // Run against the installed tarball under Node, like a consumer's Vite dev server.
 import assert from 'node:assert/strict';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { chromium } from 'playwright';
@@ -98,12 +98,22 @@ try {
         );
         const path = resolve(workspace, 'project/screen.tsx');
         const original = await readFile(path, 'utf8');
-        await writeFile(path, "import 'node:fs';\n" + original);
+        // Save each edit atomically, as editors do. An in-place write is a truncate and a write;
+        // on a loaded Linux runner inotify reports them apart, and the watcher's 50 ms change
+        // throttle can drop the second after the first was compiled from the empty file.
+        const save = async (text) => {
+            const next = root + '.edit';
+            await writeFile(next, text);
+            await rename(next, path);
+        };
+        await save("import 'node:fs';\n" + original);
         await page
             .locator('#log')
             .filter({ hasText: 'Use relative imports or @dsi-icl/vizzy-sdk' })
             .waitFor();
-        await writeFile(path, original.replace('votes{report}', 'reloaded{report}'));
+        const fixed = original.replace('votes{report}', 'reloaded{report}');
+        assert.notEqual(fixed, original);
+        await save(fixed);
         await screen.getByText('reloaded', { exact: false }).waitFor();
         await screen.getByText('0', { exact: true }).waitFor();
         assert.equal(await page.locator('#controller iframe').count(), 2);
