@@ -47,7 +47,7 @@ import {
     type ActionId
 } from '~/lib/editorActions';
 import { EditorEngine } from '~/lib/editorEngine';
-import { getStageGridLines } from '~/lib/editorHelpers';
+import { getStageGridLines, getStageSurface } from '~/lib/editorHelpers';
 import {
     applyKeyboardArrowTransform,
     broadcastKeyboardLayerTransform,
@@ -2467,7 +2467,7 @@ export function EditorSlate() {
                                 : undefined
                     }}
                     /* Reserve the horizontal gutter. Auto toggles it when scaling to clientHeight changes whether the stage fits. */
-                    className="relative min-h-0 min-w-0 flex-1 overflow-x-scroll overflow-y-hidden border-b border-line bg-black"
+                    className="relative min-h-0 min-w-0 flex-1 overflow-x-scroll overflow-y-hidden border-b border-line bg-raised"
                 >
                     <div
                         style={{
@@ -2542,6 +2542,7 @@ export function EditorSlate() {
                             }}
                         >
                             <FastLayer listening={false}>
+                                {getStageSurface(stageLayout)}
                                 {backgroundImage ? (
                                     <KonvaImage
                                         image={backgroundImage}
