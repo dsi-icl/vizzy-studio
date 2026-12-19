@@ -7,8 +7,9 @@ import { useIsTouchOnlyDevice, useLastInputType } from '~/lib/inputMode';
 
 /*
  * Kiosk tools: the on-screen keyboard, fullscreen and page refresh. Decision 75 keeps them on the
- * Gallery device only (its device menu, `components/gallery/DeviceMenu.tsx`), not in the desk's
- * global bar; the sign-in screens keep the keyboard toggle because the Gallery device signs in there.
+ * Gallery device only (its device menu, in `components/gallery/GalleryRoomHeader.tsx`), not in the
+ * desk's global bar; the sign-in screens keep the keyboard toggle because the Gallery device signs
+ * in there.
  */
 
 /** The on-screen keyboard preference: remembered, and turned on by a touch after a mouse. */
