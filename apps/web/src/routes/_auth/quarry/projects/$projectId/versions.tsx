@@ -212,7 +212,10 @@ function History({ projectId }: { projectId: string }) {
                             branch={current}
                             stageId={stageId}
                             versions={versions.filter(
-                                (v) => (v.workspaceBranch ?? '') === current.key
+                                (v) =>
+                                    (v.workspaceBranch ?? '') === current.key &&
+                                    // Latest edits show only when they differ from the last version.
+                                    (!v.working || v.unsaved)
                             )}
                             loading={commits.isPending}
                             editor={editor}

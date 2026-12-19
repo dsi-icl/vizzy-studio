@@ -10,7 +10,20 @@ export type Version = Commit & {
     branchName: string;
     /** The format's or a branch's working copy: never published (decision 91). */
     working: boolean;
+    /** A working copy that differs from the version it was last saved as; false for versions. */
+    unsaved: boolean;
 };
+
+/**
+ * Whether a working copy holds edits its last saved version does not. Saving writes the same
+ * slides and time to both, and every later edit moves the working copy's time on.
+ */
+function differs(head: Commit, byId: Map<string, Commit>) {
+    const parent = head.parentId ? byId.get(head.parentId) : undefined;
+    if (!parent || parent.isMutableHead || parent.isAutoSave) return true;
+    if (Number(head.updatedAt ?? head.createdAt) <= Number(parent.createdAt)) return false;
+    return JSON.stringify(head.content.slides) !== JSON.stringify(parent.content.slides);
+}
 
 /**
  * A format's versions, newest first: saved snapshots numbered per format, and the working copies
@@ -24,13 +37,15 @@ export function versionsOf(
         .filter((c) => !c.isMutableHead && !c.isAutoSave)
         .sort((a, b) => Number(a.createdAt) - Number(b.createdAt));
     const numbers = new Map(saved.map((c, i) => [c.id, i + 1]));
+    const byId = new Map(commits.map((c) => [c.id, c]));
     return commits
         .filter((c) => !c.isAutoSave)
         .map((c) => ({
             ...c,
             number: numbers.get(c.id) ?? null,
             branchName: c.workspaceBranch ? (c.sourceName ?? 'branch') : 'main',
-            working: c.isMutableHead
+            working: c.isMutableHead,
+            unsaved: c.isMutableHead && differs(c, byId)
         }))
         .sort(
             (a, b) =>
