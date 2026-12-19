@@ -71,7 +71,7 @@ test('create, publish, rename, and archive transitions update the public gallery
         await adminPage.goto(`/quarry/projects/${projectId}/versions`);
         const releases = adminPage.getByRole('region', { name: 'Releases' });
         const publish = async () => {
-            await releases.getByRole('button', { name: 'Publish…' }).click();
+            await releases.getByRole('button', { name: 'Publish…', exact: true }).click();
             const dialog = adminPage.getByRole('dialog', { name: /^Publish / });
             await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
             await expect(dialog).toHaveCount(0);

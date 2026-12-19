@@ -305,7 +305,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
                     if (!(await chooser.isVisible()))
                         await page
                             .getByRole('region', { name: 'Releases' })
-                            .getByRole('button', { name: 'Publish…' })
+                            .getByRole('button', { name: 'Publish…', exact: true })
                             .first()
                             .click({ timeout: 1500 });
                     await chooser
@@ -532,7 +532,7 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await page.goto(stages);
         await page
             .getByRole('region', { name: 'Releases' })
-            .getByRole('button', { name: 'Publish…' })
+            .getByRole('button', { name: 'Publish…', exact: true })
             .first()
             .click();
         const chooser = page.getByRole('dialog', { name: /^Publish / });
@@ -623,14 +623,14 @@ test('custom renderer reviews the default stage before publishing and withdrawin
         );
 
     const published = impact('publish');
-    await bar.getByRole('button', { name: 'Publish…' }).click();
+    await bar.getByRole('button', { name: 'Publish…', exact: true }).click();
     await expect(chooser).toContainText('Not in the Gallery yet');
     await chooser.getByRole('button', { name: 'Publish', exact: true }).click();
     expect((await published).ok()).toBe(true);
     await expect(chooser).toBeHidden();
 
     const unpublished = impact('unpublish');
-    await bar.getByRole('button', { name: 'Publish…' }).click();
+    await bar.getByRole('button', { name: 'Publish…', exact: true }).click();
     await expect(chooser).toContainText('In the Gallery: published');
     await chooser.getByRole('button', { name: 'Unpublish…' }).click();
     expect((await unpublished).ok()).toBe(true);
@@ -640,7 +640,7 @@ test('custom renderer reviews the default stage before publishing and withdrawin
         .click();
     await expect(chooser).toBeHidden();
 
-    await bar.getByRole('button', { name: 'Publish…' }).click();
+    await bar.getByRole('button', { name: 'Publish…', exact: true }).click();
     await expect(chooser).toContainText('Not in the Gallery yet');
 });
 
