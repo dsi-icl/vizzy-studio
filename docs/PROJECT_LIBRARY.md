@@ -72,4 +72,4 @@ bun apps/web/tools/test-media-recovery.ts
 bun apps/web/tools/benchmark-library.ts
 ```
 
-The recovery test starts competing Bun processes, expires the winning lease and verifies the replacement worker publishes variants and reconciles metadata. The benchmark compares cold and warm queries from two database clients on 3,000 synthetic presentations with ten slides each. Run apps/web/tests/e2e/project-library.spec.ts using the seeded Playwright harness for the staff shell and regular user checks.
+The recovery test starts competing Bun processes, expires the winning lease and verifies the replacement worker publishes variants and reconciles metadata. The benchmark compares cold and warm queries from two database clients on 3,000 synthetic presentations with ten slides each. Run apps/web/tests/e2e/project-library.spec.ts using the seeded Playwright harness for the staff shell and regular user checks. apps/web/tests/e2e/image-text-search.spec.ts uploads a rendered poster to a slide in the harness's production Bun server, waits for the media worker's OCR job and finds the project through the Image text search.
