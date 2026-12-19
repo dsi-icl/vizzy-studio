@@ -1,3 +1,4 @@
+import { isAdmin } from './authz';
 import { hasPermission, type Account } from './permissions';
 
 /** Operators and administrators: every loop, where it plays and when (decision 4). */
@@ -11,15 +12,16 @@ function edits(user: Account | null | undefined): boolean {
 }
 
 /**
- * Studio shows a draft on a wall only when that wall accepts drafts, an operator's per-wall
- * setting, and only for editors and up (PLT-10). No role bypasses the wall's setting (PLT-23,
- * PLT-84), and room approval still applies (decision 5).
+ * Studio shows a draft on a wall when that wall accepts drafts, an operator's per-wall setting, and
+ * only for editors and up (PLT-10). Administrators may start any project on any wall (decision
+ * 99), so the setting does not stop them; room approval still applies to everyone (decision 5).
  */
 export function canBindWall(
     user: Account | null | undefined,
     wall: { allowLivePreview?: boolean | null } | null | undefined
 ): boolean {
-    return wall?.allowLivePreview === true && edits(user);
+    if (!wall || !edits(user)) return false;
+    return wall.allowLivePreview === true || isAdmin(user?.role);
 }
 
 export function canEditSlideshow(

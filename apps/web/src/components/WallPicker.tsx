@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@repo/ui/components/pop
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
+import { isAdmin } from '~/lib/authz';
 import { useEditorStore } from '~/lib/editorStore';
 import { describeLayout, previewChoice } from '~/lib/previewChoice';
 import { canBindWall } from '~/lib/signageAccess';
@@ -31,12 +32,17 @@ export function useWalls() {
 
 function WallList({
     onSelect,
+    onStop,
     layout
 }: {
     layout?: StageLayout;
     onSelect: (wallId: string) => void;
+    /** An administrator's stop of a presentation the room would be asked about (decision 102). */
+    onStop?: (wall: { wallId: string; name: string }) => void;
 }) {
     const { walls, isLoading } = useWalls();
+    const { user } = useAuth();
+    const stops = Boolean(onStop) && isAdmin(user?.role);
     const [offlineId, setOfflineId] = useState<string | null>(null);
     const stageLayout = useEditorStore((s) => s.stageLayout);
 
@@ -61,7 +67,9 @@ function WallList({
                 const { connectedNodes } = wall;
                 const { status, reason } = previewChoice(layout ?? stageLayout, wall);
                 const confirmOffline = connectedNodes === 0 && offlineId === wall.wallId;
-                return (
+                const held =
+                    stops && Boolean(wall.boundProjectId) && wall.boundSource !== 'signage';
+                const pick = (
                     <button
                         type="button"
                         key={wall.id}
@@ -97,6 +105,24 @@ function WallList({
                         />
                     </button>
                 );
+                if (!held) return pick;
+                return (
+                    <div
+                        key={wall.id}
+                        role="group"
+                        aria-label={wall.name}
+                        className="flex flex-col"
+                    >
+                        {pick}
+                        <button
+                            type="button"
+                            onClick={() => onStop?.({ wallId: wall.wallId, name: wall.name })}
+                            className="ml-2 self-start rounded-md px-2 py-1 text-xs text-err not-disabled:cursor-pointer hover:bg-hover"
+                        >
+                            Stop the presentation…
+                        </button>
+                    </div>
+                );
             })}
         </div>
     );
@@ -107,11 +133,12 @@ function WallList({
 interface WallPickerPopoverProps {
     layout?: StageLayout;
     onSelect: (wallId: string) => void;
+    onStop?: (wall: { wallId: string; name: string }) => void;
     /** Rendered as the trigger itself, so it must be a button that forwards its props. */
     trigger?: React.ReactElement;
 }
 
-export function WallPickerPopover({ onSelect, trigger, layout }: WallPickerPopoverProps) {
+export function WallPickerPopover({ onSelect, onStop, trigger, layout }: WallPickerPopoverProps) {
     const [open, setOpen] = useState(false);
 
     const handleSelect = (wallId: string) => {
@@ -131,7 +158,17 @@ export function WallPickerPopover({ onSelect, trigger, layout }: WallPickerPopov
                 }
             />
             <PopoverContent className="w-80 p-2" side="bottom" align="start">
-                <WallList layout={layout} onSelect={handleSelect} />
+                <WallList
+                    layout={layout}
+                    onSelect={handleSelect}
+                    onStop={
+                        onStop &&
+                        ((wall) => {
+                            setOpen(false);
+                            onStop(wall);
+                        })
+                    }
+                />
             </PopoverContent>
         </Popover>
     );

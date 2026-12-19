@@ -16,6 +16,7 @@ import {
     BindPendingBar,
     bindStartAnnouncement
 } from '~/components/BindPendingBar';
+import { StopPresentationDialog } from '~/components/StopPresentationDialog';
 import { useWalls, WallPickerPopover } from '~/components/WallPicker';
 import type { EditorEngine } from '~/lib/editorEngine';
 import { useEditorStore } from '~/lib/editorStore';
@@ -60,6 +61,12 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
         at?: string;
     } | null>(null);
     const [stopping, setStopping] = useState(false);
+    /** An administrator's stop of someone else's presentation, then the offer to show (102). */
+    const [override, setOverride] = useState<{
+        wallId: string;
+        name: string;
+        stopped: boolean;
+    } | null>(null);
     /** Heard once when the room is asked and once with the answer, never per second (GAL-45). */
     const [announcement, setAnnouncement] = useState('');
     const ignoredBindRequestIdsRef = useRef<Set<string>>(new Set());
@@ -258,6 +265,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
             <WallPickerPopover
                 layout={target?.layout}
                 onSelect={handleWallSelect}
+                onStop={(wall) => setOverride({ ...wall, stopped: false })}
                 trigger={
                     <Button variant="outline" className="shrink-0" title="Show on wall">
                         <MonitorIcon />
@@ -266,6 +274,30 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                     </Button>
                 }
             />
+            {override ? (
+                <>
+                    <StopPresentationDialog
+                        wallId={override.wallId}
+                        wallName={override.name}
+                        via="studio"
+                        open={!override.stopped}
+                        onOpenChange={(open) => !open && !override.stopped && setOverride(null)}
+                        onStopped={() => setOverride({ ...override, stopped: true })}
+                    />
+                    <ConfirmDialog
+                        open={override.stopped}
+                        onOpenChange={(open) => !open && setOverride(null)}
+                        title={`Show your project on ${override.name}?`}
+                        description="The wall shows nothing now. Show this slide there, or leave it dark."
+                        confirmLabel="Show it"
+                        onConfirm={() => {
+                            const wallId = override.wallId;
+                            setOverride(null);
+                            handleWallSelect(wallId);
+                        }}
+                    />
+                </>
+            ) : null}
         </div>
     );
 }

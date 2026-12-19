@@ -18,11 +18,11 @@ import {
     waitForWallHydrated,
     type HarnessManifest
 } from '../support/harness';
+import { clearWall, openGallery, PUBLIC_PROJECT, showProject } from '../support/room';
 
 // Decided room behaviour (decision 5 and the gallery register): a presentation survives its
 // screens reloading, only the room or an operator gives a wall away, and every refusal says why.
 
-const PUBLIC_PROJECT = 'Harness Public Project';
 /** `GALLERY_RECONNECT_GRACE_MS` in server/bus/bus.takeover.ts. */
 const GALLERY_GRACE_MS = 15_000;
 
@@ -57,45 +57,6 @@ async function newContext(
             wallId: manifest.fixtures.galleryWallId
         });
     return context;
-}
-
-async function openGallery(page: Page, wallId: string, enrolled = true) {
-    await page.goto(`/gallery?w=${wallId}&c=0&r=0${enrolled ? '&enroll' : ''}`);
-    await expect(page.getByText(PUBLIC_PROJECT, { exact: true }).first()).toBeVisible({
-        timeout: 20_000
-    });
-    await expect
-        .poll(
-            () =>
-                // The engine is replaced while the page settles; wait for an authenticated one.
-                page.evaluate(
-                    () =>
-                        (window as { __GALLERY_ENGINE__?: { bus?: { ready?: boolean } } })
-                            .__GALLERY_ENGINE__?.bus?.ready === true
-                ),
-            {
-                timeout: 20_000
-            }
-        )
-        .toBe(true);
-}
-
-/** Start from an idle wall through the Gallery's own channel. */
-async function clearWall(gallery: Page, wallId: string) {
-    await gallery.evaluate((id) => {
-        (window as unknown as { __GALLERY_ENGINE__: Engine }).__GALLERY_ENGINE__.unbindWall(id);
-    }, wallId);
-}
-
-async function showProject(gallery: Page, title: { hasText: string } | { hasNotText: string }) {
-    const card = gallery.locator('button[aria-haspopup="dialog"]').filter(title).first();
-    await card.click();
-    // A minimised presentation keeps its own Show on wall; use the opened card's.
-    const content = await card.getAttribute('aria-controls');
-    await gallery
-        .locator(`[id="${content}"]`)
-        .getByRole('button', { name: 'Show on wall' })
-        .click();
 }
 
 /** The standard controller draws Minimise and Hold to end in its own frame's side bar. */
@@ -190,88 +151,123 @@ test('the server refuses a Gallery bind whose layout the wall does not take, and
     }
 });
 
-test('no role shows a draft on a wall that does not accept drafts (PLT-23, PLT-84)', async ({
+/** Studio's request to show a draft on a wall, sent as the editor sends it; resolves with the answer. */
+async function requestWall(
+    studio: Page,
+    target: { wallId: string; projectId: string; commitId: string; slideId: string }
+) {
+    await expect
+        .poll(
+            () =>
+                studio.evaluate(
+                    () =>
+                        (window as { __EDITOR_ENGINE__?: { bus?: { ready?: boolean } } })
+                            .__EDITOR_ENGINE__?.bus?.ready === true
+                ),
+            { timeout: 20_000 }
+        )
+        .toBe(true);
+    return studio.evaluate(
+        ({ wallId, projectId, commitId, slideId }) =>
+            new Promise<{ allow: boolean; reason?: string }>((resolve, reject) => {
+                const engine = (
+                    window as unknown as {
+                        __EDITOR_ENGINE__: {
+                            sendJSON: (message: unknown) => boolean;
+                            onBindOverride: (
+                                callback: (r: {
+                                    type: string;
+                                    requestId: string;
+                                    allow?: boolean;
+                                    reason?: string;
+                                }) => void
+                            ) => () => void;
+                        };
+                    }
+                ).__EDITOR_ENGINE__;
+                // Sent again each second until the editor has joined its project's scope;
+                // before that the bus drops the request unanswered.
+                const asked = new Set<string>();
+                const ask = () => {
+                    const requestId = 'draft-' + Date.now();
+                    asked.add(requestId);
+                    engine.sendJSON({
+                        type: 'request_bind_wall',
+                        requestId,
+                        wallId,
+                        projectId,
+                        commitId,
+                        slideId
+                    });
+                };
+                const retry = setInterval(ask, 1_000);
+                const timer = setTimeout(() => {
+                    clearInterval(retry);
+                    reject(new Error('No answer'));
+                }, 15_000);
+                engine.onBindOverride((r) => {
+                    if (!asked.has(r.requestId) || r.type !== 'bind_override_result') return;
+                    clearTimeout(timer);
+                    clearInterval(retry);
+                    resolve({ allow: r.allow === true, reason: r.reason });
+                });
+                ask();
+            }),
+        target
+    );
+}
+
+// PLT-23, PLT-84: a wall that does not accept drafts takes none from Studio, for operators and
+// editors alike. Administrators may start any project on any wall (decision 99).
+test('only an administrator shows a draft on a wall that does not accept drafts (PLT-23, PLT-84, decision 99)', async ({
     browser
 }) => {
     const manifest = readHarnessManifest();
     const { editorProjectId, editorCommitId, editorSlideId, controllerWallId } = manifest.fixtures;
-    const context = await newContext(browser, manifest, {
-        storageState: actorStorageState('user_admin')
-    });
-    try {
+    const target = {
+        wallId: controllerWallId,
+        projectId: editorProjectId,
+        commitId: editorCommitId,
+        slideId: editorSlideId
+    };
+    const open = async (actor: 'user_admin' | 'user_editor') => {
+        const context = await newContext(browser, manifest, {
+            storageState: actorStorageState(actor)
+        });
         const studio = await context.newPage();
         await studio.goto(`/quarry/editor/${editorProjectId}/${editorCommitId}/${editorSlideId}`);
         await expect(studio.locator('.konvajs-content canvas').first()).toBeAttached({
             timeout: 20_000
         });
-        await expect
-            .poll(
-                () =>
-                    studio.evaluate(
-                        () =>
-                            (window as { __EDITOR_ENGINE__?: { bus?: { ready?: boolean } } })
-                                .__EDITOR_ENGINE__?.bus?.ready === true
-                    ),
-                { timeout: 20_000 }
-            )
-            .toBe(true);
-        const result = await studio.evaluate(
-            ({ wallId, projectId, commitId, slideId }) =>
-                new Promise<{ allow: boolean; reason?: string }>((resolve, reject) => {
-                    const engine = (
-                        window as unknown as {
-                            __EDITOR_ENGINE__: {
-                                sendJSON: (message: unknown) => boolean;
-                                onBindOverride: (
-                                    callback: (r: {
-                                        type: string;
-                                        requestId: string;
-                                        allow?: boolean;
-                                        reason?: string;
-                                    }) => void
-                                ) => () => void;
-                            };
-                        }
-                    ).__EDITOR_ENGINE__;
-                    // Sent again each second until the editor has joined its project's scope;
-                    // before that the bus drops the request unanswered.
-                    const asked = new Set<string>();
-                    const ask = () => {
-                        const requestId = 'draft-' + Date.now();
-                        asked.add(requestId);
-                        engine.sendJSON({
-                            type: 'request_bind_wall',
-                            requestId,
-                            wallId,
-                            projectId,
-                            commitId,
-                            slideId
-                        });
-                    };
-                    const retry = setInterval(ask, 1_000);
-                    const timer = setTimeout(() => {
-                        clearInterval(retry);
-                        reject(new Error('No answer'));
-                    }, 15_000);
-                    engine.onBindOverride((r) => {
-                        if (!asked.has(r.requestId) || r.type !== 'bind_override_result') return;
-                        clearTimeout(timer);
-                        clearInterval(retry);
-                        resolve({ allow: r.allow === true, reason: r.reason });
-                    });
-                    ask();
-                }),
-            {
-                wallId: controllerWallId,
-                projectId: editorProjectId,
-                commitId: editorCommitId,
-                slideId: editorSlideId
-            }
-        );
-        // An administrator is refused like everyone else; the wall's setting decides.
-        expect(result).toEqual({ allow: false, reason: 'denied' });
+        return { context, studio };
+    };
+
+    const editor = await open('user_editor');
+    try {
+        expect(await requestWall(editor.studio, target)).toEqual({
+            allow: false,
+            reason: 'denied'
+        });
     } finally {
-        await context.close();
+        await editor.context.close();
+    }
+
+    const admin = await open('user_admin');
+    try {
+        const result = await requestWall(admin.studio, target);
+        expect(result.allow).toBe(true);
+        // Leave the wall as it was: the administrator's Studio ends its own presentation.
+        await admin.studio.evaluate(
+            (wallId) =>
+                (
+                    window as unknown as {
+                        __EDITOR_ENGINE__: { sendJSON: (message: unknown) => boolean };
+                    }
+                ).__EDITOR_ENGINE__.sendJSON({ type: 'unbind_wall', wallId }),
+            controllerWallId
+        );
+    } finally {
+        await admin.context.close();
     }
 });
 
