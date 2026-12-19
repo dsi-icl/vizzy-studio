@@ -39,8 +39,8 @@ test('create, publish, rename, and archive transitions update the public gallery
 
         const createButton = adminPage.getByRole('button', { name: 'Create project' });
         const createNameInput = adminPage.getByLabel('Name', { exact: true });
-        const createAuthorInput = adminPage.getByLabel('Organisation', { exact: true });
-        const createDescriptionInput = adminPage.getByLabel('Description', { exact: true });
+        const createAuthorInput = adminPage.getByLabel(/^Organisation/);
+        const createDescriptionInput = adminPage.getByLabel(/^Description/);
         await createNameInput.fill(originalName);
         await createAuthorInput.fill('Harness Lifecycle Org');
         await createDescriptionInput.fill('Project created by the lifecycle browser test.');
@@ -51,17 +51,16 @@ test('create, publish, rename, and archive transitions update the public gallery
             'Project created by the lifecycle browser test.'
         );
         await createButton.click();
-        await expect(adminPage).toHaveURL(/\/quarry\/projects\/[0-9a-f]{24}$/);
+        // A new project opens in the editor on its first slide (S02, S03).
+        await expect(adminPage).toHaveURL(/\/quarry\/editor\/[0-9a-f]{24}\//);
         await expect(adminPage.getByText('Project created').last()).toBeVisible();
-        const projectId = new URL(adminPage.url()).pathname.split('/').at(-1);
+        const projectId = /\/quarry\/editor\/([0-9a-f]{24})\//.exec(adminPage.url())?.[1];
         if (!projectId) throw new Error('Created project ID was not present in the URL');
 
         await galleryPage.goto('/gallery');
         await expect(galleryPage.getByText(originalName, { exact: true })).toBeHidden();
 
-        // Edit opens the default format's first slide.
-        const project = adminPage.getByRole('navigation', { name: 'Project' });
-        await project.getByRole('link', { name: 'Edit', exact: true }).click();
+        // The editor opened on the default format's first slide.
         await expect(adminPage).toHaveURL(
             new RegExp(`/quarry/editor/${projectId}/[0-9a-f]{24}/[^/?]+(\\?.*)?$`)
         );

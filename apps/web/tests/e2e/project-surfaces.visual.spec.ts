@@ -65,13 +65,12 @@ test.describe('Project management', () => {
         page.setDefaultTimeout(12000);
         const title = 'Ocean currents';
         await page.getByLabel('Name', { exact: true }).fill(title);
-        await page.getByLabel('Organisation', { exact: true }).fill('Ocean Research Group');
-        await page
-            .getByLabel('Description', { exact: true })
-            .fill('A local preview of the project workspace.');
+        await page.getByLabel(/^Organisation/).fill('Ocean Research Group');
+        await page.getByLabel(/^Description/).fill('A local preview of the project workspace.');
         await page.getByRole('button', { name: 'Create project' }).click();
-        await expect(page).toHaveURL(/\/quarry\/projects\/[0-9a-f]{24}$/);
-        const project = new URL(page.url()).pathname.split('/').at(-1);
+        // A new project opens in the editor on its first slide (S02, S03).
+        await expect(page).toHaveURL(/\/quarry\/editor\/[0-9a-f]{24}\//);
+        const project = /\/quarry\/editor\/([0-9a-f]{24})\//.exec(page.url())?.[1];
         // Code lives in Source; its starter links to Local development in Versions for Git.
         await page.goto('/quarry/projects/' + project + '/source');
         await page.getByRole('button', { name: 'Develop locally' }).click();

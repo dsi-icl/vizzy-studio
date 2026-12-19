@@ -63,7 +63,7 @@ const HttpUrlString = z
 
 const CreateProjectInput = z.object({
     name: z.string().min(1, 'Name is required'),
-    authorOrganisation: z.string().min(1, 'Author/Organisation is required'),
+    authorOrganisation: z.string().default(''),
     description: z.string().default(''),
     tags: z.array(z.string()).default([]),
     visibility: ProjectVisibility.default('private'),
@@ -80,7 +80,7 @@ const UpdateProjectInput = z.object({
     expected: z.record(z.string(), z.unknown()).optional(),
     id: z.string(),
     name: z.string().min(1, 'Name is required').optional(),
-    authorOrganisation: z.string().min(1, 'Author/Organisation is required').optional(),
+    authorOrganisation: z.string().optional(),
     description: z.string().optional(),
     tags: z.array(z.string()).optional(),
     visibility: ProjectVisibility.optional(),

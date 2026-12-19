@@ -100,7 +100,7 @@ function Overview() {
                                 />
                             }
                         >
-                            Resume editing
+                            {draft?.updatedAt ? 'Resume editing' : 'Open editor'}
                         </Button>
                     )
                 }

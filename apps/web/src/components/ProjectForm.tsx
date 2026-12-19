@@ -112,6 +112,7 @@ export function ProjectForm({
         blurhash?: string;
     } | null>(null);
     const [savedAt, setSavedAt] = useState<number | null>(null);
+    const formRef = useRef<HTMLFormElement>(null);
     const wasSubmitting = useRef(false);
     const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastSubmittedSignatureRef = useRef('');
@@ -126,6 +127,7 @@ export function ProjectForm({
         wasSubmitting.current = !!isSubmitting;
     }, [isSubmitting]);
 
+    const [start, setStart] = useState<'blank' | 'git'>('blank');
     const form = useForm({
         defaultValues: {
             name: '',
@@ -259,6 +261,7 @@ export function ProjectForm({
                         <Input
                             id={field.name}
                             value={field.state.value}
+                            aria-required={!opts.optional}
                             aria-invalid={!!error}
                             aria-describedby={fieldDescription(field.name)}
                             onBlur={field.handleBlur}
@@ -276,11 +279,21 @@ export function ProjectForm({
 
     return (
         <form
+            ref={formRef}
+            noValidate
             onSubmit={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 flushAutoSave();
-                void form.handleSubmit();
+                void form.handleSubmit().then(() => {
+                    if (form.state.isValid) return;
+                    // Errors show beside their fields: take the person to the first one.
+                    requestAnimationFrame(() =>
+                        formRef.current
+                            ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+                            ?.focus()
+                    );
+                });
             }}
             className="flex flex-col gap-10"
         >
@@ -289,33 +302,61 @@ export function ProjectForm({
                     id="project-details"
                     title="Details"
                     aside={
-                        autoSave ? (
+                        !autoSave ? (
+                            'Fields not marked Optional are required.'
+                        ) : (
                             <output aria-live="polite">
                                 {isSubmitting ? 'Saving…' : savedAt ? 'Saved just now' : ''}
                             </output>
-                        ) : null
+                        )
                     }
                 />
                 <div className="grid gap-4 md:grid-cols-2">
                     {text('name', 'Name', {
                         placeholder: 'Ocean heat content, 1955–2025',
+                        // Prototype S02: a name and a format are all a new project needs.
+                        help: projectId ? undefined : 'Everything else can wait.',
                         validator: z.string().min(1, 'Give the project a name.')
                     })}
                     {text('authorOrganisation', 'Organisation', {
                         placeholder: 'Department of Physics',
-                        validator: z.string().min(1, 'Say who made it.')
+                        optional: true,
+                        validator: z.string()
                     })}
                 </div>
-                <form.Field
-                    name="description"
-                    validators={{
-                        onChange: z.string().min(1, 'Describe the project in a sentence or two.')
-                    }}
-                >
+                {!projectId && (
+                    <div className="flex flex-col gap-2">
+                        <span id="project-start" className="font-medium">
+                            Start from
+                        </span>
+                        {/* Templates wait for the decision on which layers become code templates. */}
+                        <RadioGroup
+                            aria-labelledby="project-start"
+                            value={start}
+                            onValueChange={(value) => setStart(value === 'git' ? 'git' : 'blank')}
+                        >
+                            <label className="flex items-center gap-3">
+                                <RadioGroupItem value="blank" />
+                                Blank
+                            </label>
+                            <label className="flex items-center gap-3">
+                                <RadioGroupItem value="git" />
+                                Push from your computer
+                            </label>
+                        </RadioGroup>
+                        {start === 'git' && (
+                            <p className="text-text-2">
+                                Create the project, then push your code to its Git address. Versions
+                                shows the commands.
+                            </p>
+                        )}
+                    </div>
+                )}
+                <form.Field name="description">
                     {(field) => {
                         const error = errorOf(field.state.meta.errors);
                         return (
-                            <Field id={field.name} label="Description" error={error}>
+                            <Field id={field.name} label="Description" optional error={error}>
                                 <Textarea
                                     id={field.name}
                                     value={field.state.value}
@@ -405,101 +446,99 @@ export function ProjectForm({
                 </form.Field>
             </section>
 
-            <section aria-labelledby="project-images" className="flex flex-col gap-3">
-                <SectionHead
-                    id="project-images"
-                    title="Gallery images"
-                    aside="Shown on the Gallery card, in this order"
-                />
-                <form.Field name="heroImages">
-                    {(field) =>
-                        field.state.value.length > 0 ? (
-                            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                                {field.state.value.map((url, i) => {
-                                    const asset = findAssetByUrl(url);
-                                    const src = toAssetSrc(asset?.url ?? url);
-                                    const name = asset?.name ?? normalizeHero(url);
-                                    return (
-                                        <li key={url} className="reveal-host relative">
-                                            <button
-                                                type="button"
-                                                className="block w-full overflow-hidden rounded-stage focus-visible:outline-2 focus-visible:outline-accent"
-                                                aria-label={`Preview Gallery image ${i + 1}, ${name}`}
-                                                onClick={() =>
-                                                    setHeroPreview({
-                                                        src,
-                                                        name,
-                                                        isVideo: asset
-                                                            ? isVideoAsset({
-                                                                  name: asset.name,
-                                                                  mimeType:
-                                                                      asset.mimeType ?? undefined
-                                                              })
-                                                            : false,
-                                                        blurhash: asset?.blurhash ?? undefined
-                                                    })
-                                                }
-                                            >
-                                                <ProjectImage
-                                                    src={url}
-                                                    alt=""
-                                                    className="aspect-video w-full"
-                                                    imgClassName="object-cover"
-                                                />
-                                            </button>
-                                            <span className="absolute top-1.5 left-1.5 rounded-ctl bg-scrim px-1.5 font-mono text-on-stage">
-                                                {i + 1}
-                                            </span>
-                                            <span className="reveal absolute top-1.5 right-1.5 flex gap-1">
-                                                <Button
+            {projectId ? (
+                <section aria-labelledby="project-images" className="flex flex-col gap-3">
+                    <SectionHead
+                        id="project-images"
+                        title="Gallery images"
+                        aside="Shown on the Gallery card, in this order"
+                    />
+                    <form.Field name="heroImages">
+                        {(field) =>
+                            field.state.value.length > 0 ? (
+                                <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                                    {field.state.value.map((url, i) => {
+                                        const asset = findAssetByUrl(url);
+                                        const src = toAssetSrc(asset?.url ?? url);
+                                        const name = asset?.name ?? normalizeHero(url);
+                                        return (
+                                            <li key={url} className="reveal-host relative">
+                                                <button
                                                     type="button"
-                                                    variant="secondary"
-                                                    size="icon-sm"
-                                                    aria-label={`Download original of ${name}`}
-                                                    title="Download original"
-                                                    onClick={() => downloadAsset(src, name)}
+                                                    className="block w-full overflow-hidden rounded-stage focus-visible:outline-2 focus-visible:outline-accent"
+                                                    aria-label={`Preview Gallery image ${i + 1}, ${name}`}
+                                                    onClick={() =>
+                                                        setHeroPreview({
+                                                            src,
+                                                            name,
+                                                            isVideo: asset
+                                                                ? isVideoAsset({
+                                                                      name: asset.name,
+                                                                      mimeType:
+                                                                          asset.mimeType ??
+                                                                          undefined
+                                                                  })
+                                                                : false,
+                                                            blurhash: asset?.blurhash ?? undefined
+                                                        })
+                                                    }
                                                 >
-                                                    <DownloadSimpleIcon />
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    variant="secondary"
-                                                    size="icon-sm"
-                                                    aria-label={`Remove ${name} from the Gallery images`}
-                                                    title="Remove"
-                                                    onClick={() => removeImage(i)}
-                                                >
-                                                    <XIcon />
-                                                </Button>
-                                            </span>
-                                        </li>
-                                    );
-                                })}
-                            </ul>
-                        ) : (
-                            <p className="text-text-2">
-                                No images yet. The Gallery shows a colour view made from the title.
-                            </p>
-                        )
-                    }
-                </form.Field>
-                <div>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setAssetPickerOpen(true)}
-                        disabled={!projectId}
-                    >
-                        <ImageIcon />
-                        Choose from media
-                    </Button>
-                    {!projectId ? (
-                        <p className="mt-2 text-text-2">
-                            Add images after the project is created, from its media.
-                        </p>
-                    ) : null}
-                </div>
-            </section>
+                                                    <ProjectImage
+                                                        src={url}
+                                                        alt=""
+                                                        className="aspect-video w-full"
+                                                        imgClassName="object-cover"
+                                                    />
+                                                </button>
+                                                <span className="absolute top-1.5 left-1.5 rounded-ctl bg-scrim px-1.5 font-mono text-on-stage">
+                                                    {i + 1}
+                                                </span>
+                                                <span className="reveal absolute top-1.5 right-1.5 flex gap-1">
+                                                    <Button
+                                                        type="button"
+                                                        variant="secondary"
+                                                        size="icon-sm"
+                                                        aria-label={`Download original of ${name}`}
+                                                        title="Download original"
+                                                        onClick={() => downloadAsset(src, name)}
+                                                    >
+                                                        <DownloadSimpleIcon />
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="secondary"
+                                                        size="icon-sm"
+                                                        aria-label={`Remove ${name} from the Gallery images`}
+                                                        title="Remove"
+                                                        onClick={() => removeImage(i)}
+                                                    >
+                                                        <XIcon />
+                                                    </Button>
+                                                </span>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            ) : (
+                                <p className="text-text-2">
+                                    No images yet. The Gallery shows a colour view made from the
+                                    title.
+                                </p>
+                            )
+                        }
+                    </form.Field>
+                    <div>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setAssetPickerOpen(true)}
+                        >
+                            <ImageIcon />
+                            Choose from media
+                        </Button>
+                    </div>
+                </section>
+            ) : null}
 
             <section aria-labelledby="project-urls" className="flex flex-col gap-4">
                 <SectionHead id="project-urls" title="Custom addresses" />
@@ -615,16 +654,12 @@ export function ProjectForm({
             <AssetPreviewPortal preview={heroPreview} onClose={() => setHeroPreview(null)} />
 
             {!autoSave && (
-                <form.Subscribe selector={(state) => state.isValid}>
-                    {(isValid) => (
-                        <div className="flex flex-wrap items-center gap-3">
-                            <Button type="submit" disabled={isSubmitting || !isValid}>
-                                {isSubmitting ? 'Creating…' : submitLabel}
-                            </Button>
-                            {actions}
-                        </div>
-                    )}
-                </form.Subscribe>
+                <div className="flex flex-wrap items-center gap-3">
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting ? 'Creating…' : submitLabel}
+                    </Button>
+                    {actions}
+                </div>
             )}
         </form>
     );

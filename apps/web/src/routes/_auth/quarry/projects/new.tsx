@@ -5,6 +5,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { toast } from 'sonner';
 
 import { ProjectForm } from '~/components/ProjectForm';
+import { editLink } from '~/lib/studioLinks';
 import { $createProject } from '~/server/projects.fns';
 
 export const Route = createFileRoute('/_auth/quarry/projects/new')({
@@ -14,7 +15,7 @@ export const Route = createFileRoute('/_auth/quarry/projects/new')({
     component: NewProject
 });
 
-/** S02: a new project. It opens on its overview, where everything else is edited. */
+/** S02: a new project. It opens in the editor; its overview holds everything else. */
 function NewProject() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
@@ -25,10 +26,8 @@ function NewProject() {
         onSuccess: (project) => {
             toast.success('Project created');
             void queryClient.invalidateQueries({ queryKey: ['projects'] });
-            void navigate({
-                to: '/quarry/projects/$projectId',
-                params: { projectId: project.id }
-            });
+            // A new project has nothing to resume: it opens in the editor on its first slide (S03).
+            void navigate(editLink(project.id, 'slides'));
         },
         onError: (e) => toast.error(e.message)
     });
