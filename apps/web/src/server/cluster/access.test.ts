@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
 
-import { claimCluster, getCluster, singleton } from './access';
+import { processSlots } from '../processSlot';
+import { claimCluster, clusterSlot, getCluster } from './access';
 
 afterEach(() => {
-    delete singleton.__vizzyCluster;
+    delete processSlots[clusterSlot];
 });
 
 test('a reloaded gateway replaces the cluster left by the earlier module evaluation', async () => {

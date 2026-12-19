@@ -178,7 +178,8 @@ run(
     'a vacated live session waits for unknown peer presence, then is released',
     async () => {
         const { binding, collections } = modules;
-        const { singleton } = await import('~/server/cluster/access');
+        const { clusterSlot } = await import('~/server/cluster/access');
+        const { processSlots } = await import('~/server/processSlot');
         const wallId = 'vacancy-unknown';
         await wall(wallId);
         expect(
@@ -191,7 +192,7 @@ run(
             })
         ).toBe(true);
         let presence: { walls: []; editors: string[]; galleries: string[] }[] | null = null;
-        singleton.__vizzyCluster = {
+        processSlots[clusterSlot] = {
             current: {
                 remotePresence: () => presence,
                 wallReports: () => ({ reports: [], complete: presence !== null }),
@@ -211,7 +212,7 @@ run(
             await Bun.sleep(binding.vacancyRetryDelay(1) + 500);
             expect((await stored(wallId))?.boundSource).toBeNull();
         } finally {
-            delete singleton.__vizzyCluster;
+            delete processSlots[clusterSlot];
         }
     },
     15_000

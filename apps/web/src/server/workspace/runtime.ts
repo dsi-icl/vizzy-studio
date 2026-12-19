@@ -6,6 +6,7 @@ import { objectStore } from '~/lib/assetStorage';
 import { navigateSlide, type Placement, type SlideEvent } from '~/lib/slideNavigation';
 import { getCluster } from '~/server/cluster/access';
 import { collections, dbCol } from '~/server/collections';
+import { claimProcessSlot } from '~/server/processSlot';
 
 import { limits, defaults, budgetKeys, validBudget } from './budget';
 import { feedBroker, type FeedSamples } from './feed';
@@ -19,7 +20,22 @@ import { scheduler, runKey, readBundle } from './runs';
 import { repository } from './store';
 import { observe } from './trace';
 
+/**
+ * Run this gateway's workspace runtime, one per process. A dev server reload starts it again from
+ * freshly evaluated modules: the earlier runtime stops first, releasing its leases, and only then
+ * does this one start its loops. Resolves the returned stop once this runtime has stopped.
+ */
 export function startWorkspaceRuntime() {
+    let stopping: Promise<void> | undefined;
+    const stop = (): Promise<void> => (stopping ??= running.then((halt) => halt?.()));
+    const { retired } = claimProcessSlot('__vizzyWorkspaceRuntime', 'Workspace', stop);
+    const running: Promise<(() => Promise<void>) | undefined> = retired.then(() =>
+        stopping ? undefined : runWorkspaceRuntime()
+    );
+    return stop;
+}
+
+function runWorkspaceRuntime() {
     const db = collections.workspace;
     void db.runs
         .createIndex({ project: 1, claimed: -1 })
@@ -464,5 +480,7 @@ export function startWorkspaceRuntime() {
         while (inFlight.size || discovering || sampling.size)
             await new Promise((resolve) => setTimeout(resolve, 25));
         clear();
+        // Leases this runtime held are free for the next one, not only once they expire.
+        await runner.released();
     };
 }

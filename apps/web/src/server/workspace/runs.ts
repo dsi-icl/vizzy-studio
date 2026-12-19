@@ -467,15 +467,20 @@ export function scheduler(
     >();
     const busy = new Set<string>();
     const cancelled = new Set<string>();
+    /** Lease releases still on their way to the database. */
+    const releasing = new Set<Promise<void>>();
     function stop(id: string, release = true) {
         const old = live.get(id);
         old?.vm.close();
-        if (old && release)
-            void yieldLease(runs, id, owner, old.attempt)
+        if (old && release) {
+            const yielded = yieldLease(runs, id, owner, old.attempt)
                 .then(({ matchedCount }) => {
                     if (matchedCount) options.yielded?.(id);
                 })
-                .catch(() => {});
+                .catch(() => {})
+                .finally(() => releasing.delete(yielded));
+            releasing.add(yielded);
+        }
         live.delete(id);
     }
     async function executeStep(
@@ -748,6 +753,10 @@ export function scheduler(
         prune(ids: Set<string>) {
             for (const id of busy) if (!ids.has(id) && !id.includes(':task:')) cancelled.add(id);
             for (const id of live.keys()) if (!ids.has(id)) stop(id);
+        },
+        /** Settles once every lease release started so far has reached the database or failed. */
+        async released() {
+            while (releasing.size) await Promise.all(releasing);
         }
     };
 }

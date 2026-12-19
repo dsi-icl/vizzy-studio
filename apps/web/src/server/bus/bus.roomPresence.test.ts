@@ -9,7 +9,8 @@ import {
     unindexGallery,
     type PeerEntry
 } from '~/lib/busState.state';
-import { singleton } from '~/server/cluster/access';
+import { clusterSlot } from '~/server/cluster/access';
+import { processSlots } from '~/server/processSlot';
 
 import { requiresRoomApproval } from './bus.approval';
 import { GALLERY_RECONNECT_GRACE_MS, galleryRoomWalls, roomPresence } from './bus.takeover';
@@ -23,7 +24,7 @@ const peer = gallery.peer;
 
 type Presence = { walls: unknown[]; editors: string[]; galleries: string[] };
 function peerGateway(remote: Presence[] | null, complete = true) {
-    singleton.__vizzyCluster = {
+    processSlots[clusterSlot] = {
         current: {
             remotePresence: () => remote,
             wallReports: () => ({ reports: [], complete })
@@ -46,7 +47,7 @@ const studio = (now: number) =>
 afterEach(() => {
     galleriesByWallId.delete(wallId);
     galleryLeftAt.delete(wallId);
-    delete singleton.__vizzyCluster;
+    delete processSlots[clusterSlot];
 });
 
 // GAL-47: a Gallery reloading or reconnecting is still the room.
@@ -88,6 +89,6 @@ test('unknown or incomplete presence on any gateway counts as a Gallery in the r
     expect(roomPresence(wallId)).toBeNull();
     expect(studio(Date.now())).toEqual({ route: 'approve-in-room' });
     // A single gateway knows its own room.
-    delete singleton.__vizzyCluster;
+    delete processSlots[clusterSlot];
     expect(studio(Date.now())).toEqual({ route: 'direct', reason: 'no_gallery' });
 });
