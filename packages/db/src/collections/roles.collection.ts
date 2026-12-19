@@ -2,14 +2,7 @@ import '@tanstack/react-start/server-only';
 import type { Db } from 'mongodb';
 
 import type { UserDocument } from '../documents';
-import {
-    accountRole,
-    accountRoles,
-    ACCOUNT_ROLES,
-    effective,
-    type Account,
-    type AccountRole
-} from '../permissions';
+import { accountRole, accountRoles, effective, type Account } from '../permissions';
 
 // The role ladder is fixed (decision 33): permissions come from the built-in roles only.
 export const assigned = (u: UserDocument) => accountRoles(u);
@@ -20,78 +13,6 @@ export class RolesCollection {
     }
     private get state() {
         return this.db.collection<{ _id: string; revision: number }>('rolePolicy');
-    }
-    /**
-     * Where an account starts on the ladder (PLT-10): Editor when it publishes, held the retired
-     * signage flag, or is owner or editor of a project that is not deleted; Viewer otherwise.
-     */
-    async startingRole(user: {
-        email: string;
-        trustedPublisher?: boolean | null;
-        canManageSignage?: boolean | null;
-    }): Promise<Extract<AccountRole, 'user' | 'viewer'>> {
-        if (user.trustedPublisher === true || user.canManageSignage === true) return 'user';
-        const works = await this.db.collection('projects').findOne(
-            {
-                deletedAt: null,
-                $or: [
-                    { createdBy: user.email },
-                    {
-                        collaborators: {
-                            $elemMatch: { email: user.email, role: { $in: ['owner', 'editor'] } }
-                        }
-                    }
-                ]
-            },
-            { projection: { _id: 1 } }
-        );
-        return works ? 'user' : 'viewer';
-    }
-    /**
-     * One-off move of existing accounts onto the ladder with a Viewer rung (PLT-10). Editors
-     * (`user`) and accounts with no role take their starting role; other roles stay. Each change
-     * keeps the previous role in `ladderMigration` and is conditional on the role read, so a
-     * concurrent change wins. Dry run unless `apply`.
-     */
-    async moveToLadder(apply: boolean) {
-        const plan: { email: string; from: string | null; to: AccountRole }[] = [];
-        for await (const u of this.users.find(
-            { $or: [{ role: 'user' }, { role: null }, { role: '' }] },
-            { projection: { email: 1, role: 1, trustedPublisher: 1, canManageSignage: 1 } }
-        )) {
-            const to = await this.startingRole(u as typeof u & { canManageSignage?: boolean });
-            const from = u.role || null;
-            if (from === to) continue;
-            if (apply) {
-                const result = await this.users.updateOne(
-                    { _id: u._id, role: u.role ?? null },
-                    {
-                        $set: {
-                            role: to,
-                            roleIds: accountRoles({
-                                role: to,
-                                trustedPublisher: u.trustedPublisher
-                            }),
-                            ladderMigration: { role: from, at: Date.now() },
-                            updatedAt: new Date()
-                        }
-                    },
-                    { writeConcern: { w: 'majority' } }
-                );
-                if (!result.modifiedCount) continue;
-            }
-            plan.push({ email: u.email, from, to });
-        }
-        const unknown = await this.users.countDocuments({
-            role: { $nin: [...ACCOUNT_ROLES, null, ''] }
-        });
-        if (apply && plan.length)
-            await this.state.updateOne(
-                { _id: 'global' },
-                { $inc: { revision: 1 } },
-                { upsert: true }
-            );
-        return { plan, unknown };
     }
     async revision() {
         return (await this.state.findOne({ _id: 'global' }))?.revision ?? 0;

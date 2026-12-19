@@ -3,7 +3,7 @@ import { test, expect } from 'bun:test';
 
 import { accountRoles, effective, hasPermission } from './permissions';
 test('primary roles and the publishing flag retain their provenance', () => {
-    expect(accountRoles({})).toEqual(['viewer']);
+    expect(accountRoles({})).toEqual(['user']);
     expect(accountRoles({ role: 'user' })).toEqual(['user']);
     expect(accountRoles({ role: 'operator', trustedPublisher: true })).toEqual([
         'operator',

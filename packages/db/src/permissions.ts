@@ -25,8 +25,14 @@ export type AccountRole = (typeof ACCOUNT_ROLES)[number];
 export function isAccountRole(role: unknown): role is AccountRole {
     return (ACCOUNT_ROLES as readonly unknown[]).includes(role);
 }
-/** The account's rung; a missing or unknown role holds the lowest one and grants nothing more. */
+/**
+ * The account's rung. An account with no stored role is an Editor (`user`), as it always was. A
+ * stored role that is not on the ladder grants nothing: it reads as Viewer, whose built-in role
+ * holds no permission, so every page and the People list still render and an administrator can
+ * set a real role (`accountRoles` still refuses it when permissions are resolved).
+ */
 export function accountRole(role: unknown): AccountRole {
+    if (role === null || role === undefined || role === '') return 'user';
     return isAccountRole(role) ? role : 'viewer';
 }
 export const builtins = {

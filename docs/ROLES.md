@@ -21,23 +21,9 @@ walls and loop editing; Studio hides what the server would refuse. Publishing st
 
 ## New and existing accounts
 
-The Presenter role is dropped and the Gallery is open to anyone in the room (decision 37), so the lowest rung covers
-everyone who only watches and presents. A new account starts as **Viewer**, unless a project already lists their email
-as owner or editor when they first sign in: then they start as **Editor**, so an invitation keeps working. An account
-with no stored role is a Viewer. Administrators move people up or down on **People**.
-
-Existing accounts are moved once with `apps/web/tools/role-ladder-migration.ts` (a dry run unless `--apply`, safe to
-repeat). Operators and Administrators stay. Every `user` account, and any account with no role, becomes Editor if it
-holds `trustedPublisher` or the retired `canManageSignage` flag or owns or edits a project that is not deleted, and
-Viewer otherwise. Each changed account keeps its previous role in `ladderMigration`. Run it after the release that adds
-the Viewer rung:
-
-```sh
-SERVER_DATABASE_URL=... bun --conditions=production apps/web/tools/role-ladder-migration.ts
-SERVER_DATABASE_URL=... bun --conditions=production apps/web/tools/role-ladder-migration.ts --apply
-```
-
-Until it is applied, existing `user` accounts stay Editors.
+Adding the Viewer rung changes no one's role (decision 48): new accounts start as **Editor** (`user`), existing
+accounts keep their role, and an account with no stored role is an Editor, as before. Viewer is a role that is assigned
+on **People**, under the same rule as any other role change.
 
 Signage belongs to Operators and Administrators; the old per-account signage flag is gone. The account grant
 `trustedPublisher` lets an Editor publish projects they own or edit (decision 40). Operators and Administrators may give

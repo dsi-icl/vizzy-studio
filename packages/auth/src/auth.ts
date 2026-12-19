@@ -1,7 +1,6 @@
 import '@tanstack/react-start/server-only';
 import { db } from '@repo/db';
 import { getSmtpConfig } from '@repo/db/config';
-import { RolesCollection } from '@repo/db/roles';
 import { OtpEmail } from '@repo/emails/OtpEmail';
 import { env, splitCsv } from '@repo/env';
 import { mongodbAdapter } from 'better-auth/adapters/mongodb';
@@ -287,19 +286,6 @@ export const auth = betterAuth({
         enabled: false
     },
     database: mongodbAdapter(db),
-    databaseHooks: {
-        user: {
-            create: {
-                // New accounts start on the ladder by the rule existing accounts were moved with:
-                // Editor when a project already lists them as its owner or editor, else Viewer.
-                before: async (user) => {
-                    const role = (user as { role?: unknown }).role;
-                    if (role && role !== 'viewer') return;
-                    return { data: { role: await new RolesCollection(db).startingRole(user) } };
-                }
-            }
-        }
-    },
     user: {
         additionalFields: {
             trustedPublisher: {
@@ -326,7 +312,6 @@ export const auth = betterAuth({
                 user: userRole,
                 viewer: viewerRole
             },
-            defaultRole: 'viewer',
             adminRoles: ['admin']
         }),
         ...(env.NODE_ENV === 'test' ? [testUtils()] : []),

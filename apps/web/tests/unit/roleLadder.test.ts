@@ -31,7 +31,12 @@ const editor = { email: 'editor@example.test', role: 'user' };
 describe('the Viewer rung (PLT-10)', () => {
     test('is its own account role, and the lowest', () => {
         expect(accountRole('viewer')).toBe('viewer');
-        expect(accountRole(undefined)).toBe('viewer');
+        expect(accountRole(undefined)).toBe('user');
+        expect(accountRole(null)).toBe('user');
+        // An unknown stored role fails closed: it reads as Viewer and resolves no permission.
+        expect(accountRole('superuser')).toBe('viewer');
+        expect(accountRole('ADMIN')).toBe('viewer');
+        expect(() => accountRoles({ role: 'superuser' })).toThrow();
         expect(accountRoles({ role: 'viewer' })).toEqual(['viewer']);
         expect(hasPermission(viewer, 'projects.edit')).toBe(false);
         for (const role of ['user', 'operator', 'admin'])
