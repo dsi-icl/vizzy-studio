@@ -152,10 +152,10 @@ function HomePage() {
 
     const galleryEngine = useMemo(
         () => (typeof window !== 'undefined' ? GalleryEngine.getInstance() : null),
-        // Re-derive the engine whenever the effective wallId changes so the
-        // singleton is recreated for the correct wall.
+        // The singleton follows the stored wall, which it reads itself; the request's wall
+        // stands in for it only until hydration, so it must not key the engine.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [wallId]
+        [storeWallId]
     );
 
     useEffect(() => {
