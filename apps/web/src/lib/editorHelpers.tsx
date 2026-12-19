@@ -52,11 +52,15 @@ export function getStageGridLines(layout: StageLayout, strokeWidth = 1) {
 /**
  * The wall as it looks with nothing on it: black screens with their seams and
  * the slide edge drawn faintly, so an empty slide still shows where it is.
+ * Over a built-in background, drawn beneath on its own stage, only the seams
+ * and the edge: the background is the screens.
  */
-export function getStageSurface(layout: StageLayout) {
+export function getStageSurface(layout: StageLayout, { screens = true } = {}) {
     const { width, height } = getStageLogicalSize(layout);
     return [
-        <Rect key="surface" width={width} height={height} fill="black" listening={false} />,
+        screens && (
+            <Rect key="surface" width={width} height={height} fill="black" listening={false} />
+        ),
         ...getStageGridLineSegments(layout).map((line) => (
             <Line
                 key={line.key}

@@ -2542,7 +2542,7 @@ export function EditorSlate() {
                             }}
                         >
                             <FastLayer listening={false}>
-                                {getStageSurface(stageLayout)}
+                                {getStageSurface(stageLayout, { screens: !builtIn })}
                                 {backgroundImage ? (
                                     <KonvaImage
                                         image={backgroundImage}
