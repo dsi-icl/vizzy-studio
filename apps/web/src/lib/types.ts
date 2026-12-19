@@ -723,6 +723,7 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
                 'timeout',
                 'withdrawn',
                 'not_required',
+                'no_gallery',
                 'invalid',
                 'unknown_wall'
             ])

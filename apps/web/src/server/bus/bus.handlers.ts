@@ -107,6 +107,7 @@ import {
     closeBindRequest,
     openBindRequest,
     pendingBindOverrides,
+    roomPresence,
     sendBindOverrideResult,
     withdrawBindOverride
 } from './bus.takeover';
@@ -806,9 +807,7 @@ handlers.set('bind_wall', ({ entry, data }) => {
                         galleryPresenters.get(data.wallId) === entry.peer.id ||
                         (current?.projectId === data.projectId &&
                             current?.commitId === data.commitId),
-                    otherGalleries: galleriesOfWall(data.wallId, entry.peer.id),
-                    // The requester is a Gallery of this wall.
-                    hasGallery: true
+                    otherGalleries: roomPresence(data.wallId, entry.peer.id)
                 },
                 'gallery'
             );
@@ -848,18 +847,6 @@ handlers.set('bind_wall', ({ entry, data }) => {
         reply(outcome);
     })();
 });
-
-/**
- * Whether a Gallery of the wall, other than `except`, is connected on any gateway; null when the
- * cluster cannot say.
- */
-function galleriesOfWall(wallId: string, except?: string): boolean | null {
-    for (const gallery of galleriesByWallId.get(wallId) ?? [])
-        if (gallery.peer.id !== except) return true;
-    const remote = getCluster()?.remotePresence();
-    if (remote === null) return null;
-    return Boolean(remote?.some((p) => p.galleries.includes(wallId)));
-}
 
 handlers.set('request_bind_wall', ({ entry, data }) => {
     if (entry.meta.specimen !== 'editor') {
@@ -933,18 +920,12 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             (currentScopeId === targetScopeId ||
                 (!!userEmail &&
                     (await dbCol.walls.ownsLiveBinding(data.wallId, revision, userEmail))));
-        const hasGallery =
-            holder !== null &&
-            (await dbCol.devices.findByWall(data.wallId)).some(
-                (device) => device.kind === 'gallery' && device.status !== 'revoked'
-            );
         const approval = requiresRoomApproval(
             {
                 signage,
                 holder,
                 ownedByRequester,
-                otherGalleries: galleriesOfWall(data.wallId),
-                hasGallery
+                otherGalleries: roomPresence(data.wallId)
             },
             'studio'
         );
@@ -967,7 +948,9 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
                 wallId: data.wallId,
                 allow: result.ok,
                 reason: result.ok
-                    ? 'not_required'
+                    ? approval.reason === 'no_gallery'
+                        ? 'no_gallery'
+                        : 'not_required'
                     : result.error === 'unknown_wall'
                       ? 'unknown_wall'
                       : 'invalid'

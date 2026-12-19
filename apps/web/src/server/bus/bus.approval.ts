@@ -15,15 +15,11 @@ export interface WallForApproval {
     /** The request asks for what the wall already shows, or the requester already holds it. */
     ownedByRequester: boolean;
     /**
-     * Whether a Gallery of the wall other than the requester is connected on any gateway; null
-     * when the cluster cannot say, which counts as a Gallery in the room (fails closed).
+     * Whether a Gallery of the wall other than the requester is in the room: connected on any
+     * gateway, or gone for less than `GALLERY_RECONNECT_GRACE_MS` (reloading, reconnecting). Null
+     * when any gateway's presence is unknown, which counts as a Gallery in the room (GAL-48).
      */
     otherGalleries: boolean | null;
-    /**
-     * The wall has a Gallery of its own, connected or not. A Gallery briefly away (reloading,
-     * reconnecting) is still the room: its absence never makes a takeover direct.
-     */
-    hasGallery: boolean;
 }
 
 export function requiresRoomApproval(
@@ -41,9 +37,8 @@ export function requiresRoomApproval(
     // Signage has nobody in the room to ask; an operator approves (GAL-66).
     if (wall.signage) return { route: 'approve-by-operator' };
     if (wall.holder === null) return { route: 'direct', reason: 'idle' };
-    // A Gallery presentation is only the room's to give away, even while its Gallery reloads;
-    // so is a wall whose own Gallery is briefly away (away Gallery).
-    if (wall.holder === 'gallery' || roomPresent || wall.hasGallery)
-        return { route: 'approve-in-room' };
+    // Someone else holds the wall: the room gives it away. With no Gallery in the room, past the
+    // reconnect grace and on every gateway, there is nobody to ask (GAL-47).
+    if (roomPresent) return { route: 'approve-in-room' };
     return { route: 'direct', reason: 'no_gallery' };
 }

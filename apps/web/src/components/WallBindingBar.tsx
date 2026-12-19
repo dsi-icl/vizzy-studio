@@ -149,6 +149,7 @@ export function WallBindingBar({ engine, boundWallId, target }: WallBindingBarPr
                 setBindPending(null);
                 setLastBindAttempt((prev) => (prev ? { ...prev, denied: false } : prev));
                 if (result.reason === 'approved') toast.success(say('approved'));
+                else if (result.reason === 'no_gallery') toast.info(say('no_gallery'));
                 return;
             }
 

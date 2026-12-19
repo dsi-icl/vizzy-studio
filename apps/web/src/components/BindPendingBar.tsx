@@ -4,7 +4,14 @@ import { useEffect, useState } from 'react';
 import { takeoverLeft } from '~/lib/takeoverClock';
 
 export type BindApprover = 'room' | 'operator';
-export type BindOutcome = 'approved' | 'timeout' | 'denied' | 'withdrawn' | 'cancelled' | 'failed';
+export type BindOutcome =
+    | 'approved'
+    | 'no_gallery'
+    | 'timeout'
+    | 'denied'
+    | 'withdrawn'
+    | 'cancelled'
+    | 'failed';
 
 /**
  * What a screen reader hears about a takeover request: once when it starts and once when it ends
@@ -31,6 +38,8 @@ export function bindOutcomeAnnouncement(
             return operator
                 ? 'An operator approved. You are live.'
                 : 'The room said yes. You are live.';
+        case 'no_gallery':
+            return 'No Gallery in the room. You go live directly';
         case 'timeout':
             return operator
                 ? `No operator answered in 30 minutes. ${loopName ? `The ${loopName} loop` : 'The loop'} keeps playing.`

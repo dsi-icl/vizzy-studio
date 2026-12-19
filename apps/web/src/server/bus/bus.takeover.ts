@@ -4,13 +4,47 @@
 // up to 30 minutes for an operator (GAL-66, GAL-88). The requester's countdown is drawn from the
 // server's expiry; *Cancel* withdraws the request here, and every Gallery of that wall, on any
 // gateway, drops its prompt at once.
-import { galleriesByWallId, markOutgoing, peers } from '~/lib/busState.state';
+import { galleriesByWallId, galleryLeftAt, markOutgoing, peers } from '~/lib/busState.state';
 import type { GSMessage } from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
 
 export const BIND_OVERRIDE_TIMEOUT_MS = 20_000;
 /** Decision 24: a signage takeover request waits this long for an operator. Not a setting. */
 export const OPERATOR_TAKEOVER_TIMEOUT_MS = 30 * 60_000;
+/**
+ * GAL-47: a wall's Gallery that left this recently still counts as the room. A kiosk reload or a
+ * network blip reconnects within a few seconds; 15 s covers a slow kiosk reload plus the cluster's
+ * presence staleness window (five 1 s ticks), and stays shorter than a room request's 20 s, so a
+ * Gallery that is really gone stops holding takeovers well before a room request would lapse.
+ */
+export const GALLERY_RECONNECT_GRACE_MS = 15_000;
+
+/** Walls with a Gallery on this gateway, or one that left within the grace. Reported to peers. */
+export function galleryRoomWalls(now = Date.now()): string[] {
+    const walls = new Set(galleriesByWallId.keys());
+    for (const [wallId, leftAt] of galleryLeftAt) {
+        if (now - leftAt < GALLERY_RECONNECT_GRACE_MS) walls.add(wallId);
+        else galleryLeftAt.delete(wallId);
+    }
+    return [...walls];
+}
+
+/**
+ * Whether the wall has a room to ask (GAL-47, GAL-48): a Gallery of it other than `except`
+ * connected on any gateway, or one that left within the grace. Null when any gateway's presence
+ * is unknown or incomplete, which callers count as a room (fails closed).
+ */
+export function roomPresence(wallId: string, except?: string, now = Date.now()): boolean | null {
+    for (const gallery of galleriesByWallId.get(wallId) ?? [])
+        if (gallery.peer.id !== except) return true;
+    const leftAt = galleryLeftAt.get(wallId);
+    if (leftAt !== undefined && now - leftAt < GALLERY_RECONNECT_GRACE_MS) return true;
+    const cluster = getCluster();
+    if (!cluster) return false;
+    const remote = cluster.remotePresence();
+    if (remote === null || !cluster.wallReports().complete) return null;
+    return remote.some((presence) => presence.galleries.includes(wallId));
+}
 
 /** Who may grant the wall: the room's Galleries, or an operator for a signage wall. */
 export type TakeoverApprover = 'room' | 'operator';

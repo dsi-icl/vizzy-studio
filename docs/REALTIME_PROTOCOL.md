@@ -134,7 +134,7 @@ Gallery clients can send:
 `requiresRoomApproval` decides the route ([bus piping §8.2](BUS_PIPING.md)).
 
 1. editor sends `request_bind_wall`; a Gallery sends `bind_wall`
-2. a direct route binds immediately and returns `bind_override_result(reason:'not_required')` (Studio) or `bind_wall_result` (Gallery)
+2. a direct route binds immediately and returns `bind_override_result` (Studio; `reason:'no_gallery'` when no Gallery of the wall is in the room, otherwise `'not_required'`) or `bind_wall_result` (Gallery)
 3. a room route sends `bind_override_requested` (`remainingMs`, `source: live|gallery`) to the wall's other Gallery peers
 4. server sends the requester `bind_override_pending` with the request's `remainingMs` and `approver` (`room`, fixed 20 s; or `operator` for a signage wall, 30 minutes, with `loopName`); the countdown is that time left, counted from the message's arrival on the device's own clock, so clock skew changes nothing
 5. a Gallery sends `bind_override_decision`, an operator decides in Operations, the requester sends `withdraw_bind_request` (_Cancel_), or the request lapses

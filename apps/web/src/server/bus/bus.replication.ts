@@ -43,6 +43,7 @@ import {
 } from './bus.binding';
 import { receiveControl } from './bus.control';
 import { relayScope } from './bus.relay';
+import { galleryRoomWalls } from './bus.takeover';
 import { orderPlayback } from './playbackOrder';
 
 type Routed = Extract<Relay, { targets: unknown }>;
@@ -274,7 +275,7 @@ const lastCounts = new Map<string, number>();
 export const busHooks: BusHooks = {
     presence: () => ({
         editors: [...editorsByScope.keys()].map(scopeLabel),
-        galleries: [...galleriesByWallId.keys()]
+        galleries: galleryRoomWalls()
     }),
     receive(event, from) {
         // Preserve order across async binding loads without queueing motion previews.

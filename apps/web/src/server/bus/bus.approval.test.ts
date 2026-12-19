@@ -7,7 +7,6 @@ const wall = (overrides: Partial<WallForApproval>): WallForApproval => ({
     holder: null,
     ownedByRequester: false,
     otherGalleries: false,
-    hasGallery: false,
     ...overrides
 });
 
@@ -23,16 +22,18 @@ test('Studio goes live directly only on an idle wall, its own session, or with n
     });
 });
 
-test('a Gallery presentation is the room’s, even while its Gallery is away', () => {
-    for (const otherGalleries of [true, false, null])
-        expect(requiresRoomApproval(wall({ holder: 'gallery', otherGalleries }), 'studio')).toEqual(
-            { route: 'approve-in-room' }
-        );
-    // Someone else's live session with a Gallery in the room, or presence unknown (fails closed).
-    for (const otherGalleries of [true, null])
-        expect(requiresRoomApproval(wall({ holder: 'live', otherGalleries }), 'studio')).toEqual({
-            route: 'approve-in-room'
-        });
+test('a busy wall is the room’s while a Gallery is there or presence is unknown', () => {
+    // A Gallery in the room (or within its reconnect grace), or presence unknown (fails closed).
+    for (const holder of ['gallery', 'live'] as const)
+        for (const otherGalleries of [true, null])
+            expect(requiresRoomApproval(wall({ holder, otherGalleries }), 'studio')).toEqual({
+                route: 'approve-in-room'
+            });
+    // Nobody in the room on any gateway: nobody to ask, so it does not wait out a timeout.
+    expect(requiresRoomApproval(wall({ holder: 'gallery' }), 'studio')).toEqual({
+        route: 'direct',
+        reason: 'no_gallery'
+    });
 });
 
 // GAL-66, OPS-89: no direct path onto a signage wall, with or without a Gallery.
@@ -68,16 +69,4 @@ test('a second Gallery asks the Gallery presenting on the wall', () => {
             'direct'
         );
     expect(requiresRoomApproval(wall({ holder: 'gallery' }), 'gallery').route).toBe('direct');
-});
-
-// Away Gallery: a Gallery reloading or reconnecting is still the room's say.
-test('a wall whose Gallery is briefly away still needs the room', () => {
-    expect(
-        requiresRoomApproval(
-            wall({ holder: 'live', otherGalleries: false, hasGallery: true }),
-            'studio'
-        )
-    ).toEqual({ route: 'approve-in-room' });
-    // An idle wall has nothing to take over.
-    expect(requiresRoomApproval(wall({ hasGallery: true }), 'studio').route).toBe('direct');
 });

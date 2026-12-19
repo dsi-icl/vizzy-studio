@@ -9,7 +9,7 @@ import {
     allGalleries,
     controllersByWallId,
     editorsByScope,
-    galleriesByWallId,
+    indexGallery,
     lastPingSeen,
     peerCounts,
     peers,
@@ -19,7 +19,8 @@ import {
     wallPeersByScope,
     wallsByWallId,
     type PeerEntry,
-    type PeerMeta
+    type PeerMeta,
+    unindexGallery
 } from './busState.state';
 
 export function registerPeer(peer: Peer, meta: PeerMeta): PeerEntry {
@@ -54,7 +55,7 @@ export function registerPeer(peer: Peer, meta: PeerMeta): PeerEntry {
             break;
         case 'gallery':
             allGalleries.add(entry);
-            if (meta.wallId) addToIndex(galleriesByWallId, meta.wallId, entry);
+            if (meta.wallId) indexGallery(meta.wallId, entry);
             break;
     }
 
@@ -89,7 +90,7 @@ export function unregisterPeer(peerId: string): PeerMeta | null {
             break;
         case 'gallery':
             allGalleries.delete(entry);
-            if (meta.wallId) removeFromIndex(galleriesByWallId, meta.wallId, entry);
+            if (meta.wallId) unindexGallery(meta.wallId, entry);
             break;
     }
 

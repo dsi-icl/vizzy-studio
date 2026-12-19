@@ -1,10 +1,18 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from 'playwright/test';
+import {
+    expect,
+    test,
+    type Browser,
+    type BrowserContext,
+    type Locator,
+    type Page
+} from 'playwright/test';
 
 import {
     actorStorageState,
     endGalleryPresentation,
     installDeviceIdentity,
     readHarnessManifest,
+    waitForCanvasReady,
     waitForWallBusReady,
     waitForWallCleared,
     waitForWallHydrated,
@@ -15,6 +23,8 @@ import {
 // screens reloading, only the room or an operator gives a wall away, and every refusal says why.
 
 const PUBLIC_PROJECT = 'Harness Public Project';
+/** `GALLERY_RECONNECT_GRACE_MS` in server/bus/bus.takeover.ts. */
+const GALLERY_GRACE_MS = 15_000;
 
 type Engine = {
     sendJSON: (message: unknown) => boolean | void;
@@ -420,5 +430,115 @@ test('the takeover card counts down the time left, even on a kiosk clock running
         await endGalleryPresentation(a);
     } finally {
         for (const context of contexts) await context.close();
+    }
+});
+
+// GAL-47, GAL-48: a Gallery reloading within the grace is still the room; one gone past it is not.
+test('Studio asks a Gallery that is reloading, and goes live directly once it is gone (GAL-47)', async ({
+    browser
+}) => {
+    test.setTimeout(120_000);
+    const manifest = readHarnessManifest();
+    const {
+        ownershipWallId,
+        publicProjectId,
+        publicCommitId,
+        publicSlideId,
+        galleryAlternateSlideId
+    } = manifest.fixtures;
+    const wallName = 'Test Ownership Wall';
+    const galleryContext = await newContext(browser, manifest);
+    await installDeviceIdentity(galleryContext, {
+        kind: 'gallery',
+        device: manifest.devices.dev_gallery_ownership,
+        wallId: ownershipWallId
+    });
+    const studioContext = await newContext(browser, manifest, {
+        storageState: actorStorageState('user_editor')
+    });
+    // Studio shows itself live only while the wall has a screen connected.
+    const wallContext = await newContext(browser, manifest);
+    await installDeviceIdentity(wallContext, {
+        kind: 'wall',
+        device: manifest.devices.dev_wall_ownership,
+        wallId: ownershipWallId
+    });
+    try {
+        const screen = await wallContext.newPage();
+        await screen.goto(`/wall?w=${ownershipWallId}&c=0&r=0`);
+        await waitForWallBusReady(screen);
+        let gallery = await galleryContext.newPage();
+        await openGallery(gallery, ownershipWallId);
+        await clearWall(gallery, ownershipWallId);
+        await expect(gallery.getByText('Presenting', { exact: true })).toHaveCount(0, {
+            timeout: 10_000
+        });
+        await gallery.reload();
+        await openGallery(gallery, ownershipWallId);
+        await showProject(gallery, { hasText: PUBLIC_PROJECT });
+        await expect(gallery.getByText('Presenting', { exact: true }).first()).toBeVisible({
+            timeout: 20_000
+        });
+
+        const studio = await studioContext.newPage();
+        await studio.goto(
+            `/quarry/editor/${publicProjectId}/${publicCommitId}/${galleryAlternateSlideId}`
+        );
+        await waitForCanvasReady(studio, '#slate canvas');
+        const ask = async (expected: Locator) => {
+            await studio.locator('button[title="Show on wall"]').click();
+            const wall = studio.getByRole('button', { name: new RegExp(wallName) });
+            await wall.click();
+            // No screen of the wall is connected: the picker asks for a second click.
+            const offline = studio.getByText('Click again to bind while offline');
+            await expect(expected.or(offline)).toBeVisible({ timeout: 15_000 });
+            if (await offline.isVisible()) await wall.click();
+            await expect(expected).toBeVisible({ timeout: 15_000 });
+        };
+        const live = studio.getByText(`LIVE on ${wallName}`);
+        const stopLive = async () => {
+            await studio.getByRole('button', { name: 'Stop live' }).click();
+            await studio
+                .getByRole('alertdialog')
+                .getByRole('button', { name: 'Stop live' })
+                .click();
+            await expect(live).toBeHidden({ timeout: 15_000 });
+        };
+
+        // Reloading: the Gallery has gone for a moment when Studio asks. The room is still asked,
+        // and the Gallery that comes back answers.
+        await gallery.close();
+        await ask(studio.getByText(`Asking the room on ${wallName}`));
+        gallery = await galleryContext.newPage();
+        await gallery.goto(`/gallery?w=${ownershipWallId}&c=0&r=0&enroll`);
+        const takeover = gallery.getByRole('alertdialog', { name: 'Editor Test wants the wall' });
+        await expect(takeover).toBeVisible({ timeout: 15_000 });
+        await takeover.getByRole('button', { name: 'Allow' }).click();
+        await expect(live).toBeVisible({ timeout: 15_000 });
+        await stopLive();
+
+        // Gone past the grace: someone else's live session holds the wall and there is nobody
+        // to ask, so Studio goes live at once and says why (no 20 s wait for a timeout).
+        await gallery.close();
+        const other = await (
+            await newContext(browser, manifest, { storageState: actorStorageState('user_admin') })
+        ).newPage();
+        await other.goto(`/quarry/editor/${publicProjectId}/${publicCommitId}/${publicSlideId}`);
+        await waitForCanvasReady(other, '#slate canvas');
+        await other.locator('button[title="Show on wall"]').click();
+        await other.getByRole('button', { name: new RegExp(wallName) }).click();
+        await expect(other.getByText(`LIVE on ${wallName}`)).toBeVisible({ timeout: 15_000 });
+        await studio.waitForTimeout(GALLERY_GRACE_MS + 1_000);
+        await ask(live);
+        await expect(
+            studio.getByText('No Gallery in the room. You go live directly').first()
+        ).toBeVisible();
+        await expect(studio.getByText(`Asking the room on ${wallName}`)).toHaveCount(0);
+        await stopLive();
+        await other.context().close();
+    } finally {
+        await studioContext.close();
+        await galleryContext.close();
+        await wallContext.close();
     }
 });

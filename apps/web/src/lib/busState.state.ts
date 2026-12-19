@@ -63,6 +63,7 @@ const _hmr = (process as any).__BUS_HMR__ ?? {
     controllersByWallId: new Map<string, Set<PeerEntry>>(),
     galleriesByWallId: new Map<string, Set<PeerEntry>>(),
     allGalleries: new Set<PeerEntry>(),
+    galleryLeftAt: new Map<string, number>(),
     allEditors: new Set<PeerEntry>(),
     wallBindings: new Map<string, ScopeId>(),
     wallRevisions: new Map<string, number>(),
@@ -85,6 +86,9 @@ if (!_hmr.controllerTransientByWallId) {
 }
 if (!_hmr.galleriesByWallId) {
     _hmr.galleriesByWallId = new Map<string, Set<PeerEntry>>();
+}
+if (!_hmr.galleryLeftAt) {
+    _hmr.galleryLeftAt = new Map<string, number>();
 }
 if (!_hmr.allGalleries) {
     _hmr.allGalleries = new Set<PeerEntry>();
@@ -198,6 +202,9 @@ export const galleriesByWallId: Map<string, Set<PeerEntry>> = _hmr.galleriesByWa
 // Flat set of every gallery entry
 export const allGalleries: Set<PeerEntry> = _hmr.allGalleries;
 
+// When the last Gallery of a wall left this gateway, while no Gallery of it has come back
+export const galleryLeftAt: Map<string, number> = _hmr.galleryLeftAt;
+
 // Flat set of every editor entry — for the __BROADCAST_EDITORS__ bridge
 export const allEditors: Set<PeerEntry> = _hmr.allEditors;
 
@@ -277,6 +284,18 @@ export function removeFromIndex<K>(index: Map<K, Set<PeerEntry>>, key: K, entry:
         set.delete(entry);
         if (set.size === 0) index.delete(key);
     }
+}
+
+/** A Gallery of the wall joins this gateway: the wall's room is simply present again. */
+export function indexGallery(wallId: string, entry: PeerEntry) {
+    addToIndex(galleriesByWallId, wallId, entry);
+    galleryLeftAt.delete(wallId);
+}
+
+/** A Gallery of the wall leaves; when it was the last, the reconnect grace starts (GAL-47). */
+export function unindexGallery(wallId: string, entry: PeerEntry) {
+    removeFromIndex(galleriesByWallId, wallId, entry);
+    if (!galleriesByWallId.has(wallId)) galleryLeftAt.set(wallId, Date.now());
 }
 
 // Pre-allocated empty hydrate payload (avoids re-stringifying on every call).
