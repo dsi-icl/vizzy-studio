@@ -1,5 +1,5 @@
 import '@tanstack/react-start/server-only';
-import type { Collection, Db, Document, FindOptions, ObjectId } from 'mongodb';
+import type { ClientSession, Collection, Db, Document, FindOptions, ObjectId } from 'mongodb';
 import { ObjectId as OID } from 'mongodb';
 
 import type { CommitDocument } from '../documents';
@@ -43,38 +43,48 @@ export class CommitsCollection extends BaseCollection<CommitDocument> {
     }
 
     /**
-     * The release number of a saved version, given the first time it is published (decision 92).
-     * Numbers come from the format's counter by an atomic increment, so concurrent publishes never
-     * share one and a number is never reused. Publishing the version again keeps its number. A
-     * working copy or an autosave is refused: only saved versions are published (decision 91).
+     * Publish a saved version and give it its release number in one transaction (decision 92).
+     * `publish` makes the conditional stage write with the session; if it throws, nothing is
+     * numbered and the format's counter is untouched. Numbers come from the counter by an atomic
+     * increment inside the transaction, so concurrent publishes serialise on it: numbers follow
+     * publish order and are never shared or reused. Publishing the version again keeps its number.
+     * A working copy or an autosave is refused: only saved versions are published (decision 91).
      */
-    async numberRelease(id: string): Promise<number> {
+    async publishRelease(
+        id: string,
+        publish: (session: ClientSession) => Promise<void>
+    ): Promise<number> {
         const saved = { _id: new OID(id), isMutableHead: { $ne: true }, isAutoSave: { $ne: true } };
-        const row = await this.raw.findOne<{
-            projectId: ObjectId;
-            stageId: string;
-            releaseNumber?: number;
-        }>(saved, { projection: { projectId: 1, stageId: 1, releaseNumber: 1 } });
-        if (!row) throw Error(SAVED_VERSIONS_ONLY);
-        if (row.releaseNumber) return row.releaseNumber;
-        const counter = await this.releaseSequences.findOneAndUpdate(
-            { _id: releaseSequenceKey(String(row.projectId), row.stageId) },
-            { $inc: { last: 1 } },
-            { upsert: true, returnDocument: 'after', writeConcern: { w: 'majority' } }
+        return this.database.client.withSession((session) =>
+            session.withTransaction(
+                async () => {
+                    const row = await this.raw.findOne<{
+                        projectId: ObjectId;
+                        stageId: string;
+                        releaseNumber?: number;
+                    }>(saved, {
+                        projection: { projectId: 1, stageId: 1, releaseNumber: 1 },
+                        session
+                    });
+                    if (!row) throw Error(SAVED_VERSIONS_ONLY);
+                    await publish(session);
+                    if (row.releaseNumber) return row.releaseNumber;
+                    const counter = await this.releaseSequences.findOneAndUpdate(
+                        { _id: releaseSequenceKey(String(row.projectId), row.stageId) },
+                        { $inc: { last: 1 } },
+                        { upsert: true, returnDocument: 'after', session }
+                    );
+                    const next = counter!.last;
+                    await this.raw.updateOne(
+                        { ...saved, releaseNumber: { $exists: false } },
+                        { $set: { releaseNumber: next } },
+                        { session }
+                    );
+                    return next;
+                },
+                { writeConcern: { w: 'majority' }, readConcern: { level: 'snapshot' } }
+            )
         );
-        const next = counter!.last;
-        const set = await this.raw.updateOne(
-            { ...saved, releaseNumber: { $exists: false } },
-            { $set: { releaseNumber: next } },
-            { writeConcern: { w: 'majority' } }
-        );
-        if (set.matchedCount) return next;
-        // A concurrent publish of the same version numbered it first; this number stays unused.
-        const winner = await this.raw.findOne<{ releaseNumber?: number }>(saved, {
-            projection: { releaseNumber: 1 }
-        });
-        if (winner?.releaseNumber) return winner.releaseNumber;
-        throw Error(SAVED_VERSIONS_ONLY);
     }
 
     protected fromDB(doc: Document): CommitDocument {

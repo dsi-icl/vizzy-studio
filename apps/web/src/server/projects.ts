@@ -15,6 +15,7 @@ import {
     type SnapGrid
 } from '@repo/db/schema';
 import '@tanstack/react-start/server-only';
+import type { ClientSession } from 'mongodb';
 
 import { requiresPrograms } from '~/lib/releaseChecks';
 import type { AuditExecutionContextInput } from '~/server/audit';
@@ -642,15 +643,20 @@ export async function publishCommit(
                 await import('./workspace/review')
             ).validatePinned(projectId, saved.content, release);
         await dbCol.commits.sealRelease(commitId, release?.artifact ?? null);
-        releaseNumber = await dbCol.commits.numberRelease(commitId);
     }
-    await dbCol.projects.setStagePublishedCommit(
-        projectId,
-        stageId,
-        commitId,
-        expectedPublished === undefined ? (stage.publishedCommitId ?? null) : expectedPublished,
-        expectedPrimary ?? existing.defaultStageId === stageId
-    );
+    const publish = (session?: ClientSession) =>
+        dbCol.projects.setStagePublishedCommit(
+            projectId,
+            stageId,
+            commitId,
+            expectedPublished === undefined ? (stage.publishedCommitId ?? null) : expectedPublished,
+            expectedPrimary ?? existing.defaultStageId === stageId,
+            session
+        );
+    // The release number is given in the same transaction as the publish, so a refused publish
+    // takes no number (decision 92).
+    if (commitId) releaseNumber = await dbCol.commits.publishRelease(commitId, publish);
+    else await publish();
 
     await logAuditSuccess({
         action: commitId ? 'STAGE_PUBLISHED' : 'STAGE_UNPUBLISHED',

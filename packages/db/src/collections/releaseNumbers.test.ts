@@ -37,6 +37,10 @@ async function fixture(run: (db: import('mongodb').Db) => Promise<void>) {
     }
 }
 
+/** Publish with a stage write that succeeds; the number comes in the same transaction. */
+const publish = (commits: CommitsCollection, id: ObjectId) =>
+    commits.publishRelease(id.toHexString(), async () => {});
+
 const refusal = (work: Promise<unknown>) =>
     work.then(
         () => 'accepted',
@@ -66,23 +70,47 @@ test.skipIf(!uri)(
             const wide = Array.from({ length: 12 }, () => saved(project, 'wide'));
             const portrait = [saved(project, 'portrait'), saved(project, 'portrait')];
             await db.collection('commits').insertMany([...wide, ...portrait]);
-            const numbers = await Promise.all(
-                wide.map((c) => commits.numberRelease(c._id.toHexString()))
-            );
+            const numbers = await Promise.all(wide.map((c) => publish(commits, c._id)));
             expect([...numbers].sort((a, b) => a - b)).toEqual(
                 Array.from({ length: 12 }, (_, i) => i + 1)
             );
             // Publishing the same version again keeps its number.
-            expect(await commits.numberRelease(wide[3]._id.toHexString())).toBe(numbers[3]);
+            expect(await publish(commits, wide[3]._id)).toBe(numbers[3]);
             // Concurrent publishes of one version agree on a single number.
             const same = await Promise.all(
-                Array.from({ length: 5 }, () =>
-                    commits.numberRelease(portrait[0]._id.toHexString())
-                )
+                Array.from({ length: 5 }, () => publish(commits, portrait[0]._id))
             );
             expect(new Set(same).size).toBe(1);
-            const next = await commits.numberRelease(portrait[1]._id.toHexString());
+            const next = await publish(commits, portrait[1]._id);
             expect(next).toBeGreaterThan(same[0]);
+        }),
+    30_000
+);
+
+test.skipIf(!uri)(
+    'a refused publish takes no number, and the next publish does not skip one',
+    async () =>
+        fixture(async (db) => {
+            const commits = new CommitsCollection(db);
+            const project = new ObjectId();
+            const raced = saved(project, 'wide');
+            const next = saved(project, 'wide');
+            await db.collection('commits').insertMany([raced, next]);
+            // The conditional stage write fails, as when another publish changed the stage first.
+            const changed = 'The published revision changed. Reload before publishing.';
+            expect(
+                await refusal(
+                    commits.publishRelease(raced._id.toHexString(), async () => {
+                        throw Error(changed);
+                    })
+                )
+            ).toBe(changed);
+            const number = async (c: { _id: ObjectId }) =>
+                (await db.collection('commits').findOne({ _id: c._id }))?.releaseNumber;
+            expect(await number(raced)).toBeUndefined();
+            expect(await db.collection('releaseSequences').countDocuments()).toBe(0);
+            expect(await publish(commits, next._id)).toBe(1);
+            expect(await number(raced)).toBeUndefined();
         }),
     30_000
 );
@@ -96,10 +124,10 @@ test.skipIf(!uri)(
             const head = saved(project, 'wide', { isMutableHead: true });
             const auto = saved(project, 'wide', { isAutoSave: true });
             await db.collection('commits').insertMany([head, auto]);
-            expect(await refusal(commits.numberRelease(head._id.toHexString()))).toContain(
+            expect(await refusal(publish(commits, head._id))).toContain(
                 'Only saved versions are published'
             );
-            expect(await refusal(commits.numberRelease(auto._id.toHexString()))).toContain(
+            expect(await refusal(publish(commits, auto._id))).toContain(
                 'Only saved versions are published'
             );
             expect(await db.collection('releaseSequences').countDocuments()).toBe(0);
@@ -158,7 +186,7 @@ test.skipIf(!uri)(
             expect((await db.collection('releaseSequences').findOne({}))?.last).toBe(3);
             // Repeating it changes nothing, and the next publish continues the sequence.
             expect(await numberExistingReleases(db, true)).toEqual([]);
-            expect(await new CommitsCollection(db).numberRelease(never._id.toHexString())).toBe(4);
+            expect(await publish(new CommitsCollection(db), never._id)).toBe(4);
         }),
     30_000
 );

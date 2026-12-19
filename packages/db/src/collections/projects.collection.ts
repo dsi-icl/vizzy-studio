@@ -1,5 +1,5 @@
 import '@tanstack/react-start/server-only';
-import type { Db } from 'mongodb';
+import type { ClientSession, Db } from 'mongodb';
 import { ObjectId as OID } from 'mongodb';
 import type { Document } from 'mongodb';
 
@@ -181,7 +181,8 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         stageId: string,
         commitId: string | null,
         expected?: string | null,
-        expectedPrimary?: boolean
+        expectedPrimary?: boolean,
+        session?: ClientSession
     ): Promise<void> {
         const result = await this.raw.updateOne(
             {
@@ -211,7 +212,9 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
                     _version: this.currentVersion
                 }
             },
-            { writeConcern: { w: 'majority' }, arrayFilters: [{ 'stage.id': stageId }] }
+            session
+                ? { session, arrayFilters: [{ 'stage.id': stageId }] }
+                : { writeConcern: { w: 'majority' }, arrayFilters: [{ 'stage.id': stageId }] }
         );
         if (!result.matchedCount) {
             const latest = await this.findById(projectId);
