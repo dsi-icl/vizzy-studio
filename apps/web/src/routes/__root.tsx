@@ -16,6 +16,7 @@ import {
 
 import extraHead from '~/assets/extraHead.json';
 import { AppShell } from '~/components/AppShell';
+import { NavigationProgress } from '~/components/NavigationProgress';
 import { useInputModeClasses } from '~/lib/inputMode';
 import { RootRouteContext } from '~/types';
 
@@ -124,6 +125,7 @@ function RootDocument({ children }: { readonly children: React.ReactNode }) {
                     `}
                 </ScriptOnce>
                 <ThemeProvider>
+                    <NavigationProgress />
                     <AppShell>{children}</AppShell>
                     <Toaster position={galleryDevice ? 'bottom-center' : 'bottom-right'} />
                 </ThemeProvider>
