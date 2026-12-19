@@ -89,6 +89,7 @@ import {
 import { makeUniqueMediaLayerName } from '~/lib/mediaUtils';
 import { isTouchEvent } from '~/lib/pointerEvents';
 import { snapGridOf, snapSteps } from '~/lib/snapGrid';
+import { stageFitScale } from '~/lib/stageFit';
 import {
     getAngle,
     getAngleDelta,
@@ -193,6 +194,7 @@ export function EditorSlate() {
 
     const stageSlot = useRef<HTMLDivElement>(null);
     const stageWrapper = useRef<HTMLDivElement>(null);
+    const stageBox = useRef<HTMLDivElement>(null);
     const stageInstance = useRef<Konva.Stage>(null);
     const trRef = useRef<Konva.Transformer>(null);
     const hoverTrRef = useRef<Konva.Transformer>(null);
@@ -339,12 +341,13 @@ export function EditorSlate() {
             }
             if (!asset) return;
 
-            const slot = stageSlot.current;
-            if (!slot) return;
-            const rect = slot.getBoundingClientRect();
+            const box = stageBox.current;
+            if (!box) return;
+            // The stage is centred in its slot when the wall fits, and scrolls when it does not.
+            const rect = box.getBoundingClientRect();
             const scale = Math.max(stageScaleFactor, 0.001);
-            const x = (slot.scrollLeft + (e.clientX - rect.left)) / scale;
-            const y = (slot.scrollTop + (e.clientY - rect.top)) / scale;
+            const x = (e.clientX - rect.left) / scale;
+            const y = (e.clientY - rect.top) / scale;
 
             await addDroppedAssetAsLayer(asset, { x, y });
         },
@@ -353,12 +356,20 @@ export function EditorSlate() {
 
     const syncInsertionCenter = useCallback(() => {
         const slot = stageSlot.current;
-        if (!slot) return;
+        const box = stageBox.current;
+        if (!slot || !box) return;
         const scale = Math.max(stageScaleFactor, 0.001);
-        const centerX = (slot.scrollLeft + slot.clientWidth / 2) / scale;
-        const centerY = (slot.scrollTop + slot.clientHeight / 2) / scale;
-        const viewportWidth = slot.clientWidth / scale;
-        const viewportHeight = slot.clientHeight / scale;
+        // The part of the stage in view: all of a wall that fits, else the scrolled window.
+        const view = slot.getBoundingClientRect();
+        const stage = box.getBoundingClientRect();
+        const left = Math.max(view.left, stage.left);
+        const top = Math.max(view.top, stage.top);
+        const width = Math.max(0, Math.min(view.left + slot.clientWidth, stage.right) - left);
+        const height = Math.max(0, Math.min(view.top + slot.clientHeight, stage.bottom) - top);
+        const centerX = (left + width / 2 - stage.left) / scale;
+        const centerY = (top + height / 2 - stage.top) / scale;
+        const viewportWidth = width / scale;
+        const viewportHeight = height / scale;
         const store = useEditorStore.getState();
         store.setInsertionCenter(centerX, centerY);
         store.setInsertionViewport(viewportWidth, viewportHeight);
@@ -368,16 +379,13 @@ export function EditorSlate() {
         const slot = stageSlot.current;
         if (!slot) return;
 
-        const logicalHeight = screenHeight * rows;
-        const minScale = 0.01;
-
         const recomputeScale = () => {
-            const availableHeight = slot.clientHeight;
-            if (availableHeight <= 0) return;
-            const maxVerticalScale = Math.max(minScale, availableHeight / logicalHeight);
-            setStageScaleFactor((prev) =>
-                Math.abs(prev - maxVerticalScale) < 0.0005 ? prev : maxVerticalScale
+            if (slot.clientHeight <= 0) return;
+            const fitted = stageFitScale(
+                { columns, rows, screenWidth, screenHeight },
+                { width: slot.clientWidth, height: slot.clientHeight }
             );
+            setStageScaleFactor((prev) => (Math.abs(prev - fitted) < 0.0005 ? prev : fitted));
         };
 
         recomputeScale();
@@ -386,7 +394,7 @@ export function EditorSlate() {
         observer.observe(slot);
 
         return () => observer.disconnect();
-    }, [rows, screenHeight]);
+    }, [columns, rows, screenWidth, screenHeight]);
 
     useEffect(() => {
         if (!engine || loading || connectionStatus !== 'connected') return;
@@ -401,9 +409,8 @@ export function EditorSlate() {
         // Capture the measured authoring scale once, before wall rendering, and
         // persist it with the layer. Resizing the editor must not reframe the map.
         const frameId = requestAnimationFrame(() => {
-            const availableHeight = stageSlot.current?.clientHeight ?? 0;
-            if (availableHeight <= 0) return;
-            const viewportScale = Math.max(0.01, availableHeight / (screenHeight * rows));
+            if ((stageSlot.current?.clientHeight ?? 0) <= 0) return;
+            const viewportScale = stageScaleFactor;
             const store = useEditorStore.getState();
             if (
                 store.loading ||
@@ -431,7 +438,7 @@ export function EditorSlate() {
             store.markDirty();
         });
         return () => cancelAnimationFrame(frameId);
-    }, [engine, loading, connectionStatus, layers, slideScopeKey, rows, screenHeight]);
+    }, [engine, loading, connectionStatus, layers, slideScopeKey, stageScaleFactor]);
 
     useEffect(() => {
         const slot = stageSlot.current;
@@ -2467,11 +2474,15 @@ export function EditorSlate() {
                                 : undefined
                     }}
                     /* Reserve the horizontal gutter. Auto toggles it when scaling to clientHeight changes whether the stage fits. */
-                    className="relative min-h-0 min-w-0 flex-1 overflow-x-scroll overflow-y-hidden border-b border-line bg-raised"
+                    className="relative flex min-h-0 min-w-0 flex-1 overflow-x-scroll overflow-y-hidden border-b border-line bg-raised"
                 >
+                    {/* Auto margins centre a wall that fits; one wider than the slot starts at its left edge and scrolls. */}
                     <div
+                        ref={stageBox}
                         style={{
                             position: 'relative',
+                            flexShrink: 0,
+                            margin: 'auto',
                             width: stagePixelWidth,
                             height: stagePixelHeight
                         }}

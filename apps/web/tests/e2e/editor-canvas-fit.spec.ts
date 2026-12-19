@@ -56,6 +56,21 @@ async function colourAt(page: Page, x: number, y: number) {
     }, png.toString('base64'));
 }
 
+test('a 2 × 1 wall is drawn whole, fitted and centred in the canvas', async ({ page }) => {
+    await open(page, 'slideRail');
+    await expect.poll(async () => (await fit(page)).stageWidth).toBeGreaterThan(100);
+    const box = await fit(page);
+    // Whole and fitted: as wide as the slot, at the wall's proportion.
+    expect(box.stageWidth).toBeLessThanOrEqual(box.width + 1);
+    expect(Math.abs(box.stageWidth - box.width)).toBeLessThanOrEqual(2);
+    expect(box.stageWidth / box.stageHeight).toBeCloseTo((2 * 1920) / 1080, 1);
+    // Centred in the slot, not drawn in a band at its top.
+    const below = box.height - box.top - box.stageHeight;
+    expect(box.top).toBeGreaterThan(20);
+    expect(Math.abs(box.top - below)).toBeLessThanOrEqual(2);
+    expect(Math.abs(box.left - (box.width - box.left - box.stageWidth))).toBeLessThanOrEqual(2);
+});
+
 test('the whole-wall strip above the canvas is as small as the prototype’s', async ({ page }) => {
     await open(page, 'slideRail');
     await expect.poll(async () => (await fit(page)).stripHeight).toBeGreaterThan(10);
@@ -72,4 +87,12 @@ test('the slide’s built-in background shows on the canvas, not black', async (
     const empty = await colourAt(page, box.x + 3050 * scale, box.y + 250 * scale);
     for (const [i, channel] of [0x0f, 0x17, 0x2a].entries())
         expect(Math.abs(empty[i] - channel)).toBeLessThanOrEqual(3);
+});
+
+test('a wall wider than five screens still fills the height and scrolls', async ({ page }) => {
+    await open(page, 'interaction');
+    const box = await fit(page);
+    expect(box.top).toBe(0);
+    expect(Math.abs(box.stageHeight - box.height)).toBeLessThanOrEqual(1);
+    expect(box.stageWidth).toBeGreaterThan(box.width);
 });

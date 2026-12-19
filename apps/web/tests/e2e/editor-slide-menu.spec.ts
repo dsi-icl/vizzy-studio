@@ -138,14 +138,23 @@ test('Paste on empty stage puts the copy at the pointer (decision 89)', async ({
     expect(await selection(page)).toEqual([]);
     await expect(menu.getByRole('menuitem', { name: 'Add here' })).toBeVisible();
     await menu.getByRole('menuitem', { name: /^Paste/ }).click();
+    // The pointer lands on whole screen pixels: up to one screen pixel, in wall pixels, apart.
+    const pixel = await page.evaluate(() => {
+        type Stage = { container: () => HTMLElement; scaleX: () => number };
+        const stages = (window as unknown as { Konva: { stages: Stage[] } }).Konva.stages;
+        return 1 / stages.find((s) => s.container().closest('#slate'))!.scaleX();
+    });
     await expect
         .poll(async () => {
             const layers = await projected(page);
             const added = Object.keys(layers).filter((id) => !before.includes(id));
-            return added.map((id) => [layers[id].type, layers[id].config.cx, layers[id].config.cy]);
+            return added.map((id) => [
+                layers[id].type,
+                Math.abs(layers[id].config.cx - 2400) <= pixel,
+                Math.abs(layers[id].config.cy - 800) <= pixel
+            ]);
         })
-        // The pointer lands on whole screen pixels, a few wall pixels apart at this zoom.
-        .toEqual([['shape', expect.closeTo(2400, -1), expect.closeTo(800, -1)]]);
+        .toEqual([['shape', true, true]]);
 });
 
 test('Edit code opens a live element’s file in Split (decision 89)', async ({ page }) => {
