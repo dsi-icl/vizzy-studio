@@ -28,12 +28,14 @@ jobs:
                   docker compose -f docker-compose.test.yml run --rm mongo-init
             - run: bun test --conditions=production apps/agent/tests/storage.test.ts packages/db/src/collections/walls.binding.test.ts
             - run: bash tooling/testing/workspace-acceptance.sh
-            - name: Upload Playwright report
-              if: ${{ failure() && hashFiles('apps/web/playwright-report/**') != '' }}
+            # The script reports with the list reporter, so keep the failure output: screenshots,
+            # snapshot actuals and diffs, traces.
+            - name: Upload Playwright results
+              if: ${{ failure() && hashFiles('apps/web/test-results/**') != '' }}
               uses: actions/upload-artifact@v7
               with:
-                  name: workspace-playwright-report
-                  path: apps/web/playwright-report
+                  name: workspace-test-results
+                  path: apps/web/test-results
                   if-no-files-found: ignore
             - if: always()
               run: docker compose -f docker-compose.test.yml down -v
