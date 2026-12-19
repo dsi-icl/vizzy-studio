@@ -1,7 +1,7 @@
 import { ImagesIcon } from '@phosphor-icons/react';
 import { useAuth } from '@repo/auth/tanstack/hooks';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
-import { stageLayoutsEqual, type StageLayout } from '@repo/db/schema';
+import { stageLayoutsEqual } from '@repo/db/schema';
 import { Button } from '@repo/ui/components/button';
 import { EmptyState } from '@repo/ui/components/feedback';
 import { Logo } from '@repo/ui/components/logo';
@@ -24,9 +24,8 @@ import { QrCode } from '~/components/QrCode';
 import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { initGalleryStore, useGalleryStore } from '~/lib/galleryStore';
-import { createSignedServerFnFetch } from '~/lib/signedFetch';
 import { takeoverDeadline } from '~/lib/takeoverClock';
-import { $getGalleryWallName } from '~/server/galleryWall.fns';
+import { galleryWallQueryOptions, type GalleryWall } from '~/server/galleryWall.fns';
 import { publishedProjectsQueryOptions } from '~/server/projects.queries';
 import { wallsQueryOptions } from '~/server/walls.queries';
 
@@ -35,11 +34,16 @@ export const Route = createFileRoute('/gallery/')({
         const viewer = await context.queryClient.ensureQueryData(authQueryOptions());
         // The initial filter count and cards must come from the same snapshot
         // as the dehydrated query cache, including on a direct page load.
-        await context.queryClient.ensureQueryData(
-            publishedProjectsQueryOptions(viewer?.email ?? null)
-        );
+        const params = new URLSearchParams(location.searchStr);
+        // The wall's name and format come with the feed, so the first paint is already this
+        // wall's Gallery (decision 12).
+        await Promise.all([
+            context.queryClient.ensureQueryData(
+                publishedProjectsQueryOptions(viewer?.email ?? null)
+            ),
+            context.queryClient.ensureQueryData(galleryWallQueryOptions(params.get('w') || null))
+        ]);
         if (typeof window !== 'undefined') {
-            const params = new URLSearchParams(location.searchStr);
             initGalleryStore({
                 wallId: params.get('w') || null,
                 enrollmentModeEnabled: params.has('enroll')
@@ -81,10 +85,6 @@ function HomePage() {
     const [liveSessionRevision, setLiveSessionRevision] = useState(0);
     const [syncedCloseRevision, setSyncedCloseRevision] = useState(0);
     const [syncedCloseProjectId, setSyncedCloseProjectId] = useState<string | null>(null);
-    const [wallLayoutSnapshot, setWallLayoutSnapshot] = useState<{
-        wallId: string;
-        layout: StageLayout;
-    } | null>(null);
     const viewerEmail = user?.email ?? null;
     const { data: publishedProjects = [] } = useQuery(publishedProjectsQueryOptions(viewerEmail));
     const queryClient = useQueryClient();
@@ -110,9 +110,11 @@ function HomePage() {
     const liveBoundForTargetRef = useRef(false);
     const lastGalleryBoundProjectRef = useRef<string | null>(null);
 
-    const wallId = useGalleryStore((s) => s.wallId);
-    const assignedWallLayout =
-        wallId && wallLayoutSnapshot?.wallId === wallId ? wallLayoutSnapshot.layout : null;
+    const storeWallId = useGalleryStore((s) => s.wallId);
+    // The store follows the URL after hydration; the server render already knows the wall.
+    const wallId = storeWallId ?? requestedWallId;
+    const { data: galleryWall } = useQuery(galleryWallQueryOptions(wallId));
+    const assignedWallLayout = galleryWall?.layout ?? null;
     const deviceEnrollmentId = useGalleryStore((s) => s.deviceEnrollmentId);
     const enrollmentModeEnabled = useGalleryStore((s) => s.enrollmentModeEnabled);
 
@@ -137,18 +139,7 @@ function HomePage() {
         ...wallsQueryOptions(),
         enabled: user?.role === 'admin'
     });
-    const { data: storedWallName } = useQuery({
-        queryKey: ['gallery-wall-name', wallId],
-        queryFn: () =>
-            $getGalleryWallName({
-                data: { wallId: wallId! },
-                fetch: createSignedServerFnFetch({ deviceKind: 'gallery', wallId: wallId! })
-            }),
-        enabled: Boolean(wallId),
-        retry: false,
-        staleTime: 5 * 60_000
-    });
-    const wallName = wallId ? (storedWallName ?? wallId) : null;
+    const wallName = wallId ? (galleryWall?.name ?? wallId) : null;
 
     const galleryEngine = useMemo(
         () => (typeof window !== 'undefined' ? GalleryEngine.getInstance() : null),
@@ -265,11 +256,13 @@ function HomePage() {
         const unsubs = [
             galleryEngine.onGalleryState((snapshot) => {
                 const currentWallId = useGalleryStore.getState().wallId;
-                setWallLayoutSnapshot(
-                    currentWallId && snapshot.wallId === currentWallId && snapshot.layout
-                        ? { wallId: currentWallId, layout: snapshot.layout }
-                        : null
-                );
+                // An administrator may change the wall's format while this Gallery is open.
+                if (currentWallId && snapshot.wallId === currentWallId)
+                    queryClient.setQueryData<GalleryWall | null>(
+                        galleryWallQueryOptions(currentWallId).queryKey,
+                        (current) =>
+                            current ? { ...current, layout: snapshot.layout ?? null } : current
+                    );
                 queryClient.setQueryData<WallListEntry[]>(wallsQueryKey, (current) => {
                     const byWallId = new Map(
                         (Array.isArray(current) ? current : []).map((wall) => [wall.wallId, wall])
@@ -651,11 +644,6 @@ function HomePage() {
         );
     }
 
-    const layoutNote = assignedWallLayout
-        ? null
-        : wallId || requestedWallId
-          ? 'Main stages · no wall layout template configured'
-          : 'Main stages';
     const chip =
         'h-control justify-center rounded-ctl px-3 text-ui touch-only:h-touch aria-pressed:border-line-3 aria-pressed:bg-press aria-pressed:text-text';
 
@@ -702,7 +690,6 @@ function HomePage() {
                     aria-label="Filters"
                     className="flex w-full shrink-0 flex-col gap-3 md:min-h-0 md:w-60 xl:w-72"
                 >
-                    {layoutNote ? <p className="text-xs text-text-3">{layoutNote}</p> : null}
                     <div className="grid grid-cols-3 gap-1.5">
                         <Button
                             variant="ghost"

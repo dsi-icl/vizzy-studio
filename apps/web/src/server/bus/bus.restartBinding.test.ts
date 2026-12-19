@@ -295,6 +295,18 @@ run('a Gallery joining after a restart sees the presentation still on its wall',
     expect(state?.walls).toContainEqual(expect.objectContaining({ wallId, bound: true }));
 });
 
+// Decisions 12 and 37: the wall's format is open to every Gallery on it, a signed-out visitor's
+// included, so the feed shows only projects made for this wall. Binding stays gated.
+run('a signed-out Gallery hears its wall’s format', async () => {
+    const { binding } = modules;
+    const wallId = 'format-for-visitors';
+    await wall(wallId);
+    const sent: { type: string; layout?: unknown }[] = [];
+    const peer = { id: 'visitor', send: (raw: string) => sent.push(JSON.parse(raw)) };
+    await binding.sendGalleryStateSnapshot(peer as never, wallId);
+    expect(sent.find((m) => m.type === 'gallery_state')?.layout).toEqual(layout);
+});
+
 run('a held flag stays with its binding and clears when the binding changes', async () => {
     const { collections } = modules;
     const walls = collections.dbCol.walls;

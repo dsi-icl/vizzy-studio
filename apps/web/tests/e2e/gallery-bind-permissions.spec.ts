@@ -245,12 +245,12 @@ test('a revoked gallery device is rejected and cannot bind or request controller
             })
             .toBe(false);
 
-        // canBindWall gates showing and controller tokens together.
+        // canBindWall gates showing and controller tokens together; a visitor signs in instead.
         await openCard(page, PUBLIC_PROJECT);
-        await expect(showOnWall(page)).toBeDisabled();
-        await expect(showOnWall(page)).toHaveAccessibleDescription(
-            'Sign in to show this on a wall.'
-        );
+        await expect(showOnWall(page)).toHaveCount(0);
+        const dialog = page.getByRole('dialog');
+        await expect(dialog.getByText('Sign in to show this on a wall.')).toBeVisible();
+        await expect(dialog.getByRole('link', { name: 'Sign in' })).toBeVisible();
     } finally {
         await context.close();
     }

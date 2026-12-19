@@ -287,13 +287,16 @@ export type MorphingDialogTriggerProps = {
     className?: string;
     style?: React.CSSProperties;
     triggerRef?: React.RefObject<HTMLButtonElement>;
+    /** The trigger's accessible name, such as the card's title. */
+    label?: string;
 };
 
 function MorphingDialogTrigger({
     children,
     className,
     style,
-    triggerRef
+    triggerRef,
+    label
 }: MorphingDialogTriggerProps) {
     const {
         state,
@@ -351,6 +354,7 @@ function MorphingDialogTrigger({
             onClick={handleClick}
             onKeyDown={handleKeyDown}
             style={style}
+            aria-label={label}
             aria-haspopup="dialog"
             aria-expanded={isOpen}
             aria-controls={`motion-ui-morphing-dialog-content-${uniqueId}`}

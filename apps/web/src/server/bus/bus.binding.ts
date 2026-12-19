@@ -203,11 +203,7 @@ export function broadcastProjectsChanged(projectId?: string) {
     }
 }
 
-export async function sendGalleryStateSnapshot(
-    peer: Peer,
-    wallId?: string,
-    includeWallLayout = false
-) {
+export async function sendGalleryStateSnapshot(peer: Peer, wallId?: string) {
     const candidateWallIds = new Set<string>();
     if (wallId) {
         // A Gallery joining is a binding read like any other: from the database, not memory.
@@ -244,7 +240,7 @@ export async function sendGalleryStateSnapshot(
         | undefined;
     try {
         publishedProjects = await dbCol.projects.findPublishedCommitRefs();
-        if (wallId && includeWallLayout) {
+        if (wallId) {
             const wall = await dbCol.walls.findByWallId(wallId);
             if (wall?.layoutTemplate) {
                 layout = {
@@ -269,14 +265,9 @@ export async function sendGalleryStateSnapshot(
 }
 
 export function broadcastGalleryStateSnapshot(wallId: string) {
-    for (const entry of galleriesByWallId.get(wallId) ?? []) {
-        const role = entry.meta.authContext?.user?.role;
-        const isAssignedGallery =
-            entry.meta.authContext?.device?.kind === 'gallery' &&
-            entry.meta.authContext.device.wallId === wallId;
-        const canReceiveWallLayout = isAssignedGallery || role === 'admin' || role === 'operator';
-        void sendGalleryStateSnapshot(entry.peer, wallId, canReceiveWallLayout);
-    }
+    // The wall's format is open to every Gallery on it (decisions 12 and 37).
+    for (const entry of galleriesByWallId.get(wallId) ?? [])
+        void sendGalleryStateSnapshot(entry.peer, wallId);
 }
 
 export async function findWallForBind(wallId: string) {

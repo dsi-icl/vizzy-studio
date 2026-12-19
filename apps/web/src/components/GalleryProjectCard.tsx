@@ -2,6 +2,7 @@ import { useAuth } from '@repo/auth/tanstack/hooks';
 import type { Project } from '@repo/ui/components/project-card';
 import { ProjectCard } from '@repo/ui/components/project-card';
 import type { WallGeometry } from '@repo/ui/components/wall-glyph';
+import { useLocation } from '@tanstack/react-router';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
@@ -36,6 +37,11 @@ interface GalleryProjectCardProps {
     forceCloseSignal?: string | number | null;
 }
 
+/** Sign in, then come back to this Gallery. */
+export function signInPath(returnTo: string) {
+    return '/login?' + new URLSearchParams({ redirect: returnTo });
+}
+
 /** Shows a project on this Gallery's own wall (decisions 8 and 21) and drives it. */
 export function GalleryProjectCard({
     project,
@@ -53,6 +59,7 @@ export function GalleryProjectCard({
     const wallId = useGalleryStore((s) => s.wallId);
     const isEnrolledDevice = useGalleryStore((s) => s.isEnrolledDevice);
     const canBindWall = Boolean(wallId) && (user?.role === 'admin' || isEnrolledDevice);
+    const here = useLocation({ select: (location) => location.href });
 
     // Publishing changes the next launch only. Keep the grant effect stable across catalogue refreshes.
     const current = useRef({ bindings, published: project.publishedCommitId });
@@ -220,6 +227,7 @@ export function GalleryProjectCard({
                         ? 'Sign in to show this on a wall.'
                         : 'Only administrators and this wall’s Gallery screen can show projects here.'
             }
+            signInHref={!canBindWall && wallId && !user ? signInPath(here) : undefined}
             autoOpenSignal={autoOpenSignal}
             forceDemoteFullscreenSignal={forceDemoteFullscreenSignal}
             forceCloseMinimizedSignal={forceCloseMinimizedSignal}

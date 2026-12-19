@@ -1,9 +1,16 @@
-import { CircleNotchIcon, InfoIcon, PlayIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
+import {
+    CircleNotchIcon,
+    InfoIcon,
+    PlayIcon,
+    SignInIcon,
+    WarningIcon,
+    XIcon
+} from '@phosphor-icons/react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { cn } from '../lib/utils';
 import { Badge } from './badge';
-import { Button } from './button';
+import { Button, buttonVariants } from './button';
 import {
     ControllerActions,
     GALLERY_CONTROLLER_MESSAGE,
@@ -72,6 +79,8 @@ interface ProjectCardProps {
     onControllerTokenRequest?: (launchId?: string) => Promise<ControllerGrant>;
     /** Why Show on wall is unavailable here, for visitors (GAL-P44). */
     showUnavailableMessage?: string;
+    /** Where a signed-out visitor signs in to show this; replaces the disabled action. */
+    signInHref?: string;
 }
 
 function buildControllerUrl(
@@ -183,6 +192,7 @@ function ProjectCardDialogBody({
     onShowOnWall,
     onControllerTokenRequest,
     showUnavailableMessage,
+    signInHref,
     onActiveWallIdChange
 }: ProjectCardProps & { onActiveWallIdChange: (wallId: string | null) => void }) {
     const reasonId = useId();
@@ -494,6 +504,20 @@ function ProjectCardDialogBody({
                                     Show on wall
                                 </Button>
                             )
+                        ) : showUnavailableMessage && signInHref ? (
+                            // A visitor signs in here, in place (GAL-P44).
+                            <>
+                                <p className="flex-1 text-ui text-text-2">
+                                    {showUnavailableMessage}
+                                </p>
+                                <a
+                                    href={signInHref}
+                                    className={buttonVariants({ size: 'touch-primary' })}
+                                >
+                                    <SignInIcon />
+                                    Sign in
+                                </a>
+                            </>
                         ) : showUnavailableMessage ? (
                             // Never silently absent: the action stays visible, disabled, with its reason.
                             <>
@@ -610,6 +634,7 @@ export function ProjectCard({
                 />
             </div>
             <MorphingDialogTrigger
+                label={project.name}
                 style={{ borderRadius: '8px' }}
                 className="group/card relative isolate flex w-full flex-col gap-3 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
             >

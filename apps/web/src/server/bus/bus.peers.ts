@@ -497,11 +497,8 @@ export async function completeHelloRegistration(
         ...(effectiveWallId ? { wallId: effectiveWallId } : {}),
         authContext
     });
-    const canReceiveWallLayout =
-        Boolean(galleryDevice?.assignedWallId) ||
-        passedAuthContext.user?.role === 'admin' ||
-        passedAuthContext.user?.role === 'operator';
-    void sendGalleryStateSnapshot(peer, effectiveWallId, canReceiveWallLayout);
+    // The wall's format is open to every Gallery on it (decisions 12 and 37).
+    void sendGalleryStateSnapshot(peer, effectiveWallId);
     if (effectiveWallId) promptJoiningGallery(peer, effectiveWallId);
     console.log(
         `[WS] Gallery joined${effectiveWallId ? ` wallId=${effectiveWallId}` : ` (global)`}`

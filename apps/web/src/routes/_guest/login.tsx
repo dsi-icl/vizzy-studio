@@ -20,6 +20,7 @@ import { z } from '~/lib/zod';
 import { $bootstrapStatus } from '~/server/bootstrap.fns';
 
 export const Route = createFileRoute('/_guest/login')({
+    // A Gallery sends a visitor here and expects them back (GAL-P44); returnTo keeps it on this site.
     validateSearch: z.object({ redirect: z.string().max(2048).optional() }),
     beforeLoad: async () => {
         const status = await $bootstrapStatus();
@@ -244,7 +245,9 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
         },
         onSuccess: async () => {
             await queryClient.invalidateQueries(authQueryOptions());
-            await navigate({ href: returnTo(back) });
+            // A full load, so the page's socket handshakes with the new session.
+            if (back) window.location.assign(returnTo(back));
+            else await navigate({ to: '/quarry' });
         }
     });
 
