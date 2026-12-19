@@ -65,7 +65,7 @@ async function gateway() {
     const { relayScope } = await import('../src/server/bus/bus.relay');
     const { handlers } = await import('../src/server/bus/bus.handlers');
     const { startCluster } = await import('../src/server/cluster/runtime');
-    const { singleton } = await import('../src/server/cluster/access');
+    const { claimCluster } = await import('../src/server/cluster/access');
     const { localWallPresence } = await import('../src/server/cluster/presence');
     const { wallRevisions } = await import('../src/lib/busState.state');
     const bus = await import('../src/lib/busState');
@@ -122,7 +122,7 @@ async function gateway() {
         walls: () => localWallPresence(bus.wallsByWallId, bus.controllersByWallId),
         changed: () => {}
     });
-    singleton.__vizzyCluster = { current: cluster };
+    claimCluster(() => cluster.stop()).slot.current = cluster;
 
     const Y = await import('yjs');
     const { SharedDoc, MongoYDocPersistence } = await import('../src/server/yjs/yjs.doc');

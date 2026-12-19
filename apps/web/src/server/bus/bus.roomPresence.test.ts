@@ -27,7 +27,8 @@ function peerGateway(remote: Presence[] | null, complete = true) {
         current: {
             remotePresence: () => remote,
             wallReports: () => ({ reports: [], complete })
-        } as never
+        } as never,
+        stop: async () => {}
     };
 }
 const knownEmpty = () => peerGateway([{ walls: [], editors: [], galleries: [] }]);

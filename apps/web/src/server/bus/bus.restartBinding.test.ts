@@ -196,7 +196,8 @@ run(
                 remotePresence: () => presence,
                 wallReports: () => ({ reports: [], complete: presence !== null }),
                 relay: () => undefined
-            } as never
+            } as never,
+            stop: async () => {}
         };
         try {
             await binding.refreshBinding(wallId);

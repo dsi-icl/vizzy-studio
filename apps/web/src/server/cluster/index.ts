@@ -8,23 +8,30 @@ import { allGalleries, controllersByWallId, wallsByWallId } from '~/lib/busState
 import type { GSMessage } from '~/lib/types';
 import { collections, dbCol } from '~/server/collections';
 
-import { singleton } from './access';
+import { claimCluster } from './access';
 import { localWallPresence } from './presence';
 import { startCluster } from './runtime';
 export { getCluster } from './access';
 
 export function startGatewayCluster() {
-    if (singleton.__vizzyCluster) return;
-    const state: { current?: Awaited<ReturnType<typeof startCluster>> } = {};
-    singleton.__vizzyCluster = state;
     let draining = false;
     let stopped = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    if (process.platform !== 'win32')
-        process.on('SIGUSR2', () => {
-            draining = true;
-            state.current?.drain();
-        });
+    const onDrainSignal = () => {
+        draining = true;
+        state.current?.drain();
+    };
+    const stop = async () => {
+        stopped = draining = true;
+        clearTimeout(retry);
+        clearInterval(policyTimer);
+        process.off('SIGUSR2', onDrainSignal);
+        await starting;
+        state.current?.drain();
+        await state.current?.stop();
+    };
+    const { slot: state, retired } = claimCluster(stop);
+    if (process.platform !== 'win32') process.on('SIGUSR2', onDrainSignal);
     const advertise = process.env.VIZZY_CLUSTER_HOST || hostname();
     const roles = new RolesCollection(db);
     let policyTimer: ReturnType<typeof setInterval> | undefined;
@@ -50,6 +57,8 @@ export function startGatewayCluster() {
     }
     const launch = async () => {
         try {
+            await retired;
+            if (stopped) return;
             await roles.migrate();
             if (!policyTimer && !stopped)
                 policyTimer = setInterval(() => void refreshPolicy(), 3000).unref();
@@ -87,12 +96,5 @@ export function startGatewayCluster() {
         }
     };
     let starting = launch();
-    return async () => {
-        stopped = draining = true;
-        clearTimeout(retry);
-        clearInterval(policyTimer);
-        await starting;
-        state.current?.drain();
-        await state.current?.stop();
-    };
+    return stop;
 }

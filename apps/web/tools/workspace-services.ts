@@ -16,7 +16,7 @@ process.env.SERVER_DATABASE_URL = url.href;
 const { db } = await import('@repo/db');
 const { collections, dbCol } = await import('../src/server/collections');
 const { startCluster } = await import('../src/server/cluster/runtime');
-const { singleton } = await import('../src/server/cluster/access');
+const { claimCluster } = await import('../src/server/cluster/access');
 const { routing } = await import('../src/server/workspace/routing');
 const { startWorkspaceRuntime } = await import('../src/server/workspace/runtime');
 const { compile } = await import('../src/server/workspace/build');
@@ -32,7 +32,7 @@ const cluster = await startCluster({
     walls: () => new Map(),
     changed: () => {}
 });
-singleton.__vizzyCluster = { current: cluster };
+claimCluster(() => cluster.stop()).slot.current = cluster;
 if (worker) {
     process.on('SIGUSR2', () => cluster.drain());
     const stop = startWorkspaceRuntime();
