@@ -1,6 +1,7 @@
 import type { ProjectStage } from '@repo/db/documents';
 import { Button } from '@repo/ui/components/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@repo/ui/components/dialog';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState, useRef, useEffect } from 'react';
 
 import { toCssFilterString } from '~/lib/layerFilters';
@@ -286,6 +287,7 @@ export function ReleaseReview({
 }) {
     const source = branch ? project + ':' + branch : project;
     type Target = { wall: string; name: string; revision: number; occupied: boolean };
+    const queryClient = useQueryClient();
     const [targets, setTargets] = useState<Target[]>([]);
     const [wall, setWall] = useState(''),
         [active, setActive] = useState(''),
@@ -403,6 +405,8 @@ export function ReleaseReview({
                     expectedPrimary: plan.impact?.primary
                 }
             });
+            // Releases and every other view of the project show the new release at once.
+            void queryClient.invalidateQueries({ queryKey: ['projects'] });
             onClose();
         } catch (e) {
             setError((e as Error).message);
