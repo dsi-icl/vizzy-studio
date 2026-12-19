@@ -32,6 +32,8 @@ test('search treats punctuation as literal text and only accepts known filters',
 
 // Set LIBRARY_TEST_MONGO to a disposable MongoDB URI. Use a new database per run.
 const uri = process.env.LIBRARY_TEST_MONGO;
+// CI provides a replica set. A missing URI there must fail instead of skipping.
+if (process.env.CI && !uri) throw Error('Set LIBRARY_TEST_MONGO to a disposable replica set');
 test.skipIf(!uri)('staff library pagination, isolation, views and batch safeguards', async () => {
     const client = new MongoClient(uri!);
     const db = client.db('library_test_' + new ObjectId().toHexString());

@@ -14,6 +14,8 @@ import { processingPage, retryJob } from './operations';
 import { matchingIds, editLibrary, staffOptions } from './projectLibrary';
 
 const uri = process.env.LIBRARY_TEST_MONGO;
+// CI provides a replica set. A missing URI there must fail instead of skipping.
+if (process.env.CI && !uri) throw Error('Set LIBRARY_TEST_MONGO to a disposable replica set');
 test.skipIf(!uri)(
     'shared indexing, project reviews, storage, staff permissions and job recovery',
     async () => {

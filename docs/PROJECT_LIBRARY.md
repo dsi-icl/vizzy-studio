@@ -64,7 +64,7 @@ The Nitro build copies the worker, engine and English model to the server output
 
 ## Verification
 
-Set LIBRARY_TEST_MONGO to a disposable replica set URI. From the repository root run the following commands.
+Set LIBRARY_TEST_MONGO to a disposable replica set URI. From the repository root run the following commands. CI's unit suite runs the first command's tests against the test stack's MongoDB replica set. With `CI` set they fail instead of skipping when LIBRARY_TEST_MONGO is missing.
 
 ```sh
 bun test apps/web/src/server/projectLibrary.test.ts apps/web/src/server/libraryOcr.test.ts apps/web/src/server/governance.test.ts

@@ -71,8 +71,21 @@ jobs:
             - name: Format check
               run: bun run format:check
 
+            # The project library, OCR and governance tests need a replica set. Reuse the test
+            # stack's MongoDB; the tests fail rather than skip in CI without it.
+            - name: Start test MongoDB
+              run: |
+                  docker compose -f docker-compose.test.yml run --rm mongo-init
+                  until docker compose -f docker-compose.test.yml exec -T mongo mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; do sleep 1; done
+
             - name: Run unit suite
+              env:
+                  LIBRARY_TEST_MONGO: mongodb://127.0.0.1:37017/?replicaSet=rs0&directConnection=true
               run: bun run test:unit
+
+            - name: Stop test MongoDB
+              if: ${{ always() }}
+              run: docker compose -f docker-compose.test.yml down -v --remove-orphans
 
             - name: Verify the SDK as an external dependency
               run: |
