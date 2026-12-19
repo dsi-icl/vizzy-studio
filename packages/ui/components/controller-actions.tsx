@@ -28,56 +28,118 @@ function ActionSlot({ label, children }: { label: string; children: React.ReactN
     );
 }
 
+/** How long the hidden *End presentation now* stays armed after its first press (GAL-38). */
+export const END_NOW_ARMED_MS = 5000;
+/** How long the hint after a short tap stays (flow review #16). */
+const TAP_HINT_MS = 2500;
+
 /**
- * Hold to end (decision 9): a 1.2 s press, shown by a ring filling round the button. Letting go
- * early cancels. Space and Enter hold it from the keyboard. The hidden *End presentation now*
- * button ends at once for assistive technology; it appears when focused.
+ * Hold to end (decisions 9 and 54, GAL-36): a 1.2 s press, shown by a ring filling round the
+ * button. Letting go early cancels and says how it works. The press belongs to the pointer that
+ * started it: a second finger neither restarts nor cancels it. Space and Enter hold it from the
+ * keyboard. The hidden *End presentation now* button serves assistive technology: the first press
+ * arms it for 5 s, the second ends (GAL-38).
  */
 function HoldToEnd({ onEnd, disabled }: { onEnd: () => void; disabled?: boolean }) {
     const [progress, setProgress] = React.useState(0);
+    const [announcement, setAnnouncement] = React.useState('');
+    const [hint, setHint] = React.useState(false);
+    const [armed, setArmed] = React.useState(false);
     const frame = React.useRef<number | null>(null);
     const startedAt = React.useRef<number | null>(null);
+    /** The pointer holding the button, or `key` for Space and Enter. */
+    const holder = React.useRef<number | 'key' | null>(null);
     const done = React.useRef(false);
+    const hintTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const armTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     const onEndRef = React.useRef(onEnd);
     React.useEffect(() => {
         onEndRef.current = onEnd;
     }, [onEnd]);
 
-    const stop = React.useCallback(() => {
+    const end = React.useCallback(() => {
+        setAnnouncement('Ended');
+        onEndRef.current();
+    }, []);
+
+    const reset = React.useCallback(() => {
         if (frame.current !== null) cancelAnimationFrame(frame.current);
         frame.current = null;
         startedAt.current = null;
+        holder.current = null;
         setProgress(0);
     }, []);
-    React.useEffect(() => stop, [stop]);
+    React.useEffect(
+        () => () => {
+            reset();
+            if (hintTimer.current) clearTimeout(hintTimer.current);
+            if (armTimer.current) clearTimeout(armTimer.current);
+        },
+        [reset]
+    );
 
-    const start = React.useCallback(() => {
-        if (disabled || startedAt.current !== null) return;
-        done.current = false;
-        startedAt.current = performance.now();
-        const tick = (now: number) => {
-            if (startedAt.current === null) return;
-            const next = Math.min(1, (now - startedAt.current) / HOLD_TO_END_MS);
-            setProgress(next);
-            if (next >= 1) {
-                if (!done.current) {
-                    done.current = true;
-                    onEndRef.current();
+    /** Let go: only the holder's release counts. Early, it springs back and says how it works. */
+    const release = React.useCallback(
+        (who: number | 'key') => {
+            if (holder.current !== who) return;
+            const early = startedAt.current !== null && !done.current;
+            reset();
+            if (!early) return;
+            setAnnouncement('Press and hold to end');
+            setHint(true);
+            if (hintTimer.current) clearTimeout(hintTimer.current);
+            hintTimer.current = setTimeout(() => setHint(false), TAP_HINT_MS);
+        },
+        [reset]
+    );
+
+    const start = React.useCallback(
+        (who: number | 'key') => {
+            if (disabled || holder.current !== null) return;
+            holder.current = who;
+            done.current = false;
+            setHint(false);
+            setAnnouncement('Ending… release to cancel');
+            startedAt.current = performance.now();
+            const tick = (now: number) => {
+                if (startedAt.current === null) return;
+                const next = Math.min(1, (now - startedAt.current) / HOLD_TO_END_MS);
+                setProgress(next);
+                if (next >= 1) {
+                    if (!done.current) {
+                        done.current = true;
+                        end();
+                    }
+                    frame.current = null;
+                    startedAt.current = null;
+                    holder.current = null;
+                    return;
                 }
-                frame.current = null;
-                startedAt.current = null;
-                return;
-            }
+                frame.current = requestAnimationFrame(tick);
+            };
             frame.current = requestAnimationFrame(tick);
-        };
-        frame.current = requestAnimationFrame(tick);
-    }, [disabled]);
+        },
+        [disabled, end]
+    );
+
+    const endNow = () => {
+        if (!armed) {
+            setArmed(true);
+            setAnnouncement('Press again to end the presentation for the room');
+            if (armTimer.current) clearTimeout(armTimer.current);
+            armTimer.current = setTimeout(() => setArmed(false), END_NOW_ARMED_MS);
+            return;
+        }
+        if (armTimer.current) clearTimeout(armTimer.current);
+        setArmed(false);
+        end();
+    };
 
     const radius = 22;
     const circumference = 2 * Math.PI * radius;
 
     return (
-        <ActionSlot label="Hold to end">
+        <ActionSlot label={hint ? 'Press and hold to end' : 'Hold to end'}>
             <button
                 type="button"
                 disabled={disabled}
@@ -88,27 +150,30 @@ function HoldToEnd({ onEnd, disabled }: { onEnd: () => void; disabled?: boolean 
                     progress > 0 && 'bg-press'
                 )}
                 onPointerDown={(event) => {
+                    if (holder.current !== null) return;
                     try {
                         event.currentTarget.setPointerCapture(event.pointerId);
                     } catch {
                         // Synthetic or already-released pointers cannot be captured.
                     }
-                    start();
+                    start(event.pointerId);
                 }}
-                onPointerUp={stop}
-                onPointerCancel={stop}
-                onLostPointerCapture={stop}
+                onPointerUp={(event) => release(event.pointerId)}
+                onPointerCancel={(event) => release(event.pointerId)}
+                onLostPointerCapture={(event) => release(event.pointerId)}
                 onContextMenu={(event) => event.preventDefault()}
                 onKeyDown={(event) => {
                     if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) {
                         event.preventDefault();
-                        start();
+                        start('key');
                     }
                 }}
                 onKeyUp={(event) => {
-                    if (event.key === ' ' || event.key === 'Enter') stop();
+                    if (event.key === ' ' || event.key === 'Enter') release('key');
                 }}
-                onBlur={stop}
+                onBlur={() => {
+                    if (holder.current !== null) release(holder.current);
+                }}
             >
                 <svg
                     viewBox="0 0 48 48"
@@ -132,11 +197,14 @@ function HoldToEnd({ onEnd, disabled }: { onEnd: () => void; disabled?: boolean 
             <button
                 type="button"
                 disabled={disabled}
-                onClick={() => onEndRef.current()}
+                onClick={endNow}
                 className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-10 focus-visible:rounded-ctl focus-visible:bg-raised focus-visible:px-3 focus-visible:py-2 focus-visible:text-ui focus-visible:shadow-pop"
             >
                 End presentation now
             </button>
+            <span aria-live="polite" className="sr-only">
+                {announcement}
+            </span>
         </ActionSlot>
     );
 }

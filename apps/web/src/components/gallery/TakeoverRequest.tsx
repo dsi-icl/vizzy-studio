@@ -2,32 +2,50 @@ import { BroadcastIcon, UserIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import { useEffect, useState } from 'react';
 
+import { takeoverLeft } from '~/lib/takeoverClock';
+
+/** The time left is announced once, at this many seconds (GAL-45). */
+const ANNOUNCE_AT_SECONDS = 10;
+
 /**
- * Studio asks for this wall (decision 5): the room approves within the window or the request lapses
- * silently (decision 45). *Keep* is the default; nothing behind the card can be closed meanwhile.
+ * Someone asks for this wall (decision 5): the room approves within the window or the request
+ * lapses silently (decision 45). *Keep* is the default, and Esc means Keep; nothing behind the
+ * card can be closed meanwhile (GAL-45).
  */
 export function TakeoverRequest({
     requester,
     replaces,
-    expiresAt,
+    incoming,
+    clock,
     onDecide
 }: {
     /** The requester's name; room devices never show an email (GAL-45). */
     requester: string | null;
     replaces: string | null;
-    expiresAt: number;
+    /** Studio's live draft, or another Gallery's choice. */
+    incoming: 'live' | 'gallery';
+    /** The server's window on this device's clock (decision 93), from `takeoverDeadline`. */
+    clock: { deadline: number; window: number };
     onDecide: (allow: boolean) => void;
 }) {
     const [now, setNow] = useState(() => Date.now());
-    // The server owns the window (decisions 25 and 38); the ring spans what was left on arrival.
-    const [windowMs] = useState(() => Math.max(1, expiresAt - Date.now()));
     useEffect(() => {
         const id = window.setInterval(() => setNow(Date.now()), 250);
         return () => window.clearInterval(id);
     }, []);
-    const left = Math.max(0, expiresAt - now);
-    const seconds = Math.ceil(left / 1000);
-    const fraction = Math.min(1, left / windowMs);
+    // Esc keeps the wall, before anything behind the card can take the key.
+    useEffect(() => {
+        const keep = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            onDecide(false);
+        };
+        window.addEventListener('keydown', keep, { capture: true });
+        return () => window.removeEventListener('keydown', keep, { capture: true });
+    }, [onDecide]);
+    const { seconds, fraction } = takeoverLeft(clock, now);
+    const windowSeconds = Math.round(clock.window / 1000);
     const radius = 34;
     const circumference = 2 * Math.PI * radius;
 
@@ -88,12 +106,20 @@ export function TakeoverRequest({
                         >
                             <BroadcastIcon className="mt-0.5 size-4 shrink-0" />
                             <span>
-                                Their live draft replaces {replaces ?? 'what is showing'}. Lapses
-                                after {Math.round(windowMs / 1000)} s.
+                                {incoming === 'gallery' ? 'Their choice' : 'Their live draft'}{' '}
+                                replaces {replaces ?? 'what is showing'}. {seconds} s left to
+                                answer; otherwise you keep the wall.
                             </span>
                         </p>
                     </div>
                 </div>
+                <p aria-live="assertive" className="sr-only">
+                    {seconds > 0 &&
+                    seconds <= ANNOUNCE_AT_SECONDS &&
+                    windowSeconds > ANNOUNCE_AT_SECONDS
+                        ? `${ANNOUNCE_AT_SECONDS} seconds left`
+                        : ''}
+                </p>
                 <div className="mt-6 grid grid-cols-2 gap-3">
                     <Button size="touch" autoFocus onClick={() => onDecide(false)}>
                         Keep

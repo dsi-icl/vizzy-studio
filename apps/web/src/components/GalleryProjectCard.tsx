@@ -117,6 +117,15 @@ export function GalleryProjectCard({
                 })
             );
         let undone = false;
+        // Focus moves to Undo, so the person who ended it can take it back at once (GAL-38).
+        requestAnimationFrame(() => {
+            const undo = [
+                ...document.querySelectorAll<HTMLButtonElement>(
+                    '[data-sonner-toast] button[data-action]'
+                )
+            ].filter((button) => button.textContent === 'Undo');
+            undo[undo.length - 1]?.focus();
+        });
         toast('Presentation ended', {
             duration: UNDO_END_MS,
             action: {

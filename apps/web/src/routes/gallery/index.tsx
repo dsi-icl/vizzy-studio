@@ -25,6 +25,7 @@ import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { initGalleryStore, useGalleryStore } from '~/lib/galleryStore';
 import { createSignedServerFnFetch } from '~/lib/signedFetch';
+import { takeoverDeadline } from '~/lib/takeoverClock';
 import { $getGalleryWallName } from '~/server/galleryWall.fns';
 import { publishedProjectsQueryOptions } from '~/server/projects.queries';
 import { wallsQueryOptions } from '~/server/walls.queries';
@@ -98,8 +99,10 @@ function HomePage() {
         projectId: string;
         commitId: string;
         slideId: string;
-        expiresAt: number;
+        source: 'live' | 'gallery';
         requesterName?: string;
+        /** This device's deadline for the server's window (decision 93, GAL-45). */
+        clock: { deadline: number; window: number };
     } | null>(null);
     const pendingOverrideIdRef = useRef<string | null>(null);
     const [aboutOpen, setAboutOpen] = useState(false);
@@ -375,8 +378,8 @@ function HomePage() {
             galleryEngine.onBindOverrideRequested((req) => {
                 if (!wallId || req.wallId !== wallId) return;
                 pendingOverrideIdRef.current = req.requestId;
-                setPendingOverride(req);
-                toast.message(`${req.requesterName ?? 'Someone'} wants to take over.`);
+                // The card announces the request itself; no toast repeats it (GAL-45).
+                setPendingOverride({ ...req, clock: takeoverDeadline(req, Date.now()) });
             }),
             galleryEngine.onBindOverrideResult((result) => {
                 if (result.requestId !== pendingOverrideIdRef.current) return;
@@ -429,7 +432,7 @@ function HomePage() {
         // The 20 s window is strict (decision 38): the card goes when it lapses.
         const id = window.setTimeout(
             () => setPendingOverride((current) => (current === pendingOverride ? null : current)),
-            Math.max(0, pendingOverride.expiresAt - Date.now())
+            Math.max(0, pendingOverride.clock.deadline - Date.now())
         );
         return () => window.clearTimeout(id);
     }, [pendingOverride]);
@@ -688,7 +691,8 @@ function HomePage() {
                 <TakeoverRequest
                     requester={pendingOverride.requesterName ?? null}
                     replaces={boundProjectName}
-                    expiresAt={pendingOverride.expiresAt}
+                    incoming={pendingOverride.source}
+                    clock={pendingOverride.clock}
                     onDecide={decideOverride}
                 />
             ) : null}
