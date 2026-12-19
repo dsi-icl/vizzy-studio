@@ -39,8 +39,7 @@ import {
     adminStopImpersonation,
     adminSendSmtpTest,
     adminSetConfig,
-    adminUpdateWallMetadata,
-    adminUpdateWallLayoutTemplate,
+    adminUpdateWall,
     adminUpdateWallAllowLivePreview,
     adminUnbindWall
 } from './admin';
@@ -174,11 +173,20 @@ export const $adminCreateWall = createServerFn({ method: 'POST' })
         z.object({
             wallId: z.string(),
             name: z.string().optional().nullable(),
-            site: z.string().optional().nullable()
+            site: z.string().optional().nullable(),
+            allowLivePreview: z.boolean(),
+            layout: StageLayout.nullable()
         })
     )
-    .handler(async ({ data }) =>
-        adminCreateWall({ wallId: data.wallId, name: data.name ?? null, site: data.site ?? null })
+    .handler(async ({ data, context }) =>
+        adminCreateWall({
+            wallId: data.wallId,
+            name: data.name ?? null,
+            site: data.site ?? null,
+            allowLivePreview: data.allowLivePreview,
+            layout: data.layout,
+            actorEmail: context.user.email
+        })
     );
 
 export const $adminGetWall = createServerFn({ method: 'GET' })
@@ -186,36 +194,24 @@ export const $adminGetWall = createServerFn({ method: 'GET' })
     .validator(z.object({ wallId: z.string() }))
     .handler(async ({ data }) => adminGetWall(data.wallId));
 
-export const $adminUpdateWallMetadata = createServerFn({ method: 'POST' })
+// The set-up dialog saves in one call; the layout is saved only when given.
+export const $adminUpdateWall = createServerFn({ method: 'POST' })
     .middleware([requirePermission('walls.manage')])
     .validator(
         z.object({
             wallId: z.string(),
             name: z.string().optional().nullable(),
             site: z.string().optional().nullable(),
-            notes: z.string().optional().nullable()
+            notes: z.string().optional().nullable(),
+            layout: StageLayout.nullable().optional()
         })
     )
-    .handler(async ({ data }) =>
-        adminUpdateWallMetadata({
+    .handler(async ({ data, context }) =>
+        adminUpdateWall({
             wallId: data.wallId,
             name: data.name ?? null,
             site: data.site ?? null,
-            notes: data.notes ?? null
-        })
-    );
-
-export const $adminUpdateWallLayoutTemplate = createServerFn({ method: 'POST' })
-    .middleware([requirePermission('walls.manage')])
-    .validator(
-        z.object({
-            wallId: z.string(),
-            layout: StageLayout.nullable()
-        })
-    )
-    .handler(({ data, context }) =>
-        adminUpdateWallLayoutTemplate({
-            wallId: data.wallId,
+            notes: data.notes ?? null,
             layout: data.layout,
             actorEmail: context.user.email
         })

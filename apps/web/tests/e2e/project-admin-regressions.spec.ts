@@ -156,6 +156,42 @@ test.describe('wall administration form', () => {
         await expect(page.getByText('No screen layout yet')).toBeVisible();
     });
 
+    test('saves a wall set-up in one step, or not at all', async ({ page }) => {
+        const wallSlug = `harness-setup-${Date.now().toString(36)}`;
+        const dialog = await openAddWall(page, wallSlug);
+        await dialog.getByRole('button', { name: 'Add wall' }).click();
+        await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
+        // The URL changes before the wall page replaces the list, whose row has the same menu.
+        await expect(page.getByRole('heading', { name: wallSlug, level: 1 })).toBeVisible();
+        await page.getByRole('button', { name: `Actions for ${wallSlug}` }).click();
+        await page.getByRole('menuitem', { name: 'Set up wall' }).click();
+        const setup = page.getByRole('dialog');
+        await setup.getByRole('textbox', { name: 'Name' }).fill('Harness refused set-up');
+        await setup.getByRole('spinbutton', { name: 'Columns' }).fill('99');
+        await setup.getByRole('button', { name: 'Save', exact: true }).click();
+        await expect(page.getByText(/cannot exceed/).last()).toBeVisible();
+        // The refused layout kept the name too.
+        await page.reload();
+        await expect(page.getByRole('heading', { name: wallSlug, level: 1 })).toBeVisible();
+        await expect(page.getByText('No screen layout yet')).toBeVisible();
+    });
+
+    test('adds a wall with its layout in one step, or not at all', async ({ page }) => {
+        const wallSlug = `harness-layout-${Date.now().toString(36)}`;
+        const dialog = await openAddWall(page, wallSlug);
+        await dialog.getByRole('switch', { name: /Set the screen layout/ }).click();
+        await dialog.getByRole('spinbutton', { name: 'Columns' }).fill('99');
+        await dialog.getByRole('button', { name: 'Add wall' }).click();
+        await expect(page.getByText(/cannot exceed/).last()).toBeVisible();
+        await expect(dialog).toBeVisible();
+        // The refused layout left no wall behind, so the corrected one adds it.
+        await dialog.getByRole('spinbutton', { name: 'Columns' }).fill('2');
+        await dialog.getByRole('spinbutton', { name: 'Rows' }).fill('1');
+        await dialog.getByRole('button', { name: 'Add wall' }).click();
+        await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
+        await expect(page.getByText('2 × 1 · 1920 × 1080')).toBeVisible();
+    });
+
     test('marks Facility in the rail when the walls cannot be checked', async ({ page }) => {
         // Only the rail's list of walls fails; the page is another Operations page.
         await page.route(/\/_serverFn\//, async (route) => {

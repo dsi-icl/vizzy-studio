@@ -306,13 +306,29 @@ export async function adminListWalls() {
     });
 }
 
+/** A wall's stage layout template, checked against the stage limits, or null to clear it. */
+async function wallLayoutTemplate(layout: StageLayout | null, actorEmail: string) {
+    if (!layout) return null;
+    const parsed = StageLayout.parse(layout);
+    const limits = await getStageLayoutLimits();
+    if (parsed.columns > limits.maxColumns || parsed.rows > limits.maxRows) {
+        throw new Error(`Wall template grid cannot exceed ${limits.maxColumns}×${limits.maxRows}`);
+    }
+    return { ...parsed, configuredAt: Date.now(), configuredBy: actorEmail };
+}
+
+/** Adds a wall with its drafts setting and layout template in one write: all or nothing. */
 export async function adminCreateWall(input: {
     wallId: string;
     name?: string | null;
     site?: string | null;
+    allowLivePreview: boolean;
+    layout: StageLayout | null;
+    actorEmail: string;
 }) {
     const wallId = input.wallId.trim();
     if (!wallId) throw new Error('Wall ID is required');
+    const layoutTemplate = await wallLayoutTemplate(input.layout, input.actorEmail);
     const now = Date.now();
 
     const existing = await dbCol.walls.findOne({ wallId });
@@ -327,13 +343,16 @@ export async function adminCreateWall(input: {
         boundSlideId: null,
         boundSource: null,
         site: input.site?.trim() || null,
-        notes: null
+        notes: null,
+        allowLivePreview: input.allowLivePreview,
+        layoutTemplate
     });
     await logAuditSuccess({
         action: 'WALL_CREATED',
+        actorId: input.actorEmail,
         resourceType: 'wall',
         resourceId: wallId,
-        changes: { name: wall.name }
+        changes: { name: wall.name, allowLivePreview: input.allowLivePreview, layoutTemplate }
     });
     return wall;
 }
@@ -398,18 +417,27 @@ export async function adminGetWall(wallId: string) {
     };
 }
 
-export async function adminUpdateWallMetadata(input: {
+/**
+ * Saves a wall's name, room and notes, and its layout template when `layout` is given (null
+ * clears it): validated first, then one write and one audit entry.
+ */
+export async function adminUpdateWall(input: {
     wallId: string;
     name?: string | null;
     site?: string | null;
     notes?: string | null;
+    layout?: StageLayout | null;
+    actorEmail: string;
 }): Promise<{ ok: true }> {
     const wallId = input.wallId.trim();
     if (!wallId) throw new Error('Wall ID is required');
     const update = {
         name: input.name?.trim() || wallId,
         site: input.site?.trim() || null,
-        notes: input.notes?.trim() || null
+        notes: input.notes?.trim() || null,
+        ...(input.layout !== undefined
+            ? { layoutTemplate: await wallLayoutTemplate(input.layout, input.actorEmail) }
+            : {})
     };
 
     const existing = await findWallById(wallId);
@@ -417,8 +445,10 @@ export async function adminUpdateWallMetadata(input: {
 
     const result = await dbCol.walls.update(existing.id, update);
     if (!result) throw new Error('Wall not found');
+    if ('layoutTemplate' in update) broadcastGalleryStateSnapshot(String(existing.wallId));
     await logAuditSuccess({
         action: 'WALL_UPDATED',
+        actorId: input.actorEmail,
         resourceType: 'wall',
         resourceId: String(existing.wallId ?? wallId),
         changes: update
@@ -451,41 +481,6 @@ export async function adminDeleteWall(wallId: string) {
     });
 
     process.__BROADCAST_WALL_BINDING_CHANGED__?.(resolvedWallId);
-}
-
-export async function adminUpdateWallLayoutTemplate(input: {
-    wallId: string;
-    layout: StageLayout | null;
-    actorEmail: string;
-}) {
-    const existing = await findWallById(input.wallId);
-    if (!existing) throw new Error('Wall not found');
-    let layoutTemplate = null;
-    if (input.layout) {
-        const layout = StageLayout.parse(input.layout);
-        const limits = await getStageLayoutLimits();
-        if (layout.columns > limits.maxColumns || layout.rows > limits.maxRows) {
-            throw new Error(
-                `Wall template grid cannot exceed ${limits.maxColumns}×${limits.maxRows}`
-            );
-        }
-        layoutTemplate = {
-            ...layout,
-            configuredAt: Date.now(),
-            configuredBy: input.actorEmail
-        };
-    }
-    const updated = await dbCol.walls.update(existing.id, { layoutTemplate });
-    if (!updated) throw new Error('Wall not found');
-    broadcastGalleryStateSnapshot(input.wallId);
-    await logAuditSuccess({
-        action: 'WALL_LAYOUT_TEMPLATE_UPDATED',
-        actorId: input.actorEmail,
-        resourceType: 'wall',
-        resourceId: String(existing.wallId),
-        changes: { layoutTemplate }
-    });
-    return updated.layoutTemplate ?? null;
 }
 
 export async function adminUpdateWallAllowLivePreview(input: {

@@ -38,8 +38,7 @@ import {
     $adminDeleteWall,
     $adminUnbindWall,
     $adminUpdateWallAllowLivePreview,
-    $adminUpdateWallLayoutTemplate,
-    $adminUpdateWallMetadata
+    $adminUpdateWall
 } from '~/server/admin.fns';
 
 type Layout = { columns: number; rows: number; screenWidth: number; screenHeight: number };
@@ -143,12 +142,15 @@ export function AddWallDialog({
     const create = useMutation({
         mutationFn: async () => {
             const wallId = slug.trim();
-            await $adminCreateWall({ data: { wallId, name: name.trim() || null, site } });
-            if (drafts)
-                await $adminUpdateWallAllowLivePreview({
-                    data: { wallId, allowLivePreview: true }
-                });
-            if (withLayout) await $adminUpdateWallLayoutTemplate({ data: { wallId, layout } });
+            await $adminCreateWall({
+                data: {
+                    wallId,
+                    name: name.trim() || null,
+                    site,
+                    allowLivePreview: drafts,
+                    layout: withLayout ? layout : null
+                }
+            });
             return wallId;
         },
         onSuccess: (wallId) => {
@@ -286,16 +288,9 @@ export function WallSetupDialog({
     };
     const save = useMutation({
         mutationFn: (template: Layout | null | undefined) =>
-            Promise.all([
-                $adminUpdateWallMetadata({
-                    data: { wallId: wall.wallId, name, site, notes }
-                }),
-                template !== undefined
-                    ? $adminUpdateWallLayoutTemplate({
-                          data: { wallId: wall.wallId, layout: template }
-                      })
-                    : null
-            ]),
+            $adminUpdateWall({
+                data: { wallId: wall.wallId, name, site, notes, layout: template }
+            }),
         onSuccess: (_, template) => {
             invalidateWalls(queryClient);
             toast.success(template === null ? 'Layout cleared' : 'Wall saved');
