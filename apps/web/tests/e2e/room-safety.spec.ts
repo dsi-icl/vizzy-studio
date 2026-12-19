@@ -223,21 +223,33 @@ test('no role shows a draft on a wall that does not accept drafts (PLT-23, PLT-8
                             };
                         }
                     ).__EDITOR_ENGINE__;
-                    const requestId = 'draft-' + Date.now();
-                    const timer = setTimeout(() => reject(new Error('No answer')), 10_000);
+                    // Sent again each second until the editor has joined its project's scope;
+                    // before that the bus drops the request unanswered.
+                    const asked = new Set<string>();
+                    const ask = () => {
+                        const requestId = 'draft-' + Date.now();
+                        asked.add(requestId);
+                        engine.sendJSON({
+                            type: 'request_bind_wall',
+                            requestId,
+                            wallId,
+                            projectId,
+                            commitId,
+                            slideId
+                        });
+                    };
+                    const retry = setInterval(ask, 1_000);
+                    const timer = setTimeout(() => {
+                        clearInterval(retry);
+                        reject(new Error('No answer'));
+                    }, 15_000);
                     engine.onBindOverride((r) => {
-                        if (r.requestId !== requestId || r.type !== 'bind_override_result') return;
+                        if (!asked.has(r.requestId) || r.type !== 'bind_override_result') return;
                         clearTimeout(timer);
+                        clearInterval(retry);
                         resolve({ allow: r.allow === true, reason: r.reason });
                     });
-                    engine.sendJSON({
-                        type: 'request_bind_wall',
-                        requestId,
-                        wallId,
-                        projectId,
-                        commitId,
-                        slideId
-                    });
+                    ask();
                 }),
             {
                 wallId: controllerWallId,
