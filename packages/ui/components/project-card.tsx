@@ -47,7 +47,7 @@ export interface Project {
     customRenderUrl?: string | null;
 }
 
-type ControllerGrant =
+export type ControllerGrant =
     | string
     | {
           token: string;
@@ -56,8 +56,24 @@ type ControllerGrant =
           launchId?: string;
           watch?: (refresh: (revision: number) => void) => () => void;
       }
+    /** The wall is no longer this card's: never ask again. */
+    | { refused: true }
     | null
     | void;
+
+/**
+ * What a controller grant attempt leads to: `use` a token; `stop` for good on a refusal, whatever
+ * the Gallery still records about its wall; `retry` later when a grant was held and lapsed; else
+ * `failed`, which the card says.
+ */
+export function afterGrant(
+    grant: ControllerGrant,
+    held: boolean
+): 'use' | 'stop' | 'retry' | 'failed' {
+    if (grant && typeof grant === 'object' && 'refused' in grant) return 'stop';
+    if (grant) return 'use';
+    return held ? 'retry' : 'failed';
+}
 
 interface ProjectCardProps {
     project: Project;
@@ -239,7 +255,13 @@ function ProjectCardDialogBody({
             try {
                 const grant = await onControllerTokenRequest(launchId);
                 if (cancelled || current !== attempt) return;
-                if (!grant) throw Error('Grant unavailable');
+                const next = afterGrant(grant, revision !== undefined);
+                if (next === 'stop') {
+                    setControllerPortalToken(null);
+                    return;
+                }
+                if (!grant || (typeof grant === 'object' && 'refused' in grant))
+                    throw Error('Grant unavailable');
                 if (typeof grant === 'string') {
                     setControllerPortalToken(grant);
                     return;
@@ -269,7 +291,8 @@ function ProjectCardDialogBody({
                     );
             } catch {
                 if (cancelled || current !== attempt) return;
-                if (revision !== undefined) timer = setTimeout(request, 30000);
+                if (afterGrant(null, revision !== undefined) === 'retry')
+                    timer = setTimeout(request, 30000);
                 else setGrantFailed(true);
             }
         };

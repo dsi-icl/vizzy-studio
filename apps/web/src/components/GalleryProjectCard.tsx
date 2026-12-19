@@ -11,6 +11,7 @@ import { GalleryEngine } from '~/lib/galleryEngine';
 import { useGalleryStore } from '~/lib/galleryStore';
 import { signInPath } from '~/lib/returnTo';
 import { createSignedServerFnFetch } from '~/lib/signedFetch';
+import { grantLoss, heldElsewhere as wallHeldElsewhere, type WallLoss } from '~/lib/wallLoss';
 import { $issueControllerPortalToken } from '~/server/portal.fns';
 
 const BIND_ACK_TIMEOUT_MS = 5000;
@@ -34,6 +35,8 @@ interface GalleryProjectCardProps {
     presenting: boolean;
     autoOpenSignal?: string | number | null;
     forceDemoteFullscreenSignal?: string | number | null;
+    /** The room's grant was refused: another session now holds the wall. */
+    onWallLost?: (projectId: string, loss: WallLoss) => void;
     forceCloseMinimizedSignal?: string | number | null;
     forceCloseSignal?: string | number | null;
 }
@@ -47,6 +50,7 @@ export function GalleryProjectCard({
     presenting,
     autoOpenSignal,
     forceDemoteFullscreenSignal,
+    onWallLost,
     forceCloseMinimizedSignal,
     forceCloseSignal
 }: GalleryProjectCardProps) {
@@ -100,13 +104,11 @@ export function GalleryProjectCard({
     const handleEnd = useCallback(() => {
         if (!wallId) return;
         // Another session holds the wall (Studio, say): closing this card must not end it.
-        const heldElsewhere = () => {
-            const wall = current.current.bindings.find((w) => w.wallId === wallId);
-            return Boolean(
-                wall?.boundProjectId &&
-                !(wall.boundSource === 'gallery' && wall.boundProjectId === project.id)
+        const heldElsewhere = () =>
+            wallHeldElsewhere(
+                current.current.bindings.find((w) => w.wallId === wallId),
+                project.id
             );
-        };
         if (heldElsewhere()) return;
         const bound = current.current.bindings.find(
             (w) =>
@@ -168,8 +170,6 @@ export function GalleryProjectCard({
     const handleControllerTokenRequest = useCallback(
         async (launchId?: string) => {
             if (!wallId) return null;
-            const isWallNotBoundError = (error: unknown) =>
-                error instanceof Error && error.message.includes('Wall is not currently bound');
             const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
             const maxAttempts = 8;
@@ -193,6 +193,21 @@ export function GalleryProjectCard({
                             wallId
                         })
                     });
+                    if ('refused' in result) {
+                        if (result.refused === 'unbound' && attempt < maxAttempts) {
+                            await sleep(200);
+                            continue;
+                        }
+                        const wall = current.current.bindings.find((w) => w.wallId === wallId);
+                        const loss = grantLoss(
+                            result.refused,
+                            wall?.boundSource === 'gallery' && wall.boundProjectId === project.id
+                        );
+                        // A refused grant is never asked again: the wall is no longer this card's.
+                        if (!loss) return null;
+                        onWallLost?.(project.id, loss);
+                        return { refused: true as const };
+                    }
                     return {
                         ...result,
                         watch: (refresh: (revision: number) => void) =>
@@ -207,11 +222,7 @@ export function GalleryProjectCard({
                                     refresh(event.revision);
                             })
                     };
-                } catch (e: unknown) {
-                    if (isWallNotBoundError(e) && attempt < maxAttempts) {
-                        await sleep(200);
-                        continue;
-                    }
+                } catch {
                     // GAL-P55: the card says the controller couldn't connect; the side bar still works.
                     return null;
                 }
@@ -219,7 +230,7 @@ export function GalleryProjectCard({
 
             return null;
         },
-        [wallId, project.id]
+        [wallId, project.id, onWallLost]
     );
 
     return (

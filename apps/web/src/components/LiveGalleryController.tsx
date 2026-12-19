@@ -30,6 +30,7 @@ export function LiveGalleryController({
                     fetch: createSignedServerFnFetch({ deviceKind: 'gallery', wallId: wall })
                 });
                 if (!active) return;
+                if ('refused' in grant) return setToken(undefined);
                 setToken(grant.token);
                 timer = setTimeout(renew, Math.max(30000, grant.expiresAt - Date.now() - 60000));
             } catch {

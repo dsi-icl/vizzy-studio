@@ -10,7 +10,7 @@ import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { AboutScreenDialog } from '~/components/gallery/AboutScreenDialog';
@@ -29,6 +29,7 @@ import { getOrCreateDeviceIdentity } from '~/lib/deviceIdentity';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { initGalleryStore, useGalleryStore } from '~/lib/galleryStore';
 import { takeoverDeadline } from '~/lib/takeoverClock';
+import { WALL_LOSS_NOTICE, type WallLoss } from '~/lib/wallLoss';
 import { galleryWallQueryOptions, type GalleryWall } from '~/server/galleryWall.fns';
 import { publishedProjectsQueryOptions } from '~/server/projects.queries';
 import { wallsQueryOptions } from '~/server/walls.queries';
@@ -70,6 +71,7 @@ const TAG_BUCKETS: { key: TagBucketKey; matches: (tag: string) => boolean }[] = 
 ];
 
 type ProjectWithId = Project & { id: string; publishedCommitId?: string | null };
+
 type WallListEntry = {
     wallId: string;
     name: string;
@@ -118,6 +120,11 @@ function HomePage() {
     const filtersAsideRef = useRef<HTMLElement | null>(null);
     const liveBoundForTargetRef = useRef(false);
     const lastGalleryBoundProjectRef = useRef<string | null>(null);
+    const loseWallRef = useRef<((loss: WallLoss, projectId?: string) => void) | null>(null);
+    const handleWallLost = useCallback(
+        (projectId: string, loss: WallLoss) => loseWallRef.current?.(loss, projectId),
+        []
+    );
 
     const storeWallId = useGalleryStore((s) => s.wallId);
     // The store follows the URL after hydration; the server render already knows the wall.
@@ -183,6 +190,28 @@ function HomePage() {
             }
             lastGalleryBoundProjectRef.current = nextProjectId;
         };
+        // Another session now presents on this wall (a takeover, or the room's grant refused): the
+        // card leaves full screen for the feed, which ends its controller, and the room is told.
+        // A refused grant names its own card, even once this Gallery has stopped recording it.
+        const loseWall = (loss: WallLoss = 'taken', projectId?: string) => {
+            const lostProject = lastGalleryBoundProjectRef.current ?? projectId;
+            if (!lostProject) return;
+            triggerSyncedCardClose(lostProject);
+            updateCurrentGalleryBoundProject(null);
+            toast(WALL_LOSS_NOTICE[loss], { id: 'wall-lost' });
+        };
+        // Another Gallery in the room loaded its project over this one's (flow review 12).
+        const presentGalleryProject = (nextWallId: string, projectId: string) => {
+            const previous = lastGalleryBoundProjectRef.current;
+            if (
+                previous &&
+                previous !== projectId &&
+                !galleryEngine.shownHere(nextWallId, projectId)
+            )
+                toast(WALL_LOSS_NOTICE['other-gallery'], { id: 'wall-lost' });
+            updateCurrentGalleryBoundProject(projectId);
+        };
+        loseWallRef.current = loseWall;
         const handleLiveBindingStatus = (
             nextWallId: string,
             bound: boolean,
@@ -309,18 +338,9 @@ function HomePage() {
                             targetWall.source === 'gallery' &&
                             Boolean(targetWall.projectId);
                         if (isGalleryBound && targetWall.projectId) {
-                            updateCurrentGalleryBoundProject(targetWall.projectId);
-                        } else if (targetWall.bound && targetWall.source === 'live') {
-                            const isContinuation =
-                                typeof targetWall.projectId === 'string' &&
-                                targetWall.projectId.length > 0 &&
-                                lastGalleryBoundProjectRef.current === targetWall.projectId;
-                            if (!isContinuation) {
-                                const previouslyBoundProject = lastGalleryBoundProjectRef.current;
-                                if (previouslyBoundProject)
-                                    triggerSyncedCardClose(previouslyBoundProject);
-                                updateCurrentGalleryBoundProject(null);
-                            }
+                            presentGalleryProject(targetWall.wallId, targetWall.projectId);
+                        } else if (targetWall.bound) {
+                            loseWall();
                         } else {
                             const previouslyBoundProject = lastGalleryBoundProjectRef.current;
                             if (previouslyBoundProject)
@@ -352,20 +372,15 @@ function HomePage() {
                 if (wallId && event.wallId === wallId) {
                     setAutoOpenRevision((v) => v + 1);
                     if (event.bound && event.source === 'gallery' && event.projectId) {
-                        updateCurrentGalleryBoundProject(event.projectId);
+                        presentGalleryProject(event.wallId, event.projectId);
                     } else if (!event.bound) {
                         noticeEndedElsewhere(event.wallId);
                         const previouslyBoundProject = lastGalleryBoundProjectRef.current;
                         if (previouslyBoundProject) triggerSyncedCardClose(previouslyBoundProject);
                         updateCurrentGalleryBoundProject(null);
-                    } else if (event.source === 'live') {
-                        const isContinuation =
-                            typeof event.projectId === 'string' &&
-                            event.projectId.length > 0 &&
-                            lastGalleryBoundProjectRef.current === event.projectId;
-                        if (!isContinuation) {
-                            updateCurrentGalleryBoundProject(null);
-                        }
+                    } else {
+                        // Studio's live draft or a signage loop, even of this very project.
+                        loseWall();
                     }
                 }
                 handleLiveBindingStatus(event.wallId, event.bound, event.source, event.projectId);
@@ -817,6 +832,7 @@ function HomePage() {
                                                     liveSessionStartedSignal
                                                 }
                                                 forceCloseMinimizedSignal={liveSessionStartedSignal}
+                                                onWallLost={handleWallLost}
                                                 forceCloseSignal={
                                                     syncedCloseProjectId === project.id
                                                         ? syncedCloseSignal

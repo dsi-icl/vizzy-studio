@@ -44,6 +44,13 @@ async function resolve(wallId: string, revision: number, record?: string) {
     };
 }
 
+/** The wall no longer shows what the grant was asked for: another session presents there. */
+export class WallBindingChanged extends Error {
+    constructor() {
+        super('Wall binding changed');
+    }
+}
+
 export async function createPortalToken(
     wallId: string,
     scopeId: number,
@@ -52,14 +59,14 @@ export async function createPortalToken(
     expected?: { project: string; commit: string; launchId?: string }
 ) {
     const binding = revision && (await resolve(wallId, revision));
-    if (!binding || binding.scopeId !== scopeId || !revision) throw Error('Wall binding changed');
+    if (!binding || binding.scopeId !== scopeId || !revision) throw new WallBindingChanged();
     if (
         expected &&
         (expected.project !== binding.project ||
             expected.commit !== binding.commit ||
             (expected.launchId && expected.launchId !== binding.launchId))
     )
-        throw Error('Wall binding changed');
+        throw new WallBindingChanged();
     const grants = collections.portalGrants;
     await (index ??= grants
         .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })

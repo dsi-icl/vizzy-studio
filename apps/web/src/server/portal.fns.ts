@@ -1,7 +1,8 @@
 import { createServerFn } from '@tanstack/react-start';
 
 import { wallBindings } from '~/lib/busState';
-import { createPortalToken } from '~/lib/portalTokens';
+import { createPortalToken, WallBindingChanged } from '~/lib/portalTokens';
+import type { GrantRefusal } from '~/lib/wallLoss';
 import { z } from '~/lib/zod';
 import { logAuditDenied, logAudit } from '~/server/audit';
 import { actorAuthContextMiddleware } from '~/server/auth-context.middleware';
@@ -40,7 +41,7 @@ export const $issueControllerPortalToken = createServerFn({ method: 'POST' })
                     operation: '$issueControllerPortalToken'
                 }
             });
-            throw new Error('Forbidden');
+            return refuse('not-allowed');
         }
         if (isGalleryDevice && device?.wallId && device.wallId !== data.wallId) {
             await logAuditDenied({
@@ -54,15 +55,13 @@ export const $issueControllerPortalToken = createServerFn({ method: 'POST' })
                     operation: '$issueControllerPortalToken'
                 }
             });
-            throw new Error('Forbidden');
+            return refuse('not-allowed');
         }
 
         const { refreshBinding } = await import('~/server/bus/bus.binding');
         await refreshBinding(data.wallId);
         const scopeId = wallBindings.get(data.wallId);
-        if (scopeId === undefined) {
-            throw new Error('Wall is not currently bound');
-        }
+        if (scopeId === undefined) return refuse('unbound');
         return createPortalToken(
             data.wallId,
             scopeId,
@@ -82,5 +81,17 @@ export const $issueControllerPortalToken = createServerFn({ method: 'POST' })
                     session
                 ),
             data.expected
-        );
+        ).catch((error: unknown) => {
+            if (error instanceof WallBindingChanged) return refuse('taken');
+            throw error;
+        });
     });
+
+/**
+ * A grant the server will not give, as a value the caller branches on: never a message to match.
+ * `not-allowed` is the asker's role or scope, `taken` another session's presentation, `unbound`
+ * a wall with nothing on it.
+ */
+function refuse(refused: GrantRefusal) {
+    return { refused };
+}
