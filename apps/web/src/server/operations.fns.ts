@@ -1,4 +1,8 @@
-import { requirePermission, operatorMiddleware } from '@repo/auth/tanstack/middleware';
+import {
+    authMiddleware,
+    requirePermission,
+    operatorMiddleware
+} from '@repo/auth/tanstack/middleware';
 import { db } from '@repo/db';
 import { hasPermission } from '@repo/db/permissions';
 import { createServerFn } from '@tanstack/react-start';
@@ -8,9 +12,12 @@ import { libraryId, reportOptions } from '~/lib/projectLibrary';
 import { z } from '~/lib/zod';
 
 import { logAudit } from './audit';
+import { dbCol } from './collections';
 import { reportPage, operationHistory, recentActivity } from './governance';
 import { maintenance } from './libraryMaintenance';
 import { processingPage, processingStates, jobTypes, retryJob } from './operations';
+import { retryAssetProcessing } from './processingRetry';
+import { actorFromAuthContext, canEditProject } from './projectAuthz';
 
 export const $report = createServerFn({ method: 'POST' })
     .middleware([operatorMiddleware])
@@ -69,6 +76,35 @@ export const $retryJob = createServerFn({ method: 'POST' })
             resourceId: data,
             actorId: context.user.email,
             authContext: context.authContext
+        });
+        return true;
+    });
+/** Retries an asset's failed processing from Media: its uploader, Operators and Administrators. */
+export const $retryAssetProcessing = createServerFn({ method: 'POST' })
+    .middleware([authMiddleware])
+    .validator(z.object({ id: libraryId }))
+    .handler(async ({ data, context }) => {
+        const asset = await dbCol.assets.findById(data.id);
+        const actor = actorFromAuthContext(context.authContext);
+        if (!asset || asset.deletedAt || !actor) throw Error('Asset not found');
+        const job = await retryAssetProcessing(db, actor, asset, canEditProject);
+        if (job === 'forbidden') {
+            await logAudit({
+                action: 'MEDIA_JOB_RETRY',
+                outcome: 'denied',
+                resourceId: data.id,
+                actorId: actor.email,
+                authContext: context.authContext
+            });
+            throw Error('Only its uploader or an Operator can retry this.');
+        }
+        if (job === 'none') throw Error('This file has no failed processing to retry.');
+        await logAudit({
+            action: 'MEDIA_JOB_RETRY',
+            resourceId: job,
+            actorId: actor.email,
+            authContext: context.authContext,
+            changes: { asset: data.id }
         });
         return true;
     });

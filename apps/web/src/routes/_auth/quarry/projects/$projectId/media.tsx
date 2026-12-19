@@ -12,6 +12,7 @@ import {
     SquaresFourIcon,
     TextAaIcon,
     TrashIcon,
+    ArrowClockwiseIcon,
     UploadSimpleIcon,
     VideoCameraIcon
 } from '@phosphor-icons/react';
@@ -67,7 +68,9 @@ import {
     sortAssetsFontsLast,
     toLibraryAsset
 } from '~/lib/mediaUtils';
+import { mayRetryProcessing } from '~/lib/processingRetry';
 import { canEditIn } from '~/lib/projectRole';
+import { $retryAssetProcessing } from '~/server/operations.fns';
 import { $deleteAsset } from '~/server/projects.fns';
 import { projectAssetsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
@@ -199,6 +202,15 @@ function MediaPage() {
         onError: (e) => toast.error(e.message)
     });
 
+    const retry = useMutation({
+        mutationFn: (asset: Asset) => $retryAssetProcessing({ data: { id: asset.id } }),
+        onSuccess: (_, asset) => {
+            refresh();
+            toast.success('Processing ' + asset.name + ' again');
+        },
+        onError: (e) => toast.error(e.message)
+    });
+
     const openPreview = (asset: Asset) => {
         if (isFontAsset(asset) || assetProcessingLabel(toLibraryAsset(asset))) return;
         setPreview({
@@ -217,6 +229,11 @@ function MediaPage() {
             ((asset: Asset) =>
                 setMoving({ ids: [asset.id], title: asset.name, current: asset.folder ?? '' })),
         remove: canEdit && ((asset: Asset) => setDeleting(asset)),
+        retry: (asset: Asset) =>
+            !!user &&
+            processing(asset) === 'Processing failed' &&
+            mayRetryProcessing(user, asset.createdBy, canEdit) &&
+            (() => retry.mutate(asset)),
         own,
         select: canEdit ? selection : null,
         drag: (e: DragEvent, asset: Asset) =>
@@ -427,6 +444,8 @@ type Actions = {
     download: (asset: Asset) => void;
     move: false | ((asset: Asset) => void);
     remove: false | ((asset: Asset) => void);
+    /** Retries failed processing, when this person may (decision 103). */
+    retry: (asset: Asset) => false | (() => void);
     own: (asset: Asset) => boolean;
     select: ReturnType<typeof useMediaSelection> | null;
     drag: (e: DragEvent, asset: Asset) => void;
@@ -517,6 +536,7 @@ function State({ asset }: { asset: Asset }) {
 function More({ asset, actions }: { asset: Asset; actions: Actions }) {
     const viewable = !isFontAsset(asset) && !processing(asset);
     const own = actions.own(asset);
+    const retry = actions.retry(asset);
     return (
         <DropdownMenu>
             <DropdownMenuTrigger
@@ -533,6 +553,11 @@ function More({ asset, actions }: { asset: Asset; actions: Actions }) {
                 <DropdownMenuItem onClick={() => actions.download(asset)}>
                     <DownloadIcon aria-hidden /> Download original
                 </DropdownMenuItem>
+                {retry && (
+                    <DropdownMenuItem onClick={retry}>
+                        <ArrowClockwiseIcon aria-hidden /> Retry processing
+                    </DropdownMenuItem>
+                )}
                 {actions.move && own && (
                     <DropdownMenuItem onClick={() => actions.move && actions.move(asset)}>
                         <FolderIcon aria-hidden /> Move to folder…

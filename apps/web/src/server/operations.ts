@@ -177,6 +177,18 @@ export async function retryJob(db: Db, id: string) {
                 );
                 if (!reset.matchedCount) throw Error('The tile source is no longer available.');
             }
+            if ('uploadId' in job.payload) {
+                // The asset shows processing again; the result sweep settles it either way.
+                const url =
+                    job.type === 'process_video_asset'
+                        ? job.payload.uploadId + '.mp4'
+                        : job.payload.sourceFilename;
+                await projectLibraryCollections(db).assets.updateMany(
+                    { url, deletedAt: null, mediaFailed: true },
+                    { $set: { mediaProcessing: true }, $unset: { mediaFailed: '' } },
+                    { session }
+                );
+            }
             const now = new Date();
             const change = await jobs.updateOne(
                 { _id, status: job.status },
