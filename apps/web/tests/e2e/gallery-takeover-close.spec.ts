@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Page } from 'playwright/test';
 
 import {
     actorStorageState,
+    endGalleryPresentation,
     installDeviceIdentity,
     readHarnessManifest,
     readWallRuntimeState,
@@ -77,6 +78,7 @@ test('closing a Gallery card after a Studio takeover leaves Studio on the wall',
         await editorPage.goto(
             `/quarry/editor/${manifest.fixtures.publicProjectId}/${manifest.fixtures.publicCommitId}/${manifest.fixtures.galleryAlternateSlideId}`
         );
+        await expect(editorPage.getByText('Loading slide...')).toBeHidden();
         await waitForCanvasReady(editorPage, '#slate canvas');
         await expect
             .poll(() =>
@@ -113,10 +115,10 @@ test('closing a Gallery card after a Studio takeover leaves Studio on the wall',
         await takeover.getByRole('button', { name: 'Allow' }).click();
         await waitForWallHydrated(wallPage, { source: 'live', foregroundLayerCount: 2 });
 
-        // The demoted card is still open in the Gallery; closing it must leave Studio alone.
+        // The card is still presenting in the Gallery; ending it there must leave Studio alone.
         const card = galleryPage.getByRole('dialog').filter({ hasText: PROJECT });
         await expect(card).toBeVisible();
-        await galleryPage.keyboard.press('Escape');
+        await endGalleryPresentation(galleryPage);
         await expect(card).toBeHidden();
         await expect(galleryPage.getByText('Presentation ended', { exact: true })).toHaveCount(0);
         await expect(galleryPage.getByRole('button', { name: 'Undo' })).toHaveCount(0);
