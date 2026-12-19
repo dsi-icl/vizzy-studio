@@ -193,8 +193,13 @@ function ProjectCardDialogBody({
     onControllerTokenRequest,
     showUnavailableMessage,
     signInHref,
-    onActiveWallIdChange
-}: ProjectCardProps & { onActiveWallIdChange: (wallId: string | null) => void }) {
+    onActiveWallIdChange,
+    releaseWallSignal
+}: ProjectCardProps & {
+    onActiveWallIdChange: (wallId: string | null) => void;
+    /** Another session took the wall: this card no longer holds it, so closing it ends nothing. */
+    releaseWallSignal?: string | number | null;
+}) {
     const reasonId = useId();
     const { state, fullscreen, minimize, close } = useMorphingDialog();
     const nativeFrame = useRef<HTMLIFrameElement>(null);
@@ -310,6 +315,13 @@ function ProjectCardDialogBody({
     useEffect(() => {
         if (state === 'closed') setActiveWallId(null);
     }, [state]);
+
+    const lastReleaseWallSignal = useRef(releaseWallSignal);
+    useEffect(() => {
+        if (Object.is(lastReleaseWallSignal.current, releaseWallSignal)) return;
+        lastReleaseWallSignal.current = releaseWallSignal;
+        if (releaseWallSignal !== null && releaseWallSignal !== undefined) setActiveWallId(null);
+    }, [releaseWallSignal]);
 
     useEffect(() => {
         onActiveWallIdChange(activeWallId);
@@ -707,6 +719,7 @@ export function ProjectCard({
                         presenting={presenting}
                         autoOpenSignal={autoOpenSignal}
                         onActiveWallIdChange={handleActiveWallIdChange}
+                        releaseWallSignal={forceDemoteFullscreenSignal}
                         {...rest}
                     />
                 </MorphingDialogContent>

@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { BindWallRefused, bindFailureMessage, bindGalleryWallAndWait } from '~/lib/galleryBindAck';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { useGalleryStore } from '~/lib/galleryStore';
+import { signInPath } from '~/lib/returnTo';
 import { createSignedServerFnFetch } from '~/lib/signedFetch';
 import { $issueControllerPortalToken } from '~/server/portal.fns';
 
@@ -35,11 +36,6 @@ interface GalleryProjectCardProps {
     forceDemoteFullscreenSignal?: string | number | null;
     forceCloseMinimizedSignal?: string | number | null;
     forceCloseSignal?: string | number | null;
-}
-
-/** Sign in, then come back to this Gallery. */
-export function signInPath(returnTo: string) {
-    return '/login?' + new URLSearchParams({ redirect: returnTo });
 }
 
 /** Shows a project on this Gallery's own wall (decisions 8 and 21) and drives it. */
@@ -103,6 +99,15 @@ export function GalleryProjectCard({
     // the same slide with a short reload (decision 39); after that, Show again starts afresh.
     const handleEnd = useCallback(() => {
         if (!wallId) return;
+        // Another session holds the wall (Studio, say): closing this card must not end it.
+        const heldElsewhere = () => {
+            const wall = current.current.bindings.find((w) => w.wallId === wallId);
+            return Boolean(
+                wall?.boundProjectId &&
+                !(wall.boundSource === 'gallery' && wall.boundProjectId === project.id)
+            );
+        };
+        if (heldElsewhere()) return;
         const bound = current.current.bindings.find(
             (w) =>
                 w.wallId === wallId &&
@@ -117,12 +122,18 @@ export function GalleryProjectCard({
             toast.error(e instanceof Error ? e.message : 'Could not end the presentation');
             return;
         }
-        const restore = (commit: string | null | undefined, slide?: string) =>
+        const restore = (commit: string | null | undefined, slide?: string) => {
+            // Never put this project back over a session that has since taken the wall.
+            if (heldElsewhere()) {
+                toast.message('The wall is in use by another session');
+                return;
+            }
             void show(commit, slide).catch((e: unknown) =>
                 toast.error('Couldn’t show it on the wall', {
                     description: e instanceof Error ? e.message : undefined
                 })
             );
+        };
         let undone = false;
         // Focus moves to Undo, so the person who ended it can take it back at once (GAL-38).
         requestAnimationFrame(() => {
