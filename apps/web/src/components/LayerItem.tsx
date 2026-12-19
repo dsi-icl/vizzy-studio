@@ -33,6 +33,7 @@ import { layerName } from '~/lib/layerNames';
 import type { LayerWithEditorState } from '~/lib/types';
 
 import { ActionMenuItem, rowMenuEvents } from './editor/ActionMenuItem';
+import { listRowClass } from './listRow';
 
 /** The icon of a layer's kind. */
 export function LayerIcon({ layer }: { layer: LayerWithEditorState }) {
@@ -107,12 +108,12 @@ export function LayerItem({ layer, isSelected }: LayerItemProps) {
                 e.preventDefault();
                 openMenu(true);
             }}
-            className={cn(
-                'reveal-host flex min-h-control items-center gap-1.5 rounded-ctl border pr-1 pl-1 touch-only:min-h-touch',
-                isSelected
-                    ? 'border-accent bg-accent-bg text-text'
-                    : 'border-transparent hover:bg-hover',
-                isHidden && 'text-text-3'
+            className={listRowClass(
+                isSelected,
+                cn(
+                    'flex min-h-control items-center gap-1.5 pr-1 pl-1 touch-only:min-h-touch',
+                    isHidden && 'text-text-3'
+                )
             )}
         >
             <DotsSixVerticalIcon aria-hidden className="reveal size-4 shrink-0 text-text-3" />

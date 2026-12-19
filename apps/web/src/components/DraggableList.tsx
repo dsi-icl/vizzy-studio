@@ -18,6 +18,7 @@ import {
     verticalListSortingStrategy
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { cn } from '@repo/ui/lib/utils';
 import React, { useState } from 'react';
 
 interface DraggableItem {
@@ -103,7 +104,10 @@ function SortableItem<T extends DraggableItem>({
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
             role="button"
             tabIndex={0}
-            className={isDisabled ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}
+            className={cn(
+                'rounded-ctl outline-accent focus-visible:outline-2 focus-visible:-outline-offset-2',
+                isDisabled ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+            )}
         >
             {itemRenderer(item, { isSelected })}
         </div>
