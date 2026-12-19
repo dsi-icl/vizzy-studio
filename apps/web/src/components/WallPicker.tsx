@@ -112,7 +112,8 @@ function WallList({
 interface WallPickerPopoverProps {
     layout?: StageLayout;
     onSelect: (wallId: string) => void;
-    trigger?: React.ReactNode;
+    /** Rendered as the trigger itself, so it must be a button that forwards its props. */
+    trigger?: React.ReactElement;
 }
 
 export function WallPickerPopover({ onSelect, trigger, layout }: WallPickerPopoverProps) {
@@ -125,13 +126,15 @@ export function WallPickerPopover({ onSelect, trigger, layout }: WallPickerPopov
 
     return (
         <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger nativeButton={false} render={<div />}>
-                {trigger ?? (
-                    <Button variant="ghost" size="icon">
-                        <MonitorIcon />
-                    </Button>
-                )}
-            </PopoverTrigger>
+            <PopoverTrigger
+                render={
+                    trigger ?? (
+                        <Button variant="ghost" size="icon">
+                            <MonitorIcon />
+                        </Button>
+                    )
+                }
+            />
             <PopoverContent className="w-80 p-2" side="bottom" align="start">
                 <WallList layout={layout} onSelect={handleSelect} />
             </PopoverContent>
