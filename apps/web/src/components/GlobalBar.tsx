@@ -142,7 +142,9 @@ function AreaTab({
                 to={to}
                 aria-current={current ? 'page' : undefined}
                 className={cn(
-                    'relative inline-flex h-full items-center font-medium whitespace-nowrap text-text-2 outline-offset-[-2px] transition-colors hover:text-text',
+                    // The tab is the bar's full height, so its focus ring is drawn inset (::before)
+                    // rather than on its edges, where the bar's top and bottom would cut it.
+                    'relative inline-flex h-full items-center font-medium whitespace-nowrap text-text-2 transition-colors hover:text-text focus-visible:outline-hidden focus-visible:before:absolute focus-visible:before:-inset-x-1 focus-visible:before:inset-y-3 focus-visible:before:rounded-ctl focus-visible:before:outline-2 focus-visible:before:outline-accent',
                     current &&
                         'text-text after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-[2px] after:bg-accent'
                 )}
