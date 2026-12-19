@@ -5,20 +5,21 @@ export function managesAllSignage(user: Account | null | undefined): boolean {
     return hasPermission(user, 'signage.manage');
 }
 
-function isStaff(user: { role?: string | null } | null | undefined): boolean {
-    return user?.role === 'admin' || user?.role === 'operator';
-}
-
 /** Editors and up build loops and show drafts; a Viewer does neither (PLT-10). */
 function edits(user: Account | null | undefined): boolean {
     return hasPermission(user, 'projects.edit');
 }
 
+/**
+ * Studio shows a draft on a wall only when that wall accepts drafts, an operator's per-wall
+ * setting, and only for editors and up (PLT-10). No role bypasses the wall's setting (PLT-23,
+ * PLT-84), and room approval still applies (decision 5).
+ */
 export function canBindWall(
     user: Account | null | undefined,
     wall: { allowLivePreview?: boolean | null } | null | undefined
 ): boolean {
-    return (wall?.allowLivePreview === true && edits(user)) || isStaff(user);
+    return wall?.allowLivePreview === true && edits(user);
 }
 
 export function canEditSlideshow(

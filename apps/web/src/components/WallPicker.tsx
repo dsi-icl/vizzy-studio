@@ -81,7 +81,6 @@ function WallList({
                                 {status}
                                 {wall.boundProjectId && ' · bound'}
                                 {reason && <div>{reason}</div>}
-                                {!reason && !wall.allowLivePreview && <div>Manager override</div>}
                                 {!reason && connectedNodes === 0 && (
                                     <div>
                                         {confirmOffline

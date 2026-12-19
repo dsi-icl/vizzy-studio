@@ -80,7 +80,6 @@ export const ROLE_MATRIX: { area: string; rows: [string, PlatformRole][] }[] = [
         area: 'Operations',
         rows: [
             ['See the facility, content and execution', 'operator'],
-            ['Show anything on any wall', 'operator'],
             ['Schedule signage', 'operator'],
             ['Manage shared media', 'operator'],
             ['Retry processing and re-encode media', 'operator'],
