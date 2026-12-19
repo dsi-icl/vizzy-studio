@@ -9,7 +9,8 @@ import {
     actorStorageState,
     installDeviceIdentity,
     layerRow,
-    readHarnessManifest
+    readHarnessManifest,
+    saveVersion
 } from '../support/harness';
 
 // Read raw persisted state from the isolated Playwright database, independently of gateway caches.
@@ -34,7 +35,7 @@ async function reviewVersion(page: Page, project: string, version: RegExp) {
                     .getByRole('button', { name: 'Publish…', exact: true })
                     .first()
                     .click({ timeout: 1500 });
-            await chooser.getByRole('radio', { name: version }).check({ timeout: 1500 });
+            await chooser.getByRole('radio', { name: version }).first().check({ timeout: 1500 });
             await chooser
                 .getByRole('button', { name: 'Review and publish…' })
                 .click({ timeout: 1500 });
@@ -237,8 +238,11 @@ test('author a background, review a Linux build and publish a frozen stage', asy
         // The canvas shows a still of the program, never the program running (decision 13a).
         await checkStill();
         await expect(page.locator('iframe[title="slide/' + name + '"]')).toHaveCount(0);
-        // The main working copy carries the background; publishing it freezes a stage commit.
-        await reviewVersion(page, project, /^Latest edits/);
+        // Only saved versions are published (decision 91): save the background as the newest
+        // version, which Publish… lists first; its review pins it without a freeze.
+        await saveVersion(page);
+        await expect(page.getByRole('dialog', { name: 'Save version' })).toBeHidden();
+        await reviewVersion(page, project, /^Version \d+/);
         await expect(
             page.frameLocator('iframe[title="slide/' + name + '"]').locator('body')
         ).toHaveText('Visit London', { timeout: 20000 });
