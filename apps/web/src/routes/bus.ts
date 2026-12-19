@@ -66,7 +66,7 @@ import {
 } from '~/server/bus/bus.handlers';
 import { handleEditorScopeVacated, recomputePeerAuthContexts } from '~/server/bus/bus.peers';
 import { relayScope } from '~/server/bus/bus.relay';
-import { pendingBindOverrides, withdrawBindOverride } from '~/server/bus/bus.takeover';
+import { withdrawRequesterBindOverrides } from '~/server/bus/bus.takeover';
 import { getCluster } from '~/server/cluster/access';
 import { dbCol } from '~/server/collections';
 import { markDeviceDisconnectedById } from '~/server/devices';
@@ -420,10 +420,7 @@ function cleanupPeer(peerId: string) {
     editorProjectPermissions.delete(peerId);
     clearPendingHelloAuth(peerId);
     // A requester that leaves withdraws its takeover requests; the room's prompt goes at once.
-    for (const [requestId, pending] of pendingBindOverrides) {
-        if (pending.requesterPeerId !== peerId) continue;
-        withdrawBindOverride(peerId, requestId, pending.wallId);
-    }
+    withdrawRequesterBindOverrides(peerId);
 
     const meta = unregisterPeer(peerId);
     // A rolling restart is not a wall unbind or a user leaving the editor.

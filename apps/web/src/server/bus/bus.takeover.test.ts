@@ -5,11 +5,16 @@ import type { Peer } from 'crossws';
 import { galleriesByWallId, peers, type PeerEntry } from '~/lib/busState.state';
 
 import {
+    askTheRoom,
     BIND_OVERRIDE_TIMEOUT_MS,
     bindOverridePending,
+    bindRequestWithdrawn,
+    closeBindRequest,
+    openBindRequest,
     pendingBindOverrideByWall,
     pendingBindOverrides,
-    withdrawBindOverride
+    withdrawBindOverride,
+    withdrawRequesterBindOverrides
 } from './bus.takeover';
 
 function entry(id: string, meta: PeerEntry['meta']) {
@@ -77,9 +82,89 @@ test('Cancel withdraws the request on the server and reaches the Gallery at once
     expect(withdrawBindOverride('requester', 'r1', wallId)).toBe(false);
 });
 
-test('the requester is told when the server request lapses, by the server clock', () => {
-    const expiresAt = ask('r2', 'requester');
-    clearTimeout(pendingBindOverrides.get('r2')!.timer);
+const request = (requestId: string) => ({
+    requestId,
+    wallId,
+    projectId: 'p',
+    commitId: 'c',
+    slideId: 's',
+    revision: 1
+});
+
+test('Cancel before the room is asked: the room is never prompted and nothing can bind', () => {
+    const requester = entry('requester', { specimen: 'editor' });
+    const gallery = entry('gallery', { specimen: 'gallery', wallId });
+    peers.set('requester', requester.entry);
+    galleriesByWallId.set(wallId, new Set([gallery.entry]));
+
+    // The request is still being checked when Cancel arrives.
+    openBindRequest('r3', 'requester', wallId);
+    expect(withdrawBindOverride('stranger', 'r3', wallId)).toBe(false);
+    expect(bindRequestWithdrawn('r3')).toBe(false);
+    expect(withdrawBindOverride('requester', 'r3', wallId)).toBe(true);
+    expect(bindRequestWithdrawn('r3')).toBe(true);
+    expect(requester.sent).toEqual([
+        { type: 'bind_override_result', requestId: 'r3', wallId, allow: false, reason: 'withdrawn' }
+    ]);
+
+    // The checks finish: the room is not asked, so no approval has a request to bind.
+    expect(askTheRoom('requester', request('r3'), null)).toBe(false);
+    closeBindRequest('r3');
+    expect(gallery.sent).toEqual([]);
+    expect(pendingBindOverrides.has('r3')).toBe(false);
+    expect(pendingBindOverrideByWall.has(wallId)).toBe(false);
+    expect(requester.sent).toHaveLength(1);
+});
+
+test('a requester that disconnects while its request is checked never prompts the room', () => {
+    const gallery = entry('gallery', { specimen: 'gallery', wallId });
+    galleriesByWallId.set(wallId, new Set([gallery.entry]));
+    openBindRequest('r4', 'requester', wallId);
+    openBindRequest('r5', 'someone-else', wallId);
+    withdrawRequesterBindOverrides('requester');
+    expect(askTheRoom('requester', request('r4'), null)).toBe(false);
+    expect(gallery.sent).toEqual([]);
+    // Another requester's request is untouched.
+    expect(bindRequestWithdrawn('r5')).toBe(false);
+    closeBindRequest('r4');
+    closeBindRequest('r5');
+});
+
+test('the room is asked, then the request lapses and both sides are told', async () => {
+    const requester = entry('requester', { specimen: 'editor' });
+    const gallery = entry('gallery', { specimen: 'gallery', wallId });
+    peers.set('requester', requester.entry);
+    galleriesByWallId.set(wallId, new Set([gallery.entry]));
+    openBindRequest('r6', 'requester', wallId);
+    expect(askTheRoom('requester', request('r6'), 'Ada', 30)).toBe(true);
+    closeBindRequest('r6');
+    expect(requester.sent).toEqual([
+        expect.objectContaining({ type: 'bind_override_pending', requestId: 'r6', wallId })
+    ]);
+    expect(gallery.sent).toEqual([
+        expect.objectContaining({
+            type: 'bind_override_requested',
+            requestId: 'r6',
+            requesterName: 'Ada'
+        })
+    ]);
+
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const lapsed = {
+        type: 'bind_override_result',
+        requestId: 'r6',
+        wallId,
+        allow: false,
+        reason: 'timeout'
+    };
+    expect(requester.sent).toEqual([expect.anything(), lapsed]);
+    expect(gallery.sent).toEqual([expect.anything(), lapsed]);
+    expect(pendingBindOverrides.has('r6')).toBe(false);
+    expect(pendingBindOverrideByWall.has(wallId)).toBe(false);
+});
+
+test('the pending message carries the server clock', () => {
+    const expiresAt = Date.now() + BIND_OVERRIDE_TIMEOUT_MS;
     expect(bindOverridePending({ requestId: 'r2', wallId, expiresAt }, expiresAt - 20_000)).toEqual(
         {
             type: 'bind_override_pending',

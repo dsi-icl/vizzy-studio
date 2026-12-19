@@ -98,11 +98,10 @@ import {
 } from './bus.peers';
 import { relayOverlay, relayScope } from './bus.relay';
 import {
-    BIND_OVERRIDE_TIMEOUT_MS,
-    bindOverridePending,
-    clearPendingBindOverride,
-    pendingBindOverrideByWall,
-    pendingBindOverrides,
+    askTheRoom,
+    bindRequestWithdrawn,
+    closeBindRequest,
+    openBindRequest,
     sendBindOverrideResult,
     withdrawBindOverride
 } from './bus.takeover';
@@ -805,6 +804,9 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
     const user = entry.meta.authContext?.user;
     const userEmail = entry.meta.specimen === 'editor' ? user?.email : undefined;
 
+    // Cancel or a disconnect can arrive while the checks below await the database.
+    openBindRequest(data.requestId, entry.peer.id, data.wallId);
+    const withdrawn = () => bindRequestWithdrawn(data.requestId);
     void (async () => {
         if (!canBindWall(user, await findWallForBind(data.wallId))) {
             await logAuditDenied({
@@ -854,6 +856,7 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
         const hasConflict = currentScopeId !== undefined && currentScopeId !== targetScopeId;
 
         if (await isWallTargetedBySignage(data.wallId)) {
+            if (withdrawn()) return;
             const result = await performLiveBind(
                 data.wallId,
                 data.projectId,
@@ -885,6 +888,7 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             wallBindingSources.get(data.wallId) === 'live' &&
             (await dbCol.walls.ownsLiveBinding(data.wallId, revision, userEmail));
         if (!hasConflict || isSameUser) {
+            if (withdrawn()) return;
             const result = await performLiveBind(
                 data.wallId,
                 data.projectId,
@@ -917,6 +921,7 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             remote === null
         );
         if (!hasGalleryApprover) {
+            if (withdrawn()) return;
             const result = await performLiveBind(
                 data.wallId,
                 data.projectId,
@@ -949,60 +954,20 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             : undefined;
         const roomName = requesterName && !requesterName.includes('@') ? requesterName : null;
 
-        // A newer request replaces an older one; its requester and the room are told at once.
-        const existingRequestId = pendingBindOverrideByWall.get(data.wallId);
-        const existing = existingRequestId && pendingBindOverrides.get(existingRequestId);
-        if (existing)
-            withdrawBindOverride(existing.requesterPeerId, existing.requestId, existing.wallId);
-
-        const expiresAt = Date.now() + BIND_OVERRIDE_TIMEOUT_MS;
-        const timer = setTimeout(() => {
-            const pending = clearPendingBindOverride(data.requestId);
-            if (!pending) return;
-            sendBindOverrideResult(pending.requesterPeerId, {
-                type: 'bind_override_result',
-                requestId: pending.requestId,
-                wallId: pending.wallId,
-                allow: false,
-                reason: 'timeout'
-            });
-        }, BIND_OVERRIDE_TIMEOUT_MS);
-
-        pendingBindOverrides.set(data.requestId, {
-            requestId: data.requestId,
-            revision,
-            requesterPeerId: entry.peer.id,
-            requesterEmail: userEmail,
-            wallId: data.wallId,
-            projectId: data.projectId,
-            commitId: data.commitId,
-            slideId: resolvedSlideId,
-            expiresAt,
-            timer
-        });
-        pendingBindOverrideByWall.set(data.wallId, data.requestId);
-        // The requester draws its countdown from this expiry, not from a local timer.
-        sendJSON(
-            entry.peer,
-            bindOverridePending({ requestId: data.requestId, wallId: data.wallId, expiresAt })
+        askTheRoom(
+            entry.peer.id,
+            {
+                requestId: data.requestId,
+                revision,
+                requesterEmail: userEmail,
+                wallId: data.wallId,
+                projectId: data.projectId,
+                commitId: data.commitId,
+                slideId: resolvedSlideId
+            },
+            roomName
         );
-
-        const requestPayload = JSON.stringify({
-            type: 'bind_override_requested',
-            requestId: data.requestId,
-            wallId: data.wallId,
-            projectId: data.projectId,
-            commitId: data.commitId,
-            slideId: resolvedSlideId,
-            expiresAt,
-            ...(roomName ? { requesterName: roomName } : {})
-        } satisfies GSMessage);
-
-        getCluster()?.relay({ kind: 'approval', wallId: data.wallId, payload: requestPayload });
-        for (const galleryEntry of galleries ?? []) {
-            galleryEntry.peer.send(requestPayload);
-        }
-    })();
+    })().finally(() => closeBindRequest(data.requestId));
 });
 
 // *Cancel* while asking the room: only the requester's own connection withdraws its request.
