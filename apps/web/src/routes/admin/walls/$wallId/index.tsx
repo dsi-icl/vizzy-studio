@@ -21,7 +21,14 @@ import { toast } from 'sonner';
 
 import { KIND_ICON, KIND_NAME, ForgetDevice, deviceState } from '~/components/operations/devices';
 import { EnrolDevicesDialog } from '~/components/operations/EnrolDevices';
-import { WallMenu, shortId, wallGeometry, wallMode, wallName } from '~/components/operations/walls';
+import {
+    ShowingError,
+    WallMenu,
+    shortId,
+    wallGeometry,
+    wallMode,
+    wallName
+} from '~/components/operations/walls';
 import {
     $adminReloadScreens,
     $adminTimingProbe,
@@ -310,6 +317,8 @@ function WallFacts({ wall }: { wall: WallDetail }) {
                                 </span>
                             ) : null}
                         </>
+                    ) : meta.isError ? (
+                        <ShowingError retry={meta.refetch} retrying={meta.isFetching} />
                     ) : (
                         <Skeleton className="h-4 w-32" />
                     )}

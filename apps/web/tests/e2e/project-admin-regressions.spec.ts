@@ -209,4 +209,20 @@ test.describe('wall administration form', () => {
                 .getByRole('img', { name: 'Could not check the walls and devices' })
         ).toBeVisible({ timeout: 20000 });
     });
+
+    test('says when what a wall shows cannot be loaded, and retries', async ({ page }) => {
+        // Only the request for what the wall shows fails, until Retry.
+        let failing = true;
+        await page.route(/\/_serverFn\/.*boundCommitId/, (route) =>
+            failing ? route.abort('failed') : route.continue()
+        );
+        await page.goto('/admin/walls/test-wall-1');
+        const showing = page
+            .getByRole('definition')
+            .filter({ has: page.getByText('Could not load') });
+        await expect(showing).toBeVisible({ timeout: 20000 });
+        failing = false;
+        await showing.getByRole('button', { name: 'Retry' }).click();
+        await expect(page.getByText('Harness Public Project', { exact: true })).toBeVisible();
+    });
 });

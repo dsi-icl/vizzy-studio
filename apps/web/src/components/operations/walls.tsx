@@ -1,8 +1,10 @@
 import {
+    ArrowClockwiseIcon,
     DotsThreeIcon,
     MonitorIcon,
     PencilSimpleIcon,
     TrashIcon,
+    WarningCircleIcon,
     XIcon
 } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
@@ -26,6 +28,7 @@ import {
 } from '@repo/ui/components/dropdown-menu';
 import { Field } from '@repo/ui/components/field';
 import { Input } from '@repo/ui/components/input';
+import { Status } from '@repo/ui/components/status';
 import { Switch } from '@repo/ui/components/switch';
 import type { WallGeometry } from '@repo/ui/components/wall-glyph';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -74,6 +77,21 @@ export function wallMode(wall: { boundProjectId?: string | null; boundSource?: s
     if (wall.boundSource === 'gallery') return 'Presenting from the Gallery';
     if (wall.boundSource === 'live') return 'Live draft from Studio';
     return 'Presenting';
+}
+
+/** What a wall shows could not be read: say so, with Retry, instead of loading forever. */
+export function ShowingError({ retry, retrying }: { retry: () => unknown; retrying: boolean }) {
+    return (
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Status tone="err" icon={WarningCircleIcon}>
+                Could not load
+            </Status>
+            <Button variant="outline" size="sm" disabled={retrying} onClick={() => void retry()}>
+                <ArrowClockwiseIcon className={retrying ? 'animate-spin' : undefined} />
+                Retry
+            </Button>
+        </span>
+    );
 }
 
 function invalidateWalls(queryClient: ReturnType<typeof useQueryClient>) {

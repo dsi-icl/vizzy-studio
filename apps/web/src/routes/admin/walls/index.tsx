@@ -18,6 +18,7 @@ import { wallAttention, type AttentionItem } from '~/components/operations/wallA
 import {
     AddWallDialog,
     PartialCount,
+    ShowingError,
     WallMenu,
     wallGeometry,
     wallMode,
@@ -332,13 +333,14 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 }
 
 function Showing({ wall }: { wall: Wall }) {
-    const { data } = useQuery(
+    const { data, isError, isFetching, refetch } = useQuery(
         adminWallBindingMetaQueryOptions({
             boundProjectId: wall.boundProjectId,
             boundCommitId: wall.boundCommitId,
             boundSlideId: wall.boundSlideId
         })
     );
+    if (!data && isError) return <ShowingError retry={refetch} retrying={isFetching} />;
     if (!data) return <Skeleton className="h-4 w-32" />;
     return (
         <>
