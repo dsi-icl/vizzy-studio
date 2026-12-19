@@ -1,0 +1,9 @@
+{
+    "extends": "../../tsconfig/base.json",
+    "compilerOptions": {
+        "jsx": "react",
+        "jsxFactory": "h",
+        "paths": { "@dsi-icl/vizzy-sdk": ["../../../packages/sdk/index.d.ts"] }
+    },
+    "include": ["project", "server"]
+}

@@ -192,7 +192,7 @@ Project editors, owners and administrators can open **Code**. For a new reposito
 - [Draft previews](STUDIO_LIVE.md) update automatically, including on live editing walls. Use **Preview & release** for visual entries and **Test & release** for server code. Commit your changes before using **Pin release** to attach a build to a saved stage revision. Publish separately in **Stages**. Gallery playback stays pinned.
 - Press **Ctrl+Space** or type a dot for member suggestions. Hover a symbol to see its signature. The first request loads TypeScript in a browser worker. Suggestions cover the open file, browser types and the Vizzy SDK. Types from other project files and third-party dependencies still require a local IDE.
 - Each Code tab previews its selected entry as soon as the shared draft compiles. Compilation errors appear over the bottom of the editor and the last working preview stays visible. A bound wall coordinates the switch across displays separately. Backend commands still require the matching preview session to be active.
-- **Task settings** opens **Runtime** in a new tab for this source branch. Review schedules and feeds there. Schedules apply on release. Changes to project feed permissions can affect running code on its next tick.
+- **Task settings** opens **Run** in the same tab for this source branch. Edit schedules under **Tasks**, service modes with **Modes…** and feeds under **Feeds**. Schedules and modes apply on release. Changes to project feed permissions can affect running code on its next tick.
 
 ## Git and HTTP
 
@@ -402,6 +402,8 @@ Start the original from a clean revision of its own repository. Capture its scre
 ### Live service rehearsal
 
 On the same Linux test host, use `bash tooling/testing/workspace-acceptance.sh --application` for a native Git project with a persistent service. The application mode builds two gateways, seeds a new disposable project and runs the external application test instead of the standard fixture suite. Set the checkout, command and expected state as above. The checkout must be readable by Linux Git. The test pushes a copy of HEAD to the temporary project, leaving the original checkout and its remotes alone.
+
+The Workspace acceptance workflow runs this mode on every pull request with `bash tooling/testing/application-rehearsal.sh`. It commits the fixture application in `tooling/testing/application` (a canvas screen, a controller with _Reset_, a backend and the `Ticker` service) to a temporary repository, serves a loopback TLS feed named `ticker`, and trusts only that feed's one-day certificate. It covers the service, feed, preview-counter, retried-command, button and suspension paths on a 2 × 1 grid. The background, election and restored paths need a WebGPU application, the `vizzyCompare` replica set or a restored archive, and still run only by hand.
 
 | Environment variable | Purpose                                                                                                                                                                                   |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
