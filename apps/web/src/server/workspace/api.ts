@@ -7,6 +7,7 @@ import type { ClientSession } from 'mongodb';
 import * as Y from 'yjs';
 
 import { objectStore } from '~/lib/assetStorage';
+import { isAdmin } from '~/lib/authz';
 import { discover, workspaceSettings } from '~/lib/workspace';
 import { z } from '~/lib/zod';
 import { logAudit } from '~/server/audit';
@@ -325,7 +326,11 @@ async function handleRequest(
         }
         if (method === 'GET' && path === 'runtime')
             return json(
-                await deployment(id, canPublishProject(actor) && !auth.user?.impersonatedBy)
+                await deployment(
+                    id,
+                    canPublishProject(actor) && !auth.user?.impersonatedBy,
+                    isAdmin(actor.role)
+                )
             );
         if (path === 'runtime/services' && method === 'POST') {
             if (!canPublishProject(actor) || auth.user?.impersonatedBy)

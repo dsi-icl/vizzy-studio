@@ -1,5 +1,7 @@
 import {
     ArrowCounterClockwiseIcon,
+    CaretDownIcon,
+    CaretRightIcon,
     CodeIcon,
     CopyIcon,
     LockIcon,
@@ -26,25 +28,29 @@ import { Status } from '@repo/ui/components/status';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@repo/ui/components/tabs';
 import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useLocation } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState } from 'react';
 import { toast } from 'sonner';
 
+import {
+    Leases,
+    ServiceDetails,
+    Table,
+    time,
+    type Report,
+    type Run,
+    type Service
+} from '~/components/RunDetails';
 import { STUDIO_PAGE } from '~/components/StudioShell';
 import { ProjectFeeds, ServiceModes, TaskSchedules } from '~/components/WorkspaceSchedules';
 import { isAdmin } from '~/lib/authz';
 import { workspace, type Tree } from '~/lib/workspaceClient';
-import type { deployment } from '~/server/workspace/deployment';
 
 export const Route = createFileRoute('/_auth/quarry/projects/$projectId/run')({
     component: RunPage
 });
 
-type Report = Awaited<ReturnType<typeof deployment>>;
-type Run = Report['recent'][number];
-type Service = Report['services'][number];
 type Event = Report['events'][number];
 
-const time = (value: number | null | undefined) => (value ? new Date(value).toLocaleString() : '—');
 const short = (value: number | null | undefined) =>
     value ? new Date(value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
 
@@ -262,25 +268,6 @@ function Count({ n }: { n: number }) {
     return <span className="text-text-3 tabular-nums">{n}</span>;
 }
 
-function Table({ head, children }: { head: string[]; children: ReactNode }) {
-    return (
-        <div className="overflow-x-auto rounded-box border border-line">
-            <table className="w-full text-left">
-                <thead className="border-b border-line text-text-2">
-                    <tr>
-                        {head.map((h, i) => (
-                            <th key={h || i} className="px-4 py-2.5 font-medium whitespace-nowrap">
-                                {h}
-                            </th>
-                        ))}
-                    </tr>
-                </thead>
-                <tbody className="divide-y divide-line">{children}</tbody>
-            </table>
-        </div>
-    );
-}
-
 function serviceTone(status: string) {
     return status === 'Running'
         ? 'ok'
@@ -296,6 +283,7 @@ type Control = { service: Service; action: 'pause' | 'resume' | 'restart' };
 function Services({ data, id, refresh }: { data: Report; id: string; refresh: () => void }) {
     const [control, setControl] = useState<Control>();
     const [logs, setLogs] = useState<string>();
+    const [open, setOpen] = useState<string[]>([]);
     const primary = data.stages.find((s) => s.primary);
     const run = useMutation({
         mutationFn: ({ service, action }: Control) =>
@@ -333,63 +321,100 @@ function Services({ data, id, refresh }: { data: Report; id: string; refresh: ()
         <>
             <Table head={['Name', 'State', 'Runs', 'Last checkpoint', 'Restarts', '']}>
                 {data.services.map((s) => (
-                    <tr key={s.name}>
-                        <td className="px-4 py-3 font-mono">{s.name}</td>
-                        <td className="px-4 py-3">
-                            <Status tone={serviceTone(s.status)}>{s.status}</Status>
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-text-2">
-                            {s.mode === 'always' ? 'Always' : 'While on a wall'} · contract{' '}
-                            {s.version}
-                            {s.warm ? ' · warm standby' : ''}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-text-2">
-                            {time(s.run?.updated)}
-                        </td>
-                        <td className="px-4 py-3 text-text-2 tabular-nums">
-                            {s.run?.recoveries ?? 0}
-                        </td>
-                        <td className="px-4 py-3">
-                            <div className="flex justify-end gap-2">
-                                <Button size="sm" variant="ghost" onClick={() => setLogs(s.name)}>
-                                    Logs
-                                </Button>
-                                {data.canControl && primary?.commit && (
-                                    <>
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() =>
-                                                setControl({
-                                                    service: s,
-                                                    action: s.run?.paused ? 'resume' : 'pause'
-                                                })
-                                            }
-                                        >
-                                            {s.run?.paused ? (
-                                                <PlayIcon aria-hidden />
-                                            ) : (
-                                                <PauseIcon aria-hidden />
-                                            )}
-                                            {s.run?.paused ? 'Resume' : 'Pause'}
-                                        </Button>
-                                        {!s.run?.paused && (
+                    <Fragment key={s.name}>
+                        <tr>
+                            <td className="px-4 py-3">
+                                <button
+                                    type="button"
+                                    aria-expanded={open.includes(s.name)}
+                                    aria-label={'Details of ' + s.name}
+                                    onClick={() =>
+                                        setOpen((names) =>
+                                            names.includes(s.name)
+                                                ? names.filter((n) => n !== s.name)
+                                                : [...names, s.name]
+                                        )
+                                    }
+                                    className="-ml-1 inline-flex items-center gap-1.5 rounded-ctl px-1 font-mono hover:bg-raised"
+                                >
+                                    {open.includes(s.name) ? (
+                                        <CaretDownIcon aria-hidden />
+                                    ) : (
+                                        <CaretRightIcon aria-hidden />
+                                    )}
+                                    {s.name}
+                                </button>
+                            </td>
+                            <td className="px-4 py-3">
+                                <Status tone={serviceTone(s.status)}>{s.status}</Status>
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap text-text-2">
+                                {s.mode === 'always' ? 'Always' : 'While on a wall'} · contract{' '}
+                                {s.version}
+                                {s.warm ? ' · warm standby' : ''}
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap text-text-2">
+                                {time(s.run?.updated)}
+                            </td>
+                            <td className="px-4 py-3 text-text-2 tabular-nums">
+                                {s.run?.recoveries ?? 0}
+                            </td>
+                            <td className="px-4 py-3">
+                                <div className="flex justify-end gap-2">
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={() => setLogs(s.name)}
+                                    >
+                                        Logs
+                                    </Button>
+                                    {data.canControl && primary?.commit && (
+                                        <>
                                             <Button
                                                 size="sm"
                                                 variant="outline"
                                                 onClick={() =>
-                                                    setControl({ service: s, action: 'restart' })
+                                                    setControl({
+                                                        service: s,
+                                                        action: s.run?.paused ? 'resume' : 'pause'
+                                                    })
                                                 }
                                             >
-                                                <ArrowCounterClockwiseIcon aria-hidden />
-                                                Restart
+                                                {s.run?.paused ? (
+                                                    <PlayIcon aria-hidden />
+                                                ) : (
+                                                    <PauseIcon aria-hidden />
+                                                )}
+                                                {s.run?.paused ? 'Resume' : 'Pause'}
                                             </Button>
-                                        )}
-                                    </>
-                                )}
-                            </div>
-                        </td>
-                    </tr>
+                                            {!s.run?.paused && (
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={() =>
+                                                        setControl({
+                                                            service: s,
+                                                            action: 'restart'
+                                                        })
+                                                    }
+                                                >
+                                                    <ArrowCounterClockwiseIcon aria-hidden />
+                                                    Restart
+                                                </Button>
+                                            )}
+                                        </>
+                                    )}
+                                </div>
+                            </td>
+                        </tr>
+                        {open.includes(s.name) && (
+                            <tr>
+                                <td colSpan={6} className="px-4 pt-0 pb-3 pl-10">
+                                    <ServiceDetails service={s} />
+                                </td>
+                            </tr>
+                        )}
+                    </Fragment>
                 ))}
             </Table>
             <ConfirmDialog
@@ -735,6 +760,21 @@ function Walls({ data }: { data: Report }) {
 }
 
 function Activity({ data }: { data: Report }) {
+    return (
+        <div className="flex flex-col gap-10">
+            <section>
+                <SectionHead title="Activity per minute" />
+                <Minutes data={data} />
+            </section>
+            <section>
+                <SectionHead title="Leases" aside={<Count n={data.recent.length} />} />
+                <Leases runs={data.recent} />
+            </section>
+        </div>
+    );
+}
+
+function Minutes({ data }: { data: Report }) {
     const subjects = [
         ...data.services.map((s) => ({ key: s.name, label: s.name, run: s.run })),
         ...data.walls.map((w) => ({

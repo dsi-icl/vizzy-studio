@@ -8,9 +8,10 @@ import { collections, dbCol } from '~/server/collections';
 import { diagnostics } from './diagnostics';
 import { programEngineState } from './isolate';
 import type { Run } from './runs';
+import { services } from './services';
 import { conflict } from './store';
 
-export async function deployment(id: string, canControl: boolean) {
+export async function deployment(id: string, canControl: boolean, administrator: boolean) {
     const { runs, releases, journal } = collections.workspace;
     const [project, bindings, media] = await Promise.all([
         dbCol.projects.findById(id),
@@ -75,27 +76,10 @@ export async function deployment(id: string, canControl: boolean) {
         ...configured.map(([name]) => id + ':service:' + name),
         ...walls.map((w) => w.commit + ':backend:' + w.id)
     ]);
-    const services = configured.map(([name, config]) => {
-        const run = report.current.find((r) => r.id === id + ':service:' + name);
-        const status = run?.paused
-            ? 'Paused'
-            : config.mode === 'demand' && !walls.length
-              ? 'Waiting for wall'
-              : run?.error
-                ? 'Retrying'
-                : !run?.active
-                  ? run?.updated
-                      ? 'Lease expired'
-                      : 'Waiting for worker'
-                  : run.release !== release?._id || !run.ready
-                    ? 'Starting'
-                    : 'Running';
-        return { name, ...config, status, run };
-    });
     return {
         ...report,
         media,
-        services,
+        services: services(id, release, walls.length, report.current, administrator),
         stages,
         walls,
         canControl,
