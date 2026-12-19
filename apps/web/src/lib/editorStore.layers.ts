@@ -15,7 +15,7 @@ import { writeLayerMarker } from './editorPaste';
 import { resolveSelectedLayers } from './editorSelection';
 import type { EditorState, SliceHelpers } from './editorStore.types';
 import type { LayerStyle } from './editorStore.types';
-import { fitSizeToViewport, MIN_LAYER_DIMENSION } from './fitSizeToViewport';
+import { fitSizeToViewport, liveElementSize, MIN_LAYER_DIMENSION } from './fitSizeToViewport';
 import { preserveImageDeepZoom } from './mediaUtils';
 import { getLineBounds } from './stageGeometry';
 import {
@@ -684,15 +684,11 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
         },
 
         addMapLayer: () => {
-            const { allocateId, allocateZIndex, insertionCenter, insertionViewport } = get();
+            const { allocateId, allocateZIndex, insertionCenter, insertionViewport, stageLayout } =
+                get();
             const numericId = allocateId();
             const zIndex = allocateZIndex();
-            const fitted = fitSizeToViewport(
-                300,
-                200,
-                insertionViewport.width,
-                insertionViewport.height
-            );
+            const fitted = liveElementSize(stageLayout, insertionViewport);
 
             const newLayer: LayerWithEditorState = {
                 numericId,
@@ -732,15 +728,10 @@ export function createLayerSlice(set: SliceSet, get: SliceGet, helpers: SliceHel
             const { allocateId, allocateZIndex, insertionCenter, insertionViewport } = get();
             const numericId = allocateId();
             const zIndex = allocateZIndex();
-            const fitted = fitSizeToViewport(
-                800,
-                600,
-                insertionViewport.width,
-                insertionViewport.height
-            );
+            const { stageLayout } = get();
+            const fitted = liveElementSize(stageLayout, insertionViewport);
 
             const slide = entry.startsWith('vizzy:slide/');
-            const { stageLayout } = get();
             const width = slide ? stageLayout.columns * stageLayout.screenWidth : fitted.width;
             const height = slide ? stageLayout.rows * stageLayout.screenHeight : fitted.height;
             const newLayer: LayerWithEditorState = {
