@@ -441,7 +441,7 @@ if (worker) {
                 until: new Date(0)
             }))
         );
-        const report = await deployment(String(project));
+        const report = await deployment(String(project), 'run');
         assert.equal(report.services[0].status, 'Paused');
         assert.equal(report.walls[0].commit, String(old));
         assert(!report.recent.some((r) => r.id === id));

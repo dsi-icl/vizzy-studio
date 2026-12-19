@@ -42,24 +42,28 @@ afterAll(() => standby.mockRestore());
 const text = (html: string) => html.replace(/<[^>]+>/g, '');
 
 describe('Run service details (OPS-P-170)', () => {
-    test('the warm standby reaches administrators only', () => {
-        // Run's report is served to administrators only (decision 60); Overview and Versions
-        // read the overview, which leaves the standby out.
-        const [service] = services('p', release, 0, [run]);
+    test('the warm standby is looked up for Run’s report only', () => {
+        // Run's report is served to administrators only (decision 60).
+        const [service] = services('p', release, 0, [run], 'run');
         expect(service!.standby).toEqual({ node: 'gateway-2', sequence: 41 });
         expect(standby).toHaveBeenCalledWith('p:service:tiles', release._id);
+        standby.mockClear();
+        // Overview and Versions neither look it up nor carry it.
+        const [summary] = services('p', release, 0, [run], 'overview');
+        expect(summary!.standby).toBeNull();
+        expect(standby).not.toHaveBeenCalled();
         const overview = deploymentOverview({
             stages: [],
             walls: [],
             revisions: [],
             media: null,
-            services: [service!],
+            services: [summary!],
             recent: []
         });
         expect(overview.services).toEqual([{ name: 'tiles', status: 'Running' }]);
     });
     test('owner node, generation, recoveries, pending, checkpoint and standby', () => {
-        const [service] = services('p', release, 0, [run]);
+        const [service] = services('p', release, 0, [run], 'run');
         const shown = text(renderToStaticMarkup(<ServiceDetails service={service!} />));
         for (const fact of [
             'On gateway-1',

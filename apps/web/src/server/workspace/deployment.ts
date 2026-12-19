@@ -8,11 +8,11 @@ import { collections, dbCol } from '~/server/collections';
 import { diagnostics } from './diagnostics';
 import { programEngineState } from './isolate';
 import type { Run } from './runs';
-import { services } from './services';
+import { services, type ReportDetail } from './services';
 import { conflict } from './store';
 
 /** The project's Run page: its services, tasks, logs and walls, for administrators (decision 60). */
-export async function deployment(id: string) {
+export async function deployment(id: string, detail: ReportDetail) {
     const { runs, releases, journal } = collections.workspace;
     const [project, bindings, media] = await Promise.all([
         dbCol.projects.findById(id),
@@ -80,7 +80,7 @@ export async function deployment(id: string) {
     return {
         ...report,
         media,
-        services: services(id, release, walls.length, report.current),
+        services: services(id, release, walls.length, report.current, detail),
         stages,
         walls,
         revisions,

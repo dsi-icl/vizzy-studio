@@ -326,14 +326,14 @@ async function handleRequest(
             return json(await publicationImpact(id, stage, action));
         }
         if (method === 'GET' && path === 'runtime')
-            return json(deploymentOverview(await deployment(id)));
+            return json(deploymentOverview(await deployment(id, 'overview')));
         if (
             (method === 'GET' && path === 'run') ||
             (method === 'POST' && (path === 'runtime/services' || path === 'runtime/tasks'))
         ) {
             if (!runsProjectCode(auth))
                 return json({ error: 'Administrator access required' }, 403);
-            if (method === 'GET') return json(await deployment(id));
+            if (method === 'GET') return json(await deployment(id, 'run'));
         }
         if (path === 'runtime/services' && method === 'POST') {
             const input = z
