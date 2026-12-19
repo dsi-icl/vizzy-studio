@@ -93,11 +93,12 @@ function OperationsLayout() {
                                     attention={
                                         group.id !== 'facility'
                                             ? undefined
-                                            : attention.errors
-                                              ? { count: attention.errors, tone: 'err' }
-                                              : attention.warnings
-                                                ? { count: attention.warnings, tone: 'warn' }
-                                                : undefined
+                                            : attention.count
+                                              ? {
+                                                    count: attention.count,
+                                                    tone: attention.errors ? 'err' : 'warn'
+                                                }
+                                              : undefined
                                     }
                                     aria-current={open && single ? 'page' : undefined}
                                     data-open={open || undefined}

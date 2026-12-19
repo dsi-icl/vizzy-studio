@@ -122,3 +122,37 @@ export function clusterWallPresence(wallId: string) {
         peers.complete
     );
 }
+
+/**
+ * One wall's screens for Facility, from its presence on every gateway (decision 95). `total` is the
+ * wall's screen positions when it has a layout, else its enrolled screens. `connected` counts the
+ * positions where an enrolled screen of this wall is connected, so a duplicated tab counts once.
+ * `waiting` counts connected screens that are not enrolled on this wall. While `complete` is false
+ * a gateway has not reported, and `connected` and `waiting` may be low.
+ */
+export function wallScreenCounts(
+    wallId: string,
+    presence: {
+        screens: { col: number; row: number; deviceId: string | null }[];
+        complete: boolean;
+    },
+    layout: { columns: number; rows: number } | null | undefined,
+    enrolled: number,
+    assignedWallOf: ReadonlyMap<string, string>
+) {
+    const total = layout ? layout.columns * layout.rows : enrolled;
+    const positions = new Set<string>();
+    let waiting = 0;
+    for (const screen of presence.screens) {
+        if (!screen.deviceId || assignedWallOf.get(screen.deviceId) !== wallId) waiting++;
+        else if (!layout || (screen.col < layout.columns && screen.row < layout.rows))
+            positions.add(screen.col + ':' + screen.row);
+    }
+    return {
+        total,
+        connected: Math.min(positions.size, total),
+        waiting,
+        complete: presence.complete
+    };
+}
+export type WallScreenCounts = ReturnType<typeof wallScreenCounts>;

@@ -3,6 +3,8 @@ import { queryOptions, useQuery } from '@tanstack/react-query';
 import { adminDevicesQueryOptions, adminWallsQueryOptions } from '~/server/admin.queries';
 import { $programHealth } from '~/server/operations.fns';
 
+import { wallAttention, type AttentionItem } from './wallAttention';
+
 export const programHealthQueryOptions = () =>
     queryOptions({
         queryKey: ['program-health'],
@@ -10,18 +12,6 @@ export const programHealthQueryOptions = () =>
         refetchInterval: 30000,
         retry: false
     });
-
-export type AttentionItem = {
-    id: string;
-    level: 'error' | 'warn' | 'info';
-    title: string;
-    body: string;
-    /** Where the person goes to act on it. */
-    to?: { to: string; params?: Record<string, string>; search?: Record<string, string> };
-    action?: string;
-    /** Run the check again (programmable services). */
-    recheck?: boolean;
-};
 
 /**
  * What needs attention in the facility (decision 56), from the data Vizzy holds today: screens
@@ -76,21 +66,8 @@ export function useFacilityAttention() {
             action: 'Investigate'
         });
     for (const wall of walls.data ?? []) {
-        const total = wall.assignedScreenCount ?? 0;
-        const online = wall.assignedConnectedNodes ?? 0;
-        if (!total || online >= total) continue;
-        const missing = total - online;
-        items.push({
-            id: 'wall:' + wall.wallId,
-            level: online === 0 && wall.boundProjectId ? 'error' : 'warn',
-            title:
-                online === 0
-                    ? `${wall.name || wall.wallId}: no screens connected`
-                    : `${wall.name || wall.wallId}: ${missing} ${missing === 1 ? 'screen' : 'screens'} not connected`,
-            body: `${online} of ${total} enrolled screens are connected.${wall.boundProjectId ? ' Something is showing on this wall.' : ''}`,
-            to: { to: '/admin/walls/$wallId', params: { wallId: wall.wallId } },
-            action: 'Investigate'
-        });
+        const item = wallAttention(wall);
+        if (item) items.push(item);
     }
     const pending = (devices.data ?? []).filter((d) => d.status === 'pending').length;
     if (pending)
@@ -106,6 +83,8 @@ export function useFacilityAttention() {
     items.sort((a, b) => order[a.level] - order[b.level]);
     return {
         items,
+        /** One count for the rail badge and the list: every item shown under Needs attention. */
+        count: items.length,
         errors: items.filter((i) => i.level === 'error').length,
         warnings: items.filter((i) => i.level === 'warn').length,
         loading: walls.isPending,

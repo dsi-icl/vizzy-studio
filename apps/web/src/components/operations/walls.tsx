@@ -515,3 +515,9 @@ export function WallMenu({ wall, open: showOpen = true }: { wall: WallSummary; o
 export function shortId(id: string) {
     return id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-6)}` : id;
 }
+
+/** A count while some server of the cluster has not reported: at least this many (decision 95). */
+export function PartialCount({ complete, children }: { complete: boolean; children: number }) {
+    if (complete) return children;
+    return <span title="A server has not reported, so there may be more">{children}+</span>;
+}

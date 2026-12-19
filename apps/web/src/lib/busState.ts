@@ -8,7 +8,6 @@ export {
     peers,
     editorsByScope,
     wallsByWallId,
-    wallsByIntendedWallSlug,
     controllersByWallId,
     galleriesByWallId,
     allGalleries,
@@ -30,7 +29,6 @@ export {
     scopeLabel,
     // Peer counts
     getWallNodeCount,
-    getIntendedWallNodeCount,
     // Telemetry
     markIncomingJson,
     markIncomingBinary,

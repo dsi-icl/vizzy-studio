@@ -31,6 +31,7 @@ import { createFileRoute, Link, useLocation } from '@tanstack/react-router';
 import { Fragment, useState } from 'react';
 import { toast } from 'sonner';
 
+import { PartialCount } from '~/components/operations/walls';
 import {
     Leases,
     ServiceDetails,
@@ -698,12 +699,6 @@ function Logs({
     );
 }
 
-/** A count while some server of the cluster has not reported: at least this many. */
-function Partial({ complete, children }: { complete: boolean; children: number }) {
-    if (complete) return children;
-    return <span title="A server has not reported, so there may be more">{children}+</span>;
-}
-
 function Walls({ data }: { data: Report }) {
     if (!data.walls.length)
         return (
@@ -733,10 +728,10 @@ function Walls({ data }: { data: Report }) {
                         </td>
                         {/* Connected on every server of the cluster (decision 95). */}
                         <td className="px-4 py-3 text-text-2 tabular-nums">
-                            <Partial complete={w.complete}>{w.screens}</Partial>
+                            <PartialCount complete={w.complete}>{w.screens}</PartialCount>
                         </td>
                         <td className="px-4 py-3 text-text-2 tabular-nums">
-                            <Partial complete={w.complete}>{w.controllers}</Partial>
+                            <PartialCount complete={w.complete}>{w.controllers}</PartialCount>
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                             {!backend ? (

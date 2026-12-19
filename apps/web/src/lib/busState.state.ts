@@ -21,7 +21,6 @@ export type PeerMeta =
     | {
           specimen: 'wall';
           wallId: string;
-          intendedWallSlug?: string;
           col: number;
           row: number;
           authContext?: AuthContext;
@@ -61,7 +60,6 @@ const _hmr = (process as any).__BUS_HMR__ ?? {
     peers: new Map<string, PeerEntry>(),
     editorsByScope: new Map<ScopeId, Set<PeerEntry>>(),
     wallsByWallId: new Map<string, Set<PeerEntry>>(),
-    wallsByIntendedWallSlug: new Map<string, Set<PeerEntry>>(),
     controllersByWallId: new Map<string, Set<PeerEntry>>(),
     galleriesByWallId: new Map<string, Set<PeerEntry>>(),
     allGalleries: new Set<PeerEntry>(),
@@ -85,9 +83,6 @@ if (!_hmr.projectContexts) {
 }
 if (!_hmr.controllerTransientByWallId) {
     _hmr.controllerTransientByWallId = new Map<string, Map<number, Layer>>();
-}
-if (!_hmr.wallsByIntendedWallSlug) {
-    _hmr.wallsByIntendedWallSlug = new Map<string, Set<PeerEntry>>();
 }
 if (!_hmr.galleriesByWallId) {
     _hmr.galleriesByWallId = new Map<string, Set<PeerEntry>>();
@@ -197,7 +192,6 @@ export const editorsByScope: Map<ScopeId, Set<PeerEntry>> = _hmr.editorsByScope;
 
 // Wall peer index: wallId > Set<PeerEntry>
 export const wallsByWallId: Map<string, Set<PeerEntry>> = _hmr.wallsByWallId;
-export const wallsByIntendedWallSlug: Map<string, Set<PeerEntry>> = _hmr.wallsByIntendedWallSlug;
 
 // Controller index: wallId > Set<PeerEntry>
 export const controllersByWallId: Map<string, Set<PeerEntry>> = _hmr.controllersByWallId;
@@ -262,11 +256,6 @@ export const wallUnbindTimers: Map<string, ReturnType<typeof setTimeout>> = _hmr
 /** Live wall node count — O(1) read from in-memory index. */
 export function getWallNodeCount(wallId: string): number {
     return wallsByWallId.get(wallId)?.size ?? 0;
-}
-
-/** Live wall node count keyed by advertised wall id (w query param). */
-export function getIntendedWallNodeCount(wallId: string): number {
-    return wallsByIntendedWallSlug.get(wallId)?.size ?? 0;
 }
 
 // Binary opcodes

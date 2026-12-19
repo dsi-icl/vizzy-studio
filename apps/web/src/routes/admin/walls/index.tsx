@@ -13,9 +13,11 @@ import { useState } from 'react';
 
 import { EmptyList } from '~/components/library/AdminFeedback';
 import { useAdminState } from '~/components/library/AdminMemory';
-import { useFacilityAttention, type AttentionItem } from '~/components/operations/attention';
+import { useFacilityAttention } from '~/components/operations/attention';
+import { wallAttention, type AttentionItem } from '~/components/operations/wallAttention';
 import {
     AddWallDialog,
+    PartialCount,
     WallMenu,
     wallGeometry,
     wallMode,
@@ -39,7 +41,7 @@ function stateOf(wall: Wall): Exclude<State, 'all' | 'attention'> {
     return wall.boundSource === 'signage' ? 'signage' : 'presenting';
 }
 function needsAttention(wall: Wall) {
-    return (wall.assignedConnectedNodes ?? 0) < (wall.assignedScreenCount ?? 0);
+    return !!wallAttention(wall);
 }
 
 function Facility() {
@@ -72,8 +74,9 @@ function Facility() {
     const shown = rows.filter((w) =>
         state === 'all' ? true : state === 'attention' ? needsAttention(w) : stateOf(w) === state
     );
-    const enrolled = walls.reduce((n, w) => n + (w.assignedScreenCount ?? 0), 0);
-    const online = walls.reduce((n, w) => n + (w.assignedConnectedNodes ?? 0), 0);
+    const screens = walls.reduce((n, w) => n + w.screens.total, 0);
+    const online = walls.reduce((n, w) => n + w.screens.connected, 0);
+    const partial = walls.some((w) => !w.screens.complete);
     const sites = new Set(walls.map((w) => w.site).filter(Boolean)).size;
     return (
         <>
@@ -81,7 +84,7 @@ function Facility() {
                 title="Facility"
                 description={
                     walls.length
-                        ? `${walls.length} ${walls.length === 1 ? 'wall' : 'walls'}${sites ? ` in ${sites} ${sites === 1 ? 'room' : 'rooms'}` : ''}. ${online} of ${enrolled} enrolled screens connected.`
+                        ? `${walls.length} ${walls.length === 1 ? 'wall' : 'walls'}${sites ? ` in ${sites} ${sites === 1 ? 'room' : 'rooms'}` : ''}. ${online}${partial ? '+' : ''} of ${screens} screens connected.`
                         : 'No walls yet.'
                 }
                 actions={
@@ -236,9 +239,12 @@ function AttentionRow({
 
 function WallRow({ wall }: { wall: Wall }) {
     const geometry = wallGeometry(wall);
-    const total = wall.assignedScreenCount ?? 0;
-    const online = wall.assignedConnectedNodes ?? 0;
-    const missing = total - online;
+    const { total, connected, waiting, complete } = wall.screens;
+    const count = (
+        <>
+            <PartialCount complete={complete}>{connected}</PartialCount> of {total} connected
+        </>
+    );
     return (
         <li className="relative grid grid-cols-[176px_minmax(0,1fr)_auto] items-start gap-x-6 gap-y-3 py-4 max-md:grid-cols-[minmax(0,1fr)_auto]">
             <Link
@@ -277,19 +283,20 @@ function WallRow({ wall }: { wall: Wall }) {
                     <Fact label="Mode">{wallMode(wall)}</Fact>
                     <Fact label="Screens">
                         {total ? (
-                            missing > 0 ? (
-                                <Status tone={online ? 'warn' : 'err'}>
-                                    {online} of {total} connected
+                            connected < total ? (
+                                <Status tone={connected || !complete ? 'warn' : 'err'}>
+                                    {count}
                                 </Status>
                             ) : (
-                                `${online} of ${total} connected`
+                                count
                             )
                         ) : (
                             <span className="text-text-2">None enrolled</span>
                         )}
-                        {wall.intendedConnectedNodes ? (
+                        {waiting ? (
                             <span className="block text-text-2">
-                                {wall.intendedConnectedNodes} waiting to enrol
+                                <PartialCount complete={complete}>{waiting}</PartialCount> waiting
+                                to enrol
                             </span>
                         ) : null}
                     </Fact>

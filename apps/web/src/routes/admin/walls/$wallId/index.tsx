@@ -126,7 +126,7 @@ function WallPage() {
                     <Devices
                         wallId={wall.wallId}
                         connected={wall.connectedScreens}
-                        waiting={wall.intendedConnectedNodes}
+                        waiting={wall.screens.waiting}
                         enrol={() => setEnrolling(true)}
                     />
                     {user?.role === 'admin' ? (

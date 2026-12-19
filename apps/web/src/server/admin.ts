@@ -13,12 +13,10 @@ import { ObjectId } from 'mongodb';
 
 import {
     getBusRuntimeTelemetry,
-    getIntendedWallNodeCount,
     hydrateWallNodes,
     notifyControllers,
     peerCounts,
-    unbindWall,
-    wallsByWallId
+    unbindWall
 } from '~/lib/busState';
 import { probeActive } from '~/lib/timingProbe';
 import type { AuditExecutionContextInput } from '~/server/audit';
@@ -26,7 +24,7 @@ import { logAuditSuccess } from '~/server/audit';
 import { broadcastGalleryStateSnapshot, releaseBinding } from '~/server/bus/bus.binding';
 import { rebootAcrossGateways } from '~/server/bus/bus.control';
 import { getCluster } from '~/server/cluster';
-import { clusterWallPresence } from '~/server/cluster/presence';
+import { clusterWallPresence, wallScreenCounts } from '~/server/cluster/presence';
 import { dbCol, collections } from '~/server/collections';
 import { adminEnrollDeviceBySignature, adminListDevices } from '~/server/devices';
 import { getStageLayoutLimits } from '~/server/projects';
@@ -276,54 +274,36 @@ export async function adminGetStats() {
     };
 }
 
+/** Every wall with its screens counted across the cluster (decisions 95; OPS-02, OPS-17). */
 export async function adminListWalls() {
-    const connectedDeviceIdsByWallId = new Map<string, Set<string>>();
-    const allConnectedDeviceIds = new Set<string>();
-    for (const [wallId, wallPeers] of wallsByWallId) {
-        let perWall = connectedDeviceIdsByWallId.get(wallId);
-        if (!perWall) {
-            perWall = new Set<string>();
-            connectedDeviceIdsByWallId.set(wallId, perWall);
-        }
-        for (const entry of wallPeers) {
-            if (entry.meta.specimen !== 'wall') continue;
-            const deviceId = entry.meta.authContext?.device?.id;
-            if (typeof deviceId === 'string' && deviceId.length > 0) {
-                perWall.add(deviceId);
-                allConnectedDeviceIds.add(deviceId);
-            }
-        }
-    }
-
-    const [wallDocs, wallDeviceCounts, connectedAssignedDevices] = await Promise.all([
-        dbCol.walls.find({}, { sort: { lastSeen: -1 } }),
-        dbCol.devices.aggregateCountByWall(),
-        dbCol.devices.findWallAssignmentsByIds(Array.from(allConnectedDeviceIds))
-    ]);
-    const assignedStatsByWallId = new Map(
-        wallDeviceCounts.map((entry) => [entry.wallId, { total: Number(entry.total ?? 0) }])
+    const wallDocs = await dbCol.walls.find({}, { sort: { lastSeen: -1 } });
+    const presence = new Map(
+        wallDocs.map((wall) => [String(wall.wallId), clusterWallPresence(String(wall.wallId))])
     );
-    const assignedWallIdByDeviceId = new Map<string, string>();
-    for (const device of connectedAssignedDevices) {
-        if (device.id && device.assignedWallId) {
-            assignedWallIdByDeviceId.set(device.id, device.assignedWallId);
-        }
-    }
-    return wallDocs.map((wall) => ({
-        ...wall,
-        assignedConnectedNodes: (() => {
-            const wallId = String(wall.wallId ?? '');
-            const connectedForWall = connectedDeviceIdsByWallId.get(wallId);
-            if (!connectedForWall || connectedForWall.size === 0) return 0;
-            let total = 0;
-            for (const deviceId of connectedForWall) {
-                if (assignedWallIdByDeviceId.get(deviceId) === wallId) total += 1;
-            }
-            return total;
-        })(),
-        assignedScreenCount: assignedStatsByWallId.get(String(wall.wallId ?? ''))?.total ?? 0,
-        intendedConnectedNodes: getIntendedWallNodeCount(String(wall.wallId ?? ''))
-    }));
+    const deviceIds = [...presence.values()].flatMap((p) =>
+        p.screens.flatMap((s) => (s.deviceId ? [s.deviceId] : []))
+    );
+    const [enrolled, assignments] = await Promise.all([
+        dbCol.devices.aggregateCountByWall(),
+        dbCol.devices.findWallAssignmentsByIds([...new Set(deviceIds)])
+    ]);
+    const enrolledByWall = new Map(enrolled.map((e) => [e.wallId, Number(e.total ?? 0)]));
+    const assignedWallOf = new Map(
+        assignments.flatMap((d) => (d.id && d.assignedWallId ? [[d.id, d.assignedWallId]] : []))
+    ) as Map<string, string>;
+    return wallDocs.map((wall) => {
+        const wallId = String(wall.wallId);
+        return {
+            ...wall,
+            screens: wallScreenCounts(
+                wallId,
+                presence.get(wallId)!,
+                wall.layoutTemplate,
+                enrolledByWall.get(wallId) ?? 0,
+                assignedWallOf
+            )
+        };
+    });
 }
 
 export async function adminCreateWall(input: {
@@ -366,6 +346,15 @@ export async function adminGetWall(wallId: string) {
     // Every screen of the wall, whichever gateway it is connected to (decision 95).
     const presence = clusterWallPresence(String(wall.wallId));
     const connectedPeers = presence.screens;
+    const [enrolled, assignments] = await Promise.all([
+        dbCol.devices.aggregateCountByWall(),
+        dbCol.devices.findWallAssignmentsByIds([
+            ...new Set(connectedPeers.flatMap((s) => (s.deviceId ? [s.deviceId] : [])))
+        ])
+    ]);
+    const assignedWallOf = new Map(
+        assignments.flatMap((d) => (d.id && d.assignedWallId ? [[d.id, d.assignedWallId]] : []))
+    ) as Map<string, string>;
     const observedColumns =
         connectedPeers.length > 0
             ? Math.max(...connectedPeers.map((entry) => entry.col)) + 1
@@ -391,7 +380,13 @@ export async function adminGetWall(wallId: string) {
         connectedScreens: connectedPeers,
         // False while a gateway has not reported: some screens may be missing (decision 95).
         presenceComplete: presence.complete,
-        intendedConnectedNodes: getIntendedWallNodeCount(String(wall.wallId)),
+        screens: wallScreenCounts(
+            String(wall.wallId),
+            presence,
+            wall.layoutTemplate,
+            enrolled.find((e) => e.wallId === String(wall.wallId))?.total ?? 0,
+            assignedWallOf
+        ),
         observedLayout:
             observedColumns && observedRows
                 ? {

@@ -18,7 +18,6 @@ import {
     wallBindings,
     signageBlankWalls,
     wallPeersByScope,
-    wallsByIntendedWallSlug,
     wallsByWallId,
     type PeerEntry,
     type PeerMeta
@@ -46,9 +45,6 @@ export function registerPeer(peer: Peer, meta: PeerMeta): PeerEntry {
         case 'wall': {
             cancelWallUnbindGrace(meta.wallId);
             addToIndex(wallsByWallId, meta.wallId, entry);
-            if (meta.intendedWallSlug) {
-                addToIndex(wallsByIntendedWallSlug, meta.intendedWallSlug, entry);
-            }
             const boundScopeId = wallBindings.get(meta.wallId);
             if (boundScopeId !== undefined && !signageBlankWalls.has(meta.wallId)) {
                 addToIndex(wallPeersByScope, boundScopeId, entry);
@@ -84,9 +80,6 @@ export function unregisterPeer(peerId: string): PeerMeta | null {
             break;
         case 'wall': {
             removeFromIndex(wallsByWallId, meta.wallId, entry);
-            if (meta.intendedWallSlug) {
-                removeFromIndex(wallsByIntendedWallSlug, meta.intendedWallSlug, entry);
-            }
             const boundScopeId = wallBindings.get(meta.wallId);
             if (boundScopeId !== undefined) {
                 removeFromIndex(wallPeersByScope, boundScopeId, entry);

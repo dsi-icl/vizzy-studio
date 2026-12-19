@@ -275,7 +275,6 @@ export async function completeHelloRegistration(
             return { pendingEnrollment: false, rejected: true };
         }
         const effectiveWallId = wallDevice?.assignedWallId ?? parsed.wallId;
-        const intendedWallSlug = parsed.wallId;
         const deviceAuthContext = wallDevice
             ? {
                   kind: 'wall' as const,
@@ -300,7 +299,6 @@ export async function completeHelloRegistration(
         registerPeer(peer, {
             specimen: 'wall',
             wallId: effectiveWallId,
-            intendedWallSlug,
             col: parsed.col,
             row: parsed.row,
             authContext
