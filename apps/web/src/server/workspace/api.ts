@@ -7,7 +7,6 @@ import type { ClientSession } from 'mongodb';
 import * as Y from 'yjs';
 
 import { objectStore } from '~/lib/assetStorage';
-import { isAdmin } from '~/lib/authz';
 import { discover, workspaceSettings } from '~/lib/workspace';
 import { z } from '~/lib/zod';
 import { logAudit } from '~/server/audit';
@@ -16,7 +15,7 @@ import { actorFromAuthContext, canEditProject, canPublishProject } from '~/serve
 
 import { buildRevision } from './build';
 import { deployment, serviceControl } from './deployment';
-import { runtimeFor } from './deploymentOverview';
+import { deploymentOverview } from './deploymentOverview';
 import { document, editFile, merge, resolveFile } from './drafts';
 import {
     validateBranch,
@@ -33,7 +32,7 @@ import { inputSettings } from './inputs';
 import { parameters } from './parameters';
 import { program, pin } from './program';
 import { freeze, review } from './review';
-import { startsTestRuns } from './runAccess';
+import { runsProjectCode, startsTestRuns } from './runAccess';
 import { controlTask } from './runs';
 import { openWorkspace, settings, updateSettings } from './settings';
 import { repository, WorkspaceError, conflict, digest, editorLimit, type Head } from './store';
@@ -326,18 +325,17 @@ async function handleRequest(
             const action = z.enum(['publish', 'unpublish']).parse(params.get('action'));
             return json(await publicationImpact(id, stage, action));
         }
-        if (method === 'GET' && path === 'runtime') {
-            const administrator = isAdmin(actor.role);
-            const report = await deployment(
-                id,
-                canPublishProject(actor) && !auth.user?.impersonatedBy,
-                administrator
-            );
-            return json(runtimeFor(report, administrator));
+        if (method === 'GET' && path === 'runtime')
+            return json(deploymentOverview(await deployment(id)));
+        if (
+            (method === 'GET' && path === 'run') ||
+            (method === 'POST' && (path === 'runtime/services' || path === 'runtime/tasks'))
+        ) {
+            if (!runsProjectCode(auth))
+                return json({ error: 'Administrator access required' }, 403);
+            if (method === 'GET') return json(await deployment(id));
         }
         if (path === 'runtime/services' && method === 'POST') {
-            if (!canPublishProject(actor) || auth.user?.impersonatedBy)
-                return json({ error: 'Publisher access required' }, 403);
             const input = z
                 .object({
                     release: z.string().regex(/^[a-f0-9]{24}$/),
@@ -432,8 +430,6 @@ async function handleRequest(
             );
         }
         if (path === 'runtime/tasks' && method === 'POST') {
-            if (!canPublishProject(actor) || auth.user?.impersonatedBy)
-                return json({ error: 'Publisher access required' }, 403);
             const { run, controlVersion, action } = z
                 .object({
                     run: z.string().regex(/^[a-f0-9]{24}:task:[A-Za-z][A-Za-z0-9_-]*$/),

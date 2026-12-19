@@ -11,7 +11,8 @@ import type { Run } from './runs';
 import { services } from './services';
 import { conflict } from './store';
 
-export async function deployment(id: string, canControl: boolean, administrator: boolean) {
+/** The project's Run page: its services, tasks, logs and walls, for administrators (decision 60). */
+export async function deployment(id: string) {
     const { runs, releases, journal } = collections.workspace;
     const [project, bindings, media] = await Promise.all([
         dbCol.projects.findById(id),
@@ -79,10 +80,9 @@ export async function deployment(id: string, canControl: boolean, administrator:
     return {
         ...report,
         media,
-        services: services(id, release, walls.length, report.current, administrator),
+        services: services(id, release, walls.length, report.current),
         stages,
         walls,
-        canControl,
         revisions,
         /** Container starts for this project's server code on the answering gateway. */
         engine: programEngineState(id) ?? null,

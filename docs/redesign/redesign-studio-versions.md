@@ -285,3 +285,13 @@ review show no code differences.
 The Run page's walls table counts connected screens and controllers on every server of the
 cluster (`clusterWallPresence`, carried in the peer ping), in its _Screens_ and _Controllers_
 columns. It no longer reads the wall record's unpersisted `connectedNodes`.
+
+## Run access and crashed services (OPS-59, decision 60)
+
+The server, not only the browser, keeps the Run page for administrators: `GET run` (services,
+tasks, logs and run history) and the service and task controls answer 403 to anyone else,
+publishers and Operators included, and to an administrator acting as someone else. Overview and
+Versions read `GET runtime`, a summary for project editors (releases, walls showing them,
+per-version problems and each service's state) without logs or run detail. A service whose last
+attempt failed shows **Crashed**, and the _Restarts_ column counts the restarts Vizzy made after
+crashes or lost workers. The pack's "n of 5" is not shown: the runtime has no restart limit.

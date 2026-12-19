@@ -3,6 +3,7 @@ import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { Leases, ServiceDetails } from '../../src/components/RunDetails';
+import { deploymentOverview } from '../../src/server/workspace/deploymentOverview';
 import { routing } from '../../src/server/workspace/routing';
 import type { Release } from '../../src/server/workspace/runs';
 import { services } from '../../src/server/workspace/services';
@@ -42,17 +43,23 @@ const text = (html: string) => html.replace(/<[^>]+>/g, '');
 
 describe('Run service details (OPS-P-170)', () => {
     test('the warm standby reaches administrators only', () => {
-        expect(services('p', release, 0, [run], true)[0]!.standby).toEqual({
-            node: 'gateway-2',
-            sequence: 41
-        });
+        // Run's report is served to administrators only (decision 60); Overview and Versions
+        // read the overview, which leaves the standby out.
+        const [service] = services('p', release, 0, [run]);
+        expect(service!.standby).toEqual({ node: 'gateway-2', sequence: 41 });
         expect(standby).toHaveBeenCalledWith('p:service:tiles', release._id);
-        standby.mockClear();
-        expect(services('p', release, 0, [run], false)[0]!.standby).toBeNull();
-        expect(standby).not.toHaveBeenCalled();
+        const overview = deploymentOverview({
+            stages: [],
+            walls: [],
+            revisions: [],
+            media: null,
+            services: [service!],
+            recent: []
+        });
+        expect(overview.services).toEqual([{ name: 'tiles', status: 'Running' }]);
     });
     test('owner node, generation, recoveries, pending, checkpoint and standby', () => {
-        const [service] = services('p', release, 0, [run], true);
+        const [service] = services('p', release, 0, [run]);
         const shown = text(renderToStaticMarkup(<ServiceDetails service={service!} />));
         for (const fact of [
             'On gateway-1',

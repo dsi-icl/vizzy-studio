@@ -87,8 +87,8 @@ function Runtime() {
         queryFn: () => workspace<Tree>(source, 'tree')
     });
     const report = useQuery({
-        queryKey: ['workspace-runtime', projectId],
-        queryFn: () => workspace<Report>(projectId, 'runtime'),
+        queryKey: ['workspace-run', projectId],
+        queryFn: () => workspace<Report>(projectId, 'run'),
         refetchInterval: 5000
     });
     const services = tree.data?.entries.filter((e) => e.kind === 'service').map((e) => e.name);
@@ -272,7 +272,7 @@ function Count({ n }: { n: number }) {
 function serviceTone(status: string) {
     return status === 'Running'
         ? 'ok'
-        : status === 'Retrying' || status === 'Lease expired'
+        : status === 'Crashed' || status === 'Lease expired'
           ? 'err'
           : status === 'Paused'
             ? 'warn'
@@ -357,9 +357,7 @@ function Services({ data, id, refresh }: { data: Report; id: string; refresh: ()
                             <td className="px-4 py-3 whitespace-nowrap text-text-2">
                                 {time(s.run?.updated)}
                             </td>
-                            <td className="px-4 py-3 text-text-2 tabular-nums">
-                                {s.run?.recoveries ?? 0}
-                            </td>
+                            <td className="px-4 py-3 text-text-2 tabular-nums">{s.restarts}</td>
                             <td className="px-4 py-3">
                                 <div className="flex justify-end gap-2">
                                     <Button
@@ -369,7 +367,7 @@ function Services({ data, id, refresh }: { data: Report; id: string; refresh: ()
                                     >
                                         Logs
                                     </Button>
-                                    {data.canControl && primary?.commit && (
+                                    {primary?.commit && (
                                         <>
                                             <Button
                                                 size="sm"
@@ -559,7 +557,7 @@ function Tasks({
                                     >
                                         Logs
                                     </Button>
-                                    {data.canControl && r.controlVersion && (
+                                    {r.controlVersion && (
                                         <Button
                                             size="sm"
                                             variant="outline"
