@@ -1,6 +1,15 @@
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+
+// The OCR worker loads these from the server output at runtime. A server without them
+// only fails later, per image, inside the media worker.
+export const ocrRuntimeFiles = [
+    'worker.mjs',
+    'engine.mjs',
+    'tesseract-core.wasm',
+    'eng.traineddata.gz'
+] as const;
 
 export async function packageOcr(serverDir: string, root: string) {
     const require = createRequire(join(root, 'package.json'));
@@ -17,4 +26,16 @@ export async function packageOcr(serverDir: string, root: string) {
             join(dir, 'eng.traineddata.gz')
         )
     ]);
+    await checkOcrPackage(dir);
+}
+
+// Fail the build rather than ship a server that cannot read image text.
+export async function checkOcrPackage(dir: string) {
+    const missing: string[] = [];
+    for (const name of ocrRuntimeFiles) {
+        const file = await stat(join(dir, name)).catch(() => null);
+        if (!file?.isFile() || file.size === 0) missing.push(name);
+    }
+    if (missing.length)
+        throw new Error(`The OCR package in ${dir} is missing ${missing.join(', ')}`);
 }

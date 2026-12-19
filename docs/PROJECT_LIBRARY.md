@@ -60,7 +60,7 @@ MongoDB grants one 30-second lease per claim. Workers renew active leases. An ex
 
 This isolated branch uses a shared filesystem. Integrate the cluster branch’s object storage adapter before using it with bucket-only installations. Verify takeover and tile serving in staging before rollout.
 
-The Nitro build copies the worker, engine and English model to the server output. OCR results persist in projectImageText, keyed by asset ID. Searches recheck asset visibility, version, project membership and current slide references. Outdated entries are excluded and replaced on the next scan. Include this derived collection in data retention and permanent deletion procedures.
+The Nitro build copies the worker, engine, WebAssembly binary and English model to the server output and fails if any of them is missing or empty. OCR results persist in projectImageText, keyed by asset ID. Searches recheck asset visibility, version, project membership and current slide references. Outdated entries are excluded and replaced on the next scan. Include this derived collection in data retention and permanent deletion procedures.
 
 ## Verification
 
