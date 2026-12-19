@@ -1,4 +1,4 @@
-import { authMiddleware } from '@repo/auth/tanstack/middleware';
+import { authMiddleware, requirePermission } from '@repo/auth/tanstack/middleware';
 import { SignageCollaborator, SignageSlideEntry, StageLayout } from '@repo/db/schema';
 import { createServerFn } from '@tanstack/react-start';
 
@@ -42,7 +42,7 @@ export const $getSignageSlideshow = createServerFn({ method: 'GET' })
     .handler(({ data, context }) => getSignageSlideshow(context.authContext.user!, data.id));
 
 export const $createSignageSlideshow = createServerFn({ method: 'POST' })
-    .middleware([authMiddleware])
+    .middleware([requirePermission('projects.edit')])
     .validator(
         z.object({
             name: z.string().trim().min(1).max(100),

@@ -1,4 +1,9 @@
-import { authMiddleware, freshAuthMiddleware } from '@repo/auth/tanstack/middleware';
+import {
+    authMiddleware,
+    freshAuthMiddleware,
+    requirePermission
+} from '@repo/auth/tanstack/middleware';
+import { isAccountRole } from '@repo/db/permissions';
 import { Collaborator, ProjectVisibility, SnapGrid, StageLayout } from '@repo/db/schema';
 import { env } from '@repo/env';
 import { createServerFn } from '@tanstack/react-start';
@@ -114,7 +119,7 @@ function authContextFromServerFnContext(context: unknown): AuthContext {
     if (c?.authContext) return c.authContext;
     const email = c?.user?.email;
     const role = c?.user?.role;
-    if (typeof email === 'string' && (role === 'admin' || role === 'operator' || role === 'user')) {
+    if (typeof email === 'string' && isAccountRole(role)) {
         return { user: { email, role } };
     }
     return { guest: true };
@@ -349,7 +354,7 @@ export const $getCommit = createServerFn({ method: 'GET' })
 
 export const $createProject = createServerFn({ method: 'POST' })
     .validator(CreateProjectInput)
-    .middleware([authMiddleware])
+    .middleware([requirePermission('projects.edit')])
     .handler(async ({ context, data }) => {
         return createProject(
             data,

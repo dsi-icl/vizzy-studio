@@ -299,7 +299,12 @@ export async function seed(
                         _id: id(email),
                         email,
                         emailVerified: true,
-                        role: email === admin ? 'admin' : 'user',
+                        role:
+                            email === admin
+                                ? 'admin'
+                                : email.startsWith('viewer@')
+                                  ? 'viewer'
+                                  : 'user',
                         name: 'Demo ' + email.split('@')[0],
                         createdAt: new Date(),
                         updatedAt: new Date(),

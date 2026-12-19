@@ -2,6 +2,7 @@ import '@tanstack/react-start/server-only';
 import type { AuthContext, ProjectDocument } from '@repo/db/documents';
 
 import { isAdmin, evaluateAssetReadAccess } from '~/lib/authz';
+import { hasPermission } from '~/lib/permissions';
 import { publishedMediaLookup } from '~/lib/publishedMedia';
 import { uploadOwnerForRevocation } from '~/lib/uploadTokens';
 import { dbCol } from '~/server/collections';
@@ -38,8 +39,12 @@ export async function canViewProject(actor: Actor, projectId: string): Promise<b
     return hasProjectMembership(project, actor.email);
 }
 
+/**
+ * Changing a project needs both the Editor rung (`projects.edit`) and the project's owner or editor
+ * role: the platform role and the project role intersect (PLT-10), so a Viewer only views.
+ */
 export async function canEditProject(actor: Actor, projectId: string): Promise<boolean> {
-    if (!projectId) return false;
+    if (!projectId || !hasPermission(actor, 'projects.edit')) return false;
     if (isAdmin(actor.role)) return true;
     const project = await dbCol.projects.findById(projectId);
     if (!project) return false;
@@ -47,7 +52,7 @@ export async function canEditProject(actor: Actor, projectId: string): Promise<b
 }
 
 export async function ownsProject(actor: Actor, projectId: string): Promise<boolean> {
-    if (!projectId) return false;
+    if (!projectId || !hasPermission(actor, 'projects.edit')) return false;
     if (isAdmin(actor.role)) return true;
     const project = await dbCol.projects.findById(projectId);
     if (!project) return false;

@@ -24,6 +24,8 @@ function baseline(row: Account) {
     const result: Permission[] = [];
     const admin = row.role === 'admin';
     const staff = admin || row.role === 'operator';
+    // Editors and up; a Viewer, or an account with no role, holds no Editor permission.
+    if (staff || row.role === 'user') result.push('projects.edit');
     if (staff || row.trustedPublisher) result.push('project.publish');
     if (staff)
         result.push(
@@ -46,7 +48,7 @@ try {
         .find<Account>({}, { projection: { _id: 0, role: 1, trustedPublisher: 1 } })
         .toArray();
     const real = rows.length;
-    for (const role of ['user', 'operator', 'admin', null])
+    for (const role of ['viewer', 'user', 'operator', 'admin', null])
         for (const trustedPublisher of [false, true]) rows.push({ role, trustedPublisher });
     const users = database.collection('user');
     await users.insertMany(
@@ -64,7 +66,7 @@ try {
     console.log(
         'PASS',
         real,
-        'development accounts, 8 fixtures, two migrators and replay. Zero permission differences.'
+        'development accounts, 10 fixtures, two migrators and replay. Zero permission differences.'
     );
 } finally {
     try {

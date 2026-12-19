@@ -4,6 +4,7 @@ import '@tanstack/react-start/server-only';
 import { db as roleDb } from '@repo/db';
 import { getSmtpConfig, listConfigEntries, setConfigValue } from '@repo/db/config';
 import type { AuthContext } from '@repo/db/documents';
+import { accountRole, type AccountRole } from '@repo/db/permissions';
 import { RolesCollection } from '@repo/db/roles';
 import type { CollaboratorRole } from '@repo/db/schema';
 import { StageLayout } from '@repo/db/schema';
@@ -696,7 +697,7 @@ export async function adminSetUserBanStatus(input: {
 export async function adminSetUserRole(input: {
     userId?: string | null;
     userEmail?: string | null;
-    role: 'admin' | 'operator' | 'user';
+    role: AccountRole;
     actorEmail: string;
 }) {
     const userId = (input.userId ?? '').trim();
@@ -726,8 +727,7 @@ export async function adminSetUserRole(input: {
     if (!user) throw new Error('User not found');
     if (user.email === input.actorEmail) throw new Error('You cannot modify your own role');
 
-    const currentRole =
-        user.role === 'admin' ? 'admin' : user.role === 'operator' ? 'operator' : 'user';
+    const currentRole = accountRole(user.role);
     if (currentRole === input.role) return;
 
     if (currentRole === 'admin' && input.role !== 'admin') {
@@ -833,12 +833,7 @@ export async function adminImpersonateUser(input: {
         authContext: {
             user: {
                 email: input.actorEmail.toLowerCase(),
-                role:
-                    input.actorRole === 'admin'
-                        ? 'admin'
-                        : input.actorRole === 'operator'
-                          ? 'operator'
-                          : 'user'
+                role: accountRole(input.actorRole)
             }
         },
         changes: {
@@ -902,12 +897,7 @@ export async function adminStopImpersonation(input: {
         authContext: {
             user: {
                 email: input.currentEmail.toLowerCase(),
-                role:
-                    input.currentRole === 'admin'
-                        ? 'admin'
-                        : input.currentRole === 'operator'
-                          ? 'operator'
-                          : 'user',
+                role: accountRole(input.currentRole),
                 impersonatedBy
             }
         },

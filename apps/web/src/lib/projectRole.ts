@@ -1,6 +1,7 @@
 import type { CollaboratorRole, StageLayout } from '@repo/db/schema';
 
 import { isAdmin } from './authz';
+import { hasPermission } from './permissions';
 
 type Member = { email: string; role: CollaboratorRole };
 type Person = { email?: string | null; role?: string | null } | null | undefined;
@@ -16,11 +17,15 @@ export function projectRoleOf(
     return project.createdBy === person.email ? 'owner' : null;
 }
 
-/** Owners, editors and administrators may change the project (as the server checks). */
+/**
+ * Owners, editors and administrators may change the project, and only from the Editor rung up: a
+ * Viewer only views (as `canEditProject` checks on the server).
+ */
 export function canEditIn(
     project: { collaborators: Member[]; createdBy?: string | null },
     person: Person
 ) {
+    if (!hasPermission(person, 'projects.edit')) return false;
     if (isAdmin(person?.role)) return true;
     const role = projectRoleOf(project, person);
     return role === 'owner' || role === 'editor';

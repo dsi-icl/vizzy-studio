@@ -49,6 +49,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import { UnpublishDialog, useMayPublish } from '~/components/PublishDialog';
+import { hasPermission } from '~/lib/permissions';
 import { formatLabel, projectRoleOf } from '~/lib/projectRole';
 import { $archiveProject, $restoreProject } from '~/server/projects.fns';
 import { projectsQueryOptions } from '~/server/projects.queries';
@@ -82,6 +83,8 @@ function screensOf(project: Project) {
 /** S01: every project the person can open, as art-led cards or as a table. */
 function ProjectList() {
     const { data: user } = useSuspenseQuery(authQueryOptions());
+    // Viewers open projects shared with them; creating one needs the Editor rung (PLT-10).
+    const creates = hasPermission(user, 'projects.edit');
     const viewKey = `studio-projects-view:${user?.id ?? 'anyone'}`;
     const [view, setViewState] = useState<View>('grid');
     useEffect(() => {
@@ -268,9 +271,14 @@ function ProjectList() {
                         >
                             Signage loops
                         </Button>
-                        <Button nativeButton={false} render={<Link to="/quarry/projects/new" />}>
-                            <PlusIcon /> New project
-                        </Button>
+                        {creates && (
+                            <Button
+                                nativeButton={false}
+                                render={<Link to="/quarry/projects/new" />}
+                            >
+                                <PlusIcon /> New project
+                            </Button>
+                        )}
                     </div>
                 }
             />
@@ -358,15 +366,25 @@ function ProjectList() {
                     ))}
                 </div>
             ) : all.length === 0 ? (
-                <EmptyState
-                    title="Create your first project"
-                    body="A project holds one presentation for the wall, with its media and its saved versions."
-                    action={
-                        <Button nativeButton={false} render={<Link to="/quarry/projects/new" />}>
-                            <PlusIcon /> New project
-                        </Button>
-                    }
-                />
+                creates ? (
+                    <EmptyState
+                        title="Create your first project"
+                        body="A project holds one presentation for the wall, with its media and its saved versions."
+                        action={
+                            <Button
+                                nativeButton={false}
+                                render={<Link to="/quarry/projects/new" />}
+                            >
+                                <PlusIcon /> New project
+                            </Button>
+                        }
+                    />
+                ) : (
+                    <EmptyState
+                        title="No projects shared with you yet"
+                        body="Projects appear here when their owner adds you. Creating projects needs the Editor role; ask an administrator."
+                    />
+                )
             ) : projects.length === 0 ? (
                 <EmptyState
                     icon={MagnifyingGlassIcon}

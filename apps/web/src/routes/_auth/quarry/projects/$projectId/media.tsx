@@ -61,13 +61,13 @@ import {
 import { mediaRow, useMediaSelection } from '~/components/media/mediaRows';
 import { STUDIO_PAGE } from '~/components/StudioShell';
 import { UploadDialog } from '~/components/UploadDialog';
-import { isAdmin } from '~/lib/authz';
 import {
     assetProcessingLabel,
     isFontAsset,
     sortAssetsFontsLast,
     toLibraryAsset
 } from '~/lib/mediaUtils';
+import { canEditIn } from '~/lib/projectRole';
 import { $deleteAsset } from '~/server/projects.fns';
 import { projectAssetsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
@@ -159,11 +159,7 @@ function MediaPage() {
     );
     const manager = useMediaFolders(projectId, projectAssetsQueryOptions(projectId).queryKey);
 
-    const canEdit =
-        isAdmin(user?.role) ||
-        project.collaborators.some(
-            (c) => c.email === user?.email && ['owner', 'editor'].includes(c.role)
-        );
+    const canEdit = canEditIn(project, user);
     const own = useCallback(
         (asset: Asset) => !asset.public && asset.projectId === projectId,
         [projectId]

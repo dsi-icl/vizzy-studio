@@ -1,6 +1,7 @@
 import { auth } from '@repo/auth/auth';
 import { db } from '@repo/db';
 import type { AuthContext } from '@repo/db/documents';
+import { accountRole } from '@repo/db/permissions';
 import { RolesCollection } from '@repo/db/roles';
 
 import { validatePortalToken } from '~/lib/portalTokens';
@@ -248,12 +249,7 @@ export async function resolveAuthContextFromRequest(request: Request) {
                 ? {
                       email: user.email,
                       permissions: user.permissions,
-                      role:
-                          (user as { role?: unknown }).role === 'admin'
-                              ? ('admin' as const)
-                              : (user as { role?: unknown }).role === 'operator'
-                                ? ('operator' as const)
-                                : ('user' as const),
+                      role: accountRole((user as { role?: unknown }).role),
                       trustedPublisher: Boolean(
                           (user as { trustedPublisher?: unknown }).trustedPublisher
                       ),

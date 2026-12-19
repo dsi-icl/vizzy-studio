@@ -1,10 +1,16 @@
-import { builtins, type Permission } from '@repo/db/permissions';
+import {
+    ACCOUNT_ROLES,
+    accountRole,
+    builtins,
+    type AccountRole,
+    type Permission
+} from '@repo/db/permissions';
 
 /**
- * The fixed role ladder (decision 33): Editor, Operator, Administrator. Each role adds to the one
- * below. "Editor" is today's base account role (`user`); the pack's Viewer has no account role yet.
+ * The fixed role ladder (decision 33): Viewer, Editor, Operator, Administrator. Each role adds to
+ * the one below. Editor is the `user` account role.
  */
-export type PlatformRole = 'user' | 'operator' | 'admin';
+export type PlatformRole = AccountRole;
 
 export const ROLE_LADDER: { id: PlatformRole; name: string; summary: string }[] = [
     {
@@ -23,12 +29,17 @@ export const ROLE_LADDER: { id: PlatformRole; name: string; summary: string }[] 
         name: 'Editor',
         summary:
             'Creates projects, edits slides and source and shows drafts on walls that allow them.'
+    },
+    {
+        id: 'viewer',
+        name: 'Viewer',
+        summary: 'Opens the Gallery and the projects shared with them, and uses controllers.'
     }
 ];
 
-export function roleOf(role: unknown): PlatformRole {
-    return role === 'admin' || role === 'operator' ? role : 'user';
-}
+export const roleOf = accountRole;
+/** Position on the ladder, lowest first: a role holds every row of the roles below it. */
+export const roleRank = (role: PlatformRole) => ACCOUNT_ROLES.indexOf(role);
 export function roleName(role: unknown) {
     return ROLE_LADDER.find((r) => r.id === roleOf(role))!.name;
 }
@@ -51,8 +62,8 @@ export const ROLE_MATRIX: { area: string; rows: [string, PlatformRole][] }[] = [
     {
         area: 'Gallery',
         rows: [
-            ['Browse and view presentations', 'user'],
-            ['Use controllers in the room', 'user']
+            ['Browse and view presentations', 'viewer'],
+            ['Use controllers in the room', 'viewer']
         ]
     },
     {

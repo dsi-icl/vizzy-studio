@@ -5,6 +5,7 @@ import {
     operatorMiddleware
 } from '@repo/auth/tanstack/middleware';
 import type { AuthContext } from '@repo/db/documents';
+import { ACCOUNT_ROLES, isAccountRole } from '@repo/db/permissions';
 import { Collaborator } from '@repo/db/schema';
 import { StageLayout } from '@repo/db/schema';
 import { createServerFn } from '@tanstack/react-start';
@@ -52,7 +53,7 @@ function authContextFromServerFnContext(context: unknown): AuthContext {
     if (c?.authContext) return c.authContext;
     const email = c?.user?.email;
     const role = c?.user?.role;
-    if (typeof email === 'string' && (role === 'admin' || role === 'operator' || role === 'user')) {
+    if (typeof email === 'string' && isAccountRole(role)) {
         return { user: { email, role } };
     }
     return { guest: true };
@@ -369,7 +370,7 @@ export const $adminSetUserRole = createServerFn({ method: 'POST' })
         z.object({
             userId: z.string().optional().nullable(),
             userEmail: z.string().optional().nullable(),
-            role: z.enum(['admin', 'operator', 'user'])
+            role: z.enum(ACCOUNT_ROLES)
         })
     )
     .handler(async ({ data, context }) =>

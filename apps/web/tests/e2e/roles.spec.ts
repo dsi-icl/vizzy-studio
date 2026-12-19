@@ -6,7 +6,7 @@ test('roles are a fixed ladder, shown read-only, and People changes a person’s
     page
 }) => {
     await page.goto('/admin/roles');
-    for (const role of ['Editor', 'Operator', 'Administrator'])
+    for (const role of ['Viewer', 'Editor', 'Operator', 'Administrator'])
         // Each role column also counts its people, e.g. "Editor 3 people".
         await expect(
             page.getByRole('columnheader', { name: new RegExp(`^${role} \\d+ people$`) })
@@ -15,7 +15,11 @@ test('roles are a fixed ladder, shown read-only, and People changes a person’s
     // Publishing follows the project.publish grant, not project ownership alone (PLT-10/11).
     const publish = page.getByRole('row', { name: /^Publish projects they own or edit/ });
     await expect(publish.getByLabel('Yes')).toHaveCount(2);
-    await expect(publish.getByLabel('No')).toHaveCount(1);
+    await expect(publish.getByLabel('No')).toHaveCount(2);
+    // Viewers browse and use controllers; creating projects starts at Editor (PLT-10).
+    const create = page.getByRole('row', { name: /^Create projects/ });
+    await expect(create.getByLabel('Yes')).toHaveCount(3);
+    await expect(create.getByLabel('No')).toHaveCount(1);
     await expect(
         page.getByText(
             'Only Administrators, Operators and trusted publishers publish, and only projects they own or edit.'
@@ -29,7 +33,8 @@ test('roles are a fixed ladder, shown read-only, and People changes a person’s
         .getByRole('button', { name: /^Actions for / })
         .click();
     await page.getByRole('menuitem', { name: 'Change role' }).press('ArrowRight'); // opens the role submenu
-    await expect(page.getByRole('menuitemradio', { name: 'Editor', exact: true })).toBeChecked();
+    await expect(page.getByRole('menuitemradio', { name: 'Viewer', exact: true })).toBeChecked();
+    await expect(page.getByRole('menuitemradio', { name: 'Editor', exact: true })).toBeVisible();
     await expect(page.getByRole('menuitemradio', { name: 'Operator', exact: true })).toBeVisible();
 });
 

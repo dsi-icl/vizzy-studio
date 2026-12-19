@@ -11,6 +11,7 @@ import { useState } from 'react';
 
 import { loopLength, loopStatus } from '~/components/signage/loop';
 import { NewLoopDialog } from '~/components/signage/NewLoopDialog';
+import { hasPermission } from '~/lib/permissions';
 import { managesAllSignage } from '~/lib/signageAccess';
 import { signageSlideshowsQueryOptions } from '~/server/signage.queries';
 
@@ -25,6 +26,7 @@ function SignageLoops() {
     const { data: user } = useSuspenseQuery(authQueryOptions());
     const { data: loops } = useSuspenseQuery(signageSlideshowsQueryOptions());
     const [creating, setCreating] = useState(false);
+    const creates = hasPermission(user, 'projects.edit');
     const mine = loops.filter((loop) => loop.createdBy === user?.email);
     const shared = loops.filter((loop) => loop.createdBy !== user?.email);
     const list = (title: string, items: typeof loops) =>
@@ -73,9 +75,11 @@ function SignageLoops() {
                 <PageHead
                     title="Signage loops"
                     actions={
-                        <Button onClick={() => setCreating(true)}>
-                            <PlusIcon /> New loop
-                        </Button>
+                        creates && (
+                            <Button onClick={() => setCreating(true)}>
+                                <PlusIcon /> New loop
+                            </Button>
+                        )
                     }
                 />
                 <NewLoopDialog open={creating} onOpenChange={setCreating} />
@@ -83,11 +87,17 @@ function SignageLoops() {
                     <EmptyState
                         icon={SlideshowIcon}
                         title="No loops yet"
-                        body="Make a loop from the released slides of projects you own, then ask Operations to schedule it."
+                        body={
+                            creates
+                                ? 'Make a loop from the released slides of projects you own, then ask Operations to schedule it.'
+                                : 'Loops appear here when someone shares one with you.'
+                        }
                         action={
-                            <Button variant="outline" onClick={() => setCreating(true)}>
-                                New loop
-                            </Button>
+                            creates && (
+                                <Button variant="outline" onClick={() => setCreating(true)}>
+                                    New loop
+                                </Button>
+                            )
                         }
                     />
                 ) : (

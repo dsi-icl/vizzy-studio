@@ -44,7 +44,7 @@ import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 
 import { isAdmin } from '~/lib/authz';
-import { formatLabel, projectRoleOf } from '~/lib/projectRole';
+import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { editLink, type EditPlace, type StudioMode } from '~/lib/studioLinks';
 import { workspace, type SourceBranch, type Tree } from '~/lib/workspaceClient';
 import { projectQueryOptions } from '~/server/projects.queries';
@@ -227,9 +227,8 @@ export function StudioShell({
     const [save, setSave] = useState<MenuSave | null>(null);
     const bar = useMemo<Bar>(() => ({ slot, save: setSave }), [slot]);
     const [publishing, setPublishing] = useState(false);
-    const role = projectRoleOf(project, user);
     const admin = isAdmin(user?.role);
-    const editor = admin || role === 'owner' || role === 'editor';
+    const editor = canEditIn(project, user);
     const search = { branch: branch || undefined };
     const place: EditPlace = {
         branch,
@@ -317,7 +316,7 @@ export function StudioShell({
                     }
                 />
             )}
-            {role !== 'viewer' && (
+            {editor && (
                 <SideRailItem
                     icon={GearIcon}
                     label="Settings"

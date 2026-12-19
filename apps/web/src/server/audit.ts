@@ -4,6 +4,7 @@ import type {
     AuditResourceType,
     JsonValue
 } from '@repo/db/documents';
+import { isAccountRole } from '@repo/db/permissions';
 import type { ClientSession } from 'mongodb';
 
 import { buildInfo } from '~/lib/buildInfo';
@@ -56,12 +57,7 @@ function normalizeAuthContext(input?: AuthContext | null): AuthContext | null {
     if (!input) return null;
 
     const userEmail = cleanString(input.user?.email);
-    const userRole =
-        input.user?.role === 'admin' ||
-        input.user?.role === 'operator' ||
-        input.user?.role === 'user'
-            ? input.user.role
-            : null;
+    const userRole = isAccountRole(input.user?.role) ? input.user.role : null;
     const userTrustedPublisher = Boolean(input.user?.trustedPublisher);
     const impersonatedBy = cleanString(input.user?.impersonatedBy);
 

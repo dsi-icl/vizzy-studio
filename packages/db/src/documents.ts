@@ -251,7 +251,7 @@ export interface AuthContext {
     guest?: boolean;
     user?: {
         email: string;
-        role: 'admin' | 'operator' | 'user';
+        role: import('./permissions').AccountRole;
         permissions?: import('./permissions').Permission[];
         trustedPublisher?: boolean;
         impersonatedBy?: string;

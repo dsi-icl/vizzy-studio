@@ -202,7 +202,7 @@ async function seed() {
             id: 'usr_viewer',
             email: 'viewer@test.local',
             name: 'Viewer Test',
-            role: 'user'
+            role: 'viewer'
         }),
         // Signing out destroys the session server side, so tests that exercise logout
         // consume this actor instead of the shared ones.

@@ -1,13 +1,8 @@
-import { hasPermission, type Permission } from '@repo/db/permissions';
+import { accountRole, hasPermission, type Permission } from '@repo/db/permissions';
 import { createMiddleware } from '@tanstack/react-start';
 import { setResponseStatus } from '@tanstack/react-start/server';
 
 import { _getAuthSession } from './functions';
-
-function normalizeRole(role: unknown): 'admin' | 'operator' | 'user' {
-    if (role === 'admin' || role === 'operator') return role;
-    return 'user';
-}
 
 /**
  * Middleware to force authentication on server requests (including server functions), and add the user to the context.
@@ -32,7 +27,7 @@ export const authMiddleware = createMiddleware().server(async ({ next, context }
             authContext: {
                 user: {
                     email: user.email,
-                    role: normalizeRole(user.role),
+                    role: accountRole(user.role),
                     permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
@@ -72,7 +67,7 @@ export const freshAuthMiddleware = createMiddleware().server(async ({ next, cont
             authContext: {
                 user: {
                     email: user.email,
-                    role: normalizeRole(user.role),
+                    role: accountRole(user.role),
                     permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
@@ -106,7 +101,7 @@ export const adminMiddleware = createMiddleware().server(async ({ next, context 
             authContext: {
                 user: {
                     email: user.email,
-                    role: normalizeRole(user.role),
+                    role: accountRole(user.role),
                     permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
@@ -140,7 +135,7 @@ export const operatorMiddleware = createMiddleware().server(async ({ next, conte
             authContext: {
                 user: {
                     email: user.email,
-                    role: normalizeRole(user.role),
+                    role: accountRole(user.role),
                     permissions: user.permissions,
                     ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
                     ...(typeof authSession?.session?.impersonatedBy === 'string' &&
@@ -176,7 +171,7 @@ export const requirePermission = (permission: Permission) =>
                 authContext: {
                     user: {
                         email: user.email,
-                        role: normalizeRole(user.role),
+                        role: accountRole(user.role),
                         permissions: user.permissions,
                         ...(user.trustedPublisher === true ? { trustedPublisher: true } : {}),
                         ...(typeof authSession?.session?.impersonatedBy === 'string' &&

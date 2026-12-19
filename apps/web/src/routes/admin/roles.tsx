@@ -5,7 +5,13 @@ import { createFileRoute } from '@tanstack/react-router';
 import { Fragment } from 'react';
 
 import { PeopleTabs } from '~/components/operations/PeopleTabs';
-import { PUBLISHERS, ROLE_LADDER, ROLE_MATRIX, roleOf } from '~/components/operations/roles';
+import {
+    PUBLISHERS,
+    ROLE_LADDER,
+    ROLE_MATRIX,
+    roleOf,
+    roleRank
+} from '~/components/operations/roles';
 import { adminUsersQueryOptions } from '~/server/admin.queries';
 
 export const Route = createFileRoute('/admin/roles')({
@@ -13,8 +19,6 @@ export const Route = createFileRoute('/admin/roles')({
     component: Roles,
     head: () => ({ meta: [{ title: 'Roles · Operations · Vizzy Studio' }] })
 });
-
-const RANK = { user: 0, operator: 1, admin: 2 } as const;
 
 /** A04/role-matrix: the fixed ladder, read only (decision 33). */
 function Roles() {
@@ -24,7 +28,7 @@ function Roles() {
         <>
             <PageHead
                 title="People"
-                description="Roles are fixed and add up from Editor to Administrator. Change a person's role from People."
+                description="Roles are fixed and add up from Viewer to Administrator. Change a person's role from People."
             />
             <PeopleTabs current="roles" people={users.length} />
             <div className="overflow-x-auto">
@@ -65,7 +69,7 @@ function Roles() {
                                         </th>
                                         {ladder.map((role) => (
                                             <td key={role.id} className="px-3 py-2 text-center">
-                                                {RANK[role.id] >= RANK[from] ? (
+                                                {roleRank(role.id) >= roleRank(from) ? (
                                                     <CheckIcon
                                                         className="mx-auto size-4"
                                                         aria-label="Yes"
@@ -86,8 +90,9 @@ function Roles() {
             </div>
             <p className="max-w-160 text-text-2">
                 Only {PUBLISHERS} publish, and only projects they own or edit. Project access
-                (owner, editor, viewer) is set on each project. Acting on wall hardware happens in
-                the hardware manager with the person’s own account.
+                (owner, editor, viewer) is set on each project; a Viewer only views, whatever their
+                project access. Acting on wall hardware happens in the hardware manager with the
+                person’s own account.
             </p>
         </>
     );

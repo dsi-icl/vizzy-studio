@@ -6,14 +6,38 @@ Better Auth continues to own identity, sessions and the primary account role. Ro
 each person has one platform role, and there are no custom roles or groups (decision 42). Operations shows the
 ladder read-only under **People → Roles**.
 
-| Role          | Account role | Adds                                                                                                                |
-| ------------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Editor        | `user`       | Create projects, edit slides and source, show drafts on walls that allow them                                       |
-| Operator      | `operator`   | Operations: Facility, Content and Execution (walls, devices, signage, project library, media, processing, capacity) |
-| Administrator | `admin`      | People, Activity (audit log) and Settings, and acting as another person                                             |
+| Role          | Account role | Adds                                                                                                                 |
+| ------------- | ------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Viewer        | `viewer`     | Opens the Gallery, the projects shared with them and released presentations, and uses controllers                    |
+| Editor        | `user`       | Create projects, edit slides and source, show drafts on walls that allow them, build signage loops (`projects.edit`) |
+| Operator      | `operator`   | Operations: Facility, Content and Execution (walls, devices, signage, project library, media, processing, capacity)  |
+| Administrator | `admin`      | People, Activity (audit log) and Settings, and acting as another person                                              |
 
-Project access (owner, editor, viewer) stays per project. Publishing still needs Operator, Administrator or the
+Project access (owner, editor, viewer) stays per project and intersects with the platform role: changing a project
+needs both the Editor rung and the project's owner or editor role, so a Viewer only views, even on a project that lists
+them as its editor. The server checks this in `canEditProject`, `ownsProject`, project and loop creation, drafts on
+walls and loop editing; Studio hides what the server would refuse. Publishing still needs Operator, Administrator or the
 `trustedPublisher` flag (below).
+
+## New and existing accounts
+
+The Presenter role is dropped and the Gallery is open to anyone in the room (decision 37), so the lowest rung covers
+everyone who only watches and presents. A new account starts as **Viewer**, unless a project already lists their email
+as owner or editor when they first sign in: then they start as **Editor**, so an invitation keeps working. An account
+with no stored role is a Viewer. Administrators move people up or down on **People**.
+
+Existing accounts are moved once with `apps/web/tools/role-ladder-migration.ts` (a dry run unless `--apply`, safe to
+repeat). Operators and Administrators stay. Every `user` account, and any account with no role, becomes Editor if it
+holds `trustedPublisher` or the retired `canManageSignage` flag or owns or edits a project that is not deleted, and
+Viewer otherwise. Each changed account keeps its previous role in `ladderMigration`. Run it after the release that adds
+the Viewer rung:
+
+```sh
+SERVER_DATABASE_URL=... bun --conditions=production apps/web/tools/role-ladder-migration.ts
+SERVER_DATABASE_URL=... bun --conditions=production apps/web/tools/role-ladder-migration.ts --apply
+```
+
+Until it is applied, existing `user` accounts stay Editors.
 
 Signage belongs to Operators and Administrators; the old per-account signage flag is gone. The account grant
 `trustedPublisher` lets an Editor publish projects they own or edit (decision 40). Operators and Administrators may give

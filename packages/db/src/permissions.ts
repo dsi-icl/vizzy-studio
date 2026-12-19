@@ -1,5 +1,6 @@
 // Application permissions only. Better Auth retains account and session administration.
 export const catalogue = {
+    'projects.edit': 'Create projects, edit slides and source, show drafts and build signage loops',
     'project.publish': 'Publish editable projects',
     'project.audit.view': 'View project audits',
     'signage.manage': 'Manage every signage loop and where it plays',
@@ -14,11 +15,26 @@ export const catalogue = {
 } as const;
 export type Permission = keyof typeof catalogue;
 export const permissions = Object.keys(catalogue) as Permission[];
+/**
+ * The account roles of the fixed ladder (decision 33), lowest first: Viewer, Editor (`user`),
+ * Operator, Administrator. An account with no stored role holds the lowest rung, as Better Auth
+ * gives new accounts (`packages/auth/src/auth.ts`).
+ */
+export const ACCOUNT_ROLES = ['viewer', 'user', 'operator', 'admin'] as const;
+export type AccountRole = (typeof ACCOUNT_ROLES)[number];
+export function isAccountRole(role: unknown): role is AccountRole {
+    return (ACCOUNT_ROLES as readonly unknown[]).includes(role);
+}
+/** The account's rung; a missing or unknown role holds the lowest one and grants nothing more. */
+export function accountRole(role: unknown): AccountRole {
+    return isAccountRole(role) ? role : 'viewer';
+}
 export const builtins = {
     admin: { name: 'Administrator', permissions },
     operator: {
         name: 'Operator',
         permissions: [
+            'projects.edit',
             'project.publish',
             'project.audit.view',
             'signage.manage',
@@ -30,7 +46,8 @@ export const builtins = {
             'cluster.view'
         ]
     },
-    user: { name: 'Editor', permissions: [] },
+    user: { name: 'Editor', permissions: ['projects.edit'] },
+    viewer: { name: 'Viewer', permissions: [] },
     publisher: { name: 'Publisher', permissions: ['project.publish'] }
 } satisfies Record<string, { name: string; permissions: Permission[] }>;
 export type Account = {
@@ -39,10 +56,8 @@ export type Account = {
     permissions?: readonly Permission[];
 };
 export function accountRoles(user: Account) {
-    const role = user.role || 'user';
-    if (role !== 'admin' && role !== 'operator' && role !== 'user')
-        throw Error('Unknown primary account role');
-    return [role, ...(user.trustedPublisher === true ? ['publisher'] : [])];
+    if (user.role && !isAccountRole(user.role)) throw Error('Unknown primary account role');
+    return [accountRole(user.role), ...(user.trustedPublisher === true ? ['publisher'] : [])];
 }
 export function effective(ids: readonly string[]) {
     const values = new Set<Permission>();
