@@ -4,6 +4,7 @@ import { createMiddleware, createStart, createCsrfMiddleware } from '@tanstack/r
 import { setResponseHeader } from '@tanstack/react-start/server';
 
 import { buildBaseCsp, serializeCsp } from '~/lib/csp';
+import { publicServerError } from '~/lib/serverErrors';
 import { logAuditDenied } from '~/server/audit';
 import {
     buildRateLimitSubjectKey,
@@ -164,8 +165,24 @@ const authContextMiddleware = createMiddleware().server(async ({ next, request, 
     });
 });
 
+/**
+ * Server function failures reach the browser without internal detail: the full error is logged here
+ * under a short reference, which the browser shows (PLT-41).
+ */
+const serverErrorMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) => {
+    try {
+        return await next();
+    } catch (error) {
+        const reference = crypto.randomBytes(4).toString('hex');
+        const shown = publicServerError(error, reference);
+        if (shown !== error) console.error(`[server-error ${reference}]`, error);
+        throw shown;
+    }
+});
+
 export const startInstance = createStart(() => {
     return {
+        functionMiddleware: [serverErrorMiddleware],
         requestMiddleware: [
             startRateLimitMiddleware,
             csrfMiddleware,
