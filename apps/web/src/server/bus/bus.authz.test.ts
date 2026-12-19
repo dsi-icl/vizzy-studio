@@ -65,3 +65,32 @@ test('only the requested wall’s own Gallery answers a takeover', () => {
         )
     ).toBe(false);
 });
+
+// Decision 37: the Gallery is open to anyone in the room. PLT-82 closed only Studio's direct
+// bind_wall; anyone at the wall's own Gallery device still shows a project on it.
+test('a visitor or a signed-in editor at the wall’s Gallery shows a project on its wall', () => {
+    const bind = {
+        type: 'bind_wall',
+        wallId: 'lobby',
+        projectId: 'p',
+        commitId: 'c',
+        slideId: 's'
+    };
+    const device = { kind: 'gallery', wallId: 'lobby', id: 'kiosk' };
+    const visitor = peer({ specimen: 'gallery', wallId: 'lobby', authContext: { device } });
+    const editorAtKiosk = peer({
+        specimen: 'gallery',
+        wallId: 'lobby',
+        authContext: { device, user: { role: 'user', email: 'editor@example.org' } }
+    });
+    for (const entry of [visitor, editorAtKiosk]) {
+        expect(isWsMessageAuthorized(entry, bind, null)).toBe(true);
+        expect(isWsMessageAuthorized(entry, { ...bind, wallId: 'observatory' }, null)).toBe(false);
+    }
+    // The same editor in Studio asks through request_bind_wall instead.
+    const studio = peer({
+        specimen: 'editor',
+        authContext: { user: { role: 'user', email: 'editor@example.org' } }
+    });
+    expect(isWsMessageAuthorized(studio, bind, null)).toBe(false);
+});
