@@ -108,9 +108,12 @@ function Runtime() {
             </div>
         );
     const taskRuns = data.recent.filter((r) => r.id.includes(':task:'));
+    // Any file under server/ is server code: functions and the project backend count too.
+    const serverCode = tree.data?.entries.some((e) =>
+        ['backend', 'service', 'task', 'function'].includes(e.kind)
+    );
     const empty =
-        !services?.length &&
-        !tasks?.length &&
+        !serverCode &&
         !data.services.length &&
         !data.recent.length &&
         !data.pins.some((p) => p.backend);
