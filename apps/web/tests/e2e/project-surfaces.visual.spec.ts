@@ -200,12 +200,13 @@ test.describe('Project management', () => {
         await expect(page.getByLabel('File path')).toBeFocused();
         await page.getByLabel('File path').fill('shared/utility.ts');
         await page.keyboard.press('Enter');
-        await expect(page.getByRole('button', { name: 'utility.ts' })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
+        // The file tree's node, not the code tab's "Close utility.ts".
+        const utility = page
+            .getByRole('complementary', { name: 'Files' })
+            .getByRole('button', { name: 'utility.ts', exact: true });
+        await expect(utility).toHaveAttribute('aria-pressed', 'true');
         await page.getByRole('button', { name: 'Collapse folders' }).click();
-        await expect(page.getByRole('button', { name: 'utility.ts' })).toHaveCount(0);
+        await expect(utility).toHaveCount(0);
         const filter = page.getByRole('searchbox', { name: 'Filter files' });
         await filter.fill('welcome');
         await filter.press('Enter');
