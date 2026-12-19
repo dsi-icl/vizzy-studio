@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { MongoClient, ObjectId, type Document } from 'mongodb';
-import { test, expect } from 'playwright/test';
+import { test, expect, type Page } from 'playwright/test';
 
 import { createObjectStore } from '../../src/lib/assetStorage';
 import { actorStorageState, installDeviceIdentity, readHarnessManifest } from '../support/harness';
@@ -13,6 +13,29 @@ function fixtureCollection<T extends Document = Document>(db: import('mongodb').
         throw new Error('Expected disposable harness');
     // oxlint-disable-next-line repo/no-direct-db-collection -- Playwright has no in-process gateway.
     return db.collection<T>(name);
+}
+
+// Publish… on Versions lists the stage's versions; one with programs opens the release review.
+async function reviewVersion(page: Page, project: string, version: RegExp) {
+    await page.goto('/quarry/projects/' + project + '/versions');
+    const chooser = page.getByRole('dialog', { name: /^Publish / });
+    const reviewing = page.getByRole('dialog', { name: /^Review and publish/ });
+    // The server-rendered button can precede hydration. Retry only opening the dialogs.
+    await expect(async () => {
+        if (!(await reviewing.isVisible())) {
+            if (!(await chooser.isVisible()))
+                await page
+                    .getByRole('region', { name: 'Releases' })
+                    .getByRole('button', { name: 'Publish…', exact: true })
+                    .first()
+                    .click({ timeout: 1500 });
+            await chooser.getByRole('radio', { name: version }).check({ timeout: 1500 });
+            await chooser
+                .getByRole('button', { name: 'Review and publish…' })
+                .click({ timeout: 1500 });
+        }
+        await expect(reviewing).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 12000 });
 }
 
 test.use({ storageState: actorStorageState('user_admin') });
@@ -102,15 +125,7 @@ test('review keeps a background alive, previews on a test wall and restores its 
         });
         const wallPage = await screen.newPage();
         await wallPage.goto('/wall?w=' + wall + '&c=0&r=0');
-        await page.goto('/quarry/projects/' + project + '/versions');
-        await expect(async () => {
-            await page
-                .getByRole('row')
-                .filter({ hasText: marker })
-                .getByRole('button', { name: /Review and publish|Compare and restore/ })
-                .click();
-            await expect(page.getByRole('dialog')).toBeVisible({ timeout: 2000 });
-        }).toPass({ timeout: 10000 });
+        await reviewVersion(page, project, new RegExp(marker));
         const guest = page.frameLocator('iframe[title="slide/Atlas"]').locator('body');
         await expect(guest).toHaveText('Europe 1', { timeout: 15000 });
         await page.getByRole('button', { name: /2 · London/ }).click();
@@ -225,11 +240,8 @@ test('author a background, review a Linux build and publish a frozen stage', asy
         await expect(page.locator('iframe[title="slide/' + name + '"]')).toHaveCount(0);
         await checkStill();
         await page.getByRole('button', { name: 'Clear still' }).click();
-        await page.goto('/quarry/projects/' + project + '/versions');
-        const row = page
-            .getByRole('row')
-            .filter({ has: page.getByRole('button', { name: 'Review and publish' }) });
-        await row.first().getByRole('button', { name: 'Review and publish' }).click();
+        // The main working copy carries the background; publishing it freezes a stage commit.
+        await reviewVersion(page, project, /^Latest edits/);
         await expect(
             page.frameLocator('iframe[title="slide/' + name + '"]').locator('body')
         ).toHaveText('Visit London', { timeout: 20000 });
