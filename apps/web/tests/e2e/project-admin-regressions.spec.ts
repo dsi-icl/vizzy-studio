@@ -69,8 +69,16 @@ test.describe('wall administration form', () => {
     test('reacts to trimmed input, creates one wall and opens it', async ({ page }) => {
         const wallSlug = `harness-created-${Date.now().toString(36)}`;
         await page.goto('/admin/walls');
-        await page.getByRole('button', { name: 'Add wall' }).first().click();
         const dialog = page.getByRole('dialog');
+        // The server-rendered button can precede hydration; retry only opening the dialog.
+        await expect(async () => {
+            if (!(await dialog.isVisible()))
+                await page
+                    .getByRole('button', { name: 'Add wall' })
+                    .first()
+                    .click({ timeout: 1500 });
+            await expect(dialog).toBeVisible({ timeout: 1500 });
+        }).toPass({ timeout: 10000 });
         const input = dialog.getByRole('textbox', { name: 'Address' });
         const addButton = dialog.getByRole('button', { name: 'Add wall' });
         await expect(addButton).toBeDisabled();
