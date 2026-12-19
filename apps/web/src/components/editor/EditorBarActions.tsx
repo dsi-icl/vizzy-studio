@@ -68,7 +68,7 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
                 saved
             </span>
         ) : saveStatus === 'dirty' ? (
-            'Unsaved changes'
+            'Shared draft saved · not a version yet'
         ) : savedAt ? (
             'Saved ' + time(savedAt)
         ) : (

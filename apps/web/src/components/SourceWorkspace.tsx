@@ -354,7 +354,7 @@ function Editor({
 
 const SYNC_WORDS: Record<Sync, string> = {
     Opening: 'Opening…',
-    'Saved draft': 'Draft saved',
+    'Saved draft': 'Shared draft saved',
     Saving: 'Saving…',
     Offline: 'Offline · edits kept in this tab',
     'Editor unavailable': 'Editor unavailable',
@@ -786,7 +786,7 @@ function CodeWorkspace({
         : path && sync !== 'Saved draft'
           ? SYNC_WORDS[sync]
           : tree.dirty
-            ? 'Draft saved · not a version yet'
+            ? 'Shared draft saved · not a version yet'
             : tree.commit
               ? 'Saved as a version'
               : '';

@@ -133,7 +133,7 @@ export function StudioBarActions({ children }: { children: ReactNode }) {
 }
 
 /**
- * The bar's quiet note ("Draft saved · not a version yet"). It takes the room left and truncates
+ * The bar's quiet note ("Shared draft saved · not a version yet"). It takes the room left and truncates
  * first, with a tooltip; its size never counts towards the bar's, so it pushes nothing.
  */
 export function StudioBarNote({ children, title }: { children: ReactNode; title?: string }) {

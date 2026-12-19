@@ -370,7 +370,7 @@ export function ProjectLibrary<T extends ProjectRow>({
                         </label>
                     ))}
                     <label className="grid gap-1.5 text-ui">
-                        Visibility
+                        Gallery listing
                         <select
                             className={field}
                             value={f.visibility ?? ''}
@@ -382,8 +382,8 @@ export function ProjectLibrary<T extends ProjectRow>({
                             }
                         >
                             <option value="">Any</option>
-                            <option value="private">Private</option>
-                            <option value="public">Public</option>
+                            <option value="public">Listed</option>
+                            <option value="private">Not listed</option>
                         </select>
                     </label>
                     <label className="grid gap-1.5 text-ui">

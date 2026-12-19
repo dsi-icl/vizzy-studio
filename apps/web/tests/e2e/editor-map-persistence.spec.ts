@@ -203,7 +203,7 @@ for (const { gesture, saveBeforeReload } of scenarios) {
                     ).length
             )
             .toBe(1);
-        await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
+        await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
         if (saveBeforeReload) {
             await saveVersion(page);
             await expect.poll(() => ownSaves().length).toBe(1);

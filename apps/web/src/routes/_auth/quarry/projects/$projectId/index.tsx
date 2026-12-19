@@ -78,7 +78,8 @@ function Overview() {
                     <>
                         {draft?.updatedAt && (
                             <>
-                                Draft saved <DateDisplay value={draft.updatedAt} fallback="" />
+                                Shared draft saved{' '}
+                                <DateDisplay value={draft.updatedAt} fallback="" />
                                 {' · '}
                             </>
                         )}
@@ -194,7 +195,7 @@ function Overview() {
                                                 {(v.authorEmail ?? 'Someone').split('@')[0]}
                                             </span>{' '}
                                             {v.working
-                                                ? 'edited the draft'
+                                                ? 'edited the shared draft'
                                                 : 'saved ' + versionName(v).toLowerCase()}
                                         </span>
                                         <DateDisplay

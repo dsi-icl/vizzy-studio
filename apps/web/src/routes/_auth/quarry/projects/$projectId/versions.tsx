@@ -214,7 +214,7 @@ function History({ projectId }: { projectId: string }) {
                             versions={versions.filter(
                                 (v) =>
                                     (v.workspaceBranch ?? '') === current.key &&
-                                    // Latest edits show only when they differ from the last version.
+                                    // The shared draft shows only when it differs from the last version.
                                     (!v.working || v.unsaved)
                             )}
                             loading={commits.isPending}

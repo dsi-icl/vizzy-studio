@@ -264,7 +264,7 @@ test('open files keep their tabs, cursor and edits across Source, Split, Slides 
     expect(head).toBeGreaterThan(0);
     await expect(tabs.getByRole('img', { name: 'Unsaved edits' })).toHaveCount(1);
     // Leaving asks first while an edit has not reached Studio; switch once it has.
-    await expect(page.getByText('Draft saved · not a version yet')).toBeVisible();
+    await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
 
     const check = async () => {
         await expect(tabs.getByRole('tab')).toHaveText([

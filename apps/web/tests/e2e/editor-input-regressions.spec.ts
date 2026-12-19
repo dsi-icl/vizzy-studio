@@ -130,9 +130,11 @@ async function resetInteractionLayers(page: Page) {
         },
         { shapeLayer: SHAPE_LAYER, textLayer: TEXT_LAYER }
     );
-    await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
+    await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
     await saveVersion(page);
-    await expect(page.getByText('Unsaved', { exact: false })).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByText('Shared draft saved · not a version yet')).toBeHidden({
+        timeout: 15_000
+    });
 }
 
 async function countBrightTextPixels(page: Page) {
@@ -305,9 +307,11 @@ test('pointer-down selects an unselected layer and Backspace deletes it safely',
         )
     ).toBe(true);
     await expect(page).toHaveURL(/\/quarry\/editor\//);
-    await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
+    await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
     await saveVersion(page);
-    await expect(page.getByText('Unsaved', { exact: false })).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByText('Shared draft saved · not a version yet')).toBeHidden({
+        timeout: 15_000
+    });
 
     await page.reload();
     await expect(page.getByText('Loading slide...')).toBeHidden();

@@ -57,7 +57,7 @@ test('server dry run maps an exception and keeps test logs out of live history',
         await author.keyboard.press('Control+End');
         await author.keyboard.insertText(' // reviewed by project owner');
         await expect(
-            author.getByText('Draft saved · not a version yet', { exact: true })
+            author.getByText('Shared draft saved · not a version yet', { exact: true })
         ).toBeVisible();
         await author.reload();
         await expect(editor).toContainText('reviewed by project owner');

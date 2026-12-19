@@ -44,12 +44,14 @@ test.describe('editor workflow', () => {
         await replaceNumericValue(xPosition, nextX);
         await replaceNumericValue(yPosition, nextY);
 
-        await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
+        await expect(page.getByText('Shared draft saved · not a version yet')).toBeVisible();
         await expect.poll(() => readNumericValue(xPosition)).toBe(nextX);
         await expect.poll(() => readNumericValue(yPosition)).toBe(nextY);
 
         await page.getByRole('button', { name: 'Save version' }).click();
         await page.getByRole('dialog').getByRole('button', { name: 'Save version' }).click();
-        await expect(page.getByText('Unsaved', { exact: false })).toBeHidden({ timeout: 15_000 });
+        await expect(page.getByText('Shared draft saved · not a version yet')).toBeHidden({
+            timeout: 15_000
+        });
     });
 });

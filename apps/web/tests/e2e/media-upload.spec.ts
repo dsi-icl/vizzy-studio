@@ -98,7 +98,7 @@ test('uploads image and video assets, persists metadata, and renders media on a 
             const state = store.getState();
             for (const layer of state.layers.values()) state.removeLayer(layer.numericId);
         });
-        const dirtyIndicator = editorPage.getByText('Unsaved', { exact: false });
+        const dirtyIndicator = editorPage.getByText('Shared draft saved · not a version yet');
         if (await dirtyIndicator.isVisible()) {
             await saveVersion(editorPage);
             await expect(dirtyIndicator).toBeHidden({ timeout: 15_000 });

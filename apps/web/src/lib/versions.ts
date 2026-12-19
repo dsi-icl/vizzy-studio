@@ -79,8 +79,8 @@ export function releaseName(
         : versionName(v);
 }
 
-/** "Version 7", or "Latest edits" for a working copy. */
+/** "Version 7", or "Shared draft" for a working copy (D8). */
 export function versionName(v: Pick<Version, 'number' | 'working' | 'branchName'>) {
     if (v.number) return 'Version ' + v.number;
-    return v.branchName === 'main' ? 'Latest edits' : 'Latest edits on ' + v.branchName;
+    return v.branchName === 'main' ? 'Shared draft' : 'Shared draft on ' + v.branchName;
 }

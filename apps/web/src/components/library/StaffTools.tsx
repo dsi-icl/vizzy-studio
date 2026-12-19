@@ -626,8 +626,8 @@ export function ProjectDrawer({
                                 <Fact term="Publication">
                                     <Publication row={row} />
                                 </Fact>
-                                <Fact term="Visibility">
-                                    <span className="capitalize">{row.visibility}</span>
+                                <Fact term="Gallery listing">
+                                    {row.visibility === 'public' ? 'Listed' : 'Not listed'}
                                 </Fact>
                                 <Fact term="Owners">{row.owners.join(', ') || 'Unassigned'}</Fact>
                                 <Fact term="Created by">{data.createdBy}</Fact>
