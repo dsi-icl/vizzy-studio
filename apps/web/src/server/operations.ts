@@ -1,6 +1,7 @@
 import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
 import { ObjectId, type Db } from 'mongodb';
 
+import { imageTextDetail } from '../lib/jobs/imageTextFailure';
 import type { JobDocument } from '../lib/jobs/types';
 import { jobCounts } from './jobCounts';
 import { maintenance } from './libraryMaintenance';
@@ -18,10 +19,12 @@ type Options = {
     job?: string;
     page: number;
 };
-function detail(j: JobDocument) {
+export function jobDetail(j: JobDocument) {
     if (j.status === 'stalled') return 'Worker lease expired';
     if (j.status === 'completed') return j.result && 'ocr' in j.result ? j.result.ocr : 'Processed';
     if (!j.error) return j.status === 'running' ? 'Processing' : 'Awaiting worker';
+    // The image text worker stores one of a fixed set of short reasons.
+    if (j.type === 'recognize_image_text') return imageTextDetail(j.error);
     // Child process stderr can contain local paths. Only expose a diagnosis.
     if (/ENOENT|not found|unavailable|missing/i.test(j.error))
         return 'Source or processor unavailable';
@@ -108,7 +111,7 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
                 j.payload.keepOriginal !== false &&
                 labels.has(videoUrl(j)) &&
                 !j.payload.reencodeOf,
-            detail: detail(j),
+            detail: jobDetail(j),
             available: workers.some(
                 (w) =>
                     w.pool === j.nodeId &&

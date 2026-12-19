@@ -6,6 +6,7 @@ import { ASSET_DIR } from '~/lib/serverVariables';
 import { indexUploadedImage } from '~/server/libraryOcr';
 import { libraryReader } from '~/server/libraryStorage';
 
+import { imageTextFailure } from './imageTextFailure';
 import { claimNextJob, completeJob, failJob, heartbeatJob } from './repo';
 
 let running = false;
@@ -33,8 +34,10 @@ export async function drainImageTextQueue(nodeId: string, signal?: AbortSignal) 
                     libraryReader(ASSET_DIR)
                 );
                 await completeJob(job._id, owner, { ocr });
-            } catch {
-                await failJob(job._id, owner, 'Optional image text processing failed');
+            } catch (error) {
+                const assetId = 'assetId' in job.payload ? job.payload.assetId : 'unknown';
+                console.warn('[OCR] Image text failed for asset', assetId, 'job', job._id, error);
+                await failJob(job._id, owner, imageTextFailure(error));
             } finally {
                 clearInterval(timer);
             }
