@@ -24,6 +24,8 @@ export function VirtualNumericKeypad({
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (disabled) return;
+            // A focused text field takes its own typing (the sign-in code field does).
+            if (e.target instanceof HTMLInputElement) return;
             if (e.key >= '0' && e.key <= '9') {
                 e.preventDefault();
                 document.getElementById(`gems-vk-digit-${e.key}`)?.focus();

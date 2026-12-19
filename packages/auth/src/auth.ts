@@ -9,6 +9,7 @@ import { admin, createAccessControl, emailOTP, testUtils } from 'better-auth/plu
 import { tanstackStartCookies } from 'better-auth/tanstack-start';
 import { render } from 'react-email';
 
+import { buildAllowedHosts, buildTrustedOrigins } from './origins';
 import { createSmtpTransport } from './smtp';
 
 const allowedHosts = splitCsv(env.ALLOWED_HOSTS);
@@ -22,46 +23,9 @@ function toOrigin(value: string): string | null {
     }
 }
 
-function buildAllowedHosts(values: string[], fallbackBaseUrl: string): string[] {
-    const seed = values.length > 0 ? values : [fallbackBaseUrl];
-    const out = new Set<string>();
-    for (const value of seed) {
-        const trimmed = value.trim();
-        if (!trimmed) continue;
-        out.add(trimmed);
-        try {
-            const url = new URL(trimmed);
-            out.add(url.host);
-            out.add(url.hostname);
-        } catch {
-            // Non-URL host strings are valid as-is.
-        }
-    }
-    return Array.from(out);
-}
-
-function buildTrustedOrigins(values: string[], fallbackBaseUrl: string): string[] {
-    const seed = values.length > 0 ? values : [fallbackBaseUrl];
-    const out = new Set<string>();
-    for (const value of seed) {
-        const trimmed = value.trim();
-        if (!trimmed) continue;
-        out.add(trimmed);
-        const origin = toOrigin(trimmed);
-        if (origin) out.add(origin);
-    }
-    // Dev ergonomics: sign-out/sign-in from local ports should not 403 due to origin strictness.
-    if (env.NODE_ENV !== 'production') {
-        out.add('http://localhost:3000');
-        out.add('http://127.0.0.1:3000');
-        out.add('http://localhost:5173');
-        out.add('http://127.0.0.1:5173');
-    }
-    return Array.from(out);
-}
-
-const safeAllowedHosts = buildAllowedHosts(allowedHosts, env.VITE_BASE_URL);
-const trustedOriginSeeds = buildTrustedOrigins(trustedOrigins, env.VITE_BASE_URL);
+const development = env.NODE_ENV !== 'production';
+const safeAllowedHosts = buildAllowedHosts(allowedHosts, env.VITE_BASE_URL, development);
+const trustedOriginSeeds = buildTrustedOrigins(trustedOrigins, env.VITE_BASE_URL, development);
 
 const adminAc = createAccessControl({
     user: [
@@ -349,7 +313,7 @@ export const auth = betterAuth({
                 const html = await render(OtpEmail({ otp }));
                 await sendAuthEmail({
                     to: email,
-                    subject: 'Your Vizzy Studio OTP',
+                    subject: 'Your Vizzy Studio sign-in code',
                     html,
                     fallbackLog:
                         env.NODE_ENV === 'production'

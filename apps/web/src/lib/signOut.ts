@@ -1,10 +1,11 @@
 import authClient from '@repo/auth/auth-client';
-import { authQueryOptions, authSessionQueryOptions } from '@repo/auth/tanstack/queries';
+import { authSessionQueryOptions } from '@repo/auth/tanstack/queries';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
+import { authFailureMessage } from '~/lib/authMessages';
 import { readEnrolledGalleryUrl, useGalleryStore } from '~/lib/galleryStore';
 import { lockRecoveryTabs } from '~/lib/recoverySession';
 import { $adminStopImpersonation } from '~/server/admin.fns';
@@ -23,7 +24,8 @@ export function useActingAs() {
 /**
  * Sign out and stop acting as someone, shared by the account menu, the acting banner and the
  * Gallery device. Both lock open draft-recovery tabs and clear cached data before leaving.
- * Sign-out shows no failure message (decision 74): on failure the local session is dropped anyway.
+ * The page shows signed out only once the server has ended the session; if it refuses, the person
+ * stays signed in and is told so in plain words.
  */
 export function useSignOut() {
     const queryClient = useQueryClient();
@@ -71,10 +73,8 @@ export function useSignOut() {
                     await router.invalidate();
                     await navigate({ to: '/' });
                 },
-                onError: async () => {
-                    queryClient.setQueryData(authQueryOptions().queryKey, null);
-                    queryClient.removeQueries({ queryKey: ['projects'] });
-                    await router.invalidate();
+                onError: ({ error }) => {
+                    toast.error(authFailureMessage('sign-out', error));
                     setPending(false);
                 }
             }

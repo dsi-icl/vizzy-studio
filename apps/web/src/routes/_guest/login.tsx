@@ -11,10 +11,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router';
 import { AnimatePresence } from 'motion/react';
 import { useCallback, useState, useRef, useEffect } from 'react';
-import { toast } from 'sonner';
 
-import { CodeBoxes, GuestHead, GuestStep } from '~/components/GuestHead';
+import { CodeInput, GuestHead, GuestStep } from '~/components/GuestHead';
 import { KeyboardToggle } from '~/components/KioskTools';
+import { authFailureMessage, type AuthFailure } from '~/lib/authMessages';
 import { returnTo } from '~/lib/returnTo';
 import { z } from '~/lib/zod';
 import { $bootstrapStatus } from '~/server/bootstrap.fns';
@@ -36,40 +36,37 @@ export const Route = createFileRoute('/_guest/login')({
 const OTP_LENGTH = 6;
 const EMAIL_PATTERN = /.+@.+\..+/;
 
-const VIEW_ORDER = { email: 0, choose: 1, otp: 2 } as const;
+type View = 'email' | 'otp';
 
-type View = keyof typeof VIEW_ORDER;
+/** Sends a sign-in code; failures read in plain words (finding: no raw server codes). */
+function useSendCode(onSent: () => void) {
+    const [error, setError] = useState<string | null>(null);
+    const mutation = useMutation({
+        mutationFn: async (addr: string) => {
+            setError(null);
+            const result = await authClient.emailOtp.sendVerificationOtp({
+                email: addr,
+                type: 'sign-in'
+            });
+            if (result.error) throw result.error;
+        },
+        onError: (failure) => setError(authFailureMessage('send-code', failure as AuthFailure)),
+        onSuccess: onSent
+    });
+    return { send: mutation.mutate, pending: mutation.isPending, error };
+}
 
 function LoginForm() {
     const [view, setView] = useState<View>('email');
     const [email, setEmail] = useState('');
     const [direction, setDirection] = useState(1);
-
-    const navigateTo = (next: View) => {
-        setDirection(VIEW_ORDER[next] >= VIEW_ORDER[view] ? 1 : -1);
-        setView(next);
-    };
-
-    const { mutate: sendOtp, isPending: isOtpSendPending } = useMutation({
-        mutationFn: async (addr: string) =>
-            await authClient.emailOtp.sendVerificationOtp(
-                { email: addr, type: 'sign-in' },
-                {
-                    onError: ({ error }) => {
-                        toast.error(error.message || 'An error occurred while sending the code.');
-                    },
-                    onSuccess: () => {
-                        navigateTo('otp');
-                    }
-                }
-            )
+    const { send, pending, error } = useSendCode(() => {
+        setDirection(1);
+        setView('otp');
     });
-
-    const isSending = isOtpSendPending;
 
     const goBack = () => {
         setDirection(-1);
-        setEmail('');
         setView('email');
     };
 
@@ -80,35 +77,14 @@ function LoginForm() {
                     {view === 'email' && (
                         <GuestStep key="email" direction={direction}>
                             <EmailView
+                                initialEmail={email}
+                                pending={pending}
+                                error={error}
                                 onSubmit={(addr) => {
                                     setEmail(addr);
-                                    navigateTo('choose');
+                                    send(addr);
                                 }}
                             />
-                        </GuestStep>
-                    )}
-
-                    {view === 'choose' && (
-                        <GuestStep key="choose" direction={direction}>
-                            <div className="flex flex-col gap-6">
-                                <GuestHead title="Sign in with a code">
-                                    Signing in as <strong className="text-text">{email}</strong>
-                                </GuestHead>
-                                <Button
-                                    className="w-full"
-                                    size="lg"
-                                    disabled={isSending}
-                                    onClick={() => sendOtp(email)}
-                                >
-                                    {isOtpSendPending && (
-                                        <CircleNotchIcon className="animate-spin" />
-                                    )}
-                                    Send a one-time code
-                                </Button>
-                                <Button variant="link" className="self-center" onClick={goBack}>
-                                    Use a different email
-                                </Button>
-                            </div>
                         </GuestStep>
                     )}
 
@@ -119,17 +95,27 @@ function LoginForm() {
                     )}
                 </AnimatePresence>
             </div>
-            {view === 'choose' ? null : <KeyboardToggle className="self-center text-text-2" />}
+            <KeyboardToggle className="self-center text-text-2" />
         </div>
     );
 }
 
-function EmailView({ onSubmit }: { onSubmit: (email: string) => void }) {
+function EmailView({
+    initialEmail,
+    pending,
+    error,
+    onSubmit
+}: {
+    initialEmail: string;
+    pending: boolean;
+    error: string | null;
+    onSubmit: (email: string) => void;
+}) {
     const inputRef = useRef<HTMLInputElement>(null);
 
     const form = useForm({
         defaultValues: {
-            email: ''
+            email: initialEmail
         },
         onSubmit: ({ value }) => {
             if (!EMAIL_PATTERN.test(value.email)) return;
@@ -199,11 +185,20 @@ function EmailView({ onSubmit }: { onSubmit: (email: string) => void }) {
                         );
                     }}
                 </form.Field>
+                <p role="alert" className="min-h-5 text-center text-err empty:hidden">
+                    {error}
+                </p>
                 <div className="flex flex-col gap-3">
                     <form.Subscribe selector={(state) => EMAIL_PATTERN.test(state.values.email)}>
                         {(valid) => (
-                            <Button type="submit" className="w-full" size="lg" disabled={!valid}>
-                                Continue
+                            <Button
+                                type="submit"
+                                className="w-full"
+                                size="lg"
+                                disabled={!valid || pending}
+                            >
+                                {pending && <CircleNotchIcon className="animate-spin" />}
+                                Send a sign-in code
                             </Button>
                         )}
                     </form.Subscribe>
@@ -226,34 +221,37 @@ function EmailView({ onSubmit }: { onSubmit: (email: string) => void }) {
 
 function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
     const [digits, setDigits] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const [resent, setResent] = useState(false);
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     const { redirect: back } = Route.useSearch();
+    const resend = useSendCode(() => {
+        setDigits('');
+        setError(null);
+        setResent(true);
+    });
 
     const { mutate: verifyOtp, isPending } = useMutation({
-        mutationFn: async (otp: string) =>
-            await authClient.signIn.emailOtp(
-                { email, otp },
-                {
-                    onError: ({ error }) => {
-                        toast.error(error.message || 'Invalid or expired code.');
-                        setDigits('');
-                    },
-                    onSuccess: async () => {
-                        await queryClient.invalidateQueries(authQueryOptions());
-                        await navigate({ href: returnTo(back) });
-                    }
-                }
-            )
+        mutationFn: async (otp: string) => {
+            setError(null);
+            const result = await authClient.signIn.emailOtp({ email, otp });
+            if (result.error) throw result.error;
+        },
+        onError: (failure) => {
+            setError(authFailureMessage('check-code', failure as AuthFailure));
+            setDigits('');
+        },
+        onSuccess: async () => {
+            await queryClient.invalidateQueries(authQueryOptions());
+            await navigate({ href: returnTo(back) });
+        }
     });
 
     const appendDigit = useCallback(
         (d: string) => {
             if (isPending) return;
-            setDigits((prev) => {
-                if (prev.length >= OTP_LENGTH) return prev;
-                return prev + d;
-            });
+            setDigits((prev) => (prev.length >= OTP_LENGTH ? prev : prev + d));
         },
         [isPending]
     );
@@ -270,24 +268,9 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
         }
     }, [digits, isPending, verifyOtp]);
 
-    useEffect(() => {
-        const handlePaste = (e: ClipboardEvent) => {
-            if (isPending) return;
-            const pasted = e.clipboardData?.getData('text');
-            if (!pasted) return;
-
-            e.preventDefault();
-            const newDigits = pasted.replace(/\D/g, '').slice(0, OTP_LENGTH);
-            if (newDigits) {
-                setDigits(newDigits);
-            }
-        };
-
-        document.addEventListener('paste', handlePaste);
-        return () => {
-            document.removeEventListener('paste', handlePaste);
-        };
-    }, [isPending]);
+    const status = isPending
+        ? 'Verifying…'
+        : (error ?? resend.error ?? (resent ? 'We sent a new code.' : null));
 
     return (
         <div className="flex flex-col items-center gap-6">
@@ -295,15 +278,20 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
                 We sent a code to <strong className="text-text">{email}</strong>.
             </GuestHead>
 
-            <CodeBoxes value={digits} length={OTP_LENGTH} />
+            <CodeInput
+                value={digits}
+                onChange={setDigits}
+                length={OTP_LENGTH}
+                disabled={isPending}
+            />
 
-            <p className="flex min-h-5 items-center gap-2 text-text-2" aria-live="polite">
-                {isPending ? (
-                    <>
-                        <CircleNotchIcon className="size-4 animate-spin" aria-hidden />
-                        Verifying…
-                    </>
-                ) : null}
+            <p
+                className="flex min-h-5 items-center gap-2 text-center text-text-2 data-error:text-err"
+                data-error={(!isPending && (error ?? resend.error)) || undefined}
+                aria-live="polite"
+            >
+                {isPending ? <CircleNotchIcon className="size-4 animate-spin" aria-hidden /> : null}
+                {status}
             </p>
 
             <VirtualNumericKeypad
@@ -312,9 +300,19 @@ function OtpView({ email, onBack }: { email: string; onBack: () => void }) {
                 disabled={isPending}
             />
 
-            <Button variant="link" onClick={onBack}>
-                Use a different email
-            </Button>
+            <div className="flex flex-col items-center">
+                <Button
+                    variant="link"
+                    disabled={resend.pending || isPending}
+                    onClick={() => resend.send(email)}
+                >
+                    {resend.pending && <CircleNotchIcon className="animate-spin" />}
+                    Send a new code
+                </Button>
+                <Button variant="link" onClick={onBack}>
+                    Use a different email
+                </Button>
+            </div>
         </div>
     );
 }

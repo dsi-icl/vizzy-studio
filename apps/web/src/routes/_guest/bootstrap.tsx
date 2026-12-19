@@ -10,7 +10,7 @@ import { AnimatePresence } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
-import { CodeBoxes, GuestHead, GuestStep } from '~/components/GuestHead';
+import { CodeInput, GuestHead, GuestStep } from '~/components/GuestHead';
 import { KeyboardToggle } from '~/components/KioskTools';
 import {
     $bootstrapStatus,
@@ -149,27 +149,6 @@ function BootstrapPage() {
             verifyOtpMutate(otp);
         }
     }, [otp, isVerifyOtpPending, verifyOtpMutate]);
-
-    useEffect(() => {
-        if (view !== 'otp') return;
-
-        const handlePaste = (e: ClipboardEvent) => {
-            if (isVerifyOtpPending) return;
-            const pasted = e.clipboardData?.getData('text');
-            if (!pasted) return;
-
-            e.preventDefault();
-            const newDigits = pasted.replace(/\D/g, '').slice(0, OTP_LENGTH);
-            if (newDigits) {
-                setOtp(newDigits);
-            }
-        };
-
-        document.addEventListener('paste', handlePaste);
-        return () => {
-            document.removeEventListener('paste', handlePaste);
-        };
-    }, [view, isVerifyOtpPending]);
 
     const detailsDisabled = useMemo(
         () =>
@@ -416,7 +395,12 @@ function BootstrapPage() {
                                 <strong className="text-text">{adminEmail}</strong>.
                             </GuestHead>
 
-                            <CodeBoxes value={otp} length={OTP_LENGTH} />
+                            <CodeInput
+                                value={otp}
+                                onChange={setOtp}
+                                length={OTP_LENGTH}
+                                disabled={isVerifyOtpPending}
+                            />
 
                             <p
                                 className="flex min-h-5 items-center gap-2 text-text-2"

@@ -4,7 +4,7 @@ import { motion } from 'motion/react';
 
 /*
  * Pieces shared by the sign-in and first-run screens: the heading, the sliding step panel and the
- * six code boxes.
+ * code field.
  */
 
 /** Heading: the Vizzy mark (links home), a title and one line. */
@@ -56,13 +56,23 @@ export function GuestStep({
     );
 }
 
-/** The digits typed so far, one box each; the next box is outlined. */
-export function CodeBoxes({ value, length }: { value: string; length: number }) {
+/**
+ * The sign-in code: one labelled text field drawn as six boxes. Typing, pasting and one-time-code
+ * autofill all go through the field; the next box is outlined.
+ */
+export function CodeInput({
+    value,
+    onChange,
+    length,
+    disabled
+}: {
+    value: string;
+    onChange: (value: string) => void;
+    length: number;
+    disabled?: boolean;
+}) {
     return (
-        <div className="flex gap-2">
-            <span className="sr-only" aria-live="polite">
-                {value.length} of {length} digits entered
-            </span>
+        <div className="relative flex gap-2">
             {Array.from({ length }).map((_, i) => (
                 <div
                     key={i}
@@ -73,6 +83,20 @@ export function CodeBoxes({ value, length }: { value: string; length: number }) 
                     {value[i] ?? ''}
                 </div>
             ))}
+            <input
+                aria-label="Sign-in code"
+                name="code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                maxLength={length}
+                autoFocus
+                disabled={disabled}
+                value={value}
+                onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, length))}
+                className="absolute inset-0 size-full cursor-text bg-transparent text-transparent caret-transparent outline-none selection:bg-transparent"
+            />
         </div>
     );
 }
