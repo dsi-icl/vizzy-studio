@@ -157,76 +157,76 @@ function Runtime() {
                     }
                 />
             ))}
-            {empty ? (
-                <EmptyState
-                    className="mt-8"
-                    icon={CodeIcon}
-                    title="No server code yet"
-                    body="Add a file under server/ in Source to run a service or a scheduled task beside the presentation."
-                    action={
-                        <Button
-                            variant="outline"
-                            nativeButton={false}
-                            render={
-                                <Link
-                                    to="/quarry/projects/$projectId/source"
-                                    params={{ projectId }}
-                                    search={search}
-                                />
+            <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="mt-8">
+                <TabsList className="max-w-full overflow-x-auto">
+                    <TabsTrigger value="services">
+                        Services <Count n={data.services.length} />
+                    </TabsTrigger>
+                    <TabsTrigger value="tasks">
+                        Tasks <Count n={taskRuns.length} />
+                    </TabsTrigger>
+                    <TabsTrigger value="feeds">Feeds</TabsTrigger>
+                    <TabsTrigger value="walls">
+                        Walls <Count n={data.walls.length} />
+                    </TabsTrigger>
+                    <TabsTrigger value="activity">Activity</TabsTrigger>
+                    <TabsTrigger value="files">Files</TabsTrigger>
+                </TabsList>
+                <TabsContent value="services" className="pt-6">
+                    {/* Without server code only Services is empty; Walls and Activity still apply. */}
+                    {empty ? (
+                        <EmptyState
+                            icon={CodeIcon}
+                            title="No server code yet"
+                            body="Add a file under server/ in Source to run a service or a scheduled task beside the presentation."
+                            action={
+                                <Button
+                                    variant="outline"
+                                    nativeButton={false}
+                                    render={
+                                        <Link
+                                            to="/quarry/projects/$projectId/source"
+                                            params={{ projectId }}
+                                            search={search}
+                                        />
+                                    }
+                                >
+                                    Open Source
+                                </Button>
                             }
-                        >
-                            Open Source
-                        </Button>
-                    }
-                />
-            ) : (
-                <Tabs value={tab} onValueChange={(v) => setTab(String(v))} className="mt-8">
-                    <TabsList className="max-w-full overflow-x-auto">
-                        <TabsTrigger value="services">
-                            Services <Count n={data.services.length} />
-                        </TabsTrigger>
-                        <TabsTrigger value="tasks">
-                            Tasks <Count n={taskRuns.length} />
-                        </TabsTrigger>
-                        <TabsTrigger value="feeds">Feeds</TabsTrigger>
-                        <TabsTrigger value="walls">
-                            Walls <Count n={data.walls.length} />
-                        </TabsTrigger>
-                        <TabsTrigger value="activity">Activity</TabsTrigger>
-                        <TabsTrigger value="files">Files</TabsTrigger>
-                    </TabsList>
-                    <TabsContent value="services" className="pt-6">
+                        />
+                    ) : (
                         <Services
                             data={data}
                             id={projectId}
                             refresh={() => void report.refetch()}
                         />
-                    </TabsContent>
-                    <TabsContent value="tasks" className="pt-6">
-                        <Tasks
-                            data={data}
-                            runs={taskRuns}
-                            id={projectId}
-                            source={source}
-                            names={tasks}
-                            branchName={tree.data?.refName ?? 'main'}
-                            refresh={() => void report.refetch()}
-                        />
-                    </TabsContent>
-                    <TabsContent value="feeds" className="pt-6">
-                        <ProjectFeeds project={source} />
-                    </TabsContent>
-                    <TabsContent value="walls" className="pt-6">
-                        <Walls data={data} />
-                    </TabsContent>
-                    <TabsContent value="activity" className="pt-6">
-                        <Activity data={data} />
-                    </TabsContent>
-                    <TabsContent value="files" className="pt-6">
-                        <Files data={data} id={projectId} initial={revision} />
-                    </TabsContent>
-                </Tabs>
-            )}
+                    )}
+                </TabsContent>
+                <TabsContent value="tasks" className="pt-6">
+                    <Tasks
+                        data={data}
+                        runs={taskRuns}
+                        id={projectId}
+                        source={source}
+                        names={tasks}
+                        branchName={tree.data?.refName ?? 'main'}
+                        refresh={() => void report.refetch()}
+                    />
+                </TabsContent>
+                <TabsContent value="feeds" className="pt-6">
+                    <ProjectFeeds project={source} />
+                </TabsContent>
+                <TabsContent value="walls" className="pt-6">
+                    <Walls data={data} />
+                </TabsContent>
+                <TabsContent value="activity" className="pt-6">
+                    <Activity data={data} />
+                </TabsContent>
+                <TabsContent value="files" className="pt-6">
+                    <Files data={data} id={projectId} initial={revision} />
+                </TabsContent>
+            </Tabs>
             {services && (
                 <ServiceModes
                     project={source}
