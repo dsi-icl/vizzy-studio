@@ -6,6 +6,7 @@ import {
 import { isAccountRole } from '@repo/db/permissions';
 import { Collaborator, ProjectVisibility, SnapGrid, StageLayout } from '@repo/db/schema';
 import { env } from '@repo/env';
+import { notFound } from '@tanstack/react-router';
 import { createServerFn } from '@tanstack/react-start';
 import { getRequest } from '@tanstack/react-start/server';
 
@@ -274,7 +275,9 @@ export const $getProject = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const project = await getProject(data.id);
-        if (!project) throw new Error('Project not found');
+        // A project that does not exist and one the person may not see look the same (decision: no
+        // existence leak); the router shows its not-found page with HTTP 404.
+        if (!project) throw notFound();
         const actor = actorFromAuthContext(context);
         if (!actor) {
             await denyProjectFn({
@@ -303,7 +306,7 @@ export const $getProject = createServerFn({ method: 'GET' })
                     resourceType: 'project',
                     resourceId: data.id
                 });
-                throw new Error('Access denied');
+                throw notFound();
             }
         }
         return project;
@@ -314,7 +317,7 @@ export const $getCommit = createServerFn({ method: 'GET' })
     .middleware([authMiddleware])
     .handler(async ({ context, data }) => {
         const commit = await getCommit(data.id);
-        if (!commit) throw new Error('Commit not found');
+        if (!commit) throw notFound();
         const commitProjectId = String(commit.projectId);
         const actor = actorFromAuthContext(context);
         if (!actor) {
@@ -347,7 +350,7 @@ export const $getCommit = createServerFn({ method: 'GET' })
                     resourceType: 'commit',
                     resourceId: data.id
                 });
-                throw new Error('Access denied');
+                throw notFound();
             }
         }
         return commit;

@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet, useMatches, useNavigate } from '@tanstack/react-router';
 
+import { ProjectUnavailable } from '~/components/ProjectUnavailable';
 import { StudioShell, type StudioPage } from '~/components/StudioShell';
 import { sourceSearch } from '~/lib/sourceRequest';
 import { z } from '~/lib/zod';
@@ -22,6 +23,7 @@ export const Route = createFileRoute('/_auth/quarry/projects/$projectId')({
             projectName: project?.name ?? 'Project'
         };
     },
+    notFoundComponent: ProjectUnavailable,
     component: ProjectLayout,
     head: ({ loaderData }) => ({
         meta: [{ title: `${loaderData?.projectName ?? 'Project'} · Studio · Vizzy Studio` }]
