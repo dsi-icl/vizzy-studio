@@ -192,6 +192,19 @@ test.describe('wall administration form', () => {
         await expect(page.getByText('2 × 1 · 1920 × 1080')).toBeVisible();
     });
 
+    test('names each screen that is not connected to assistive technology', async ({ page }) => {
+        const wallSlug = `harness-screens-${Date.now().toString(36)}`;
+        const dialog = await openAddWall(page, wallSlug);
+        await dialog.getByRole('switch', { name: /Set the screen layout/ }).click();
+        await dialog.getByRole('spinbutton', { name: 'Columns' }).fill('2');
+        await dialog.getByRole('spinbutton', { name: 'Rows' }).fill('1');
+        await dialog.getByRole('button', { name: 'Add wall' }).click();
+        await expect(page).toHaveURL(new RegExp(`/admin/walls/${wallSlug}$`));
+        const screens = page.getByRole('region', { name: 'Screens' });
+        await expect(screens.getByRole('img', { name: 'Screen 1, not connected' })).toBeVisible();
+        await expect(screens.getByRole('img', { name: 'Screen 2, not connected' })).toBeVisible();
+    });
+
     test('Needs attention shows the services check as the server answers it', async ({ page }) => {
         // Unmocked: whatever this stack's compiler answers is what the page must say.
         const answered = page.waitForResponse(async (response) =>

@@ -223,7 +223,7 @@ function ScreenMap({ wall }: { wall: WallDetail }) {
                         {n}
                     </button>
                 ) : (
-                    <span className={cell} aria-label={`Screen ${n}, not connected`}>
+                    <span className={cell} role="img" aria-label={`Screen ${n}, not connected`}>
                         {n}
                     </span>
                 )}
