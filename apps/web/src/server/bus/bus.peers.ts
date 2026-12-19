@@ -402,6 +402,9 @@ export async function completeHelloRegistration(
             peer.close(1008, 'Wall binding changed');
             return { pendingEnrollment: false };
         }
+        // The device and binding lookups are async, as for a wall: a socket that closed meanwhile
+        // must not register a controller with no future close hook.
+        if (!peer.peers.has(peer)) return { pendingEnrollment: false, rejected: true };
         registerPeer(peer, {
             specimen: 'controller',
             wallId: effectiveWallId,
@@ -492,6 +495,10 @@ export async function completeHelloRegistration(
               : {})
     };
 
+    // The device lookup is async. A Gallery whose socket closed meanwhile, such as a page replacing
+    // its first connection, would otherwise stay in the room until the reaper found it, and its
+    // leaving would start the reconnect grace again: Studio would ask a room that is gone (GAL-47).
+    if (!peer.peers.has(peer)) return { pendingEnrollment: false, rejected: true };
     registerPeer(peer, {
         specimen: 'gallery',
         ...(effectiveWallId ? { wallId: effectiveWallId } : {}),
