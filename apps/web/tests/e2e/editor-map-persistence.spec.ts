@@ -95,6 +95,22 @@ for (const { gesture, saveBeforeReload } of scenarios) {
                 if (typeof payload === 'string') received.push(JSON.parse(payload));
             });
         });
+        // Successful answers to this page's own saves. The server's periodic auto-save also
+        // broadcasts stage_save_response, without a requestId, whenever the scope is dirty.
+        const ownSaves = () => {
+            const ids = new Set(
+                sent.flatMap((message) =>
+                    message.type === 'stage_save' ? [message.requestId] : []
+                )
+            );
+            return received.filter(
+                (message) =>
+                    message.type === 'stage_save_response' &&
+                    message.success &&
+                    message.requestId !== undefined &&
+                    ids.has(message.requestId)
+            );
+        };
         // This test checks editor geometry/persistence; no external tile service is needed.
         await page.route('**/api/projects/*/tiles/**', (route) => route.fulfill({ status: 204 }));
         const { fixtures } = readHarnessManifest();
@@ -145,14 +161,7 @@ for (const { gesture, saveBeforeReload } of scenarios) {
             engine.createLayer('editor:map_fixture', layer);
             store.getState().saveProject('Map fixture');
         }, map);
-        await expect
-            .poll(
-                () =>
-                    received.filter(
-                        (message) => message.type === 'stage_save_response' && message.success
-                    ).length
-            )
-            .toBe(1);
+        await expect.poll(() => ownSaves().length).toBe(1);
         sent.length = 0;
         received.length = 0;
 
@@ -192,14 +201,7 @@ for (const { gesture, saveBeforeReload } of scenarios) {
         await expect(page.getByText('Unsaved', { exact: false })).toBeVisible();
         if (saveBeforeReload) {
             await page.keyboard.press('ControlOrMeta+s');
-            await expect
-                .poll(
-                    () =>
-                        received.filter(
-                            (message) => message.type === 'stage_save_response' && message.success
-                        ).length
-                )
-                .toBe(1);
+            await expect.poll(() => ownSaves().length).toBe(1);
         }
 
         await page.reload();
