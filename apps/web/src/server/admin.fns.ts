@@ -41,7 +41,8 @@ import {
     adminSetConfig,
     adminUpdateWall,
     adminUpdateWallAllowLivePreview,
-    adminUnbindWall
+    adminStopPresentation,
+    adminWallPresenter
 } from './admin';
 import { logAuditSuccess } from './audit';
 import { collections } from './collections';
@@ -164,10 +165,24 @@ export const $adminDeletePublicAsset = createServerFn({ method: 'POST' })
     .validator(z.object({ id: z.string() }))
     .handler(async ({ data, context }) => adminDeletePublicAsset(data.id, context.user.email));
 
-export const $adminUnbindWall = createServerFn({ method: 'POST' })
+// What a wall shows and who presents it, named before anyone stops it (decision 102).
+export const $adminWallPresenter = createServerFn({ method: 'GET' })
     .middleware([requirePermission('walls.manage')])
     .validator(z.object({ wallId: z.string() }))
-    .handler(async ({ data }) => adminUnbindWall(data.wallId));
+    .handler(async ({ data }) => adminWallPresenter(data.wallId));
+
+// Ends a presentation without asking the room: the wall page for operators and administrators,
+// Studio's stop for administrators only (decision 102).
+export const $adminStopPresentation = createServerFn({ method: 'POST' })
+    .middleware([requirePermission('walls.manage')])
+    .validator(
+        z.object({
+            wallId: z.string(),
+            revision: z.number().int().min(0),
+            via: z.enum(['wall', 'studio'])
+        })
+    )
+    .handler(async ({ data, context }) => adminStopPresentation(context.user, data));
 
 export const $adminCreateWall = createServerFn({ method: 'POST' })
     .middleware([requirePermission('walls.manage')])

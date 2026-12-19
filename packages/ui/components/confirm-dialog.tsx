@@ -21,7 +21,8 @@ import { Label } from './label';
  * Consequence confirmation (prototype `VK.confirmDialog`): a small alert dialog with Cancel and
  * one confirm button, `danger` for destructive actions. `typed` asks for the exact text (a
  * project or branch name) before the confirm button enables. While `pending`, both buttons are
- * disabled and the confirm button shows `pendingLabel`. The caller closes it when the work ends.
+ * disabled and the confirm button shows `pendingLabel`. `unavailable` disables only the confirm
+ * button, while what it would act on is still unknown. The caller closes it when the work ends.
  */
 function ConfirmDialog({
     open,
@@ -33,6 +34,7 @@ function ConfirmDialog({
     pending = false,
     danger = false,
     typed,
+    unavailable = false,
     onConfirm,
     children
 }: {
@@ -45,6 +47,7 @@ function ConfirmDialog({
     pending?: boolean;
     danger?: boolean;
     typed?: string;
+    unavailable?: boolean;
     onConfirm: () => void;
     children?: React.ReactNode;
 }) {
@@ -90,7 +93,7 @@ function ConfirmDialog({
                     </DialogClose>
                     <Button
                         variant={danger ? 'destructive' : 'default'}
-                        disabled={pending || !ready}
+                        disabled={pending || unavailable || !ready}
                         onClick={onConfirm}
                     >
                         {pending ? <CircleNotchIcon className="animate-spin" /> : null}

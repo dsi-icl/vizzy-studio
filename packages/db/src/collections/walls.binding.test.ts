@@ -52,6 +52,9 @@ test.skipIf(!uri)(
             expect(await walls.ownsLiveBinding(wallId, 1, owner)).toBe(false);
             expect(await walls.ownsLiveBinding(wallId, 2, 'other@example.test')).toBe(false);
             expect(await walls.findOne({ wallId })).not.toHaveProperty('boundByEmail');
+            // A stop names who presents the live binding it ends (decision 102), and only that one.
+            expect(await walls.liveOwner(wallId, 2)).toBe(owner);
+            expect(await walls.liveOwner(wallId, 1)).toBeNull();
             await raw.insertMany(
                 ['gallery', 'signage', 'preview'].map((kind) => ({
                     wallId: kind,
@@ -72,6 +75,8 @@ test.skipIf(!uri)(
             });
             expect(await walls.changeBinding(wallId, 3, null)).toBe(true);
             expect(await walls.ownsLiveBinding(wallId, 4, owner)).toBe(false);
+            expect(await walls.liveOwner(wallId, 4)).toBeNull();
+            expect(await walls.liveOwner('gallery', 1)).toBeNull();
         } finally {
             await db.dropDatabase();
             await client.close();

@@ -36,10 +36,10 @@ import { Link, useHydrated, useNavigate } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
+import { StopPresentationDialog } from '~/components/StopPresentationDialog';
 import {
     $adminCreateWall,
     $adminDeleteWall,
-    $adminUnbindWall,
     $adminUpdateWallAllowLivePreview,
     $adminUpdateWall
 } from '~/server/admin.fns';
@@ -435,15 +435,6 @@ export function WallMenu({ wall, open: showOpen = true }: { wall: WallSummary; o
         },
         onError: (e: Error) => toast.error(e.message || 'Could not change drafts')
     });
-    const clear = useMutation({
-        mutationFn: () => $adminUnbindWall({ data: { wallId: wall.wallId } }),
-        onSuccess: () => {
-            invalidateWalls(queryClient);
-            toast.success(`${name} shows nothing now`);
-            setDialog(null);
-        },
-        onError: (e: Error) => toast.error(e.message || 'Could not clear the wall')
-    });
     const remove = useMutation({
         mutationFn: () => $adminDeleteWall({ data: { wallId: wall.wallId } }),
         onSuccess: () => {
@@ -508,14 +499,13 @@ export function WallMenu({ wall, open: showOpen = true }: { wall: WallSummary; o
             {dialog === 'setup' ? (
                 <WallSetupDialog wall={wall} open onOpenChange={() => setDialog(null)} />
             ) : null}
-            <ConfirmDialog
+            <StopPresentationDialog
+                wallId={wall.wallId}
+                wallName={name}
+                via="wall"
                 open={dialog === 'clear'}
                 onOpenChange={(open) => !open && setDialog(null)}
-                title={`Clear what ${name} shows?`}
-                description="The wall goes dark until someone shows something on it again. The project is not changed."
-                confirmLabel="Clear wall"
-                pending={clear.isPending}
-                onConfirm={() => clear.mutate()}
+                onStopped={() => invalidateWalls(queryClient)}
             />
             <ConfirmDialog
                 open={dialog === 'delete'}

@@ -132,6 +132,15 @@ export class WallsCollection extends BaseCollection<WallDocument> {
         }));
     }
 
+    /** Who presents a live binding from Studio; private, so read only for a stop (decision 102). */
+    async liveOwner(wallId: string, bindingRevision: number): Promise<string | null> {
+        const row = await this.raw.findOne(
+            { wallId, bindingRevision, boundSource: 'live' },
+            { projection: { boundByEmail: 1 } }
+        );
+        return typeof row?.boundByEmail === 'string' ? row.boundByEmail : null;
+    }
+
     async ownsLiveBinding(wallId: string, bindingRevision: number, boundByEmail: string) {
         return !!(await this.raw.findOne(
             { wallId, bindingRevision, boundByEmail, boundSource: 'live' },

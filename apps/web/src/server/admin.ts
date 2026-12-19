@@ -29,6 +29,8 @@ import { dbCol, collections } from '~/server/collections';
 import { adminEnrollDeviceBySignature, adminListDevices } from '~/server/devices';
 import { getStageLayoutLimits } from '~/server/projects';
 
+import { presenterOf, stopPresentation, type StopPath, type StopSources } from './presentationStop';
+
 let prevCpuUsage = process.cpuUsage();
 let prevCpuAt = process.hrtime.bigint();
 let prevBusSample: {
@@ -560,17 +562,37 @@ export async function adminGetWallBindingMeta(input: {
     return { projectName, slideName };
 }
 
-export async function adminUnbindWall(wallId: string) {
-    if (await dbCol.signageSlideshows.findEnabledByTargetWall(wallId)) {
-        throw new Error('Remove this wall from its enabled slideshow before unbinding it');
-    }
-    if (!(await releaseBinding(wallId)))
-        throw Error('Wall binding changed. Refresh and try again.');
-    await logAuditSuccess({
-        action: 'WALL_UNBOUND',
-        resourceType: 'wall',
-        resourceId: wallId
-    });
+/** The wall's sources for a stop without the room (decision 102). */
+const stopSources: StopSources = {
+    wall: (wallId) => dbCol.walls.findByWallId(wallId),
+    liveOwner: (wallId, revision) => dbCol.walls.liveOwner(wallId, revision),
+    personName: async (email) =>
+        (await collections.users.findOne({ email }, { projection: { name: 1 } }))?.name?.trim() ||
+        null,
+    projectName: async (projectId) => (await dbCol.projects.findById(projectId))?.name ?? null,
+    playsSignage: async (wallId) =>
+        Boolean(await dbCol.signageSlideshows.findEnabledByTargetWall(wallId)),
+    release: (wallId, revision) => releaseBinding(wallId, revision),
+    record: ({ actorId, wallId, projectId, changes }) =>
+        logAuditSuccess({
+            action: 'WALL_PRESENTATION_STOPPED',
+            actorId,
+            projectId,
+            resourceType: 'wall',
+            resourceId: wallId,
+            changes
+        })
+};
+
+export function adminWallPresenter(wallId: string) {
+    return presenterOf(wallId, stopSources);
+}
+
+export function adminStopPresentation(
+    actor: { email?: string | null; role?: string | null },
+    input: { wallId: string; revision: number; via: StopPath }
+) {
+    return stopPresentation(actor, input, stopSources);
 }
 
 export async function adminDevicesList() {
