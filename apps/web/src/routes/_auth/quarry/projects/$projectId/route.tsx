@@ -2,6 +2,8 @@ import { createFileRoute, Outlet, useMatches, useNavigate } from '@tanstack/reac
 
 import { ProjectUnavailable } from '~/components/ProjectUnavailable';
 import { StudioShell, type StudioPage } from '~/components/StudioShell';
+import { EditorEngine } from '~/lib/editorEngine';
+import { useEditorStore } from '~/lib/editorStore';
 import { sourceSearch } from '~/lib/sourceRequest';
 import { z } from '~/lib/zod';
 import { projectQueryOptions } from '~/server/projects.queries';
@@ -51,11 +53,23 @@ function ProjectLayout() {
             (matches.at(-1)?.routeId ?? '').split('/$projectId/')[1]?.replace(/\/$/, '') ?? ''
     });
     const source = page === 'source';
+    // The slide kept live from Slides or Split (finding 33): its modes return to it as it is.
+    const kept = useEditorStore((s) =>
+        s.projectId === projectId && s.commitId && s.activeSlideId
+            ? s.commitId + '/' + s.activeSlideId
+            : null
+    );
+    const [commit, slide] = kept?.split('/') ?? [];
+    const editing =
+        source && commit && slide && EditorEngine.getInstance().holds(projectId, commit)
+            ? { commit, slide }
+            : undefined;
     return (
         <StudioShell
             projectId={projectId}
             current={PAGES[page] ?? 'overview'}
             mode={source ? 'source' : undefined}
+            editing={editing}
             branch={branch ?? ''}
             onBranch={(key) =>
                 source

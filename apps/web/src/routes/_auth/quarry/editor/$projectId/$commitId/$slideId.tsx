@@ -9,7 +9,14 @@ import {
 } from '@repo/ui/components/resizable';
 import { cn } from '@repo/ui/lib/utils';
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import {
+    createFileRoute,
+    Link,
+    useNavigate,
+    useParams,
+    useRouter,
+    useSearch
+} from '@tanstack/react-router';
 import { useEffect } from 'react';
 
 import { EditorBarActions } from '~/components/editor/EditorBarActions';
@@ -23,7 +30,7 @@ import { lastEditMode } from '~/components/StudioShell';
 import { StudioWorkspace } from '~/components/StudioWorkspace';
 import { useFontsState } from '~/hooks/useFonts';
 import { EditorColourPaletteProvider } from '~/lib/editorColourPalette';
-import { EditorEngine } from '~/lib/editorEngine';
+import { releaseEditorScope } from '~/lib/editorScope';
 import { useEditorStore } from '~/lib/editorStore';
 import { canEditIn } from '~/lib/projectRole';
 import { sourceEntryOf } from '~/lib/sourceRequest';
@@ -182,13 +189,14 @@ function SlideEditorInner({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [projectId, commitId, loadProject]);
 
-    // Leave the live scope when navigating away from the editor
+    // Leave the live scope when navigating away from the editor; Source keeps it (finding 33).
+    const router = useRouter();
     useEffect(() => {
         return () => {
             useEditorStore.setState((state) => ({ placementEpoch: state.placementEpoch + 1 }));
-            EditorEngine.getInstance().leaveScope();
+            releaseEditorScope(projectId, router.state.location.pathname);
         };
-    }, []);
+    }, [projectId, router]);
 
     // The canvas and the inspector; LIVE draws the signal frame round them (S15).
     const panels = (

@@ -542,6 +542,14 @@ export class EditorEngine {
         this.identities.clear();
         this.projected.clear();
     }
+    /** Whether this editor is still in that project's scope, and on that commit when given. */
+    public holds(projectId: string, commitId?: string) {
+        return (
+            this.currentProjectId === projectId &&
+            (commitId === undefined || this.currentCommitId === commitId)
+        );
+    }
+
     public leaveScope() {
         this.clearDrafts();
         for (const pending of this.pendingLayerCreates.values()) clearTimeout(pending.timer);
