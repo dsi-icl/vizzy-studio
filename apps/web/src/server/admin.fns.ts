@@ -381,8 +381,9 @@ export const $adminSetUserRole = createServerFn({ method: 'POST' })
         })
     );
 
+// Operators and administrators, as before the redesign (decisions 40 and 48).
 export const $adminSetUserTrustedPublisher = createServerFn({ method: 'POST' })
-    .middleware([adminMiddleware])
+    .middleware([operatorMiddleware])
     .validator(z.object({ userId: z.string(), trustedPublisher: z.boolean() }))
     .handler(async ({ data, context }) =>
         adminSetUserTrustedPublisher({

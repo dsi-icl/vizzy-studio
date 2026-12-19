@@ -1,4 +1,6 @@
-import { test, expect } from 'playwright/test';
+import { test, expect, type Request } from 'playwright/test';
+
+import { actorStorageState } from '../support/harness';
 test.use({ storageState: 'apps/web/tests/.auth/user_admin.json' });
 test('roles are a fixed ladder, shown read-only, and People changes a person’s role', async ({
     page
@@ -32,8 +34,14 @@ test('roles are a fixed ladder, shown read-only, and People changes a person’s
 });
 
 test('People grants and removes the trusted-publisher grant per person (OPS-P-62)', async ({
-    page
+    page,
+    browser
 }) => {
+    // The grant's server calls, kept to replay as other people below.
+    const calls: Request[] = [];
+    page.on('request', (r) => {
+        if (r.method() === 'POST' && r.postData()?.includes('"trustedPublisher"')) calls.push(r);
+    });
     const row = () => page.getByRole('row', { name: /viewer@test\.local/ });
     const menu = async () => {
         await page.getByRole('searchbox').fill('viewer@test.local');
@@ -57,6 +65,43 @@ test('People grants and removes the trusted-publisher grant per person (OPS-P-62
     await revoke.click();
     await page.getByRole('button', { name: 'Remove grant', exact: true }).click();
     await expect(page.getByText('Viewer Test is no longer a trusted publisher')).toBeVisible();
+    await page.reload();
+    await expect(row().getByRole('cell').nth(1)).toHaveText('Editor');
+
+    // The server allows operators as well as administrators, and refuses Editors.
+    expect(calls).toHaveLength(2);
+    const [grantCall, revokeCall] = calls;
+    const replay = async (
+        actor: 'user_operator' | 'user_editor',
+        call: Request
+    ): Promise<{ status: number; text: string }> => {
+        const context = await browser.newContext({ storageState: actorStorageState(actor) });
+        // The replay carries this person's own session, not the administrator's.
+        const headers = Object.fromEntries(
+            Object.entries(await call.allHeaders()).filter(
+                ([name]) => !['cookie', 'content-length'].includes(name) && !name.startsWith(':')
+            )
+        );
+        const response = await context.request.post(call.url(), {
+            headers,
+            data: call.postData() ?? ''
+        });
+        const result = { status: response.status(), text: await response.text() };
+        await context.close();
+        return result;
+    };
+    const refused = await replay('user_editor', grantCall!);
+    expect(refused.status).toBe(403);
+    expect(refused.text).toContain('Forbidden');
+    await page.reload();
+    await expect(row().getByRole('cell').nth(1)).toHaveText('Editor');
+    const granted = await replay('user_operator', grantCall!);
+    expect(granted.status, granted.text).toBe(200);
+    expect(granted.text).not.toContain('error');
+    await page.reload();
+    await expect(row().getByRole('cell').nth(1)).toHaveText('EditorTrusted publisher');
+    const removed = await replay('user_operator', revokeCall!);
+    expect(removed.status, removed.text).toBe(200);
     await page.reload();
     await expect(row().getByRole('cell').nth(1)).toHaveText('Editor');
 });

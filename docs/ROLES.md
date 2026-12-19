@@ -16,9 +16,10 @@ Project access (owner, editor, viewer) stays per project. Publishing still needs
 `trustedPublisher` flag (below).
 
 Signage belongs to Operators and Administrators; the old per-account signage flag is gone. The account grant
-`trustedPublisher` lets an Editor publish projects they own or edit (decision 40). Administrators give or remove it per
-person with **Trusted publisher** in the person's menu on **People → Users**; the change is recorded in Activity and
-applies on their next request. The grant is kept when a role changes.
+`trustedPublisher` lets an Editor publish projects they own or edit (decision 40). Operators and Administrators may give
+or remove it, as before the redesign (decision 48); the server refuses everyone else. It is set with **Trusted
+publisher** in the person's menu on **People → Users**, which only Administrators open. The change is recorded in
+Activity and applies on their next request. The grant is kept when a role changes.
 
 ## Changing a role
 
