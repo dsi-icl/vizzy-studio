@@ -654,6 +654,12 @@ function Logs({
     );
 }
 
+/** A count while some server of the cluster has not reported: at least this many. */
+function Partial({ complete, children }: { complete: boolean; children: number }) {
+    if (complete) return children;
+    return <span title="A server has not reported, so there may be more">{children}+</span>;
+}
+
 function Walls({ data }: { data: Report }) {
     if (!data.walls.length)
         return (
@@ -682,8 +688,12 @@ function Walls({ data }: { data: Report }) {
                             )}
                         </td>
                         {/* Connected on every server of the cluster (decision 95). */}
-                        <td className="px-4 py-3 text-text-2 tabular-nums">{w.screens}</td>
-                        <td className="px-4 py-3 text-text-2 tabular-nums">{w.controllers}</td>
+                        <td className="px-4 py-3 text-text-2 tabular-nums">
+                            <Partial complete={w.complete}>{w.screens}</Partial>
+                        </td>
+                        <td className="px-4 py-3 text-text-2 tabular-nums">
+                            <Partial complete={w.complete}>{w.controllers}</Partial>
+                        </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                             {!backend ? (
                                 <span className="text-text-3">None</span>

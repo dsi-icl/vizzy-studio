@@ -13,7 +13,6 @@ import { ObjectId } from 'mongodb';
 import {
     getBusRuntimeTelemetry,
     getIntendedWallNodeCount,
-    getWallNodeCount,
     hydrateWallNodes,
     notifyControllers,
     peerCounts,
@@ -228,7 +227,7 @@ export async function adminGetStats() {
     const wallIds = await dbCol.walls.listWallIds();
     const wallSummary: Record<string, number> = {};
     for (const wallId of wallIds) {
-        wallSummary[wallId] = getWallNodeCount(wallId);
+        wallSummary[wallId] = clusterWallPresence(wallId).screens.length;
     }
 
     const mem = process.memoryUsage();
@@ -363,7 +362,8 @@ export async function adminGetWall(wallId: string) {
     const wall = await findWallById(targetWallId);
     if (!wall) throw new Error('Wall not found');
     // Every screen of the wall, whichever gateway it is connected to (decision 95).
-    const connectedPeers = clusterWallPresence(String(wall.wallId)).screens;
+    const presence = clusterWallPresence(String(wall.wallId));
+    const connectedPeers = presence.screens;
     const observedColumns =
         connectedPeers.length > 0
             ? Math.max(...connectedPeers.map((entry) => entry.col)) + 1
@@ -387,6 +387,8 @@ export async function adminGetWall(wallId: string) {
         boundSource: wall.boundSource ?? null,
         bindingTime: wall.bindingTime ?? null,
         connectedScreens: connectedPeers,
+        // False while a gateway has not reported: some screens may be missing (decision 95).
+        presenceComplete: presence.complete,
         intendedConnectedNodes: getIntendedWallNodeCount(String(wall.wallId)),
         observedLayout:
             observedColumns && observedRows

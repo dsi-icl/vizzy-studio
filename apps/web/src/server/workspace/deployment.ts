@@ -38,7 +38,9 @@ export async function deployment(id: string, canControl: boolean) {
             commit: w.boundCommitId!,
             source: w.boundSource,
             screens: presence.screens.length,
-            controllers: presence.controllers
+            controllers: presence.controllers,
+            // False while a gateway has not reported: the counts may be low.
+            complete: presence.complete
         };
     });
     const ids = [

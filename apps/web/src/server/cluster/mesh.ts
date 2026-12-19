@@ -4,7 +4,13 @@ import type { Peer } from 'crossws';
 
 import { z } from '~/lib/zod';
 
-import { wallPresence, type WallPresence } from './presence';
+import {
+    pingWalls,
+    WALL_ID_LENGTH,
+    WALL_PRESENCE_WALLS,
+    wallPresence,
+    type WallPresence
+} from './presence';
 import { relaySchema, type Relay, type Presence, type BusHooks } from './protocol';
 import type { Member } from './registry';
 import { createPeerTiles } from './tiles';
@@ -26,7 +32,10 @@ const frame = z.discriminatedUnion('type', [
         stamp: z.number(),
         editors: z.array(z.string()),
         galleries: z.array(z.string()),
-        walls: z.array(z.tuple([z.string().max(256), wallPresence])).max(1024)
+        walls: z
+            .array(z.tuple([z.string().max(WALL_ID_LENGTH), wallPresence]))
+            .max(WALL_PRESENCE_WALLS),
+        wallsTruncated: z.boolean()
     }),
     z.object({ type: z.literal('pong'), stamp: z.number() }),
     z.object({ type: z.literal('projects_changed'), projectId: z.string().max(256).optional() })
@@ -43,6 +52,7 @@ type Link = {
     rtt?: number;
     presence?: Presence;
     walls: Map<string, WallPresence>;
+    wallsTruncated?: boolean;
 };
 
 export async function openMesh(options: {
@@ -169,6 +179,7 @@ export async function openMesh(options: {
             link.workspace = message.workspace;
             const initial = !link.presence;
             link.walls = new Map(message.walls);
+            link.wallsTruncated = message.wallsTruncated;
             link.presence = { editors: message.editors, galleries: message.galleries };
             if (initial) {
                 options.bus?.ready(remote);
@@ -249,12 +260,14 @@ export async function openMesh(options: {
                     dial(member);
             }
             const presence = options.bus?.presence() ?? { editors: [], galleries: [] };
+            const reported = pingWalls(walls);
             for (const link of peers.values())
                 send(link.socket, {
                     type: 'ping',
                     workspace: true,
                     stamp: now,
-                    walls: [...walls],
+                    walls: reported.walls,
+                    wallsTruncated: reported.truncated,
                     ...presence
                 });
         },

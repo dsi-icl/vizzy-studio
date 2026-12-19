@@ -232,6 +232,11 @@ function ScreenMap({ wall }: { wall: WallDetail }) {
                     <span className="flex items-center gap-3">
                         {wall.connectedScreens.length} of {geometry.columns * geometry.rows}{' '}
                         connected
+                        {wall.presenceComplete ? null : (
+                            <span className="text-text-3">
+                                · a server has not reported, so some may be missing
+                            </span>
+                        )}
                         <Button
                             variant="outline"
                             size="sm"

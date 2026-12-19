@@ -9,6 +9,22 @@ import { getCluster } from './access';
 
 /** Screens one gateway reports for one wall in a ping; a sender reports at most this many. */
 export const WALL_PRESENCE_SCREENS = 1024;
+/** Walls one gateway reports in a ping, and the longest wall id it carries. */
+export const WALL_PRESENCE_WALLS = 1024;
+export const WALL_ID_LENGTH = 256;
+
+/**
+ * The walls that fit in one ping: at most `WALL_PRESENCE_WALLS`, by id, and only ids within
+ * `WALL_ID_LENGTH`. `truncated` tells peers this report leaves walls out, so their counts are
+ * partial rather than the ping being refused and the link dropped.
+ */
+export function pingWalls(walls: Map<string, WallPresence>) {
+    const fitting = [...walls]
+        .filter(([id]) => id.length <= WALL_ID_LENGTH)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const reported = fitting.slice(0, WALL_PRESENCE_WALLS);
+    return { walls: reported, truncated: reported.length < walls.size };
+}
 
 export const wallPresence = z.object({
     screens: z
@@ -54,29 +70,55 @@ export function localWallPresence(
     return presence;
 }
 
+/** What one peer gateway reported last: its walls. */
+export type PeerReport = { walls: Map<string, WallPresence> };
+
 /**
- * One wall across the cluster: this gateway's report and every peer's. `complete` is false while
- * some peer has not reported yet, so counts may be low until it does.
+ * The peers whose reports can be merged, and whether that is every peer. A registry member with
+ * no report yet (still connecting, crashed, an old boot, or another protocol that this gateway
+ * does not link to) is skipped, not allowed to hide the peers that did report; `complete` is
+ * false so callers show the counts as partial and never act on them as final.
+ */
+export function reportingPeers<
+    T extends { presence?: unknown; walls: Map<string, WallPresence>; wallsTruncated?: boolean }
+>(self: string, members: { _id: string }[], links: Map<string, T>, stale: boolean) {
+    const others = members.filter((m) => m._id !== self).map((m) => links.get(m._id));
+    const reports = others.filter((link): link is T => !!link?.presence);
+    // A peer whose report left walls out (more than one ping carries) also makes counts partial.
+    const whole = reports.every((link) => !link.wallsTruncated);
+    return { reports, complete: !stale && whole && reports.length === others.length };
+}
+
+/**
+ * One wall across the cluster: this gateway's report and every peer report it has. `complete` is
+ * false while some peer has not reported, so the counts may be low.
  */
 export function mergeWallPresence(
     wallId: string,
     local: Map<string, WallPresence>,
-    remotes: { walls: Map<string, WallPresence> }[] | null
+    remotes: PeerReport[],
+    complete: boolean
 ) {
-    const reports = [local.get(wallId), ...(remotes ?? []).map((r) => r.walls.get(wallId))];
+    const reports = [local.get(wallId), ...remotes.map((r) => r.walls.get(wallId))];
     return {
         screens: reports.flatMap((r) => r?.screens ?? []),
         controllers: reports.reduce((n, r) => n + (r?.controllers ?? 0), 0),
-        complete: remotes !== null
+        complete
     };
+}
+
+/** A wall is vacant only when every gateway has reported it has no screens. */
+export function wallVacant(presence: { screens: unknown[]; complete: boolean }) {
+    return presence.complete && presence.screens.length === 0;
 }
 
 /** A wall's screens and controllers on every gateway, from this gateway's live state. */
 export function clusterWallPresence(wallId: string) {
-    const cluster = getCluster();
+    const peers = getCluster()?.wallReports() ?? { reports: [], complete: true };
     return mergeWallPresence(
         wallId,
         localWallPresence(wallsByWallId, controllersByWallId, wallId),
-        cluster ? cluster.remotePresence() : []
+        peers.reports,
+        peers.complete
     );
 }

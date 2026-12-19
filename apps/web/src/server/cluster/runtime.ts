@@ -4,7 +4,7 @@ import { buildInfo } from '~/lib/buildInfo';
 import { createTileCache } from '~/lib/tileCache';
 
 import { openMesh } from './mesh';
-import type { WallPresence } from './presence';
+import { reportingPeers, type WallPresence } from './presence';
 import type { BusHooks } from './protocol';
 import { clusterRegistry, type Member, type ClusterCollections } from './registry';
 
@@ -152,6 +152,10 @@ export async function startCluster(options: {
             const others = members.filter((m) => m._id !== boot).map((m) => mesh.peers.get(m._id));
             if (others.some((link) => !link?.presence)) return null;
             return others.map((link) => ({ walls: link!.walls, ...link!.presence! }));
+        },
+        /** Peer wall reports to merge, skipping peers that have not reported (decision 95). */
+        wallReports() {
+            return reportingPeers(boot, members, mesh.peers, Date.now() - lastSuccess > ttl);
         },
         changed: (projectId?: string) => mesh.changed(projectId),
         status() {

@@ -32,7 +32,7 @@ import {
 } from '~/lib/busState.state';
 import { makeScopeLabel, type GSMessage, type SlideProgram } from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
-import { clusterWallPresence } from '~/server/cluster/presence';
+import { clusterWallPresence, wallVacant } from '~/server/cluster/presence';
 import { dbCol } from '~/server/collections';
 
 import {
@@ -564,8 +564,9 @@ export function releaseIfVacant(wallId: string, revision: number, reason: 'wall'
         wallBindingSources.get(wallId) === 'signage'
     )
         return;
+    // Partial counts never release: a gateway that has not reported may still hold screens.
     if (reason === 'wall') {
-        if (clusterWallCount(wallId) > 0) return;
+        if (!wallVacant(clusterWallPresence(wallId))) return;
     } else if (
         wallBindingSources.get(wallId) !== 'live' ||
         editorsByScope.get(scopeId)?.size ||
