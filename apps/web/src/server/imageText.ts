@@ -4,7 +4,13 @@ import { Worker } from 'node:worker_threads';
 
 import sharp from 'sharp';
 
-import { imageFile, ocrLimits, reasonableRaster } from './imageTextPolicy';
+import {
+    ocrLimits,
+    ocrReadable,
+    ocrSource,
+    type OcrAsset,
+    type OcrMeasure
+} from './imageTextPolicy';
 import { consumeOriginal, type LibraryReader } from './libraryStorage';
 
 // Boot one local WASM worker per batch and release its model and heap afterwards.
@@ -20,14 +26,9 @@ function ocrWorker() {
     });
 }
 
+// Decode only a file that ocrSource accepted. The pixel limit guards the decoder again.
 async function recognize(getWorker: () => Worker, bytes: Buffer) {
-    // Header probe only. Reject over-limit or animated originals before decoding pixels.
     const input = sharp(bytes, { limitInputPixels: ocrLimits.pixels });
-    const metadata = await input.metadata().catch((err: unknown) => {
-        if (err instanceof Error && err.message.includes('exceeds pixel limit')) return null;
-        throw err;
-    });
-    if (!metadata || !reasonableRaster(metadata)) return null;
     const { data, info } = await input
         .rotate()
         .resize({
@@ -62,11 +63,32 @@ async function recognize(getWorker: () => Worker, bytes: Buffer) {
     });
 }
 
+export type ImageRead = { file: string; text: string } | { skip: string } | { pending: true };
+
+// Header probe only. Reject over-limit or animated files before decoding pixels.
+async function probe(bytes: Buffer): Promise<Omit<OcrMeasure, 'bytes'>> {
+    const metadata = await sharp(bytes, { limitInputPixels: ocrLimits.pixels })
+        .metadata()
+        .catch((err: unknown) => {
+            if (err instanceof Error && err.message.includes('exceeds pixel limit')) return null;
+            throw err;
+        });
+    if (!metadata) return {};
+    const turned = (metadata.orientation ?? 1) >= 5;
+    return {
+        width: turned ? metadata.height : metadata.width,
+        height: turned ? metadata.width : metadata.height,
+        pages: metadata.pages,
+        format: metadata.format,
+        compression: metadata.compression
+    };
+}
+
 // Serialise manual batches and automatic reads without letting an upload wait on OCR.
 let available = Promise.resolve();
 export async function withImageReader<T>(
     reader: LibraryReader,
-    task: (read: (file: string) => Promise<string | null>) => Promise<T>
+    task: (read: (asset: OcrAsset) => Promise<ImageRead>) => Promise<T>
 ) {
     const turn = available;
     let release!: () => void;
@@ -76,20 +98,33 @@ export async function withImageReader<T>(
     await turn;
     let worker: Worker | undefined;
     try {
-        return await task(async (file) => {
-            if (!imageFile(file)) throw new Error('Unsupported image');
-            const size = await reader.size(file);
-            if (size === null) throw Error('Image unavailable');
-            if (size > ocrLimits.bytes) return null;
-            if (!Number.isSafeInteger(size) || size < 1) throw Error('Invalid image size');
-            const bytes = Buffer.alloc(size);
-            let offset = 0;
-            await consumeOriginal(reader, file, size, (part) => {
-                bytes.set(part, offset);
-                offset += part.byteLength;
+        return await task(async (asset) => {
+            // Keep only the last file read. ocrSource stops at the first file that fits.
+            let last: { file: string; bytes: Buffer } | undefined;
+            const choice = await ocrSource(asset, async (file) => {
+                if (!ocrReadable(asset, file)) throw new Error('Unsupported image');
+                const size = await reader.size(file);
+                if (size === null) {
+                    // A missing original is a failure. A missing variant is passed over.
+                    if (file === asset.url) throw Error('Image unavailable');
+                    return null;
+                }
+                if (!Number.isSafeInteger(size) || size < 1) throw Error('Invalid image size');
+                if (size > ocrLimits.bytes) return { bytes: size };
+                const bytes = Buffer.alloc(size);
+                let offset = 0;
+                await consumeOriginal(reader, file, size, (part) => {
+                    bytes.set(part, offset);
+                    offset += part.byteLength;
+                });
+                last = { file, bytes };
+                return { bytes: size, ...(await probe(bytes)) };
             });
+            if (!('file' in choice)) return choice;
+            if (last?.file !== choice.file) throw Error('Image unavailable');
             try {
-                return await recognize(() => (worker ??= ocrWorker()), bytes);
+                const text = await recognize(() => (worker ??= ocrWorker()), last.bytes);
+                return { file: choice.file, text };
             } catch (error) {
                 await worker?.terminate();
                 worker = undefined;

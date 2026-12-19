@@ -32,8 +32,8 @@ import {
 } from '~/lib/uploadTokens';
 import { logAuditDenied, logAuditFailure, logAuditSuccess } from '~/server/audit';
 import { dbCol } from '~/server/collections';
-import { ocrSource } from '~/server/imageTextPolicy';
-import { assetStamp } from '~/server/librarySearch';
+import { ocrEligible } from '~/server/imageTextPolicy';
+import { imageTextStamp } from '~/server/librarySearch';
 import {
     buildRateLimitSubjectKey,
     checkRateLimit,
@@ -513,13 +513,13 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 }
                 // Standard images have a local original and a persisted ID here in
                 // both STRICT_BLOCKING modes. Never join the OCR job to upload success.
-                if (isImage && !tiledAsset && ocrSource(created)) {
+                if (isImage && !tiledAsset && ocrEligible(created)) {
                     void enqueueJob({
                         type: 'recognize_image_text',
                         nodeId: await mediaPool(),
                         payload: { assetId: created.id },
                         maxAttempts: 3,
-                        sourceVersion: assetStamp({
+                        sourceVersion: imageTextStamp({
                             ...created,
                             _version: dbCol.assets.currentVersion
                         })

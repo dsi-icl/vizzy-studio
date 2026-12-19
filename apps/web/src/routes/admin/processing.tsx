@@ -316,9 +316,12 @@ function JobList() {
                         cell: ({ row: { original: j } }) => (
                             <div>
                                 <div className="font-medium">{names[j.type]}</div>
-                                {j.videoName && (
-                                    <div className="max-w-56 truncate text-ui" title={j.videoName}>
-                                        {j.videoName}
+                                {(j.videoName ?? j.imageName) && (
+                                    <div
+                                        className="max-w-56 truncate text-ui"
+                                        title={j.videoName ?? j.imageName}
+                                    >
+                                        {j.videoName ?? j.imageName}
                                     </div>
                                 )}
                                 <div className="font-mono text-xs text-text-3">{j.id}</div>

@@ -143,8 +143,9 @@ export function ImageScan({
                         </p>
                         <p className="text-text-2">
                             New images are scanned automatically. Use this for earlier uploads or
-                            missed scans. Large and tiled images are skipped. Images without clear
-                            text are fine.
+                            missed scans. Large images are read from a smaller stored copy. Tiled
+                            images and images with no small enough copy are skipped. Images without
+                            clear text are fine.
                         </p>
                         {progress && (
                             <output

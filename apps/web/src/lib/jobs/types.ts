@@ -11,6 +11,8 @@ export interface ImageTextPayload {
 }
 export interface ImageTextResult {
     ocr: 'skipped' | 'empty' | 'indexed' | 'cached';
+    /** Why the image was not read, shown on the Processing page. */
+    reason?: string;
 }
 
 export interface ProcessImageTilesPayload {

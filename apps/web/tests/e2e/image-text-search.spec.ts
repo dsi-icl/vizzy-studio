@@ -12,22 +12,25 @@ import {
 // Recognisable words that no seeded slide, layer or asset name contains.
 const POSTER_TEXT = 'Glacier Observatory';
 
-// Draw the text with the browser's own fonts so the fixture needs no image tooling.
-async function renderPoster(page: Page) {
-    const dataUrl = await page.evaluate((text) => {
-        const canvas = document.createElement('canvas');
-        canvas.width = 960;
-        canvas.height = 220;
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('Canvas 2D is unavailable');
-        context.fillStyle = '#ffffff';
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.fillStyle = '#000000';
-        context.font = 'bold 80px sans-serif';
-        context.textBaseline = 'middle';
-        context.fillText(text, 40, canvas.height / 2);
-        return canvas.toDataURL('image/png');
-    }, POSTER_TEXT);
+// Draw with the browser's own canvas so the fixtures need no image tooling.
+async function renderImage(page: Page, width: number, height: number, text: string) {
+    const dataUrl = await page.evaluate(
+        ({ width, height, text }) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const context = canvas.getContext('2d');
+            if (!context) throw new Error('Canvas 2D is unavailable');
+            context.fillStyle = '#ffffff';
+            context.fillRect(0, 0, width, height);
+            context.fillStyle = '#000000';
+            context.font = 'bold 240px sans-serif';
+            context.textBaseline = 'middle';
+            context.fillText(text, 120, height / 2);
+            return canvas.toDataURL('image/png');
+        },
+        { width, height, text }
+    );
     return Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64');
 }
 
@@ -61,7 +64,9 @@ test('reads text from an uploaded image on a slide and finds it in the staff lib
     test.setTimeout(180_000);
     const manifest = readHarnessManifest();
     const { mediaProjectId, mediaCommitId, mediaSlideId } = manifest.fixtures;
-    const imageName = `image-text-${Date.now().toString(36)}.png`;
+    const run = Date.now().toString(36);
+    const imageName = `image-text-${run}.png`;
+    const stripName = `image-text-strip-${run}.png`;
 
     await page.goto(`/quarry/editor/${mediaProjectId}/${mediaCommitId}/${mediaSlideId}`);
     await expect(page.getByText('Loading slide...')).toBeHidden();
@@ -101,14 +106,20 @@ test('reads text from an uploaded image on a slide and finds it in the staff lib
     const upload = page.getByRole('dialog', { name: 'Upload media' });
     // The phone code appears once the upload grant exists.
     await expect(upload.getByAltText('Code for uploading from a phone')).toBeVisible();
-    await upload.locator('input[type="file"]').setInputFiles({
-        name: imageName,
-        mimeType: 'image/png',
-        buffer: await renderPoster(page)
-    });
-    // A quick transfer can clear its row before the check sees it. Wait for the library tile,
+    // A phone photo is over the OCR pixel limit, so its text is read from its 3200 px
+    // variant. The strip's long edge is over the limit at every stored size.
+    await upload.locator('input[type="file"]').setInputFiles([
+        {
+            name: imageName,
+            mimeType: 'image/png',
+            buffer: await renderImage(page, 4032, 3024, POSTER_TEXT)
+        },
+        { name: stripName, mimeType: 'image/png', buffer: await renderImage(page, 40, 6000, '') }
+    ]);
+    // A quick transfer can clear its row before the check sees it. Wait for the library tiles,
     // which the open dialog hides from the accessibility tree.
     await expect(media.locator(`img[alt="${imageName}"]`)).toBeAttached({ timeout: 45_000 });
+    await expect(media.locator(`img[alt="${stripName}"]`)).toBeAttached({ timeout: 45_000 });
     if (await upload.isVisible()) await page.keyboard.press('Escape');
     await expect(upload).toBeHidden();
     // Clicking a library tile places the image on the open slide.
@@ -136,6 +147,16 @@ test('reads text from an uploaded image on a slide and finds it in the staff lib
         await expect(hit).toContainText('Media workflow');
         await expect(hit).toContainText(POSTER_TEXT);
         await expect(hit.locator('mark')).toHaveText('Observatory');
+
+        // An image with no size small enough to read is skipped, and the Processing page says why.
+        const skipped = admin.getByRole('row').filter({ hasText: stripName });
+        await expect(async () => {
+            await admin.goto('/admin/processing');
+            await admin.getByLabel('Job type').selectOption('recognize_image_text');
+            await expect(skipped).toContainText('Skipped: Too large to read text from', {
+                timeout: 5_000
+            });
+        }).toPass({ timeout: 90_000, intervals: [2_000, 5_000] });
     } finally {
         await staff.close();
     }

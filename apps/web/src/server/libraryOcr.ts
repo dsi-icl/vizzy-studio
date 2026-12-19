@@ -3,39 +3,64 @@ import { ObjectId, type Db } from 'mongodb';
 
 import type { imageScan } from '../lib/projectLibrary';
 import type { z } from '../lib/zod';
-import { withImageReader } from './imageText';
-import { imageFile, ocrSource } from './imageTextPolicy';
-import { assetStamp, projection, revisionGroups, type Actor } from './librarySearch';
+import { withImageReader, type ImageRead } from './imageText';
+import { imageFile, ocrEligible, ocrReadable, type OcrAsset } from './imageTextPolicy';
+import { imageTextStamp, projection, revisionGroups, type Actor } from './librarySearch';
 import type { LibraryReader } from './libraryStorage';
 
-type ReadImage = (file: string) => Promise<string | null>;
+type ReadImage = (asset: OcrAsset) => Promise<ImageRead>;
+export type ImageTextOutcome = 'skipped' | 'cached' | 'indexed' | 'empty' | 'pending';
 
 // Both the upload worker and staff backfill resolve the latest asset from Mongo.
-// Store only a marker for a completed scan with no confident words.
-async function indexImage(db: Db, id: ObjectId, read: ReadImage, expectedStamp?: string) {
+// Store only a marker, with its reason, for an image too large to read.
+async function indexImage(
+    db: Db,
+    id: ObjectId,
+    read: ReadImage,
+    expectedStamp?: string
+): Promise<{ outcome: ImageTextOutcome; reason?: string }> {
     const { assets, imageText } = projectLibraryCollections(db);
     const asset = await assets.findOne({ _id: id });
-    if (!asset) return 'skipped';
-    const source = ocrSource(asset);
-    const stamp = assetStamp(asset);
-    if (!source || (expectedStamp && stamp !== expectedStamp)) return 'skipped';
-    const cached = await imageText.findOne({ _id: id, stamp }, { projection: { skipped: 1 } });
-    if (cached) return cached.skipped ? 'skipped' : 'cached';
-    const text = await read(source);
+    if (!asset || !ocrEligible(asset)) return { outcome: 'skipped' };
+    const stamp = imageTextStamp(asset);
+    if (expectedStamp && stamp !== expectedStamp) return { outcome: 'skipped' };
+    const cached = await imageText.findOne(
+        { _id: id, stamp },
+        { projection: { skipped: 1, reason: 1 } }
+    );
+    if (cached)
+        return cached.skipped
+            ? { outcome: 'skipped', reason: cached.reason as string | undefined }
+            : { outcome: 'cached' };
+    const result = await read(asset);
+    if ('pending' in result) return { outcome: 'pending' };
 
+    // The stamp covers the original and its recorded variants. The file read must still
+    // be one of this asset's own files.
     const current = await assets.findOne({ _id: id });
-    if (!current || ocrSource(current) !== source || assetStamp(current) !== stamp)
-        return 'skipped';
+    if (
+        !current ||
+        !ocrEligible(current) ||
+        imageTextStamp(current) !== stamp ||
+        ('file' in result && !ocrReadable(current, result.file))
+    )
+        return { outcome: 'skipped' };
     await imageText.replaceOne(
         { _id: id },
         {
             stamp,
-            ...(text ? { text } : text === null ? { skipped: true } : { empty: true }),
+            ...('skip' in result
+                ? { skipped: true, reason: result.skip }
+                : {
+                      source: result.file,
+                      ...(result.text ? { text: result.text } : { empty: true })
+                  }),
             indexedAt: new Date()
         },
         { upsert: true }
     );
-    return text === null ? 'skipped' : text ? 'indexed' : 'empty';
+    if ('skip' in result) return { outcome: 'skipped', reason: result.skip };
+    return { outcome: result.text ? 'indexed' : 'empty' };
 }
 
 export function indexUploadedImage(db: Db, id: string, reader: LibraryReader) {
@@ -70,6 +95,8 @@ export async function scanImages(
         }
     }
     const files = [...linked.keys()];
+    // An image whose variants are still being written counts as skipped here. Its upload job
+    // reads it once they exist.
     const counts = { scanned: 0, cached: 0, failed: 0, withText: 0, skipped: 0 };
     if (!files.length) return { ...counts, next: undefined };
     const batchSize = 3;
@@ -89,15 +116,16 @@ export async function scanImages(
                 linked.has(file) && (asset.public || linked.get(file)?.has(String(asset.projectId)))
         );
         if (!allowed) continue;
-        candidates.push({ id: asset._id, stamp: assetStamp(asset) });
+        candidates.push({ id: asset._id, stamp: imageTextStamp(asset) });
         if (candidates.length > batchSize) break;
     }
     const next = candidates.length > batchSize ? String(candidates[batchSize - 1]!.id) : undefined;
     await withImageReader(reader, async (read) => {
         for (const { id, stamp } of candidates.slice(0, batchSize)) {
             try {
-                const outcome = await indexImage(db, id, read, stamp);
-                if (outcome === 'cached' || outcome === 'skipped') counts[outcome]++;
+                const { outcome } = await indexImage(db, id, read, stamp);
+                if (outcome === 'pending') counts.skipped++;
+                else if (outcome === 'cached' || outcome === 'skipped') counts[outcome]++;
                 else {
                     counts.scanned++;
                     if (outcome === 'indexed') counts.withText++;

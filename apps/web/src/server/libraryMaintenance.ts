@@ -4,8 +4,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { operationsCollections, projectLibraryCollections } from '@repo/db/project-library';
 import { ObjectId, type Db, type ChangeStream, type Document } from 'mongodb';
 
-import { ocrSource } from './imageTextPolicy';
-import { assetStamp, projection, revisionGroups } from './librarySearch';
+import { ocrEligible } from './imageTextPolicy';
+import { assetStamp, imageTextStamp, projection, revisionGroups } from './librarySearch';
 import { consumeOriginal, inspectOriginal, localName, type LibraryReader } from './libraryStorage';
 
 const system = { role: 'admin', email: '' };
@@ -152,14 +152,15 @@ export async function inspectAssets(
                 { upsert: true, ignoreUndefined: true }
             );
         stats.assets++;
-        if (!missing && ocrSource(a)) {
+        if (!missing && ocrEligible(a)) {
             const indexed = a.ocr[0];
-            if (indexed?.stamp === stamp && indexed.skipped) {
+            const textStamp = imageTextStamp(a);
+            if (indexed?.stamp === textStamp && indexed.skipped) {
                 stats.skipped++;
                 continue;
             }
             stats.eligible++;
-            if (indexed?.stamp === stamp) {
+            if (indexed?.stamp === textStamp) {
                 stats.read++;
                 if (indexed.empty) stats.empty++;
             } else {
@@ -172,14 +173,17 @@ export async function inspectAssets(
                     {
                         type: 'recognize_image_text',
                         'payload.assetId': assetId,
-                        $or: [{ sourceVersion: stamp }, { status: { $in: ['queued', 'running'] } }]
+                        $or: [
+                            { sourceVersion: textStamp },
+                            { status: { $in: ['queued', 'running'] } }
+                        ]
                     },
                     {
                         $setOnInsert: {
                             type: 'recognize_image_text',
                             nodeId: pool,
                             payload: { assetId },
-                            sourceVersion: stamp,
+                            sourceVersion: textStamp,
                             status: 'queued',
                             attempts: 0,
                             maxAttempts: 3,

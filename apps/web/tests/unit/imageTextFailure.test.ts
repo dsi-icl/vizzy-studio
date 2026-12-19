@@ -4,6 +4,7 @@ import { ObjectId } from 'mongodb';
 
 import { imageTextFailure, imageTextUnknown } from '../../src/lib/jobs/imageTextFailure';
 import type { JobDocument } from '../../src/lib/jobs/types';
+import { tooLargeReason } from '../../src/server/imageTextPolicy';
 
 const engineMissing = Object.assign(
     new Error(
@@ -21,26 +22,35 @@ async function fake(path: string, exports: Record<string, unknown>) {
         mock.module(path, () => real);
     });
 }
-const failures: string[] = [];
+// Each queued job runs the next outcome. The repository records what the worker did.
+const calls: unknown[] = [];
 const job = {
     _id: new ObjectId(),
     type: 'recognize_image_text',
     payload: { assetId: '6b2678c4f9c75971d768f195' }
 };
-let claimed = false;
+let queued = 0;
+let outcome: () => Promise<unknown> = async () => {
+    throw engineMissing;
+};
 await fake('../../src/lib/jobs/repo', {
-    claimNextJob: async () => (claimed ? null : ((claimed = true), job)),
+    claimNextJob: async () => (queued > 0 ? (queued--, job) : null),
     heartbeatJob: async () => {},
-    completeJob: async () => {
-        throw new Error('The failing job must not complete');
-    },
-    failJob: async (_id: ObjectId, _owner: string, reason: string) => void failures.push(reason)
+    completeJob: async (_id: ObjectId, _owner: string, result: unknown) =>
+        void calls.push({ complete: result }),
+    deferJob: async (_id: ObjectId, _owner: string, ms: number) => void calls.push({ defer: ms }),
+    failJob: async (_id: ObjectId, _owner: string, reason: string) =>
+        void calls.push({ fail: reason })
 });
-await fake('../../src/server/libraryOcr', {
-    indexUploadedImage: async () => {
-        throw engineMissing;
-    }
-});
+await fake('../../src/server/libraryOcr', { indexUploadedImage: () => outcome() });
+async function drain(next: () => Promise<unknown>) {
+    calls.length = 0;
+    queued = 1;
+    outcome = next;
+    const { drainImageTextQueue } = await import('../../src/lib/jobs/imageTextWorker');
+    await drainImageTextQueue('pool');
+    return calls;
+}
 
 test('a failure becomes one short fixed reason without paths or stack frames', () => {
     expect(imageTextFailure(engineMissing)).toBe('OCR engine unavailable');
@@ -73,15 +83,27 @@ test('a failure becomes one short fixed reason without paths or stack frames', (
 test('the worker logs the cause with the asset and stores a short reason on the job', async () => {
     const warn = spyOn(console, 'warn').mockImplementation(() => {});
     try {
-        const { drainImageTextQueue } = await import('../../src/lib/jobs/imageTextWorker');
-        await drainImageTextQueue('pool');
-        expect(failures).toEqual(['OCR engine unavailable']);
+        expect(
+            await drain(async () => {
+                throw engineMissing;
+            })
+        ).toEqual([{ fail: 'OCR engine unavailable' }]);
         const logged = warn.mock.calls.find((call) => String(call[0]).startsWith('[OCR]'));
         expect(logged).toContain(job.payload.assetId);
         expect(logged).toContain(engineMissing);
     } finally {
         warn.mockRestore();
     }
+});
+
+test('the worker requeues an image waiting for variants and records why one was skipped', async () => {
+    expect(await drain(async () => ({ outcome: 'pending' }))).toEqual([{ defer: 30_000 }]);
+    expect(await drain(async () => ({ outcome: 'skipped', reason: tooLargeReason }))).toEqual([
+        { complete: { ocr: 'skipped', reason: tooLargeReason } }
+    ]);
+    expect(await drain(async () => ({ outcome: 'indexed' }))).toEqual([
+        { complete: { ocr: 'indexed' } }
+    ]);
 });
 
 test('the Processing page shows a stored image text reason and nothing else', async () => {
@@ -92,4 +114,17 @@ test('the Processing page shows a stored image text reason and nothing else', as
     );
     for (const error of [engineMissing.message, 'Optional image text processing failed'])
         expect(jobDetail({ ...failed, error })).toBe(imageTextUnknown);
+});
+
+test('the Processing page shows why an image was skipped', async () => {
+    const { jobDetail } = await import('../../src/server/operations');
+    const done = { type: 'recognize_image_text', status: 'completed' } as JobDocument;
+    expect(jobDetail({ ...done, result: { ocr: 'skipped', reason: tooLargeReason } })).toBe(
+        'Skipped: Too large to read text from'
+    );
+    // Other stored text is not echoed.
+    expect(jobDetail({ ...done, result: { ocr: 'skipped', reason: '/srv/private.png' } })).toBe(
+        'skipped'
+    );
+    expect(jobDetail({ ...done, result: { ocr: 'indexed' } })).toBe('indexed');
 });

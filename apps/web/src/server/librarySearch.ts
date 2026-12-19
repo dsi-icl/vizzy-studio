@@ -2,7 +2,7 @@ import { projectLibraryCollections } from '@repo/db/project-library';
 import { ObjectId, type AnyBulkWriteOperation, type Db, type Document } from 'mongodb';
 
 import type { StaffFilters, SearchHit } from '../lib/projectLibrary';
-import { ocrSource } from './imageTextPolicy';
+import { ocrEligible } from './imageTextPolicy';
 export type Actor = { email: string; role?: string | null };
 export const literal = (term: string) =>
     new RegExp(term.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&'), 'i');
@@ -296,13 +296,14 @@ export async function contentMatches(db: Db, actor: Actor, f: StaffFilters) {
                 public: 1,
                 updatedAt: 1,
                 size: 1,
+                sizes: 1,
                 _version: 1
             }
         }
     );
     for await (const a of assets) {
         const row = byId.get(String(a._id));
-        const ocr = !!row && !!ocrSource(a) && row.stamp === assetStamp(a);
+        const ocr = !!row && ocrEligible(a) && row.stamp === imageTextStamp(a);
         if (!ocr && (imagesOnly || !term.test(a.name))) continue;
         for (const key of [mediaKey(a.url), mediaKey(a.previewUrl)])
             if (key)
@@ -320,6 +321,19 @@ export async function contentMatches(db: Db, actor: Actor, f: StaffFilters) {
 }
 export function assetStamp(a: Document) {
     return JSON.stringify(['eng-v1', a.url, a.previewUrl, a.updatedAt, a.size, a._version]);
+}
+// Image text can come from a stored variant, so its stamp also covers the recorded widths.
+// The version changed when large originals started being read from their variants.
+export function imageTextStamp(a: Document) {
+    return JSON.stringify([
+        'eng-v2',
+        a.url,
+        a.previewUrl,
+        Array.isArray(a.sizes) ? a.sizes : null,
+        a.updatedAt,
+        a.size,
+        a._version
+    ]);
 }
 export async function* revisionGroups(db: Db, actor: Actor, f: StaffFilters, ids?: string[]) {
     const admin = actor.role === 'admin';

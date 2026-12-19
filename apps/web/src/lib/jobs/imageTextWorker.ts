@@ -7,7 +7,10 @@ import { indexUploadedImage } from '~/server/libraryOcr';
 import { libraryReader } from '~/server/libraryStorage';
 
 import { imageTextFailure } from './imageTextFailure';
-import { claimNextJob, completeJob, failJob, heartbeatJob } from './repo';
+import { claimNextJob, completeJob, deferJob, failJob, heartbeatJob } from './repo';
+
+// Variants are written by the regular media job, usually within seconds.
+const VARIANT_WAIT_MS = 30_000;
 
 let running = false;
 
@@ -28,12 +31,13 @@ export async function drainImageTextQueue(nodeId: string, signal?: AbortSignal) 
             }, 5000);
             try {
                 if (!('assetId' in job.payload)) throw new Error('Missing asset ID');
-                const ocr = await indexUploadedImage(
+                const { outcome, reason } = await indexUploadedImage(
                     db,
                     job.payload.assetId,
                     libraryReader(ASSET_DIR)
                 );
-                await completeJob(job._id, owner, { ocr });
+                if (outcome === 'pending') await deferJob(job._id, owner, VARIANT_WAIT_MS);
+                else await completeJob(job._id, owner, { ocr: outcome, ...(reason && { reason }) });
             } catch (error) {
                 const assetId = 'assetId' in job.payload ? job.payload.assetId : 'unknown';
                 console.warn('[OCR] Image text failed for asset', assetId, 'job', job._id, error);

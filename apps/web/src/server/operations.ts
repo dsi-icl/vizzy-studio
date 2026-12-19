@@ -3,6 +3,7 @@ import { ObjectId, type Db } from 'mongodb';
 
 import { imageTextDetail } from '../lib/jobs/imageTextFailure';
 import type { JobDocument } from '../lib/jobs/types';
+import { tooLargeReason } from './imageTextPolicy';
 import { jobCounts } from './jobCounts';
 import { maintenance } from './libraryMaintenance';
 
@@ -21,7 +22,13 @@ type Options = {
 };
 export function jobDetail(j: JobDocument) {
     if (j.status === 'stalled') return 'Worker lease expired';
-    if (j.status === 'completed') return j.result && 'ocr' in j.result ? j.result.ocr : 'Processed';
+    if (j.status === 'completed') {
+        if (!j.result || !('ocr' in j.result)) return 'Processed';
+        // Only the fixed reason is shown. Stored text is never echoed.
+        return j.result.ocr === 'skipped' && j.result.reason === tooLargeReason
+            ? 'Skipped: ' + tooLargeReason
+            : j.result.ocr;
+    }
     if (!j.error) return j.status === 'running' ? 'Processing' : 'Awaiting worker';
     // The image text worker stores one of a fixed set of short reasons.
     if (j.type === 'recognize_image_text') return imageTextDetail(j.error);
@@ -67,6 +74,24 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
         );
         for await (const video of videos) labels.set(video.url, String(video.name));
     }
+    // Name the image an image text job read or skipped, under the same rule as videos.
+    const imageIds = admin
+        ? list.flatMap((j) =>
+              j.type === 'recognize_image_text' &&
+              'assetId' in j.payload &&
+              ObjectId.isValid(j.payload.assetId)
+                  ? [new ObjectId(j.payload.assetId)]
+                  : []
+          )
+        : [];
+    const images = new Map<string, string>();
+    if (imageIds.length) {
+        const rows = projectLibraryCollections(db).assets.find(
+            { _id: { $in: imageIds }, deletedAt: null, hidden: { $ne: true } },
+            { projection: { name: 1 } }
+        );
+        for await (const image of rows) images.set(String(image._id), String(image.name));
+    }
     return {
         counts: processingStates.map((status) => ({ status, count: groups.get(status) ?? 0 })),
         workers: workers.map((w) => ({
@@ -101,6 +126,10 @@ export async function processingPage(db: Db, pool: string, options: Options, adm
                 ? Math.max(0, Number(j.completedAt ?? Date.now()) - Number(j.startedAt))
                 : null,
             videoName: labels.get(videoUrl(j)),
+            imageName:
+                j.type === 'recognize_image_text' && 'assetId' in j.payload
+                    ? images.get(j.payload.assetId)
+                    : undefined,
             reencode:
                 admin &&
                 j.nodeId === pool &&

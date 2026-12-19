@@ -218,6 +218,23 @@ export async function completeJob(jobId: ObjectId, workerId: string, result: Job
     return write.matchedCount === 1;
 }
 
+// Return a claimed job to the queue without spending an attempt, for work that waits on
+// another job rather than failing.
+export async function deferJob(jobId: ObjectId, workerId: string, delayMs: number) {
+    const write = await collections.jobs.updateOne(running(jobId, workerId), [
+        {
+            $set: {
+                status: 'queued',
+                runAfter: { $add: ['$$NOW', delayMs] },
+                updatedAt: '$$NOW',
+                attempts: { $max: [0, { $subtract: ['$attempts', 1] }] }
+            }
+        },
+        { $unset: ['leaseOwner', 'leaseUntil', 'startedAt'] }
+    ]);
+    return write.matchedCount === 1;
+}
+
 export async function failJob(jobId: ObjectId, workerId: string, error: string) {
     const now = new Date();
     const current = await collections.jobs.findOne({ _id: jobId });

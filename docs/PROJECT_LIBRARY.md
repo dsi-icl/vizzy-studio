@@ -35,7 +35,8 @@ To cover earlier uploads or retry missed scans, choose **Image text (OCR) → Sc
 
 All project editors use the same upload endpoint. When Deep Zoom is enabled, the site's image policy routes large images and TIFFs to the tile worker. OCR never reads tiled assets, their previews or derived tiles. The OCR limits below apply even when Deep Zoom is disabled. They do not change upload eligibility or wall rendering.
 
-- The scanner accepts single-frame local PNG, JPEG, WebP, AVIF and TIFF originals up to 10 MiB, 12 million pixels and 5,120 pixels on either edge. It checks the file size and image header before decoding.
+- The scanner reads single-frame local PNG, JPEG, WebP, AVIF and TIFF files up to 10 MiB, 12 million pixels and 5,120 pixels on either edge. It checks the file size and image header before decoding.
+- It reads the original when it fits those limits. Otherwise it reads the largest stored size that fits, so a 4032 × 3024 photo is read from its 3,200-pixel copy. No new image is created. An image with no fitting size is skipped, and **Processing** shows "Skipped: Too large to read text from". An image whose sizes are still being made is retried after 30 seconds.
 - English Tesseract runs locally in a WebAssembly worker. Input is scaled to fit within 2,000 × 2,000 pixels. Words below 60% confidence are discarded. A result needs at least two letters or digits in total. Up to 16,000 characters are retained.
 
 ## Work with several projects
@@ -56,7 +57,7 @@ One elected observer per media pool follows changes to projects and commits on t
 
 Regular media and OCR workers share a pool identified by a durable .vizzy-pool marker in ASSET_DIR. Keep that marker with the originals when moving storage. All interchangeable gateways must use the same MongoDB replica set and the same writable filesystem with hard-link support. Never copy the marker onto independent volumes. Video originals awaiting processing live under .video-inputs on that volume. Private attempt directories keep partially written outputs out of the final paths. Only completed files are linked into place. The worker reconciles sizes, previews and blurhashes even when the asset is inserted after the job completes.
 
-MongoDB grants one 30-second lease per claim. Workers renew active leases. An expired attempt cannot complete the job. Regular media and OCR retry up to three attempts in total. Low confidence, blank images and skipped inputs finish normally. Recognition never delays upload completion. Existing queued image and OCR jobs can be adopted if the original is on this volume. Drain old videos with machine-local temporary inputs before retiring their host. In-progress Tus transfers still need their original upload storage. Deep Zoom keeps its own queue and uses IMAGE_DEEP_ZOOM_NODE_ID as the shared worker pool ID.
+MongoDB grants one 30-second lease per claim. Workers renew active leases. An expired attempt cannot complete the job. Regular media and OCR retry up to three attempts in total. Low confidence, blank images and skipped inputs finish normally. Waiting for stored sizes does not use an attempt. Recognition never delays upload completion. Existing queued image and OCR jobs can be adopted if the original is on this volume. Drain old videos with machine-local temporary inputs before retiring their host. In-progress Tus transfers still need their original upload storage. Deep Zoom keeps its own queue and uses IMAGE_DEEP_ZOOM_NODE_ID as the shared worker pool ID.
 
 This isolated branch uses a shared filesystem. Integrate the cluster branch’s object storage adapter before using it with bucket-only installations. Verify takeover and tile serving in staging before rollout.
 
