@@ -8,7 +8,6 @@ import {
     TrashIcon,
     UploadSimpleIcon
 } from '@phosphor-icons/react';
-import { inFolder } from '@repo/db/media-folders';
 import { Button } from '@repo/ui/components/button';
 import {
     Dialog,
@@ -22,7 +21,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { toast } from 'sonner';
 
-import { assetForUrl, useMediaReveal } from '~/lib/mediaReveal';
+import { assetForUrl, revealPlace, shownIn, useMediaReveal } from '~/lib/mediaReveal';
 import {
     assetPickerFilename,
     assetPreviewFilename,
@@ -83,8 +82,8 @@ export function AssetLibrary({
     );
     const place = isPicker || (folder && !manager.folders.includes(folder)) ? null : folder;
 
-    // The selection's name tag asks to show a file: open its folder, then scroll to it, focus it
-    // and mark it for a moment.
+    // The selection's name tag asks to show a file: scroll to it, focus it and mark it for a
+    // moment. The view stays unless it does not list the file; then the file's folder opens.
     const revealRequest = useMediaReveal((s) => s.request);
     const [revealed, setRevealed] = useState<{ asset: string; request: number }>();
     const shown = useRef(0);
@@ -94,9 +93,9 @@ export function AssetLibrary({
         if (!asset) return;
         shown.current = revealRequest.id;
         setShowFolders(false);
-        setFolder(asset.projectId === projectId && !asset.public ? (asset.folder ?? '') : null);
+        setFolder(revealPlace(place, asset, projectId));
         setRevealed({ asset: asset.id, request: revealRequest.id });
-    }, [assets, isPicker, projectId, revealRequest]);
+    }, [assets, isPicker, place, projectId, revealRequest]);
     useEffect(() => {
         if (!revealed) return;
         const tile = document.querySelector<HTMLElement>(
@@ -126,15 +125,7 @@ export function AssetLibrary({
         const media: typeof assets = [];
         const fonts: typeof assets = [];
         for (const asset of assets) {
-            if (
-                place !== null &&
-                !(
-                    !asset.public &&
-                    asset.projectId === projectId &&
-                    (place ? inFolder(asset.folder, place) : !asset.folder)
-                )
-            )
-                continue;
+            if (!shownIn(place, asset, projectId)) continue;
             if (isFontAsset(asset)) fonts.push(asset);
             else media.push(asset);
         }
