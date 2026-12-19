@@ -39,6 +39,7 @@ import {
     checkRateLimit,
     getClientIpFromHeaders
 } from '~/server/rateLimit';
+import { uploaderMayUse } from '~/server/uploadAccess';
 
 const STRICT_BLOCKING = !['0', 'false', 'off', 'no'].includes(
     (process.env.STRICT_BLOCKING || 'true').toLowerCase()
@@ -136,7 +137,9 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
 
     async onIncomingRequest(req, id) {
         if (req.method !== 'PATCH') return;
-        await uploadTransfers.checkPatch(id, tusServer!.datastore);
+        const owner = await uploadTransfers.checkPatch(id, tusServer!.datastore);
+        if (!(await uploaderMayUse(owner)))
+            throw { status_code: 403, body: 'You can no longer upload to this project' };
     },
     async onUploadCreate(req, upload) {
         const uploaderIp = getClientIpFromHeaders(req.headers);
@@ -156,6 +159,8 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
         if (!tokenData) {
             throw { status_code: 401, body: 'Invalid or expired upload token' };
         }
+        if (!(await uploaderMayUse(tokenData)))
+            throw { status_code: 403, body: 'You can no longer upload to this project' };
         if (
             upload.metadata?.kind === 'data' &&
             (tokenData.projectId === PUBLIC_ASSET_PROJECT_ID || !upload.size)
@@ -238,6 +243,19 @@ const options: Omit<ConstructorParameters<typeof Server>[0], 'datastore'> = {
                 });
                 console.warn('[Tus] Upload rejected: invalid or expired token');
                 throw new Error('Invalid or expired upload token');
+            }
+            if (!(await uploaderMayUse(tokenData))) {
+                await logAuditDenied({
+                    action: 'UPLOAD_FINALIZE_DENIED',
+                    actorId: tokenData.userEmail,
+                    projectId: tokenData.projectId,
+                    resourceType: 'upload_token',
+                    resourceId: upload.id,
+                    reasonCode: 'UPLOAD_ACCESS_REVOKED',
+                    authContext: { guest: true },
+                    executionContext: auditExecutionContext
+                });
+                throw new Error('You can no longer upload to this project');
             }
             const projectId = tokenData.projectId;
             const userEmail = tokenData.userEmail;
@@ -594,6 +612,7 @@ async function handleTus({ request }: { request: Request }) {
             return new Response(null, { status: 400 });
         const owner = await validateUploadToken(body.token);
         if (!owner) return new Response(null, { status: 401 });
+        if (!(await uploaderMayUse(owner))) return new Response(null, { status: 403 });
         const id = await shared.resume(identity(owner, body.key), grantDigest(body.token));
         if (id === false) return new Response(null, { status: 409 });
         return Response.json({ id });

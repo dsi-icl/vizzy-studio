@@ -82,17 +82,22 @@ export class UploadTransfers {
         );
         if (!result.matchedCount) throw Error('Upload expired or cancelled');
     }
-    async checkPatch(id: string, store: DataStore) {
-        if (await this.touch(id)) return;
+    /** The transfer's owner, when it may still receive bytes; refused otherwise. */
+    async checkPatch(id: string, store: DataStore): Promise<Owner> {
+        const accepted = await this.touch(id);
+        if (accepted) return accepted;
         // Only pre-upgrade uploads may use a still-active grant directly.
         const saved = await store.getUpload(id);
         const digest = saved.metadata?.grantDigest;
-        if (
-            saved.metadata?.acceptedTransfer ||
-            !digest ||
-            !(await this.collections.grants.findOne({ _id: digest, expires: { $gt: new Date() } }))
-        )
-            throw { status_code: 410, body: 'Upload expired or cancelled' };
+        const grant =
+            !saved.metadata?.acceptedTransfer && digest
+                ? await this.collections.grants.findOne({
+                      _id: digest,
+                      expires: { $gt: new Date() }
+                  })
+                : null;
+        if (!grant) throw { status_code: 410, body: 'Upload expired or cancelled' };
+        return { projectId: grant.projectId, userEmail: grant.userEmail };
     }
     cleanupOnCompletion(server: Server) {
         const clear = (id: string) =>
