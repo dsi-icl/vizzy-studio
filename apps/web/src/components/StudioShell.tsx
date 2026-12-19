@@ -542,8 +542,8 @@ export function useBranches(projectId: string) {
 }
 
 /**
- * Make a paired branch from main's latest code version, in Vizzy and in Git. Main must be saved
- * as a version first; the server's refusal arrives as a toast.
+ * Make a paired branch from main's latest code version, in Vizzy and in Git. Main's code edits
+ * must be saved as a version first; the server's refusal arrives as a toast.
  */
 export function useCreateBranch(projectId: string, onCreated: (key: string) => void) {
     const queryClient = useQueryClient();
@@ -551,7 +551,6 @@ export function useCreateBranch(projectId: string, onCreated: (key: string) => v
         mutationFn: async (name: string) => {
             const main = await workspace<Tree>(projectId, 'tree');
             if (main.dirty) throw new Error('Save main’s code as a version first.');
-            if (!main.commit) throw new Error('Make the first version on main first.');
             return workspace<SourceBranch>(projectId, 'branches', 'POST', {
                 version: main.version,
                 name

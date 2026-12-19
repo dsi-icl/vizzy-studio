@@ -280,11 +280,25 @@ export function validateBranch(name: string) {
             409
         );
 }
+/**
+ * Every project has a Git repository, code or not (decision 3). A project without code gets an
+ * empty first commit on main when its first branch is made, so the branch is paired in Git too.
+ */
+function startRepository(repo: Repository, base: Head) {
+    return withRepo(repo, base, async (git) => {
+        const tree = (await git(['mktree'])).toString().trim();
+        const commit = (await git(['commit-tree', tree], 'Start the project repository\n'))
+            .toString()
+            .trim();
+        return advance(repo, base, git, commit, []);
+    });
+}
 export async function createSourceBranch(repo: Repository, base: Head, name: string) {
     validateBranch(name);
-    if (!base.commit || base.dirty)
-        throw new WorkspaceError('Commit your source before branching.', 409);
-    return repo.createNamed(name, { files: base.files, commit: base.commit, pack: base.pack });
+    if (base.dirty)
+        throw new WorkspaceError('Save main’s code as a version before branching.', 409);
+    const from = base.commit ? base : await startRepository(repo, base);
+    return repo.createNamed(name, { files: from.files, commit: from.commit, pack: from.pack });
 }
 function packet(s: string) {
     return (Buffer.byteLength(s) + 4).toString(16).padStart(4, '0') + s;

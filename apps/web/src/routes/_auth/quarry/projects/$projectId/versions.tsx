@@ -733,7 +733,7 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
         queryFn: () => workspace<Tree>(projectId, 'tree')
     });
     const create = useCreateBranch(projectId, onClose);
-    const blocked = !tree.data || tree.data.dirty || !tree.data.commit;
+    const blocked = !tree.data || tree.data.dirty;
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent size="sm">
@@ -756,9 +756,9 @@ function NewBranch({ projectId, onClose }: { projectId: string; onClose: (key?: 
                                     ? 'Checking main…'
                                     : tree.data.dirty
                                       ? 'Save main’s code as a version first.'
-                                      : !tree.data.commit
-                                        ? 'Make the first version on main first.'
-                                        : 'From main at ' + tree.data.commit.slice(0, 10) + '.'
+                                      : tree.data.commit
+                                        ? 'From main at ' + tree.data.commit.slice(0, 10) + '.'
+                                        : 'From main. Vizzy and Git both get the branch.'
                             }
                         >
                             <Input
