@@ -437,6 +437,12 @@ export function hasRuntimeCapacity(project?: string, kind: 'backend' | 'request'
             : 16)
     );
 }
+/** No guest was started: capacity or the engine gate refused before one was created. */
+export class GuestRefused extends WorkspaceError {
+    constructor(message: string) {
+        super(message, 503);
+    }
+}
 export function executionMode() {
     if (process.env.VIZZY_SUPERVISOR_SOCKET) return 'Supervisor';
     if (engine) return 'Development Docker';
@@ -449,13 +455,13 @@ async function start(
     key = programKey(project)
 ) {
     if (project && !pool.available(project, kind))
-        throw new WorkspaceError('Project ' + kind + ' capacity reached', 503);
+        throw new GuestRefused('Project ' + kind + ' capacity reached');
     const socket = process.env.VIZZY_SUPERVISOR_SOCKET;
     const container = executionMode() === 'Development Docker' ? engine! : undefined;
     const refused = container && refusal(key);
-    if (refused) throw new WorkspaceError(refused, 503);
+    if (refused) throw new GuestRefused(refused);
     if (!hasRuntimeCapacity(project, kind))
-        throw new WorkspaceError('Local runtime capacity reached', 503);
+        throw new GuestRefused('Local runtime capacity reached');
     const remote = socket ? createConnection(socket) : null;
     const name = container ? 'vizzy-dev-guest-' + randomUUID() : undefined;
     const breaker = container ? admitted(key) : undefined;

@@ -5,7 +5,7 @@ import type { ClientSession, Collection } from 'mongodb';
 import { failure } from './budget';
 import type { Bundle } from './build';
 import type { FeedSamples } from './feed';
-import { hasRuntimeCapacity, isolate } from './isolate';
+import { GuestRefused, hasRuntimeCapacity, isolate } from './isolate';
 import { openStorage, StoreConflict, type StorageDB } from './persistence';
 import type { Repository } from './store';
 import { observe, type Journal } from './trace';
@@ -695,6 +695,12 @@ export function scheduler(
         } catch (error) {
             stop(id, false);
             if (lost || !valid()) return;
+            if (error instanceof GuestRefused) {
+                // Another step took the capacity between this step's check and its start, so
+                // nothing ran: hand the run back on schedule, as the check would have.
+                await yieldLease(runs, id, owner, run.attempt);
+                return;
+            }
             if (error instanceof StoreConflict) {
                 // A conflicting store write did not complete the logical task.
                 await checkpoint(
