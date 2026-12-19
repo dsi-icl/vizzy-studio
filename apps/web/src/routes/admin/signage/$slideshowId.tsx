@@ -47,7 +47,7 @@ export const Route = createFileRoute('/admin/signage/$slideshowId')({
             context.queryClient.ensureQueryData(wallLayoutTemplatesQueryOptions())
         ]),
     component: SignageDetail,
-    head: () => ({ meta: [{ title: 'Signage loop · Operations · Vizzy' }] })
+    head: () => ({ meta: [{ title: 'Signage loop · Operations · Vizzy Studio' }] })
 });
 
 function SignageDetail() {

@@ -41,7 +41,7 @@ export const Route = createFileRoute('/admin/projects')({
         project: libraryId.safeParse(input.project).data
     }),
     component: AdminProjects,
-    head: () => ({ meta: [{ title: 'Projects · Operations · Vizzy' }] })
+    head: () => ({ meta: [{ title: 'Projects · Operations · Vizzy Studio' }] })
 });
 const tabs = [
     ['library', 'Projects'],

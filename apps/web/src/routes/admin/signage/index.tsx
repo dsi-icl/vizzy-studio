@@ -17,7 +17,7 @@ import { signageSlideshowsQueryOptions } from '~/server/signage.queries';
 export const Route = createFileRoute('/admin/signage/')({
     loader: ({ context }) => context.queryClient.ensureQueryData(signageSlideshowsQueryOptions()),
     component: SignageIndex,
-    head: () => ({ meta: [{ title: 'Signage · Operations · Vizzy' }] })
+    head: () => ({ meta: [{ title: 'Signage · Operations · Vizzy Studio' }] })
 });
 
 function SignageIndex() {

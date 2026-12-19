@@ -73,7 +73,7 @@ type Sort = 'name' | 'size' | 'createdAt';
 export const Route = createFileRoute('/admin/shared-media')({
     loader: ({ context }) => context.queryClient.ensureQueryData(adminPublicAssetsQueryOptions()),
     component: SharedMedia,
-    head: () => ({ meta: [{ title: 'Shared media · Operations · Vizzy' }] })
+    head: () => ({ meta: [{ title: 'Shared media · Operations · Vizzy Studio' }] })
 });
 
 const typeOf = (asset: { mimeType?: string | null; name: string }) =>

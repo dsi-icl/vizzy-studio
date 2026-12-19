@@ -13,7 +13,7 @@ import { adminStatsQueryOptions } from '~/server/admin.queries';
 export const Route = createFileRoute('/admin/capacity')({
     loader: ({ context }) => context.queryClient.ensureQueryData(adminStatsQueryOptions()),
     component: Capacity,
-    head: () => ({ meta: [{ title: 'Capacity · Operations · Vizzy' }] })
+    head: () => ({ meta: [{ title: 'Capacity · Operations · Vizzy Studio' }] })
 });
 
 function Tiles({ children, columns }: { children: React.ReactNode; columns: string }) {

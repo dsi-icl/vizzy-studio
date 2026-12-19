@@ -19,7 +19,7 @@ export const Route = createFileRoute('/admin/processing')({
         job: libraryId.safeParse(q.job).data
     }),
     component: Processing,
-    head: () => ({ meta: [{ title: 'Processing · Operations · Vizzy' }] })
+    head: () => ({ meta: [{ title: 'Processing · Operations · Vizzy Studio' }] })
 });
 const names = {
     process_image_asset: 'Images',

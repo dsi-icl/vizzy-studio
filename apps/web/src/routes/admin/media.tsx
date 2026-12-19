@@ -7,7 +7,7 @@ import { ProjectReport, reportQuery } from '~/components/operations/Report';
 
 export const Route = createFileRoute('/admin/media')({
     component: MediaAndStorage,
-    head: () => ({ meta: [{ title: 'Media and storage · Operations · Vizzy' }] })
+    head: () => ({ meta: [{ title: 'Media and storage · Operations · Vizzy Studio' }] })
 });
 
 function MediaAndStorage() {
