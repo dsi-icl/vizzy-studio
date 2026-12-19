@@ -10,11 +10,14 @@ const uri = process.env.SERVER_DATABASE_URL;
 if (!uri) throw Error('Set SERVER_DATABASE_URL');
 const client = await MongoClient.connect(uri);
 try {
-    const rows = await numberExistingReleases(client.db(), !!values.apply);
-    for (const row of rows) console.log(row.key, row.id, 'Release ' + row.releaseNumber);
+    const { plan, refused } = await numberExistingReleases(client.db(), !!values.apply);
+    for (const row of plan) console.log(row.key, row.id, 'Release ' + row.releaseNumber);
+    // Left unchanged: numbering would put these formats' releases out of publish order.
+    for (const format of refused) console.log('refused', format.key, format.reason);
     console.log({
         database: client.db().databaseName,
-        [values.apply ? 'numbered' : 'wouldNumber']: rows.length
+        [values.apply ? 'numbered' : 'wouldNumber']: plan.length,
+        refused: refused.length
     });
 } finally {
     await client.close();

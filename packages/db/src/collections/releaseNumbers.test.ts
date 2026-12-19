@@ -6,7 +6,7 @@ import { CommitsCollection } from './commits.collection';
 import { numberExistingReleases, planReleaseNumbers } from './releaseNumbers';
 
 test('existing releases are numbered per format in first-publish order, after the counter', () => {
-    const plan = planReleaseNumbers(
+    const { plan, refused } = planReleaseNumbers(
         [
             { id: 'b', projectId: 'p', stageId: 'wide', firstPublishedAt: 30, createdAt: 1 },
             { id: 'a', projectId: 'p', stageId: 'wide', firstPublishedAt: 10, createdAt: 2 },
@@ -22,6 +22,40 @@ test('existing releases are numbered per format in first-publish order, after th
         ['b', 3],
         ['d', 5]
     ]);
+    expect(refused).toEqual([]);
+});
+
+test('a format whose numbered release came after an unnumbered one is refused, not inverted', () => {
+    const { plan, refused } = planReleaseNumbers(
+        [
+            // A was first published before B, but B was published again after the upgrade.
+            { id: 'a', projectId: 'p', stageId: 'wide', firstPublishedAt: 10, createdAt: 1 },
+            {
+                id: 'b',
+                projectId: 'p',
+                stageId: 'wide',
+                firstPublishedAt: 20,
+                createdAt: 2,
+                releaseNumber: 1
+            },
+            // Here every unnumbered release came after the numbered ones: they follow on.
+            {
+                id: 'c',
+                projectId: 'p',
+                stageId: 'tall',
+                firstPublishedAt: 10,
+                createdAt: 1,
+                releaseNumber: 1
+            },
+            { id: 'd', projectId: 'p', stageId: 'tall', firstPublishedAt: 20, createdAt: 2 }
+        ],
+        new Map([
+            ['p:wide', 1],
+            ['p:tall', 1]
+        ])
+    );
+    expect(plan).toEqual([{ id: 'd', key: 'p:tall', releaseNumber: 2 }]);
+    expect(refused.map((r) => r.key)).toEqual(['p:wide']);
 });
 
 const uri = process.env.VIZZY_TEST_MONGO;
@@ -141,10 +175,12 @@ test.skipIf(!uri)(
         fixture(async (db) => {
             const project = new ObjectId();
             const first = saved(project, 'wide', { createdAt: 3 });
-            const second = saved(project, 'wide', { createdAt: 1, releaseArtifact: 'canvas' });
+            const second = saved(project, 'wide', { createdAt: 1 });
             const current = saved(project, 'wide', { createdAt: 2 });
             const never = saved(project, 'wide', { createdAt: 0 });
-            await db.collection('commits').insertMany([first, second, current, never]);
+            // Sealed by a publish attempt that was then refused: never published, not a release.
+            const sealed = saved(project, 'wide', { createdAt: 4, releaseArtifact: 'canvas' });
+            await db.collection('commits').insertMany([first, second, current, never, sealed]);
             await db.collection('projects').insertOne({
                 _id: project,
                 stages: [{ id: 'wide', publishedCommitId: current._id }]
@@ -172,20 +208,26 @@ test.skipIf(!uri)(
                 }
             ]);
             const dry = await numberExistingReleases(db, false);
-            expect(dry.length).toBe(3);
+            expect(dry.plan.length).toBe(3);
             expect(
                 await db.collection('commits').countDocuments({ releaseNumber: { $exists: true } })
             ).toBe(0);
-            await numberExistingReleases(db, true);
+            // Two backfills racing number each release once and leave no gap.
+            const runs = await Promise.all([
+                numberExistingReleases(db, true),
+                numberExistingReleases(db, true)
+            ]);
+            expect(runs.flatMap((r) => r.plan).length).toBe(3);
             const number = async (c: { _id: ObjectId }) =>
                 (await db.collection('commits').findOne({ _id: c._id }))?.releaseNumber;
             expect([await number(first), await number(second), await number(current)]).toEqual([
                 1, 2, 3
             ]);
             expect(await number(never)).toBeUndefined();
+            expect(await number(sealed)).toBeUndefined();
             expect((await db.collection('releaseSequences').findOne({}))?.last).toBe(3);
             // Repeating it changes nothing, and the next publish continues the sequence.
-            expect(await numberExistingReleases(db, true)).toEqual([]);
+            expect(await numberExistingReleases(db, true)).toEqual({ plan: [], refused: [] });
             expect(await publish(new CommitsCollection(db), never._id)).toBe(4);
         }),
     30_000
