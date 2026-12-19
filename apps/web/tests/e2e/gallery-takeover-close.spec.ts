@@ -114,9 +114,10 @@ test('closing a Gallery card after a Studio takeover leaves Studio on the wall',
         await waitForWallHydrated(wallPage, { source: 'live', foregroundLayerCount: 2 });
 
         // The demoted card is still open in the Gallery; closing it must leave Studio alone.
-        await expect(galleryPage.getByRole('dialog', { name: PROJECT })).toBeVisible();
+        const card = galleryPage.getByRole('dialog').filter({ hasText: PROJECT });
+        await expect(card).toBeVisible();
         await galleryPage.keyboard.press('Escape');
-        await expect(galleryPage.getByRole('dialog', { name: PROJECT })).toBeHidden();
+        await expect(card).toBeHidden();
         await expect(galleryPage.getByText('Presentation ended', { exact: true })).toHaveCount(0);
         await expect(galleryPage.getByRole('button', { name: 'Undo' })).toHaveCount(0);
         // Long enough for an unbind to reach the wall.

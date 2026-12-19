@@ -22,7 +22,7 @@ async function openGallery(browser: Browser, manifest: HarnessManifest, enrolled
             wallId: manifest.fixtures.galleryWallId
         });
     const page = await context.newPage();
-    await page.goto(`/gallery?l=gallery&w=${manifest.fixtures.galleryWallId}`);
+    await page.goto(`/gallery?l=gallery&w=${manifest.fixtures.galleryWallId}&c=0&r=0`);
     await expect
         .poll(() =>
             page.evaluate(() =>
@@ -33,6 +33,19 @@ async function openGallery(browser: Browser, manifest: HarnessManifest, enrolled
             )
         )
         .toBe(true);
+    if (enrolled)
+        await expect
+            .poll(() =>
+                page.evaluate(
+                    () =>
+                        (
+                            window as Window & {
+                                __GALLERY_STORE__?: { getState(): { isEnrolledDevice?: boolean } };
+                            }
+                        ).__GALLERY_STORE__?.getState().isEnrolledDevice === true
+                )
+            )
+            .toBe(true);
     return page;
 }
 

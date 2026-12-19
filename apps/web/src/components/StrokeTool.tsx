@@ -54,14 +54,22 @@ export function StrokeTool({
 }: StrokeToolProps) {
     return (
         <Popover>
-            <PopoverTrigger nativeButton={false} render={<div />}>
-                <TipButton tip="Line Style" variant="outline" size="sm">
-                    {getPolylinePreview({
-                        strokeColor,
-                        strokeWidth,
-                        strokeDash
-                    })}
-                </TipButton>
+            {/* One button, named once: no wrapper that is a second, unnamed button. */}
+            <PopoverTrigger
+                render={
+                    <TipButton
+                        tip="Line style"
+                        aria-label="Line style"
+                        variant="outline"
+                        size="sm"
+                    />
+                }
+            >
+                {getPolylinePreview({
+                    strokeColor,
+                    strokeWidth,
+                    strokeDash
+                })}
             </PopoverTrigger>
             <PopoverContent className="w-120 p-3" side="bottom" align="start">
                 <div className="flex gap-10">

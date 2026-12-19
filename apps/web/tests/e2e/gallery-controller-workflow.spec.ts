@@ -127,7 +127,7 @@ test('gallery binding converges across the wall and enrolled controller while po
 
         // Final review D: Esc closes a controller popover and leaves the presentation full screen.
         await nativeController.getByRole('button', { name: 'Pen' }).click();
-        await nativeController.getByRole('button', { name: 'Line Style' }).click();
+        await nativeController.getByRole('button', { name: 'Line style' }).click();
         await expect(nativeController.getByText('Stroke Width')).toBeVisible();
         await galleryPage.keyboard.press('Escape');
         await expect(nativeController.getByText('Stroke Width')).toBeHidden();

@@ -19,7 +19,7 @@ async function openDevice(browser: Browser, manifest: HarnessManifest) {
         wallId: manifest.fixtures.galleryWallId
     });
     const page = await context.newPage();
-    const url = `/gallery?l=gallery&w=${manifest.fixtures.galleryWallId}`;
+    const url = `/gallery?l=gallery&w=${manifest.fixtures.galleryWallId}&c=0&r=0`;
     await page.goto(url);
     await expect
         .poll(() =>
@@ -28,6 +28,18 @@ async function openDevice(browser: Browser, manifest: HarnessManifest) {
                     (window as Window & { __GALLERY_ENGINE__?: unknown }).__GALLERY_ENGINE__ &&
                     (window as Window & { __GALLERY_STORE__?: unknown }).__GALLERY_STORE__
                 )
+            )
+        )
+        .toBe(true);
+    await expect
+        .poll(() =>
+            page.evaluate(
+                () =>
+                    (
+                        window as Window & {
+                            __GALLERY_STORE__?: { getState(): { isEnrolledDevice?: boolean } };
+                        }
+                    ).__GALLERY_STORE__?.getState().isEnrolledDevice === true
             )
         )
         .toBe(true);
@@ -89,7 +101,7 @@ test('a signed-in person sent to sign in goes straight back to the Gallery scree
     });
     try {
         const page = await context.newPage();
-        const url = `/gallery?l=gallery&w=${manifest.fixtures.galleryWallId}`;
+        const url = `/gallery?l=gallery&w=${manifest.fixtures.galleryWallId}&c=0&r=0`;
         await page.goto('/login?' + new URLSearchParams({ redirect: url }));
         await expect(page).toHaveURL(
             (target) =>
@@ -148,7 +160,7 @@ test('an anonymous Gallery reads its wall without an audit denial', async ({ bro
     // No sign-in and no enrolled device: a visitor's desk.
     const context = await browser.newContext({ baseURL: manifest.baseUrl, userAgent });
     const page = await context.newPage();
-    await page.goto(`/gallery?l=gallery&w=${manifest.fixtures.galleryWallId}`);
+    await page.goto(`/gallery?l=gallery&w=${manifest.fixtures.galleryWallId}&c=0&r=0`);
     await expect
         .poll(() =>
             page.evaluate(() =>
