@@ -24,6 +24,7 @@ import { createFileRoute, useLocation } from '@tanstack/react-router';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Stage, Layer as KonvaLayer, Rect, Ellipse, Line, Circle } from 'react-konva';
+import { toast } from 'sonner';
 import { useShallow } from 'zustand/react/shallow';
 
 import { BuiltInStill } from '~/components/BuiltInStill';
@@ -1073,6 +1074,25 @@ function Controller() {
 
     if (binding.bound && slides.length === 0) return notice(busy('Loading slides…'));
 
+    // The standalone page's Refresh and Hold to end act on its own wall (decision 98). A Gallery's
+    // embedded controller, opened with its portal grant, leaves both to its Gallery. Signage is
+    // not a presentation to end here: the server refuses it, so Hold to end stays disabled.
+    const standaloneActions =
+        engine && !gallery && !portalToken
+            ? {
+                  onRefresh: () => {
+                      engine.refreshScreens();
+                      toast.message('Refreshing the screens of this wall');
+                  },
+                  onEnd:
+                      binding.boundSource === 'signage'
+                          ? undefined
+                          : () => {
+                                engine.endPresentation();
+                                toast('Presentation ended');
+                            }
+              }
+            : undefined;
     const sideBar = (
         <ControllerSideBar
             slides={slideList}
@@ -1081,6 +1101,7 @@ function Controller() {
             pendingSlideId={pendingSlideId}
             onSelect={handleSlideSelect}
             gallery={gallery}
+            standalone={standaloneActions}
             orientation={wide ? 'vertical' : 'horizontal'}
         />
     );

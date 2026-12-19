@@ -14,7 +14,7 @@ import {
     getClientIpFromHeaders
 } from '~/server/rateLimit';
 
-import { galleryMayActOnWall } from './bus.galleryScope';
+import { galleryMayActOnWall, mayActOnOwnWall } from './bus.galleryScope';
 
 export const editorProjectPermissions = new Map<
     string,
@@ -202,15 +202,10 @@ export function isWsMessageAuthorized(
         return false;
     }
     if (type === 'unbind_wall' || type === 'reboot') {
-        if (type === 'reboot' && entry.meta.specimen === 'controller') {
-            if (isControllerPortal(entry)) {
-                return Boolean(
-                    !data.wallId || data.wallId === entry.meta.authContext?.portal?.wallId
-                );
-            }
-            return isControllerDevice(entry) || isAdminUser(entry);
-        }
-        if (entry.meta.specimen === 'gallery') return galleryMayActOnWall(entry.meta, data.wallId);
+        // The Gallery's and the standalone controller's Refresh and End: their own wall only
+        // (decisions 94 and 98).
+        if (entry.meta.specimen === 'gallery' || entry.meta.specimen === 'controller')
+            return mayActOnOwnWall(entry.meta, data.wallId);
         if (
             type === 'unbind_wall' &&
             entry.meta.specimen === 'editor' &&

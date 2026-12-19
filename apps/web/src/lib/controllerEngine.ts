@@ -66,6 +66,8 @@ export class ControllerEngine {
     private lastBindSignature: string | null = null;
 
     private reconciledBinding: BindingStatus = { bound: false };
+    /** The wall the server says this controller drives: an enrolled one's assigned wall. */
+    private servedWallId: string | null = null;
     private bindingKnown = false;
     private hydratedSlideId: string | null = null;
     private hasHydration = false;
@@ -196,6 +198,19 @@ export class ControllerEngine {
         this.bus.sendJSON(data);
     };
 
+    /**
+     * The standalone page's *Refresh*: reload the screens of this controller's own wall. The
+     * server refuses any other wall (decision 98, as the Gallery's, decision 94).
+     */
+    public refreshScreens() {
+        this.sendJSON({ type: 'reboot', wallId: this.servedWallId ?? this.wallId });
+    }
+
+    /** The standalone page's *Hold to end*: end the presentation on this controller's wall. */
+    public endPresentation() {
+        this.sendJSON({ type: 'unbind_wall', wallId: this.servedWallId ?? this.wallId });
+    }
+
     /** Navigate the bound wall to a different slide */
     public bindSlide(projectId: string, commitId: string, slideId: string) {
         const signature = `${projectId}:${commitId}:${slideId}`;
@@ -254,6 +269,7 @@ export class ControllerEngine {
         }
 
         if (data.type === 'wall_binding_status') {
+            this.servedWallId = data.wallId;
             this.bindingKnown = true;
             this.reconciledBinding = {
                 bound: data.bound,

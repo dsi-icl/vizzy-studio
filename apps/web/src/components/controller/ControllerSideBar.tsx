@@ -42,7 +42,8 @@ export function useGalleryEscape(active: boolean) {
 /**
  * The controller's one side bar (decision 54): the slides by name, then, inside the Gallery,
  * Minimise and Hold to end. Re-tapping the current slide refreshes it (decision 52).
- * The standalone controller page keeps the slides only (decision 81 leaves its actions open).
+ * The standalone controller page keeps Minimise's place empty and offers Refresh and Hold to end
+ * for its own wall (decision 98).
  */
 export function ControllerSideBar({
     slides,
@@ -52,6 +53,7 @@ export function ControllerSideBar({
     onSelect,
     locked = false,
     gallery,
+    standalone,
     orientation = 'vertical'
 }: {
     slides: Array<{ id: string; name: string }> | null;
@@ -62,6 +64,8 @@ export function ControllerSideBar({
     /** Studio holds the wall: the slides follow Studio. */
     locked?: boolean;
     gallery: boolean;
+    /** The standalone page's actions on its own wall; absent where it may not act on it. */
+    standalone?: { onRefresh: () => void; onEnd?: () => void };
     /** A column beside the wall view, or a strip below it on tablets and phones. */
     orientation?: 'vertical' | 'horizontal';
 }) {
@@ -136,6 +140,13 @@ export function ControllerSideBar({
                     studioLive={locked}
                     onMinimise={() => postGalleryControllerAction('minimise')}
                     onEnd={() => postGalleryControllerAction('end')}
+                />
+            ) : standalone ? (
+                <ControllerActions
+                    className="mx-2 mb-2"
+                    studioLive={locked}
+                    onRefresh={standalone.onRefresh}
+                    onEnd={standalone.onEnd}
                 />
             ) : null}
         </div>

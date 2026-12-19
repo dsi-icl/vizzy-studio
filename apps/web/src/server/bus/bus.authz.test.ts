@@ -94,3 +94,18 @@ test('a visitor or a signed-in editor at the wall’s Gallery shows a project on
     });
     expect(isWsMessageAuthorized(studio, bind, null)).toBe(false);
 });
+
+// Decision 98: the standalone controller refreshes and ends its own wall, as the Gallery does.
+test('a standalone controller refreshes and ends its own wall only', () => {
+    const device = { device: { kind: 'controller', wallId: 'lobby', id: 'remote' } };
+    for (const authContext of [device, admin]) {
+        const controller = peer({ specimen: 'controller', wallId: 'lobby', authContext });
+        for (const type of ['unbind_wall', 'reboot']) {
+            expect(isWsMessageAuthorized(controller, { type, wallId: 'lobby' }, null)).toBe(true);
+            expect(isWsMessageAuthorized(controller, { type, wallId: 'observatory' }, null)).toBe(
+                false
+            );
+            expect(isWsMessageAuthorized(controller, { type }, null)).toBe(false);
+        }
+    }
+});

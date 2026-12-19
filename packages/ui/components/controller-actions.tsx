@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowsInSimpleIcon, StopIcon } from '@phosphor-icons/react';
+import { ArrowClockwiseIcon, ArrowsInSimpleIcon, StopIcon } from '@phosphor-icons/react';
 import { cn } from '@repo/ui/lib/utils';
 import * as React from 'react';
 
@@ -211,17 +211,22 @@ function HoldToEnd({ onEnd, disabled }: { onEnd: () => void; disabled?: boolean 
 
 /**
  * The controller side bar's actions (decision 54), the same for every controller, standard or
- * custom: Minimise and Hold to end. While Studio holds the wall only Hide is offered. Refreshing
- * the wall's screens lives in the Gallery's device menu (decision 94).
- * Touch sizes follow decision 53 (48 px).
+ * custom: Minimise and Hold to end. While Studio holds the wall only Hide is offered. Inside the
+ * Gallery, refreshing the wall's screens lives in its device menu (decision 94). The standalone
+ * controller page has no Gallery to minimise to: that place stays empty, and Refresh and Hold to
+ * end follow it (decision 98). Touch sizes follow decision 53 (48 px).
  */
 function ControllerActions({
     onMinimise,
+    onRefresh,
     onEnd,
     studioLive = false,
     className
 }: {
-    onMinimise: () => void;
+    /** Absent on the standalone page, which keeps the place empty. */
+    onMinimise?: () => void;
+    /** The standalone page's *Refresh*: reload this wall's screens (decision 98). */
+    onRefresh?: () => void;
     onEnd?: () => void;
     studioLive?: boolean;
     className?: string;
@@ -234,16 +239,32 @@ function ControllerActions({
                 className
             )}
         >
-            <ActionSlot label={studioLive ? 'Hide' : 'Minimise'}>
-                <button
-                    type="button"
-                    aria-label={studioLive ? 'Hide' : 'Minimise'}
-                    onClick={onMinimise}
-                    className={cn(round, 'border-transparent bg-text text-bg hover:opacity-90')}
-                >
-                    <ArrowsInSimpleIcon />
-                </button>
-            </ActionSlot>
+            {onMinimise ? (
+                <ActionSlot label={studioLive ? 'Hide' : 'Minimise'}>
+                    <button
+                        type="button"
+                        aria-label={studioLive ? 'Hide' : 'Minimise'}
+                        onClick={onMinimise}
+                        className={cn(round, 'border-transparent bg-text text-bg hover:opacity-90')}
+                    >
+                        <ArrowsInSimpleIcon />
+                    </button>
+                </ActionSlot>
+            ) : (
+                <span aria-hidden />
+            )}
+            {onRefresh && !studioLive ? (
+                <ActionSlot label="Refresh">
+                    <button
+                        type="button"
+                        aria-label="Refresh screens"
+                        onClick={onRefresh}
+                        className={cn(round, 'border-line-2 text-text hover:bg-hover')}
+                    >
+                        <ArrowClockwiseIcon />
+                    </button>
+                </ActionSlot>
+            ) : null}
             {studioLive ? null : <HoldToEnd onEnd={() => onEnd?.()} disabled={!onEnd} />}
         </div>
     );

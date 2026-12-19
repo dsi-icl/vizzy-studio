@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { galleryMayActOnWall, refreshGalleryWall } from './bus.galleryScope';
+import { controllerMayActOnWall, galleryMayActOnWall, refreshOwnWall } from './bus.galleryScope';
 
 const lobbyDevice = { device: { kind: 'gallery', wallId: 'lobby' } };
 const admin = { user: { role: 'admin' } };
@@ -66,9 +66,60 @@ test('Refresh reloads the screens of its own wall only, and nothing when refused
         rebooted.push(wallId);
         return wallId === 'lobby' ? 4 : 9;
     };
-    expect(await refreshGalleryWall(lobbyGallery, 'lobby', reboot)).toBe(4);
-    expect(refreshGalleryWall(lobbyGallery, 'observatory', reboot)).toBeNull();
-    expect(refreshGalleryWall(lobbyGallery, undefined, reboot)).toBeNull();
-    expect(refreshGalleryWall({ ...lobbyGallery, wallId: undefined }, 'lobby', reboot)).toBeNull();
+    expect(await refreshOwnWall(lobbyGallery, 'lobby', reboot)).toBe(4);
+    expect(refreshOwnWall(lobbyGallery, 'observatory', reboot)).toBeNull();
+    expect(refreshOwnWall(lobbyGallery, undefined, reboot)).toBeNull();
+    expect(refreshOwnWall({ ...lobbyGallery, wallId: undefined }, 'lobby', reboot)).toBeNull();
     expect(rebooted).toEqual(['lobby']);
+});
+
+// Decision 98: the standalone controller's Refresh and Hold to end follow the Gallery's rule.
+describe('Standalone controller wall scope', () => {
+    const lobbyController = {
+        specimen: 'controller',
+        wallId: 'lobby',
+        authContext: { device: { kind: 'controller', wallId: 'lobby' } }
+    };
+
+    test('an enrolled controller or an administrator on it acts on its own wall only', () => {
+        const adminOnController = { specimen: 'controller', wallId: 'lobby', authContext: admin };
+        for (const meta of [lobbyController, adminOnController]) {
+            expect(controllerMayActOnWall(meta, 'lobby')).toBe(true);
+            expect(controllerMayActOnWall(meta, 'observatory')).toBe(false);
+            expect(controllerMayActOnWall(meta, undefined)).toBe(false);
+            expect(controllerMayActOnWall({ ...meta, wallId: undefined }, 'lobby')).toBe(false);
+        }
+    });
+
+    test('a Gallery’s embedded controller, a visitor or another peer acts on nothing', () => {
+        const portal = { portal: { wallId: 'lobby' } };
+        for (const authContext of [
+            portal,
+            { ...admin, ...portal },
+            { ...lobbyController.authContext, ...portal },
+            undefined,
+            { user: { role: 'user' } },
+            { device: { kind: 'wall', wallId: 'lobby' } }
+        ])
+            expect(
+                controllerMayActOnWall(
+                    { specimen: 'controller', wallId: 'lobby', authContext },
+                    'lobby'
+                )
+            ).toBe(false);
+        expect(controllerMayActOnWall({ ...lobbyController, specimen: 'gallery' }, 'lobby')).toBe(
+            false
+        );
+    });
+
+    test('Refresh reloads the controller’s own wall only', async () => {
+        const rebooted: string[] = [];
+        const reboot = (wallId: string) => {
+            rebooted.push(wallId);
+            return 3;
+        };
+        expect(await refreshOwnWall(lobbyController, 'lobby', reboot)).toBe(3);
+        expect(refreshOwnWall(lobbyController, 'observatory', reboot)).toBeNull();
+        expect(rebooted).toEqual(['lobby']);
+    });
 });
