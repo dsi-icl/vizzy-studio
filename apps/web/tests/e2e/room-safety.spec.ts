@@ -363,3 +363,50 @@ test('a second Gallery asks the room, and the hold and its alternative behave as
         for (const context of contexts) await context.close();
     }
 });
+
+test('the takeover card counts down the time left, even on a kiosk clock running ahead (countdown basis)', async ({
+    browser
+}) => {
+    test.setTimeout(90_000);
+    const manifest = readHarnessManifest();
+    const wallId = manifest.fixtures.galleryWallId;
+    const contexts = [
+        await newContext(browser, manifest, { kind: 'gallery' }),
+        await newContext(browser, manifest, { storageState: actorStorageState('user_admin') })
+    ];
+    try {
+        const [a, b] = [await contexts[0].newPage(), await contexts[1].newPage()];
+        // The presenting kiosk's clock is 25 s ahead of the server.
+        await a.clock.setSystemTime(Date.now() + 25_000);
+        await openGallery(a, wallId);
+        await clearWall(a, wallId);
+        await expect(a.getByText('Presenting', { exact: true })).toHaveCount(0, {
+            timeout: 10_000
+        });
+        await a.reload();
+        await Promise.all([openGallery(a, wallId), openGallery(b, wallId, false)]);
+        await showProject(a, { hasText: PUBLIC_PROJECT });
+        await expect(b.getByText('Presenting', { exact: true }).first()).toBeVisible({
+            timeout: 20_000
+        });
+        await expect(async () => {
+            await (await inController(b, 'Minimise')).click({ timeout: 2_000 });
+            await expect(b.getByRole('button', { name: 'Minimise', exact: true })).toBeHidden({
+                timeout: 2_000
+            });
+        }).toPass({ timeout: 20_000 });
+        await showProject(b, { hasNotText: PUBLIC_PROJECT });
+
+        const card = a.getByRole('alertdialog', { name: 'Another Gallery wants the wall' });
+        await expect(card).toBeVisible({ timeout: 10_000 });
+        await expect(card.getByText(/1[5-9] s left to answer|20 s left to answer/)).toBeVisible();
+        // Still asking a few seconds later: the skew did not lapse it.
+        await a.waitForTimeout(3_000);
+        await expect(card).toBeVisible();
+        await card.getByRole('button', { name: 'Keep' }).click();
+        await expect(card).toBeHidden();
+        await endGalleryPresentation(a);
+    } finally {
+        for (const context of contexts) await context.close();
+    }
+});

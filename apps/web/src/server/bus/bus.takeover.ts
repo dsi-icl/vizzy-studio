@@ -31,6 +31,8 @@ export interface PendingBindOverride {
     source: 'live' | 'gallery';
     /** The signage loop the takeover interrupts, to name it to the requester. */
     loopName?: string | null;
+    /** The requester's name as the room sees it, never an email (GAL-40). */
+    requesterName?: string | null;
     /** Runs once when the request settles, however it settles. */
     onClose?: () => void;
 }
@@ -73,8 +75,8 @@ export function sendBindOverrideResult(
 }
 
 /**
- * Tell the requester the room has been asked and when the request lapses. `now` is the server's
- * clock, so the requester can draw the time left without trusting its own clock.
+ * Tell the requester the room has been asked and how long the request has left, so it counts
+ * down from the message's arrival without trusting its own clock.
  */
 export function bindOverridePending(
     pending: Pick<PendingBindOverride, 'requestId' | 'wallId' | 'expiresAt' | 'approver'> & {
@@ -86,8 +88,7 @@ export function bindOverridePending(
         type: 'bind_override_pending',
         requestId: pending.requestId,
         wallId: pending.wallId,
-        expiresAt: pending.expiresAt,
-        now,
+        remainingMs: Math.max(0, pending.expiresAt - now),
         approver: pending.approver,
         ...(pending.loopName ? { loopName: pending.loopName } : {})
     };
@@ -189,24 +190,50 @@ export function askTheRoom(
     requesterName: string | null,
     timeoutMs = BIND_OVERRIDE_TIMEOUT_MS
 ) {
-    const expiresAt = openRequest(requesterPeerId, request, 'room', timeoutMs);
+    const expiresAt = openRequest(
+        requesterPeerId,
+        { ...request, requesterName },
+        'room',
+        timeoutMs
+    );
     if (expiresAt === null) return false;
-    const prompt = JSON.stringify({
-        type: 'bind_override_requested',
-        requestId: request.requestId,
-        wallId: request.wallId,
-        projectId: request.projectId,
-        commitId: request.commitId,
-        slideId: request.slideId,
-        expiresAt,
-        now: Date.now(),
-        source: request.source,
-        ...(requesterName ? { requesterName } : {})
-    } satisfies GSMessage);
+    const pending = pendingBindOverrides.get(request.requestId)!;
+    const prompt = JSON.stringify(roomPrompt(pending));
     getCluster()?.relay({ kind: 'approval', wallId: request.wallId, payload: prompt });
     for (const gallery of galleriesByWallId.get(request.wallId) ?? [])
         if (gallery.peer.id !== requesterPeerId) gallery.peer.send(prompt);
     return true;
+}
+
+function roomPrompt(
+    pending: PendingBindOverride,
+    now = Date.now()
+): Extract<GSMessage, { type: 'bind_override_requested' }> {
+    return {
+        type: 'bind_override_requested',
+        requestId: pending.requestId,
+        wallId: pending.wallId,
+        projectId: pending.projectId,
+        commitId: pending.commitId,
+        slideId: pending.slideId,
+        remainingMs: Math.max(0, pending.expiresAt - now),
+        source: pending.source,
+        ...(pending.requesterName ? { requesterName: pending.requesterName } : {})
+    };
+}
+
+/**
+ * A Gallery that joins while its room is being asked is asked too, with the time still left: a
+ * Gallery briefly away when the request came does not miss it (away Gallery).
+ */
+export function promptJoiningGallery(
+    peer: { id: string; send: (raw: string) => void },
+    wallId: string
+) {
+    const requestId = pendingBindOverrideByWall.get(wallId);
+    const pending = requestId ? pendingBindOverrides.get(requestId) : undefined;
+    if (!pending || pending.approver !== 'room' || pending.requesterPeerId === peer.id) return;
+    peer.send(JSON.stringify(roomPrompt(pending)));
 }
 
 /**

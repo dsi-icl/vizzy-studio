@@ -78,7 +78,7 @@ Editors may also leave scope explicitly:
 - `bind_wall` (controllers and the wall's own Gallery; carries a `requestId`)
 - `bind_wall_result` (to the sender of one `bind_wall`: `ok`, and a `reason` when nothing changed: `not_allowed`, `signage_owned`, `unknown_wall`, `invalid_slide`, `invalid_commit`, `invalid_stage`, `stale_binding`, `layout_mismatch` or `bind_failed`)
 - `request_bind_wall` (editor takeover-aware flow)
-- `bind_override_pending` (to the requester: the room was asked; `expiresAt` and the server's `now`)
+- `bind_override_pending` (to the requester: the room was asked; `remainingMs`, the time left when sent)
 - `withdraw_bind_request` (requester's _Cancel_; only its own connection may withdraw)
 - `unbind_wall`
 - `wall_binding_status` (editor/controller-facing)
@@ -135,8 +135,8 @@ Gallery clients can send:
 
 1. editor sends `request_bind_wall`; a Gallery sends `bind_wall`
 2. a direct route binds immediately and returns `bind_override_result(reason:'not_required')` (Studio) or `bind_wall_result` (Gallery)
-3. a room route sends `bind_override_requested` (`expiresAt`, server `now`, `source: live|gallery`) to the wall's other Gallery peers
-4. server sends the requester `bind_override_pending` with the request's `expiresAt`, its own `now` and `approver` (`room`, fixed 20 s; or `operator` for a signage wall, 30 minutes, with `loopName`); the countdown is the time left on that request, not a local timer
+3. a room route sends `bind_override_requested` (`remainingMs`, `source: live|gallery`) to the wall's other Gallery peers
+4. server sends the requester `bind_override_pending` with the request's `remainingMs` and `approver` (`room`, fixed 20 s; or `operator` for a signage wall, 30 minutes, with `loopName`); the countdown is that time left, counted from the message's arrival on the device's own clock, so clock skew changes nothing
 5. a Gallery sends `bind_override_decision`, an operator decides in Operations, the requester sends `withdraw_bind_request` (_Cancel_), or the request lapses
 6. server responds with `bind_override_result` (`approved|denied|timeout|withdrawn|invalid|unknown_wall`) to the requester and, for room requests, to every gallery of the wall on every gateway; `withdrawn` and `timeout` remove the gallery's prompt without a notice. A requester that disconnects, or a newer request for the same wall, withdraws the older request
 

@@ -15,6 +15,7 @@ import {
     openBindRequest,
     pendingBindOverrideByWall,
     pendingBindOverrides,
+    promptJoiningGallery,
     withdrawBindOverride,
     withdrawRequesterBindOverrides
 } from './bus.takeover';
@@ -168,7 +169,7 @@ test('the room is asked, then the request lapses and both sides are told', async
     expect(pendingBindOverrideByWall.has(wallId)).toBe(false);
 });
 
-test('the pending message carries the server clock', () => {
+test('the pending message carries the time left, not a clock reading', () => {
     const expiresAt = Date.now() + BIND_OVERRIDE_TIMEOUT_MS;
     expect(
         bindOverridePending(
@@ -179,8 +180,7 @@ test('the pending message carries the server clock', () => {
         type: 'bind_override_pending',
         requestId: 'r2',
         wallId,
-        expiresAt,
-        now: expiresAt - 20_000,
+        remainingMs: 20_000,
         approver: 'room'
     });
     expect(BIND_OVERRIDE_TIMEOUT_MS).toBe(20_000);
@@ -253,4 +253,36 @@ test('the Gallery that asks is not prompted with its own request', () => {
         })
     ]);
     peers.delete('asking');
+});
+
+// Away Gallery: the wall's Gallery dropped just before Studio asked; it is asked when it is back.
+test('a Gallery that returns while its room is asked is asked with the time left', () => {
+    const requester = entry('requester', { specimen: 'editor' });
+    peers.set('requester', requester.entry);
+    galleriesByWallId.delete(wallId);
+    expect(askTheRoom('requester', request('a1'), 'Ada')).toBe(true);
+
+    const back = entry('back', { specimen: 'gallery', wallId });
+    promptJoiningGallery(back.entry.peer, wallId);
+    expect(back.sent).toEqual([
+        expect.objectContaining({
+            type: 'bind_override_requested',
+            requestId: 'a1',
+            requesterName: 'Ada',
+            source: 'live'
+        })
+    ]);
+    const prompt = back.sent[0] as { remainingMs: number };
+    expect(prompt.remainingMs).toBeGreaterThan(BIND_OVERRIDE_TIMEOUT_MS - 1_000);
+    expect(prompt.remainingMs).toBeLessThanOrEqual(BIND_OVERRIDE_TIMEOUT_MS);
+
+    // The requester itself is never asked, and a settled request asks nobody.
+    promptJoiningGallery(requester.entry.peer, wallId);
+    expect(
+        requester.sent.some((m) => (m as { type: string }).type === 'bind_override_requested')
+    ).toBe(false);
+    withdrawBindOverride('requester', 'a1', wallId);
+    const late = entry('late', { specimen: 'gallery', wallId });
+    promptJoiningGallery(late.entry.peer, wallId);
+    expect(late.sent).toEqual([]);
 });

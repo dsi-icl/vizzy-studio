@@ -147,7 +147,7 @@ Screens leaving never release a binding. A wall whose screens reload or lose pow
 
 One policy, `requiresRoomApproval` (`server/bus/bus.approval.ts`, GAL-47), decides every route to a busy wall:
 
-- **direct**: the wall is idle, the requester already holds it (its own live session, or the Gallery that started the presentation), or Studio asks for a wall held by someone else's live session with no Gallery connected on any gateway
+- **direct**: the wall is idle, the requester already holds it (its own live session, or the Gallery that started the presentation), or Studio asks for a wall held by someone else's live session when the wall has no Gallery at all (none connected on any gateway and no Gallery device assigned). A wall whose Gallery is briefly away (reloading, reconnecting) is asked: the request waits its 20 s, and a Gallery that joins meanwhile is prompted with the time left
 - **approve-in-room**: a Gallery presentation holds the wall, even while its Gallery reloads, or another live session holds it with a Gallery present. Unknown cluster presence counts as a Gallery present. A second Gallery of the same wall asks the Gallery presenting there (flow review #12); with no other Gallery connected, it is the room and binds directly
 - **approve-by-operator**: a signage loop targets the wall (GAL-66, OPS-89). No role, and no absent Gallery, skips it
 
@@ -155,7 +155,7 @@ Steps:
 
 1. the requester sends `request_bind_wall` (Studio) or `bind_wall` (Gallery) with a `requestId`
 2. a direct route binds at once and answers `bind_override_result` (`not_required`) or `bind_wall_result`
-3. a room request sends `bind_override_requested` to the wall's Galleries, never to a requesting Gallery, and `bind_override_pending` (`expiresAt`, server `now`, `approver: 'room'`) to the requester; it lapses after `BIND_OVERRIDE_TIMEOUT_MS` (20 s)
+3. a room request sends `bind_override_requested` to the wall's Galleries, never to a requesting Gallery, and `bind_override_pending` (`remainingMs`, `approver: 'room'`) to the requester; it lapses after `BIND_OVERRIDE_TIMEOUT_MS` (20 s)
 4. an operator request is stored on the wall document (`takeoverRequest`) and listed under **Operations → Signage → Takeover requests**; the requester gets `bind_override_pending` with `approver: 'operator'` and the loop's name. It lapses after `OPERATOR_TAKEOVER_TIMEOUT_MS` (30 minutes, decision 24); the loop keeps playing and nothing shows in any room
 5. a Gallery answers with `bind_override_decision`; an operator answers through `$decideSignageTakeover`, which takes the request off the wall document once and relays the decision. Each request accepts only its own approver's answer, and the Gallery that asked cannot answer it
 6. the requester may send `withdraw_bind_request` (_Cancel_); leaving withdraws too

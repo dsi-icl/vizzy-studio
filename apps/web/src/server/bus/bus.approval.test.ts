@@ -7,6 +7,7 @@ const wall = (overrides: Partial<WallForApproval>): WallForApproval => ({
     holder: null,
     ownedByRequester: false,
     otherGalleries: false,
+    hasGallery: false,
     ...overrides
 });
 
@@ -67,4 +68,16 @@ test('a second Gallery asks the Gallery presenting on the wall', () => {
             'direct'
         );
     expect(requiresRoomApproval(wall({ holder: 'gallery' }), 'gallery').route).toBe('direct');
+});
+
+// Away Gallery: a Gallery reloading or reconnecting is still the room's say.
+test('a wall whose Gallery is briefly away still needs the room', () => {
+    expect(
+        requiresRoomApproval(
+            wall({ holder: 'live', otherGalleries: false, hasGallery: true }),
+            'studio'
+        )
+    ).toEqual({ route: 'approve-in-room' });
+    // An idle wall has nothing to take over.
+    expect(requiresRoomApproval(wall({ hasGallery: true }), 'studio').route).toBe('direct');
 });

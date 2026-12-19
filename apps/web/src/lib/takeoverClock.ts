@@ -1,10 +1,10 @@
 /**
  * The takeover countdown (decision 93) is the time left on the server's request, not a local
- * timer. The server sends its expiry and its own clock; the local deadline keeps the same time
- * left whatever this device's clock says.
+ * timer. The server sends the time left; the device counts it down from when the message arrived,
+ * so a device clock running ahead or behind changes nothing (GAL-45).
  */
-export function takeoverDeadline(pending: { expiresAt: number; now: number }, receivedAt: number) {
-    const window = Math.max(0, pending.expiresAt - pending.now);
+export function takeoverDeadline(pending: { remainingMs: number }, receivedAt: number) {
+    const window = Math.max(0, pending.remainingMs);
     return { deadline: receivedAt + window, window };
 }
 

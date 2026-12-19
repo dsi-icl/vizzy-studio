@@ -806,7 +806,9 @@ handlers.set('bind_wall', ({ entry, data }) => {
                         galleryPresenters.get(data.wallId) === entry.peer.id ||
                         (current?.projectId === data.projectId &&
                             current?.commitId === data.commitId),
-                    otherGalleries: galleriesOfWall(data.wallId, entry.peer.id)
+                    otherGalleries: galleriesOfWall(data.wallId, entry.peer.id),
+                    // The requester is a Gallery of this wall.
+                    hasGallery: true
                 },
                 'gallery'
             );
@@ -931,8 +933,19 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             (currentScopeId === targetScopeId ||
                 (!!userEmail &&
                     (await dbCol.walls.ownsLiveBinding(data.wallId, revision, userEmail))));
+        const hasGallery =
+            holder !== null &&
+            (await dbCol.devices.findByWall(data.wallId)).some(
+                (device) => device.kind === 'gallery' && device.status !== 'revoked'
+            );
         const approval = requiresRoomApproval(
-            { signage, holder, ownedByRequester, otherGalleries: galleriesOfWall(data.wallId) },
+            {
+                signage,
+                holder,
+                ownedByRequester,
+                otherGalleries: galleriesOfWall(data.wallId),
+                hasGallery
+            },
             'studio'
         );
 

@@ -683,9 +683,8 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         projectId: z.string(),
         commitId: z.string(),
         slideId: z.string(),
-        expiresAt: z.number(),
-        /** The server's clock when it asked, so the device counts down without trusting its own. */
-        now: z.number(),
+        /** Time left on the request when sent; the device counts down from its arrival (GAL-45). */
+        remainingMs: z.number().int().nonnegative(),
         /** What would replace the presentation: Studio's live draft or another Gallery's choice. */
         source: z.enum(['live', 'gallery']),
         requesterName: z.string().min(1).optional()
@@ -694,8 +693,8 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
         type: z.literal('bind_override_pending'),
         requestId: z.string(),
         wallId: z.string(),
-        expiresAt: z.number(),
-        now: z.number(),
+        /** Time left on the request when sent; counted down from its arrival. */
+        remainingMs: z.number().int().nonnegative(),
         /** The room's Galleries (20 s), or an operator for a signage wall (30 minutes). */
         approver: z.enum(['room', 'operator']),
         /** The signage loop a takeover interrupts. */

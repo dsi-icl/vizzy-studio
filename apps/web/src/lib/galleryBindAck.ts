@@ -26,7 +26,7 @@ interface BindWallMessage {
 
 /** The room was asked for the wall, or answered (flow review #12). */
 type BindOverride =
-    | { type: 'bind_override_pending'; requestId: string; expiresAt: number; now: number }
+    | { type: 'bind_override_pending'; requestId: string; remainingMs: number }
     | {
           type: 'bind_override_result';
           requestId: string;
@@ -128,7 +128,7 @@ export function bindGalleryWallAndWait(
         const unsubscribeOverride = client.onBindOverride((message) => {
             if (message.requestId !== requestId) return;
             if (message.type === 'bind_override_pending') {
-                lapse(Math.max(0, message.expiresAt - message.now) + timeoutMs);
+                lapse(Math.max(0, message.remainingMs) + timeoutMs);
                 return;
             }
             stop();

@@ -19,6 +19,11 @@ export interface WallForApproval {
      * when the cluster cannot say, which counts as a Gallery in the room (fails closed).
      */
     otherGalleries: boolean | null;
+    /**
+     * The wall has a Gallery of its own, connected or not. A Gallery briefly away (reloading,
+     * reconnecting) is still the room: its absence never makes a takeover direct.
+     */
+    hasGallery: boolean;
 }
 
 export function requiresRoomApproval(
@@ -36,7 +41,9 @@ export function requiresRoomApproval(
     // Signage has nobody in the room to ask; an operator approves (GAL-66).
     if (wall.signage) return { route: 'approve-by-operator' };
     if (wall.holder === null) return { route: 'direct', reason: 'idle' };
-    // A Gallery presentation is only the room's to give away, even while its Gallery reloads.
-    if (wall.holder === 'gallery' || roomPresent) return { route: 'approve-in-room' };
+    // A Gallery presentation is only the room's to give away, even while its Gallery reloads;
+    // so is a wall whose own Gallery is briefly away (away Gallery).
+    if (wall.holder === 'gallery' || roomPresent || wall.hasGallery)
+        return { route: 'approve-in-room' };
     return { route: 'direct', reason: 'no_gallery' };
 }

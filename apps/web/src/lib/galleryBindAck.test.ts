@@ -7,7 +7,7 @@ import type { BindWallFailure } from './types';
 type Change = { wallId: string; bound: boolean; projectId?: string; commitId?: string };
 type Result = { requestId: string; wallId: string; ok: boolean; reason?: BindWallFailure };
 type Override =
-    | { type: 'bind_override_pending'; requestId: string; expiresAt: number; now: number }
+    | { type: 'bind_override_pending'; requestId: string; remainingMs: number }
     | { type: 'bind_override_result'; requestId: string; allow: boolean; reason?: string };
 
 /** A Gallery socket stand-in: records what was sent and lets the test answer. */
@@ -139,7 +139,7 @@ test('a Gallery waits through the room’s window and says when it kept the wall
         return true;
     });
     const pending = bindGalleryWallAndWait(client, target, 5);
-    state.onOverride!({ type: 'bind_override_pending', requestId, expiresAt: 20_050, now: 20_000 });
+    state.onOverride!({ type: 'bind_override_pending', requestId, remainingMs: 50 });
     // Past the plain acknowledgement timeout, it is still waiting for the room.
     await new Promise((resolve) => setTimeout(resolve, 20));
     state.onOverride!({ type: 'bind_override_result', requestId, allow: false, reason: 'denied' });

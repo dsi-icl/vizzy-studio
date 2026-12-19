@@ -43,6 +43,7 @@ import {
     sendSlidesSnapshotToControllerPeer
 } from './bus.binding';
 import type { DeviceHelloMessage } from './bus.crypto';
+import { promptJoiningGallery } from './bus.takeover';
 
 export async function registerEditorPeer(
     peer: Peer,
@@ -500,6 +501,7 @@ export async function completeHelloRegistration(
         passedAuthContext.user?.role === 'admin' ||
         passedAuthContext.user?.role === 'operator';
     void sendGalleryStateSnapshot(peer, effectiveWallId, canReceiveWallLayout);
+    if (effectiveWallId) promptJoiningGallery(peer, effectiveWallId);
     console.log(
         `[WS] Gallery joined${effectiveWallId ? ` wallId=${effectiveWallId}` : ` (global)`}`
     );
