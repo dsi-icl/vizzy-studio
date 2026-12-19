@@ -2,6 +2,7 @@ import { MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import { Input } from '@repo/ui/components/input';
 import { useDebouncedValue } from '@tanstack/react-pacer';
+import { useHydrated } from '@tanstack/react-router';
 import { type RowData, functionalUpdate, flexRender, useTable } from '@tanstack/react-table';
 import { type ReactNode } from 'react';
 
@@ -20,6 +21,8 @@ export function SearchBox({
     value: string;
     onChange: (s: string) => void;
 }) {
+    // Text typed into the server-rendered field would be lost at hydration; it opens once live.
+    const hydrated = useHydrated();
     return (
         <div className="relative max-w-90 min-w-64 flex-1">
             <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-text-2" />
@@ -30,6 +33,7 @@ export function SearchBox({
                 aria-label={placeholder}
                 maxLength={200}
                 value={value}
+                disabled={!hydrated}
                 onChange={(e) => onChange(e.target.value)}
             />
         </div>
@@ -113,8 +117,11 @@ export function FilterSelect({
     options: readonly (string | readonly [string, string])[];
     onChange: (value: string) => void;
 }) {
+    // A choice made on the server-rendered select would be lost at hydration; it opens once live.
+    const hydrated = useHydrated();
     return (
         <select
+            disabled={!hydrated}
             aria-label={label}
             className="h-control rounded-ctl border border-line-2 bg-field px-2.5 text-ui text-text outline-accent focus-visible:outline-2"
             value={value}

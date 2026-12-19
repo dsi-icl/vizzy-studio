@@ -8,7 +8,7 @@ import { Skeleton } from '@repo/ui/components/skeleton';
 import { Severity, Status } from '@repo/ui/components/status';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute, Link, useHydrated } from '@tanstack/react-router';
 import { useState } from 'react';
 
 import { EmptyList } from '~/components/library/AdminFeedback';
@@ -51,6 +51,8 @@ function Facility() {
     });
     const [adding, setAdding] = useState(false);
     const [state, setState] = useAdminState<State>('walls:state', 'all');
+    // A click on the server-rendered button would be lost before hydration; it opens once live.
+    const hydrated = useHydrated();
     const { rows, toolbar, reset } = useAdminRows(
         walls,
         'Search walls or what they show',
@@ -88,7 +90,7 @@ function Facility() {
                         : 'No walls yet.'
                 }
                 actions={
-                    <Button variant="outline" onClick={() => setAdding(true)}>
+                    <Button variant="outline" disabled={!hydrated} onClick={() => setAdding(true)}>
                         <PlusIcon />
                         Add wall
                     </Button>
@@ -100,6 +102,7 @@ function Facility() {
                     <div className="flex flex-wrap items-center gap-3">
                         {toolbar}
                         <SegmentedControl
+                            disabled={!hydrated}
                             aria-label="Wall state"
                             value={[state]}
                             onValueChange={([next]) => next && setState(next as State)}
@@ -143,7 +146,7 @@ function Facility() {
                     title="No walls yet"
                     body="Add a wall, then enrol its screens by scanning the code each one shows."
                     action={
-                        <Button onClick={() => setAdding(true)}>
+                        <Button disabled={!hydrated} onClick={() => setAdding(true)}>
                             <PlusIcon />
                             Add wall
                         </Button>

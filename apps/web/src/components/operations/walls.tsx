@@ -29,7 +29,7 @@ import { Input } from '@repo/ui/components/input';
 import { Switch } from '@repo/ui/components/switch';
 import type { WallGeometry } from '@repo/ui/components/wall-glyph';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { Link, useHydrated, useNavigate } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -403,6 +403,8 @@ export function WallSetupDialog({
 
 /** The wall menu (A02/wall-menu): open, set up, drafts, clear what it shows, delete. */
 export function WallMenu({ wall, open: showOpen = true }: { wall: WallSummary; open?: boolean }) {
+    // A click on the server-rendered trigger would be lost before hydration; it opens once live.
+    const hydrated = useHydrated();
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     const [dialog, setDialog] = useState<'setup' | 'clear' | 'delete' | null>(null);
@@ -443,7 +445,12 @@ export function WallMenu({ wall, open: showOpen = true }: { wall: WallSummary; o
             <DropdownMenu>
                 <DropdownMenuTrigger
                     render={
-                        <Button variant="ghost" size="icon" aria-label={`Actions for ${name}`} />
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={!hydrated}
+                            aria-label={`Actions for ${name}`}
+                        />
                     }
                 >
                     <DotsThreeIcon weight="bold" />

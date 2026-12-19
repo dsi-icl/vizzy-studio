@@ -1,6 +1,6 @@
 import { expect, test } from 'playwright/test';
 
-import { actorStorageState } from '../support/harness';
+import { actorStorageState, holdHydration } from '../support/harness';
 
 test.describe('project library pilot', () => {
     test.use({ storageState: actorStorageState('user_admin') });
@@ -35,14 +35,17 @@ test.describe('project library pilot', () => {
     test('keeps the same Operations shell when moving from people to projects', async ({
         page
     }) => {
-        await page.goto('/admin/users');
+        // Type while the page is still server-rendered: the search waits for hydration, so the
+        // text reaches the filter instead of being lost.
+        const release = await holdHydration(page);
+        await page.goto('/admin/users', { waitUntil: 'commit' });
         const email = page.getByPlaceholder('Search by name or email');
         await expect(email).toBeVisible({ timeout: 20000 });
-        // Text typed before hydration does not reach the filter; type again until it applies.
-        await expect(async () => {
-            await email.fill('editor@test.local');
-            await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 2000 });
-        }).toPass({ timeout: 15000 });
+        const typed = email.fill('editor@test.local');
+        await page.waitForTimeout(500);
+        release();
+        await typed;
+        await expect(page.locator('tbody tr')).toHaveCount(1);
         const shell = page.locator('[data-admin-content]');
         const original = await shell.boundingBox();
         const rail = page.getByRole('navigation', { name: 'Operations' });
@@ -54,6 +57,18 @@ test.describe('project library pilot', () => {
         await expect(page.getByRole('button', { name: 'Manage labels' })).toBeVisible();
         expect(await shell.boundingBox()).toEqual(original);
         await expect(email).toHaveCount(0);
+    });
+    test('keeps a filter chosen before the page is live', async ({ page }) => {
+        const release = await holdHydration(page);
+        await page.goto('/admin/users', { waitUntil: 'commit' });
+        const status = page.getByLabel('Status', { exact: true });
+        await expect(status).toBeVisible({ timeout: 20000 });
+        const chosen = status.selectOption('Suspended');
+        await page.waitForTimeout(500);
+        release();
+        await chosen;
+        await expect(page.getByRole('button', { name: 'Clear filters' }).first()).toBeVisible();
+        await expect(status).toHaveValue('Suspended');
     });
     test('selects multiple public tags and narrows to every tag', async ({ page }) => {
         await page.goto('/admin/projects');

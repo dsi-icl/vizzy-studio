@@ -169,6 +169,20 @@ export async function endGalleryPresentation(gallery: Page): Promise<void> {
     await end.press('Enter');
 }
 
+/**
+ * Holds the page's scripts so it stays server-rendered: what a person does before hydration.
+ * Open the page with `waitUntil: 'commit'`, act on it, then call the returned `release`.
+ */
+export async function holdHydration(page: Page): Promise<() => void> {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\.m?js(\?.*)?$/, async (route) => {
+        await held;
+        await route.continue();
+    });
+    return release;
+}
+
 export async function waitForFonts(page: Page): Promise<void> {
     await page.evaluate(async () => {
         await document.fonts.ready;

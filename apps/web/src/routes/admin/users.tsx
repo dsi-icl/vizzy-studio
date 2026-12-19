@@ -218,6 +218,8 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
     const [confirm, setConfirm] = useState<
         'suspend' | 'act' | 'grant' | 'revoke' | PlatformRole | null
     >(null);
+    // A click on the server-rendered trigger would be lost before hydration; it opens once live.
+    const hydrated = useHydrated();
     const name = person.name || person.email;
     const role = roleOf(person.role);
     const trusted = person.trustedPublisher === true;
@@ -278,7 +280,12 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
             <DropdownMenu>
                 <DropdownMenuTrigger
                     render={
-                        <Button variant="ghost" size="icon" aria-label={`Actions for ${name}`} />
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={!hydrated}
+                            aria-label={`Actions for ${name}`}
+                        />
                     }
                 >
                     <DotsThreeIcon weight="bold" />

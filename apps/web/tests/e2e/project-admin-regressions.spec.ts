@@ -1,6 +1,6 @@
 import { expect, test } from 'playwright/test';
 
-import { actorStorageState, readHarnessManifest } from '../support/harness';
+import { actorStorageState, holdHydration, readHarnessManifest } from '../support/harness';
 
 test.describe('custom-render project navigation', () => {
     test.use({ storageState: actorStorageState('user_editor') });
@@ -79,19 +79,39 @@ test.describe('project scoped audits tab access control', () => {
 test.describe('wall administration form', () => {
     test.use({ storageState: actorStorageState('user_admin') });
 
+    // Every wall a test adds is deleted after it through the Delete wall action, so later specs
+    // (the Facility screenshot among them) see only the fixture walls.
+    const added: string[] = [];
+    test.afterEach(async ({ page }) => {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+        for (const slug of added.splice(0)) {
+            await page.goto('/admin/walls/' + slug);
+            await page
+                .getByRole('button', { name: /^Actions for / })
+                .first()
+                .click();
+            await page.getByRole('menuitem', { name: 'Delete wall' }).click();
+            await page.getByRole('textbox', { name: `Type ${slug} to confirm` }).fill(slug);
+            await page.getByRole('button', { name: 'Delete wall', exact: true }).click();
+            await expect(page).toHaveURL(/\/admin\/walls$/);
+        }
+    });
+
     test('reacts to trimmed input, creates one wall and opens it', async ({ page }) => {
         const wallSlug = `harness-created-${Date.now().toString(36)}`;
-        await page.goto('/admin/walls');
+        added.push(wallSlug);
+        // Click while the page is still server-rendered: the button waits for hydration, so the
+        // click opens the dialog instead of being lost.
+        const release = await holdHydration(page);
+        await page.goto('/admin/walls', { waitUntil: 'commit' });
+        const add = page.getByRole('button', { name: 'Add wall' }).first();
+        await expect(add).toBeVisible({ timeout: 20000 });
+        const clicked = add.click();
+        await page.waitForTimeout(500);
+        release();
+        await clicked;
         const dialog = page.getByRole('dialog');
-        // The server-rendered button can precede hydration; retry only opening the dialog.
-        await expect(async () => {
-            if (!(await dialog.isVisible()))
-                await page
-                    .getByRole('button', { name: 'Add wall' })
-                    .first()
-                    .click({ timeout: 1500 });
-            await expect(dialog).toBeVisible({ timeout: 1500 });
-        }).toPass({ timeout: 10000 });
+        await expect(dialog).toBeVisible();
         const input = dialog.getByRole('textbox', { name: 'Address' });
         const addButton = dialog.getByRole('button', { name: 'Add wall' });
         await expect(addButton).toBeDisabled();
