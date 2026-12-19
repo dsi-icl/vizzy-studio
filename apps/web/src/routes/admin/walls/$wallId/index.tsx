@@ -15,7 +15,7 @@ import { Status } from '@repo/ui/components/status';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute, Link, useHydrated } from '@tanstack/react-router';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
@@ -325,6 +325,8 @@ function WallFacts({ wall }: { wall: WallDetail }) {
 /** A03/timing: the playback timing overlay on every screen for five minutes. */
 function Diagnostics({ wall }: { wall: WallDetail }) {
     const queryClient = useQueryClient();
+    // A click on the server-rendered button before hydration would be lost.
+    const hydrated = useHydrated();
     const timing = useMutation({
         mutationFn: (enabled: boolean) =>
             $adminTimingProbe({ data: { wallId: wall.wallId, enabled } }),
@@ -347,7 +349,7 @@ function Diagnostics({ wall }: { wall: WallDetail }) {
             <div className="flex flex-wrap items-center gap-3">
                 <Button
                     variant="outline"
-                    disabled={timing.isPending || !wall.timingAvailable}
+                    disabled={!hydrated || timing.isPending || !wall.timingAvailable}
                     onClick={() => timing.mutate(!wall.timingUntil)}
                 >
                     <TimerIcon />
