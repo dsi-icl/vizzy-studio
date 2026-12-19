@@ -295,6 +295,12 @@ function ProjectCardDialogBody({
         setActiveWallId(wallId);
     }, [isFullscreen, wallId, activeWallId]);
 
+    // A closed card has ended its presentation; the next Show on wall starts a new one, so
+    // ending that one ends it on the wall too.
+    useEffect(() => {
+        if (state === 'closed') setActiveWallId(null);
+    }, [state]);
+
     useEffect(() => {
         onActiveWallIdChange(activeWallId);
     }, [activeWallId, onActiveWallIdChange]);

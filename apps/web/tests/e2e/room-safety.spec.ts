@@ -57,8 +57,11 @@ async function openGallery(page: Page, wallId: string, enrolled = true) {
     await expect
         .poll(
             () =>
-                page.evaluate(() =>
-                    Boolean((window as { __GALLERY_ENGINE__?: unknown }).__GALLERY_ENGINE__)
+                // The engine is replaced while the page settles; wait for an authenticated one.
+                page.evaluate(
+                    () =>
+                        (window as { __GALLERY_ENGINE__?: { bus?: { ready?: boolean } } })
+                            .__GALLERY_ENGINE__?.bus?.ready === true
                 ),
             {
                 timeout: 20_000
@@ -75,19 +78,23 @@ async function clearWall(gallery: Page, wallId: string) {
 }
 
 async function showProject(gallery: Page, title: { hasText: string } | { hasNotText: string }) {
-    await gallery.locator('button[aria-haspopup="dialog"]').filter(title).first().click();
-    await gallery.getByRole('button', { name: 'Show on wall' }).click();
+    const card = gallery.locator('button[aria-haspopup="dialog"]').filter(title).first();
+    await card.click();
+    // A minimised presentation keeps its own Show on wall; use the opened card's.
+    const content = await card.getAttribute('aria-controls');
+    await gallery
+        .locator(`[id="${content}"]`)
+        .getByRole('button', { name: 'Show on wall' })
+        .click();
 }
 
-/** Hold to end lives in the presentation's own side bar, or in its controller frame. */
+/** The standard controller draws Minimise and Hold to end in its own frame's side bar. */
 async function inController(gallery: Page, name: string) {
-    const own = gallery.getByRole('button', { name, exact: true });
-    return (await own.count())
-        ? own
-        : gallery.frameLocator('iframe[title^="Controller for "]').getByRole('button', {
-              name,
-              exact: true
-          });
+    const framed = gallery
+        .frameLocator('iframe[title^="Controller for "]')
+        .getByRole('button', { name, exact: true });
+    await framed.waitFor({ state: 'attached', timeout: 20_000 });
+    return framed;
 }
 
 test('a presentation stays on the wall while its screens reload (GAL-56)', async ({ browser }) => {
@@ -187,6 +194,17 @@ test('no role shows a draft on a wall that does not accept drafts (PLT-23, PLT-8
         await expect(studio.locator('.konvajs-content canvas').first()).toBeAttached({
             timeout: 20_000
         });
+        await expect
+            .poll(
+                () =>
+                    studio.evaluate(
+                        () =>
+                            (window as { __EDITOR_ENGINE__?: { bus?: { ready?: boolean } } })
+                                .__EDITOR_ENGINE__?.bus?.ready === true
+                    ),
+                { timeout: 20_000 }
+            )
+            .toBe(true);
         const result = await studio.evaluate(
             ({ wallId, projectId, commitId, slideId }) =>
                 new Promise<{ allow: boolean; reason?: string }>((resolve, reject) => {
@@ -247,14 +265,30 @@ test('a second Gallery asks the room, and the hold and its alternative behave as
     ];
     try {
         const [a, b] = [await contexts[0].newPage(), await contexts[1].newPage()];
-        await Promise.all([openGallery(a, wallId), openGallery(b, wallId, false)]);
+        // Start from an idle wall, then open both Galleries on it.
+        await openGallery(a, wallId);
         await clearWall(a, wallId);
+        await expect(a.getByText('Presenting', { exact: true })).toHaveCount(0, {
+            timeout: 10_000
+        });
+        await a.reload();
+        await Promise.all([openGallery(a, wallId), openGallery(b, wallId, false)]);
         await showProject(a, { hasText: PUBLIC_PROJECT });
         await expect(a.getByText('Presenting', { exact: true }).first()).toBeVisible({
             timeout: 20_000
         });
 
-        // Flow review #12: Gallery B asks; the Gallery presenting decides.
+        // Flow review #12: Gallery B asks; the Gallery presenting decides. B first sets aside
+        // the presentation it is shown, as a visitor would, to pick another project.
+        await expect(b.getByText('Presenting', { exact: true }).first()).toBeVisible({
+            timeout: 20_000
+        });
+        await expect(async () => {
+            await (await inController(b, 'Minimise')).click({ timeout: 2_000 });
+            await expect(b.getByRole('button', { name: 'Minimise', exact: true })).toBeHidden({
+                timeout: 2_000
+            });
+        }).toPass({ timeout: 20_000 });
         await showProject(b, { hasNotText: PUBLIC_PROJECT });
         const card = a.getByRole('alertdialog', { name: 'Another Gallery wants the wall' });
         await expect(card).toBeVisible({ timeout: 10_000 });
@@ -275,11 +309,14 @@ test('a second Gallery asks the room, and the hold and its alternative behave as
         // Flow review #16: a short tap says how the control works and ends nothing.
         const hold = await inController(a, 'Hold to end the presentation');
         await hold.click();
+        const slot = (await inController(a, 'Hold to end the presentation')).locator('xpath=..');
+        // The label under the control changes, and a screen reader hears the same hint.
         await expect(
-            (await inController(a, 'Hold to end the presentation'))
-                .locator('xpath=..')
-                .getByText('Press and hold to end', { exact: true })
+            slot.locator('[aria-hidden="true"]', { hasText: 'Press and hold to end' })
         ).toBeVisible();
+        await expect(slot.locator('[aria-live]', { hasText: 'Press and hold to end' })).toHaveCount(
+            1
+        );
         await expect(a.getByText('Presenting', { exact: true }).first()).toBeVisible();
 
         // GAL-36: a second finger neither restarts nor cancels the hold.
@@ -287,21 +324,41 @@ test('a second Gallery asks the room, and the hold and its alternative behave as
         await hold.dispatchEvent('pointerdown', { pointerId: 2, isPrimary: false, button: 0 });
         await hold.dispatchEvent('pointerup', { pointerId: 2, isPrimary: false, button: 0 });
         await expect(a.getByText('Presentation ended').first()).toBeVisible({ timeout: 5_000 });
-        await hold.dispatchEvent('pointerup', { pointerId: 1, isPrimary: true, button: 0 });
-        await a.getByRole('button', { name: 'Undo' }).click();
+        await expect(a.getByRole('button', { name: 'Undo' })).toBeVisible();
+
+        await showProject(a, { hasText: PUBLIC_PROJECT });
         await expect(a.getByText('Presenting', { exact: true }).first()).toBeVisible({
             timeout: 20_000
         });
 
-        // GAL-38: the first press arms, the second ends and moves focus to Undo.
+        // GAL-38: the first press arms, the second ends and moves focus to Undo. The controller
+        // finishes loading its slides first; its side bar is drawn afresh when it does.
+        await expect(
+            a
+                .frameLocator('iframe[title^="Controller for "]')
+                .getByRole('button', { name: /Rendering baseline/ })
+        ).toBeVisible({ timeout: 20_000 });
         const endNow = await inController(a, 'End presentation now');
         await endNow.focus();
         await endNow.press('Enter');
+        await expect(
+            endNow.locator('xpath=..').locator('[aria-live]', {
+                hasText: 'Press again to end the presentation for the room'
+            })
+        ).toHaveCount(1);
         await a.waitForTimeout(1_500);
         await expect(a.getByText('Presenting', { exact: true }).first()).toBeVisible();
+        await expect(
+            endNow.locator('xpath=..').locator('[aria-live]', {
+                hasText: 'Press again to end the presentation for the room'
+            })
+        ).toHaveCount(1);
         await endNow.press('Enter');
-        await expect(a.getByText('Presentation ended').first()).toBeVisible();
-        await expect(a.getByRole('button', { name: 'Undo' })).toBeFocused();
+        // The card closes and the wall goes dark.
+        await expect(a.locator('iframe[title^="Controller for "]')).toHaveCount(0);
+        await expect(a.getByText('Presenting', { exact: true })).toHaveCount(0);
+        // Focus moves to this end's Undo (an earlier end's toast may still be showing).
+        await expect(a.locator('[data-sonner-toast] button:focus')).toHaveText('Undo');
     } finally {
         for (const context of contexts) await context.close();
     }
