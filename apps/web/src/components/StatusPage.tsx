@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import { Button } from '@repo/ui/components/button';
+import { Button, buttonVariants } from '@repo/ui/components/button';
 import { Link } from '@tanstack/react-router';
 
 /**
@@ -57,8 +57,8 @@ export function BackButton({ variant = 'outline' }: { variant?: 'default' | 'out
 
 export function HomeButton() {
     return (
-        <Button variant="ghost" nativeButton={false} render={<Link to="/" />}>
+        <Link to="/" className={buttonVariants({ variant: 'ghost' })}>
             Home
-        </Button>
+        </Link>
     );
 }
