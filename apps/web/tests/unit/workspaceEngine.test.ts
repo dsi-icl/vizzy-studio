@@ -14,8 +14,13 @@ import {
     type ContainerEngine
 } from '../../src/server/workspace/isolate';
 
-/** What the fake engine does with the next `docker run`: never answer, exit 125 or start. */
-type Behaviour = 'hang' | 'refuse' | 'start';
+/**
+ * What the fake engine does with the next `docker run`: never answer, exit 125, start, or start a
+ * guest that breaks the runner protocol.
+ */
+type Behaviour = 'hang' | 'refuse' | 'start' | 'garbage';
+/** How a short engine command (`docker version`, `docker rm -f`) behaves. */
+type Command = 'answer' | 'hang' | 'fail';
 
 class FakeGuest extends EventEmitter {
     stdin = new PassThrough();
@@ -24,6 +29,7 @@ class FakeGuest extends EventEmitter {
     constructor(behaviour: Behaviour) {
         super();
         if (behaviour === 'refuse') queueMicrotask(() => this.exit(125));
+        if (behaviour === 'garbage') queueMicrotask(() => this.stdout.write('not ready\n'));
         if (behaviour === 'start') {
             queueMicrotask(() => this.stdout.write('ready\n'));
             this.stdin.on('data', () => this.stdout.write('loaded\n'));
@@ -44,7 +50,8 @@ class FakeGuest extends EventEmitter {
 function fakeEngine() {
     const state = {
         run: 'hang' as Behaviour,
-        answers: false,
+        version: 'hang' as Command,
+        rm: 'hang' as Command,
         created: [] as string[],
         calls: [] as string[][]
     };
@@ -55,12 +62,15 @@ function fakeEngine() {
         },
         call(args, timeoutMs) {
             state.calls.push(args);
+            const mode = args[0] === 'version' ? state.version : state.rm;
             // A hung engine answers nothing; the caller's deadline ends the command.
-            return state.answers
-                ? Promise.resolve({ code: 0, output: '' })
-                : new Promise((resolve) =>
-                      setTimeout(() => resolve({ code: null, output: '' }), timeoutMs)
-                  );
+            if (mode === 'hang')
+                return new Promise((resolve) =>
+                    setTimeout(() => resolve({ code: null, output: '' }), timeoutMs)
+                );
+            return Promise.resolve(
+                mode === 'answer' ? { code: 0, output: '' } : { code: 1, output: 'engine error' }
+            );
         }
     };
     return { state, engine };
@@ -74,57 +84,87 @@ async function advance(ms: number) {
     await settle();
 }
 const versionChecks = (calls: string[][]) => calls.filter((c) => c[0] === 'version').length;
+const removals = (calls: string[][]) => calls.filter((c) => c[0] === 'rm');
 
 let fake: ReturnType<typeof fakeEngine>;
+// Fresh program names per test, so that a failing test's open guests cannot hold another's pool.
+let programs = 0;
+let p1: string;
+let p2: string;
 beforeEach(() => {
     jest.useFakeTimers();
     fake = fakeEngine();
     setContainerEngine(fake.engine);
+    p1 = 'program-' + ++programs;
+    p2 = 'program-' + ++programs;
 });
 afterEach(() => {
     setContainerEngine(undefined);
     jest.useRealTimers();
 });
 
-test('a healthy program starts guests concurrently up to its pool limit', async () => {
+/** Stop `p1` with refused starts, then leave the engine down for a while. */
+async function stopProgram() {
+    fake.state.run = 'refuse';
+    for (let i = 0; i < engineBounds.failuresBeforeStop; i++) {
+        await assert.rejects(isolate('x', p1), { status: 503 });
+        await advance(engineBounds.retryCeilingMs + engineBounds.commandMs);
+    }
+    expect(engineStatus().stopped.map((s) => s.program)).toEqual([p1]);
+}
+
+test('a confirmed program starts guests concurrently up to its pool limit', async () => {
     fake.state.run = 'start';
+    const first = await isolate('x', p1, 'backend');
     const guests = await Promise.all(
-        Array.from({ length: limits.backend }, () => isolate('x', 'p1', 'backend'))
+        Array.from({ length: limits.backend - 1 }, () => isolate('x', p1, 'backend'))
     );
     expect(fake.state.created).toHaveLength(limits.backend);
     // The existing project pool, not the engine gate, refuses the next one.
-    await assert.rejects(isolate('x', 'p1', 'backend'), {
+    await assert.rejects(isolate('x', p1, 'backend'), {
         status: 503,
         message: 'Project backend capacity reached'
     });
-    for (const guest of guests) guest.close();
+    for (const guest of [first, ...guests]) guest.close();
     await settle();
 });
 
-test('after an engine failure a program has at most one start pending', async () => {
-    // Concurrent starts are allowed while the engine is presumed healthy.
-    const first = isolate('x', 'p1').catch((error: Error) => error);
-    const second = isolate('x', 'p1').catch((error: Error) => error);
+test('an unconfirmed program has a bounded number of starts pending', async () => {
+    const pending = Array.from({ length: engineBounds.unconfirmedStarts }, () =>
+        isolate('x', p1).catch((error: Error) => error)
+    );
     await settle();
-    expect(fake.state.created).toHaveLength(2);
+    expect(hasRuntimeCapacity(p1)).toBe(false);
+    for (let i = 0; i < 5; i++)
+        await assert.rejects(isolate('x', p1), {
+            status: 503,
+            message: 'Server code is still starting'
+        });
+    expect(fake.state.created).toHaveLength(engineBounds.unconfirmedStarts);
+    await advance(engineBounds.readyMs.engine);
+    for (const result of await Promise.all(pending)) expect(result).toMatchObject({ status: 504 });
+});
+
+test('after an engine failure a program has at most one start pending', async () => {
+    const first = isolate('x', p1).catch((error: Error) => error);
+    await settle();
     await advance(engineBounds.readyMs.engine);
     expect(await first).toMatchObject({ status: 504 });
-    expect(await second).toMatchObject({ status: 504 });
     // Probing: after the retry delay one start goes out and every other request is refused.
     await advance(engineBounds.retryCeilingMs);
-    const probe = isolate('x', 'p1').catch((error: Error) => error);
+    const probe = isolate('x', p1).catch((error: Error) => error);
     await settle();
-    expect(hasRuntimeCapacity('p1')).toBe(false);
+    expect(hasRuntimeCapacity(p1)).toBe(false);
     for (let i = 0; i < 5; i++)
-        await assert.rejects(isolate('x', 'p1'), {
+        await assert.rejects(isolate('x', p1), {
             status: 503,
             message: 'Container engine is not answering; one start is checking it'
         });
-    expect(fake.state.created).toHaveLength(3);
+    expect(fake.state.created).toHaveLength(2);
     // Another program is not held back by the probing one.
-    const other = isolate('x', 'p2').catch((error: Error) => error);
+    const other = isolate('x', p2).catch((error: Error) => error);
     await settle();
-    expect(fake.state.created).toHaveLength(4);
+    expect(fake.state.created).toHaveLength(3);
     await advance(engineBounds.readyMs.engine);
     expect(await probe).toBeInstanceOf(Error);
     expect(await other).toBeInstanceOf(Error);
@@ -132,33 +172,33 @@ test('after an engine failure a program has at most one start pending', async ()
 
 test('a confirmed probe returns the program to concurrent starts', async () => {
     fake.state.run = 'refuse';
-    await assert.rejects(isolate('x', 'p1'), { status: 503 });
+    await assert.rejects(isolate('x', p1), { status: 503 });
     await advance(engineBounds.retryMs);
     fake.state.run = 'start';
     // The probe counts as pending from the moment it is launched.
-    const probe = isolate('x', 'p1');
-    await assert.rejects(isolate('x', 'p1'), /one start is checking it/);
+    const probe = isolate('x', p1);
+    await assert.rejects(isolate('x', p1), /one start is checking it/);
     (await probe).close();
-    const guests = await Promise.all([isolate('x', 'p1'), isolate('x', 'p1')]);
+    const guests = await Promise.all([isolate('x', p1), isolate('x', p1)]);
     for (const guest of guests) guest.close();
     expect(fake.state.created).toHaveLength(4);
 });
 
 test('retries back off per program and engine checks stop growing at the ceiling', async () => {
     fake.state.run = 'refuse';
-    await assert.rejects(isolate('x', 'p1'), { status: 503 });
+    await assert.rejects(isolate('x', p1), { status: 503 });
     expect(fake.state.created).toHaveLength(1);
     // First failure: wait retryMs.
     await advance(engineBounds.retryMs - 1);
-    await assert.rejects(isolate('x', 'p1'), /retrying shortly/);
+    await assert.rejects(isolate('x', p1), /retrying shortly/);
     await advance(1);
-    await assert.rejects(isolate('x', 'p1'), { status: 503 });
+    await assert.rejects(isolate('x', p1), { status: 503 });
     expect(fake.state.created).toHaveLength(2);
     // Second failure: the wait doubles.
     await advance(engineBounds.retryMs * 2 - 1);
-    expect(hasRuntimeCapacity('p1')).toBe(false);
+    expect(hasRuntimeCapacity(p1)).toBe(false);
     await advance(1);
-    expect(hasRuntimeCapacity('p1')).toBe(true);
+    expect(hasRuntimeCapacity(p1)).toBe(true);
     // While the engine stays down its health checks back off to the ceiling and stay there.
     const gaps: number[] = [];
     let last = versionChecks(fake.state.calls);
@@ -184,42 +224,113 @@ test('retries back off per program and engine checks stop growing at the ceiling
     expect(Math.max(...waits)).toBe(engineBounds.retryCeilingMs);
 });
 
-test('a program stops after repeated engine failures and resumes after a healthy check', async () => {
-    fake.state.run = 'refuse';
-    for (let i = 0; i < engineBounds.failuresBeforeStop; i++) {
-        await assert.rejects(isolate('x', 'p1'), { status: 503 });
-        await advance(engineBounds.retryCeilingMs + engineBounds.commandMs);
-    }
+test('a program stops after repeated engine failures and resumes only when a probe start is ready', async () => {
+    await stopProgram();
     expect(fake.state.created).toHaveLength(engineBounds.failuresBeforeStop);
     expect(engineStatus().stopped).toEqual([
         {
-            program: 'p1',
+            program: p1,
             reason: 'the container engine refused to start a guest (exit code 125)',
             since: expect.any(Number)
         }
     ]);
-    expect(programEngineState('p1')).toMatchObject({ state: 'stopped' });
+    expect(programEngineState(p1)).toMatchObject({ state: 'stopped' });
     // Long past any retry delay the program stays stopped while the engine check fails.
     await advance(engineBounds.retryCeilingMs * 5);
-    expect(hasRuntimeCapacity('p1')).toBe(false);
-    await assert.rejects(isolate('x', 'p1'), {
+    expect(hasRuntimeCapacity(p1)).toBe(false);
+    await assert.rejects(isolate('x', p1), {
         message:
             'Server code stopped on this gateway: the container engine refused to start a guest (exit code 125)'
     });
     expect(fake.state.created).toHaveLength(engineBounds.failuresBeforeStop);
-    // The engine answers its next check: the program starts again.
-    fake.state.answers = true;
-    fake.state.run = 'start';
+    // A passing check after cleanup permits one probe start but closes nothing by itself.
+    fake.state.version = 'answer';
+    fake.state.rm = 'answer';
     await advance(engineBounds.retryCeilingMs + engineBounds.commandMs);
+    expect(engineStatus().stranded).toBe(0);
+    expect(engineStatus().stopped.map((s) => s.program)).toEqual([p1]);
+    expect(hasRuntimeCapacity(p1)).toBe(true);
+    // The probe reaches ready: the program closes and starts concurrently again.
+    fake.state.run = 'start';
+    (await isolate('x', p1)).close();
     expect(engineStatus().stopped).toEqual([]);
-    expect(programEngineState('p1')).toBeUndefined();
-    const guests = await Promise.all([isolate('x', 'p1'), isolate('x', 'p1')]);
+    expect(programEngineState(p1)).toBeUndefined();
+    const guests = await Promise.all([isolate('x', p1), isolate('x', p1)]);
     for (const guest of guests) guest.close();
+    expect(fake.state.created).toHaveLength(engineBounds.failuresBeforeStop + 3);
+});
+
+test('a probe permit goes to one start only, and a failed probe keeps the program stopped', async () => {
+    await stopProgram();
+    fake.state.version = 'answer';
+    fake.state.rm = 'answer';
+    await advance(engineBounds.retryCeilingMs + engineBounds.commandMs);
+    const before = fake.state.created.length;
+    await assert.rejects(isolate('x', p1), { status: 503 });
+    await assert.rejects(isolate('x', p1), /stopped on this gateway/);
+    expect(fake.state.created).toHaveLength(before + 1);
+    expect(engineStatus().stopped.map((s) => s.program)).toEqual([p1]);
+});
+
+test('a failed cleanup keeps stopped programs closed even though the engine answers', async () => {
+    await stopProgram();
+    expect(engineStatus().stranded).toBe(engineBounds.failuresBeforeStop);
+    fake.state.version = 'answer';
+    fake.state.rm = 'fail';
+    fake.state.run = 'start';
+    await advance(engineBounds.retryCeilingMs * 10);
+    expect(removals(fake.state.calls).length).toBeGreaterThan(0);
+    expect(engineStatus().stranded).toBe(engineBounds.failuresBeforeStop);
+    expect(hasRuntimeCapacity(p1)).toBe(false);
+    await assert.rejects(isolate('x', p1), /stopped on this gateway/);
+    expect(fake.state.created).toHaveLength(engineBounds.failuresBeforeStop);
+    // Once removal works the cleanup completes first, then one probe may start.
+    fake.state.rm = 'answer';
+    await advance(engineBounds.retryCeilingMs + engineBounds.commandMs);
+    expect(engineStatus().stranded).toBe(0);
+    (await isolate('x', p1)).close();
+    expect(engineStatus().stopped).toEqual([]);
+});
+
+test('an engine that answers checks but never starts guests collects a bounded number of containers', async () => {
+    // The 18 Dec 2026 incident: guests were created but never started for about 40 minutes.
+    fake.state.version = 'answer';
+    fake.state.rm = 'answer';
+    fake.state.run = 'hang';
+    const window = 40 * 60_000;
+    const tick = 2_000;
+    for (let t = 0; t < window; t += tick) {
+        for (const program of [p1, p2]) void isolate('x', program).catch(() => {});
+        await advance(tick);
+    }
+    expect(
+        engineStatus()
+            .stopped.map((s) => s.program)
+            .sort()
+    ).toEqual([p1, p2].sort());
+    // Each program fails its way to a stop; after that the whole engine gets one probe per check,
+    // and checks back off to the ceiling.
+    const bound =
+        2 * engineBounds.failuresBeforeStop + Math.ceil(window / engineBounds.retryCeilingMs);
+    expect(fake.state.created.length).toBeLessThanOrEqual(bound);
+    // Every container that never started was removed again, except a probe still pending.
+    expect(engineStatus().stranded).toBeLessThanOrEqual(1);
+});
+
+test('a guest protocol error is reported to the caller and does not stop the program', async () => {
+    fake.state.run = 'garbage';
+    fake.state.rm = 'answer';
+    for (let i = 0; i < engineBounds.failuresBeforeStop + 2; i++)
+        await assert.rejects(isolate('x', p1), { status: 422, message: 'Guest failed to start' });
+    await settle();
     expect(fake.state.created).toHaveLength(engineBounds.failuresBeforeStop + 2);
+    expect(engineStatus()).toEqual({ stopped: [], retrying: 0, stranded: 0 });
+    // The guests did start, so each is removed straight away.
+    expect(removals(fake.state.calls)).toHaveLength(engineBounds.failuresBeforeStop + 2);
 });
 
 test('containers that never started are removed once the engine answers, and only those', async () => {
-    const pending = isolate('x', 'p1').catch((error: Error) => error);
+    const pending = isolate('x', p1).catch((error: Error) => error);
     await settle();
     await advance(engineBounds.readyMs.engine);
     expect(await pending).toMatchObject({ status: 504 });
@@ -228,10 +339,9 @@ test('containers that never started are removed once the engine answers, and onl
     await advance(engineBounds.retryCeilingMs * 3);
     expect(fake.state.calls.some((c) => c[0] === 'rm')).toBe(false);
     expect(versionChecks(fake.state.calls)).toBeGreaterThan(0);
-    fake.state.answers = true;
+    fake.state.version = 'answer';
+    fake.state.rm = 'answer';
     await advance(engineBounds.retryCeilingMs + engineBounds.commandMs);
-    expect(fake.state.calls.filter((c) => c[0] === 'rm')).toEqual([
-        ['rm', '-f', fake.state.created[0]!]
-    ]);
+    expect(removals(fake.state.calls)).toEqual([['rm', '-f', fake.state.created[0]!]]);
     expect(engineStatus().stranded).toBe(0);
 });
