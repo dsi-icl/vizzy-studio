@@ -29,6 +29,15 @@ test('a new project shows its missing fields, opens in the editor and can branch
     // Not "new project": the editor's list would name its menu "More for … new project …".
     const title = 'flow-check created ' + Date.now();
     await name.fill(title);
+
+    // Decision 104: a title alone creates nothing; the format comes from the facility's walls.
+    await create.click();
+    const format = page.getByRole('combobox', { name: 'Wall format' });
+    await expect(format).toBeFocused();
+    await expect(page.getByText('Choose a wall format.')).toBeVisible();
+    await expect(page).toHaveURL('/quarry/projects/new');
+    await format.selectOption({ index: 1 });
+    await expect(page.getByText('Choose a wall format.')).toHaveCount(0);
     await create.click();
 
     // A new project has nothing to resume: it opens in the editor.

@@ -45,7 +45,8 @@ function NewProject() {
             </nav>
             <PageHead title="New project" />
             <ProjectForm
-                onSubmit={(data) => mutation.mutate(data)}
+                // The form requires a wall format before it submits (decision 104).
+                onSubmit={({ layout, ...data }) => layout && mutation.mutate({ ...data, layout })}
                 isSubmitting={mutation.isPending}
                 actions={
                     <Button variant="ghost" nativeButton={false} render={<Link to="/quarry" />}>

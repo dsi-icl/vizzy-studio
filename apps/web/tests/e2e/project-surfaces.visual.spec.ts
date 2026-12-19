@@ -67,6 +67,7 @@ test.describe('Project management', () => {
         await page.getByLabel('Name', { exact: true }).fill(title);
         await page.getByLabel(/^Organisation/).fill('Ocean Research Group');
         await page.getByLabel(/^Description/).fill('A local preview of the project workspace.');
+        await page.getByRole('combobox', { name: 'Wall format' }).selectOption({ index: 1 });
         await page.getByRole('button', { name: 'Create project' }).click();
         // A new project opens in the editor on its first slide (S02, S03).
         await expect(page).toHaveURL(/\/quarry\/editor\/[0-9a-f]{24}\//);

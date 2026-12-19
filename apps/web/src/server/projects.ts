@@ -6,7 +6,6 @@ import type {
     ProjectStage
 } from '@repo/db/documents';
 import {
-    DEFAULT_STAGE_LAYOUT,
     StageLayout,
     stageLayoutsEqual,
     type Collaborator,
@@ -37,8 +36,8 @@ interface CreateProjectInput {
     customRenderCompat: boolean;
     customRenderProxy: boolean;
     collaborators: Collaborator[];
-    /** The wall format the project starts with; the default wall when not given. */
-    layout?: StageLayout;
+    /** The wall format the project starts with, chosen from the facility's walls (decision 104). */
+    layout: StageLayout;
 }
 
 interface UpdateProjectInput {
@@ -321,7 +320,7 @@ export async function createProject(
     auditContext?: ProjectAuditContext
 ) {
     const { layout: requested, ...fields } = input;
-    const layout = requested ? await validateStageLayout(requested) : { ...DEFAULT_STAGE_LAYOUT };
+    const layout = await validateStageLayout(requested);
     const created = await dbCol.projects.insert({
         ...fields,
         collaborators: [{ email: userEmail, role: 'owner' as const }, ...input.collaborators],

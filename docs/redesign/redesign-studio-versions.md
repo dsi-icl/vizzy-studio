@@ -42,7 +42,7 @@ number the first time it is published, from the `releaseSequences` counter, and 
 | STU-P-08  | Met     | Menu: Open, _Unpublish…_ (with impact) when published, disabled "Publish (save a version first)". _Open in the Gallery_ omitted: no Gallery page per project exists.                                                                                                                             |
 | STU-P-09  | Met     | "Create your first project" empty state, plus "No projects match".                                                                                                                                                                                                                               |
 | STU-P-10  | Met     | _New project_ in the page head.                                                                                                                                                                                                                                                                  |
-| STU-P-11  | Not met | Question: S02 asks for the title only, with no decision behind it (register-only, AUT-83). Name, organisation and description stay required; wall format added.                                                                                                                                  |
+| STU-P-11  | Met     | Decision 104: no title-only creation. S02 asks for a name and a wall format chosen from the facility's walls; form and `$createProject` both require the format.                                                                                                                                 |
 | STU-P-12  | Not met | No duplicate-name check exists, so no "name taken · Open it". Backend needed: a name lookup at creation.                                                                                                                                                                                         |
 | STU-P-13  | Met     | Rail: Overview, Edit, Media, Versions, Run (administrators), Settings (not viewers). Audit log from Overview; controller page from Settings (administrators).                                                                                                                                    |
 | STU-P-14  | Met     | Breadcrumb "Projects / name".                                                                                                                                                                                                                                                                    |
@@ -252,7 +252,6 @@ review show no code differences.
 
 ## Questions and backend needed
 
-- Question: STU-P-11, title-only creation has no decision.
 - Settled by decision 92: release numbers are stored per format. Releases published before the
   change are numbered by `apps/web/tools/number-releases.ts` (dry run; `--apply` to write).
 - Question: STU-P-23, Unlisted and Hidden.

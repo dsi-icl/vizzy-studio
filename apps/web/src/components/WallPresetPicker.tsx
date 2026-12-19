@@ -29,6 +29,8 @@ interface WallPresetPickerProps {
     idPrefix?: string;
     className?: string;
     disabled?: boolean;
+    /** Marks the choice as missing, described by the element with this id. */
+    invalid?: string;
 }
 
 export function WallPresetPicker({
@@ -38,7 +40,8 @@ export function WallPresetPicker({
     label = 'Wall',
     idPrefix = 'wall-preset',
     className,
-    disabled = false
+    disabled = false,
+    invalid
 }: WallPresetPickerProps) {
     const { data: presets = [], isLoading } = useQuery(wallLayoutTemplatesQueryOptions());
     const matchedPreset = value
@@ -91,6 +94,8 @@ export function WallPresetPicker({
                     id={`${idPrefix}-select`}
                     className={SELECT_CLASS}
                     value={selectValue}
+                    aria-invalid={!!invalid}
+                    aria-describedby={invalid}
                     disabled={isLoading || disabled}
                     onChange={(event) => handleSelect(event.target.value)}
                 >

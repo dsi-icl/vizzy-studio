@@ -10,6 +10,7 @@ import { notFound } from '@tanstack/react-router';
 import { createServerFn } from '@tanstack/react-start';
 import { getRequest } from '@tanstack/react-start/server';
 
+import { CreateProjectInput, HttpUrlString } from '~/lib/projectInput';
 import { formatLabel } from '~/lib/projectRole';
 import { readImageUploadPolicy } from '~/lib/serverAssetUtils';
 import { createUploadToken, validateUploadToken } from '~/lib/uploadTokens';
@@ -58,25 +59,6 @@ import {
     updateStage,
     updateProject
 } from './projects';
-
-const HttpUrlString = z
-    .string()
-    .refine((val) => !val || /^https?:\/\//i.test(val), 'Must be a valid HTTP or HTTPS URL');
-
-const CreateProjectInput = z.object({
-    name: z.string().min(1, 'Name is required'),
-    authorOrganisation: z.string().default(''),
-    description: z.string().default(''),
-    tags: z.array(z.string()).default([]),
-    visibility: ProjectVisibility.default('private'),
-    heroImages: z.array(z.string()).default([]),
-    customControlUrl: HttpUrlString.optional(),
-    customRenderUrl: HttpUrlString.optional(),
-    customRenderCompat: z.boolean().default(false),
-    customRenderProxy: z.boolean().default(false),
-    collaborators: z.array(Collaborator).default([]),
-    layout: StageLayout.optional()
-});
 
 const UpdateProjectInput = z.object({
     expected: z.record(z.string(), z.unknown()).optional(),

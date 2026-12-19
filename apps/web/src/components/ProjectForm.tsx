@@ -395,17 +395,39 @@ export function ProjectForm({
                     )}
                 </form.Field>
                 {!projectId && (
-                    <form.Field name="layout">
-                        {(field) => (
-                            <div className="flex flex-col gap-1.5">
-                                <WallPresetPicker
-                                    idPrefix="project-wall"
-                                    label="Wall format"
-                                    value={field.state.value}
-                                    onChange={(layout) => field.handleChange(layout)}
-                                />
-                            </div>
-                        )}
+                    // Decision 104: a new project starts from one of the facility's wall formats.
+                    <form.Field
+                        name="layout"
+                        validators={{
+                            onChange: ({ value }) =>
+                                value ? undefined : { message: 'Choose a wall format.' }
+                        }}
+                    >
+                        {(field) => {
+                            const error = errorOf(field.state.meta.errors);
+                            return (
+                                <div className="flex flex-col gap-1.5">
+                                    <WallPresetPicker
+                                        idPrefix="project-wall"
+                                        label="Wall format"
+                                        value={field.state.value}
+                                        onChange={(layout) => field.handleChange(layout)}
+                                        invalid={
+                                            error ? fieldDescription('project-wall') : undefined
+                                        }
+                                    />
+                                    {error && (
+                                        <p
+                                            id={fieldDescription('project-wall')}
+                                            role="alert"
+                                            className="font-medium text-err"
+                                        >
+                                            {error}
+                                        </p>
+                                    )}
+                                </div>
+                            );
+                        }}
                     </form.Field>
                 )}
             </section>
