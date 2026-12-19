@@ -211,7 +211,13 @@ export default defineElement(({parameters:p})=><strong>{p?.title??'Chart'} · Sa
         await rename('feat/review', 'feat/chart');
         // Task settings opens the branch's schedules in Run, in the same tab.
         await page.goto('/quarry/projects/' + project + '/source?branch=' + key);
-        await page.getByRole('button', { name: 'Task settings' }).click();
+        const taskSettings = page.getByRole('link', { name: 'Task settings', exact: true });
+        await expect(taskSettings).toHaveAttribute(
+            'href',
+            /\/quarry\/projects\/\w+\/run.*#settings$/
+        );
+        await expect(taskSettings).not.toHaveAttribute('target', /./);
+        await taskSettings.click();
         await page.waitForURL('**/run**');
         await page.getByRole('tab', { name: /^Tasks/ }).click();
         await expect(
