@@ -49,6 +49,7 @@ import {
 } from '~/components/StudioShell';
 import { WorkspaceActivity } from '~/components/WorkspaceActivity';
 import { WorkspaceGit } from '~/components/WorkspaceGit';
+import { branchState } from '~/lib/branchState';
 import { canEditIn, formatLabel } from '~/lib/projectRole';
 import { editLink } from '~/lib/studioLinks';
 import { releaseName, versionName, versionsOf, type Version } from '~/lib/versions';
@@ -184,13 +185,7 @@ function History({ projectId }: { projectId: string }) {
                                                 <span className="text-text-2">Archived</span>
                                             ) : null}
                                         </span>
-                                        <span className="pl-6 text-text-2">
-                                            {b.dirty
-                                                ? 'Draft · not a version yet'
-                                                : b.commit
-                                                  ? 'Up to date'
-                                                  : 'No code yet'}
-                                        </span>
+                                        <span className="pl-6 text-text-2">{branchState(b)}</span>
                                     </button>
                                 </li>
                             ))}
