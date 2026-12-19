@@ -71,3 +71,9 @@ test('two openings at once make one working copy for the branch', async () => {
     expect(opened).toEqual([copies[0]!.id as string, copies[0]!.id as string]);
     expect(audits.filter((a) => a === 'BRANCH_HEAD_CREATED')).toHaveLength(1);
 });
+
+test("a branch's copy of a format main has not edited yet starts with Slide 1", async () => {
+    const id = await openBranchHead('project', 'new-format', branch, 'editor@test.local');
+    const copy = commits.find((c) => c.id === id) as { content: { slides: { name: string }[] } };
+    expect(copy.content.slides.map((s) => s.name)).toEqual(['Slide 1']);
+});

@@ -677,6 +677,11 @@ export async function publishCommit(
     return isPublishing;
 }
 
+/** What a working copy or commit made from nothing holds: one empty slide, "Slide 1". */
+function firstSlideContent(): CommitDocument['content'] {
+    return { slides: [{ id: crypto.randomUUID(), order: 0, name: 'Slide 1', layers: [] }] };
+}
+
 /**
  * Publish a custom-render project by creating a sentinel commit (one empty slide, no layers)
  * and marking it as the published commit. If already published, this is a no-op.
@@ -704,7 +709,7 @@ export async function publishCustomRenderProject(
         parentId: null,
         authorEmail: userEmail,
         message: 'Published (custom render)',
-        content: { slides: [{ id: crypto.randomUUID(), order: 0, name: 'Slide 1', layers: [] }] },
+        content: firstSlideContent(),
         isAutoSave: false,
         isMutableHead: false
     });
@@ -767,7 +772,7 @@ export async function ensureMutableHead(
         parentId: null,
         authorEmail: userEmail,
         message: 'HEAD',
-        content: { slides: [{ id: crypto.randomUUID(), order: 0, name: 'Slide 1', layers: [] }] },
+        content: firstSlideContent(),
         isAutoSave: false,
         isMutableHead: true
     });
@@ -871,7 +876,7 @@ export async function openBranchHead(
         parentId: stage.headCommitId ?? null,
         authorEmail: userEmail,
         message: 'HEAD',
-        content: main?.content ?? { slides: [] },
+        content: main?.content ?? firstSlideContent(),
         isAutoSave: false,
         isMutableHead: true
     });
