@@ -43,6 +43,7 @@ import {
 } from '@repo/ui/components/table';
 import { WallGlyph } from '@repo/ui/components/wall-glyph';
 import { preferences } from '@repo/ui/lib/browser-storage';
+import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { Suspense, useEffect, useState } from 'react';
@@ -50,7 +51,8 @@ import { toast } from 'sonner';
 
 import { UnpublishDialog, useMayPublish } from '~/components/PublishDialog';
 import { hasPermission } from '~/lib/permissions';
-import { formatLabel, projectRoleOf } from '~/lib/projectRole';
+import { CARD_FORMATS_CHARACTERS, formatsChip } from '~/lib/projectFormats';
+import { projectRoleOf } from '~/lib/projectRole';
 import { $archiveProject, $restoreProject } from '~/server/projects.fns';
 import { projectsQueryOptions } from '~/server/projects.queries';
 
@@ -409,7 +411,6 @@ function ProjectList() {
             ) : view === 'grid' ? (
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-6 gap-y-8">
                     {projects.map((project) => {
-                        const stage = defaultStageOf(project);
                         return (
                             <li
                                 key={project.id}
@@ -425,12 +426,11 @@ function ProjectList() {
                                             project,
                                             'aspect-video w-full transition-transform group-hover:scale-[1.02]'
                                         )}
-                                        {stage && (
-                                            <span className="absolute bottom-2 left-2 inline-flex items-center gap-1.5 rounded-ctl bg-scrim px-1.5 py-0.5 font-mono text-on-stage">
-                                                <WallGlyph wall={stage.layout} boxed />
-                                                {formatLabel(stage.layout)}
-                                            </span>
-                                        )}
+                                        <FormatsChip
+                                            project={project}
+                                            onArt
+                                            className="absolute bottom-2 left-2"
+                                        />
                                     </span>
                                     <span className="flex min-w-0 items-center gap-2">
                                         <span className="min-w-0 truncate font-semibold">
@@ -474,7 +474,7 @@ function ProjectList() {
                                     <span className="sr-only">Image</span>
                                 </TableHead>
                                 {sortHead('name', 'Name')}
-                                {sortHead('format', 'Format')}
+                                {sortHead('format', 'Formats')}
                                 <TableHead>Tags</TableHead>
                                 <TableHead>People</TableHead>
                                 {sortHead('recent', 'Updated')}
@@ -485,7 +485,6 @@ function ProjectList() {
                         </TableHeader>
                         <TableBody>
                             {projects.map((project) => {
-                                const stage = defaultStageOf(project);
                                 return (
                                     <TableRow key={project.id}>
                                         <TableCell>
@@ -508,15 +507,8 @@ function ProjectList() {
                                                 {project.authorOrganisation}
                                             </span>
                                         </TableCell>
-                                        <TableCell className="font-mono text-text-2">
-                                            {stage ? (
-                                                <span className="flex items-center gap-2">
-                                                    <WallGlyph wall={stage.layout} boxed />
-                                                    {formatLabel(stage.layout)}
-                                                </span>
-                                            ) : (
-                                                '—'
-                                            )}
+                                        <TableCell>
+                                            <FormatsChip project={project} />
                                         </TableCell>
                                         <TableCell>
                                             <span className="flex flex-wrap gap-1">
@@ -551,5 +543,49 @@ function ProjectList() {
                 </Suspense>
             )}
         </div>
+    );
+}
+
+/**
+ * All of a project's formats on one chip (decision 68, prototype `formatsChip`): the glyph of its
+ * own wall, then each format, "16 × 4 · 2 × 2". On a card's art, past the card's budget, it shows
+ * the first format and "+N" with every format in its name and tooltip.
+ */
+function FormatsChip({
+    project,
+    onArt = false,
+    className
+}: {
+    project: Project;
+    onArt?: boolean;
+    className?: string;
+}) {
+    const chip = formatsChip(project, onArt ? CARD_FORMATS_CHARACTERS : undefined);
+    if (!chip) return onArt ? null : <span className="text-text-2">—</span>;
+    return (
+        <span
+            data-slot="formats-chip"
+            title={chip.more ? chip.label : undefined}
+            className={cn(
+                'inline-flex items-center gap-1.5 rounded-ctl border px-1.5 font-mono whitespace-nowrap',
+                onArt
+                    ? 'border-transparent bg-scrim py-0.5 text-on-stage'
+                    : 'border-line-2 text-text-2',
+                className
+            )}
+        >
+            <span className="sr-only">{chip.label}</span>
+            {/* Not display: contents, which Chrome names despite aria-hidden. */}
+            <span aria-hidden className="inline-flex items-center gap-1.5">
+                <WallGlyph wall={chip.glyph} boxed className="h-3 w-18" />
+                {chip.shown.map((format, i) => (
+                    <span key={i} className="contents">
+                        {i > 0 && <span className="opacity-60">·</span>}
+                        {format}
+                    </span>
+                ))}
+                {chip.more > 0 && <span>+{chip.more}</span>}
+            </span>
+        </span>
     );
 }

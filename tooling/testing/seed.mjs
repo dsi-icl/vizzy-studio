@@ -242,6 +242,7 @@ async function seed() {
     const interactionProjectId = new ObjectId('000000000000000000000109');
     const customRenderProjectId = new ObjectId('000000000000000000000110');
     const privatePublishedProjectId = new ObjectId('000000000000000000000113');
+    const formatsProjectId = new ObjectId('000000000000000000000114');
     const galleryAlpha2ProjectId = new ObjectId('000000000000000000000111');
     const galleryAlpha10ProjectId = new ObjectId('000000000000000000000112');
     const privateCommitId = new ObjectId('000000000000000000000201');
@@ -255,6 +256,8 @@ async function seed() {
     const interactionCommitId = new ObjectId('000000000000000000000209');
     const customRenderCommitId = new ObjectId('000000000000000000000210');
     const privatePublishedCommitId = new ObjectId('000000000000000000000213');
+    const formatsCommitId = new ObjectId('000000000000000000000214');
+    const formatsLabCommitId = new ObjectId('000000000000000000000215');
     const galleryAlpha2CommitId = new ObjectId('000000000000000000000211');
     const galleryAlpha10CommitId = new ObjectId('000000000000000000000212');
 
@@ -497,6 +500,32 @@ async function seed() {
             collaborators: [{ email: actors.user_editor.email, role: 'owner' }],
             defaultStageId: 'main',
             stages: [createMainStage(privatePublishedCommitId, privatePublishedCommitId)],
+            createdBy: actors.user_editor.email,
+            createdAt: now,
+            updatedAt: now,
+            _version: 2
+        },
+        {
+            // Studio project cards: a project with an author hero image and two formats, its own
+            // 16 × 4 wall and a 2 × 2 laboratory format.
+            _id: formatsProjectId,
+            name: 'Harness Formats Project',
+            authorOrganisation: 'Harness Org',
+            description: 'Seeded project with a hero image and two formats',
+            tags: ['formats'],
+            visibility: 'private',
+            heroImages: ['harness-formats-hero.webp'],
+            collaborators: [{ email: actors.user_editor.email, role: 'owner' }],
+            defaultStageId: 'main',
+            stages: [
+                createMainStage(formatsCommitId),
+                {
+                    ...createMainStage(formatsLabCommitId, null, MULTI_WALL_STAGE_LAYOUT),
+                    id: 'laboratory',
+                    name: 'Laboratory',
+                    order: 1
+                }
+            ],
             createdBy: actors.user_editor.email,
             createdAt: now,
             updatedAt: now,
@@ -806,6 +835,34 @@ async function seed() {
                 slides: [
                     { id: 'slide-private-published-1', order: 0, name: 'Published', layers: [] }
                 ]
+            },
+            isAutoSave: false,
+            isMutableHead: true,
+            createdAt: now,
+            _version: 3
+        },
+        {
+            _id: formatsCommitId,
+            projectId: formatsProjectId,
+            stageId: 'main',
+            parentId: null,
+            authorId: new ObjectId(),
+            message: 'Harness formats head',
+            content: { slides: [{ id: 'slide-formats-1', order: 0, name: 'Slide 1', layers: [] }] },
+            isAutoSave: false,
+            isMutableHead: true,
+            createdAt: now,
+            _version: 3
+        },
+        {
+            _id: formatsLabCommitId,
+            projectId: formatsProjectId,
+            stageId: 'laboratory',
+            parentId: null,
+            authorId: new ObjectId(),
+            message: 'Harness formats laboratory head',
+            content: {
+                slides: [{ id: 'slide-formats-lab-1', order: 0, name: 'Slide 1', layers: [] }]
             },
             isAutoSave: false,
             isMutableHead: true,
