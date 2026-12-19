@@ -50,7 +50,6 @@ import {
 } from '~/lib/types';
 
 const DEFAULT_STAGE_SCALE_FACTOR = 0.15;
-const BINDING_SIGNAL_TIMEOUT_MS = 1500;
 const HYDRATE_TIMEOUT_MS = 2000;
 const TEMP_BOUND_SLIDE_ID = '__bound-current__';
 
@@ -349,20 +348,8 @@ function Controller() {
         });
     }, [engine]);
 
-    // Public/controller fallback: do not stay blocked forever when bus status cannot be reached.
-    useEffect(() => {
-        if (!engine) {
-            setHasBindingSignal(true);
-            return;
-        }
-        if (hasBindingSignal) return;
-        const timeout = window.setTimeout(() => {
-            setHasBindingSignal(true);
-            setBinding((prev) => (prev.bound ? prev : { bound: false }));
-        }, BINDING_SIGNAL_TIMEOUT_MS);
-        return () => window.clearTimeout(timeout);
-    }, [engine, hasBindingSignal]);
-
+    // Until the wall's state arrives the page says "Connecting to wall…": guessing it idle would
+    // contradict a Gallery that is presenting (the server answers every controller at once).
     // Hydrate metadata from bus is authoritative for custom render config.
     // Reset readiness when binding changes so we don't flash stale content.
     useEffect(() => {
