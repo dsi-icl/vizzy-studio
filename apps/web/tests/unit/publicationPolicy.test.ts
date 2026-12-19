@@ -18,6 +18,12 @@ describe('independent account grants', () => {
             expect(canViewProjectAudits(account)).toBe(false);
         }
     });
+    test('a Viewer holding the grant cannot publish until they are an Editor (decision 40)', () => {
+        // Publishing needs edit rights; the server's project check and Studio share this rule.
+        const viewer = { ...creator, role: 'viewer', trustedPublisher: true };
+        expect(canPublishProject(viewer)).toBe(false);
+        expect(canPublishProject({ ...viewer, role: 'user' })).toBe(true);
+    });
     test('staff retain both grants and project audit access', () => {
         for (const role of ['admin', 'operator']) {
             const account = { ...creator, role, trustedPublisher: false };

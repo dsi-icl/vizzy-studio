@@ -313,7 +313,9 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                             <span className="text-text-2">
                                 {role === 'user'
                                     ? 'Publishes projects they own or edit.'
-                                    : `${roleName(role)}s already publish. Kept if the role becomes Editor.`}
+                                    : role === 'viewer'
+                                      ? 'No effect while a Viewer: it applies once they are an Editor.'
+                                      : `${roleName(role)}s already publish. Kept if the role becomes Editor.`}
                             </span>
                         </span>
                     </DropdownMenuCheckboxItem>
@@ -370,10 +372,14 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                 }
                 description={
                     confirm === 'grant'
-                        ? 'They can publish projects they own or edit, from the next request. Recorded in Activity.'
-                        : role === 'user'
-                          ? 'They keep editing but can no longer publish. Releases already published stay. Recorded in Activity.'
-                          : `Their ${roleName(role)} role still publishes. Recorded in Activity.`
+                        ? role === 'viewer'
+                            ? 'Viewers cannot edit, so the grant has no effect until they are an Editor. Then they publish projects they own or edit. Recorded in Activity.'
+                            : 'They can publish projects they own or edit, from the next request. Recorded in Activity.'
+                        : role === 'viewer'
+                          ? 'As a Viewer they could not publish with it. Recorded in Activity.'
+                          : role === 'user'
+                            ? 'They keep editing but can no longer publish. Releases already published stay. Recorded in Activity.'
+                            : `Their ${roleName(role)} role still publishes. Recorded in Activity.`
                 }
                 confirmLabel={confirm === 'grant' ? 'Grant' : 'Remove grant'}
                 pending={grant.isPending}

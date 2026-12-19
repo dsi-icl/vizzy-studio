@@ -24,8 +24,13 @@ export function canViewProjectAudits(actor: RoleHolder | null | undefined): bool
     return hasPermission(actor, 'project.audit.view');
 }
 
+/**
+ * Publishing (decision 40): Operators, Administrators and trusted publishers, for projects they can
+ * edit. A Viewer holding the trusted-publisher grant cannot edit, so the grant has no effect until
+ * they are an Editor.
+ */
 export function canPublishProject(actor: PublisherRoleHolder | null | undefined): boolean {
-    return hasPermission(actor, 'project.publish');
+    return hasPermission(actor, 'project.publish') && hasPermission(actor, 'projects.edit');
 }
 
 type AccessResult =
