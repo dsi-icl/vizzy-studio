@@ -12,7 +12,6 @@ import {
     broadcastVideoSyncBatchToWalls,
     editorsByScope,
     getOrCreateScope,
-    getWallNodeCount,
     internScope,
     invalidateHydrateCache,
     logPeerCounts,
@@ -23,7 +22,6 @@ import {
     resolveScopeId,
     saveScope,
     seedScopeFromDb,
-    scheduleWallUnbindGrace,
     scopeLabel,
     scopedState,
     touchPing,
@@ -34,7 +32,6 @@ import {
 import { closeAssetChangeStream, watchAssetsForEditors } from '~/lib/busState.assets';
 import { reconcileCanvases } from '~/lib/busState.persistence';
 import { persistDirtyProjectContexts } from '~/lib/busState.projectContext';
-import { wallRevisions } from '~/lib/busState.state';
 import { markScopeDirty } from '~/lib/scopePersistence';
 import { STUDIO_READY, STUDIO_EDIT, readReady } from '~/lib/studioWire';
 import { probeActive, timingPong } from '~/lib/timingProbe';
@@ -50,7 +47,6 @@ import {
 } from '~/server/bus/bus.authz';
 import {
     broadcastProjectsChanged,
-    releaseIfVacant,
     broadcastWallBindingToEditors,
     broadcastWallBindingToGalleries,
     broadcastWallNodeCountToEditors
@@ -432,15 +428,9 @@ function cleanupPeer(peerId: string) {
     if (meta?.specimen === 'editor' && meta.scope?.scopeId !== undefined) {
         handleEditorScopeVacated(meta.scope.scopeId);
     }
+    // Screens going away never end a presentation (GAL-56): a reload or power cut leaves the
+    // binding in place, and the wall picks it up again when its screens return.
     if (meta?.specimen === 'wall') {
-        if (getWallNodeCount(meta.wallId) <= 0) {
-            const revision = wallRevisions.get(meta.wallId);
-            if (revision !== undefined)
-                scheduleWallUnbindGrace(meta.wallId, () => {
-                    if (!process.__SIGNAGE_IS_TARGET_WALL__?.(meta.wallId))
-                        releaseIfVacant(meta.wallId, revision, 'wall');
-                });
-        }
         broadcastWallNodeCountToEditors(meta.wallId);
         broadcastWallBindingToEditors(meta.wallId);
         broadcastWallBindingToGalleries(meta.wallId);

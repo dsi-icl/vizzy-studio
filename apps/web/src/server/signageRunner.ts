@@ -148,7 +148,7 @@ async function reconcile() {
         const seen = liveSince.get(id);
         if (seen?.revision !== revision) liveSince.set(id, { revision, at: Date.now() });
         else if (Date.now() - seen.at > 15000 && getCluster()?.remotePresence())
-            releaseIfVacant(id, revision, 'editor');
+            releaseIfVacant(id, revision);
     }
     const waits = await Promise.all(
         active.map((show) =>

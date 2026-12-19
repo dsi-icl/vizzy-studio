@@ -74,7 +74,6 @@ const _hmr = (process as any).__BUS_HMR__ ?? {
     peerCounts: { editor: 0, wall: 0, controller: 0, gallery: 0 },
     lastPingSeen: new Map<string, number>(),
     scopeCleanupTimers: new Map<ScopeId, ReturnType<typeof setTimeout>>(),
-    wallUnbindTimers: new Map<string, ReturnType<typeof setTimeout>>(),
     controllerTransientByWallId: new Map<string, Map<number, Layer>>(),
     projectContexts: new Map<string, ProjectContextState>()
 };
@@ -89,9 +88,6 @@ if (!_hmr.galleriesByWallId) {
 }
 if (!_hmr.allGalleries) {
     _hmr.allGalleries = new Set<PeerEntry>();
-}
-if (!_hmr.wallUnbindTimers) {
-    _hmr.wallUnbindTimers = new Map<string, ReturnType<typeof setTimeout>>();
 }
 if (!_hmr.signageBlankWalls) {
     _hmr.signageBlankWalls = new Set<string>();
@@ -249,14 +245,6 @@ export const scopeCleanupTimers: Map<
     ScopeId,
     ReturnType<typeof setTimeout>
 > = _hmr.scopeCleanupTimers;
-
-/** Wall unbind grace timers — exported so binding.ts can schedule/cancel them. */
-export const wallUnbindTimers: Map<string, ReturnType<typeof setTimeout>> = _hmr.wallUnbindTimers;
-
-/** Live wall node count — O(1) read from in-memory index. */
-export function getWallNodeCount(wallId: string): number {
-    return wallsByWallId.get(wallId)?.size ?? 0;
-}
 
 // Binary opcodes
 export const OP = {

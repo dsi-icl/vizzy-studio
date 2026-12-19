@@ -7,11 +7,8 @@ import {
     wallBindingSources,
     wallPeersByScope,
     wallsByWallId,
-    wallUnbindTimers,
     type ScopeId
 } from './busState.state';
-
-const WALL_UNBIND_GRACE_MS = 5_000; // 5 seconds
 
 export function bindWall(
     wallId: string,
@@ -113,21 +110,4 @@ export function setSignageWallBlank(wallId: string, blank: boolean) {
         wallPeersByScope.set(scopeId, scopedPeers);
     }
     for (const entry of wallPeers) scopedPeers.add(entry);
-}
-
-export function scheduleWallUnbindGrace(wallId: string, onExpire: () => void) {
-    if (wallUnbindTimers.has(wallId)) return;
-    const timer = setTimeout(() => {
-        wallUnbindTimers.delete(wallId);
-        onExpire();
-    }, WALL_UNBIND_GRACE_MS);
-    timer.unref?.();
-    wallUnbindTimers.set(wallId, timer);
-}
-
-export function cancelWallUnbindGrace(wallId: string) {
-    const timer = wallUnbindTimers.get(wallId);
-    if (!timer) return;
-    clearTimeout(timer);
-    wallUnbindTimers.delete(wallId);
 }

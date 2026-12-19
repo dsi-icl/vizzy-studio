@@ -29,7 +29,7 @@ Core responsibilities:
 - track wall bindings and binding source (`live` or `gallery`)
 - fan out hydrate/binding/playback updates
 - bridge Yjs text updates into scope layers
-- run cleanup loops (autosave, stale-peer reaping, unbind grace)
+- run cleanup loops (autosave, stale-peer reaping)
 
 ## 3) Scope Model
 
@@ -61,7 +61,7 @@ HMR-persisted state includes:
 - wall binding maps (`wallBindings`, `wallBindingSources`)
 - playback state (`activeVideos`, playback command ordering)
 - transient controller overlays (`controllerTransientByWallId`)
-- timers (`scopeCleanupTimers`, `wallUnbindTimers`)
+- timers (`scopeCleanupTimers`)
 - liveness (`lastPingSeen`, peer counts)
 
 ## 5) Transport Ownership (`/bus`)
@@ -133,14 +133,15 @@ Binding source is tracked as:
 
 ### 8.1 Bind flow (`performLiveBind`)
 
-1. cancel wall unbind grace timer
-2. validate wall + commit/project + slide
-3. resolve/ensure scope and seed from DB if needed
-4. `bindWall(wallId, scopeId, source)`
-5. notify controllers and hydrate wall peers
-6. push controller slide snapshot
-7. persist wall binding fields in DB (`bound*`, `boundSource`)
-8. broadcast binding updates to editors and galleries
+1. validate wall + commit/project + slide
+2. resolve/ensure scope and seed from DB if needed
+3. `bindWall(wallId, scopeId, source)`
+4. notify controllers and hydrate wall peers
+5. push controller slide snapshot
+6. persist wall binding fields in DB (`bound*`, `boundSource`)
+7. broadcast binding updates to editors and galleries
+
+Screens leaving never release a binding. A wall whose screens reload or lose power keeps its presentation and shows it again when they reconnect (GAL-56). A Gallery presentation ends only when someone ends it; a live binding ends when its editors leave.
 
 ### 8.2 Override flow (`request_bind_wall`)
 

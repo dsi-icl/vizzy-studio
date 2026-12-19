@@ -2,7 +2,6 @@ import type { Peer } from 'crossws';
 
 import { releaseCanvasHistory } from '~/server/yjs/canvas';
 
-import { cancelWallUnbindGrace } from './busState.binding';
 import { cancelScopeCleanup, scheduleScopeCleanup } from './busState.persistence';
 import {
     addToIndex,
@@ -43,7 +42,6 @@ export function registerPeer(peer: Peer, meta: PeerMeta): PeerEntry {
             }
             break;
         case 'wall': {
-            cancelWallUnbindGrace(meta.wallId);
             addToIndex(wallsByWallId, meta.wallId, entry);
             const boundScopeId = wallBindings.get(meta.wallId);
             if (boundScopeId !== undefined && !signageBlankWalls.has(meta.wallId)) {

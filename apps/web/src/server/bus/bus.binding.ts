@@ -8,7 +8,6 @@ import {
     unbindWall,
     EMPTY_HYDRATE,
     broadcastToControllersByWallRaw,
-    cancelWallUnbindGrace,
     galleriesByWallId,
     getOrCreateScope,
     getWallHydratePayload,
@@ -32,7 +31,7 @@ import {
 } from '~/lib/busState.state';
 import { makeScopeLabel, type GSMessage, type SlideProgram } from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
-import { clusterWallPresence, distinctScreens, wallVacant } from '~/server/cluster/presence';
+import { clusterWallPresence, distinctScreens } from '~/server/cluster/presence';
 import { dbCol } from '~/server/collections';
 
 import {
@@ -280,7 +279,6 @@ async function performLiveBindNow(
     boundByEmail?: string
 ): Promise<{ ok: boolean; resolvedSlideId?: string; error?: string }> {
     try {
-        cancelWallUnbindGrace(wallId);
         if (await isWallTargetedBySignage(wallId)) {
             if (source !== 'live' || !signageLease) return { ok: false, error: 'signage_owned' };
         }
@@ -388,7 +386,6 @@ function applyBinding(
     if (!scope) throw Error('Binding scope missing');
     const { projectId, commitId, slideId: resolvedSlideId } = scope;
     installRevision(wallId, revision);
-    cancelWallUnbindGrace(wallId);
     bindWall(wallId, scopeId, source);
 
     notifyControllers(
@@ -421,7 +418,6 @@ function applyUnbound(wallId: string, revision: number) {
     previewWalls.delete(wallId);
     wallNavigation.delete(wallId);
     installRevision(wallId, revision);
-    cancelWallUnbindGrace(wallId);
     if (!wallBindings.has(wallId)) return;
     unbindWall(wallId);
     hydrateWallNodes(wallId);
@@ -552,7 +548,8 @@ export function refreshBinding(wallId: string, minRevision?: number) {
     });
 }
 
-export function releaseIfVacant(wallId: string, revision: number, reason: 'wall' | 'editor') {
+/** Release a live binding once no editor of its scope remains on any gateway. */
+export function releaseIfVacant(wallId: string, revision: number) {
     if (previewWalls.has(wallId)) return;
     const cluster = getCluster();
     const remote = cluster?.remotePresence();
@@ -561,13 +558,6 @@ export function releaseIfVacant(wallId: string, revision: number, reason: 'wall'
     if (
         scopeId === undefined ||
         wallRevisions.get(wallId) !== revision ||
-        wallBindingSources.get(wallId) === 'signage'
-    )
-        return;
-    // Partial counts never release: a gateway that has not reported may still hold screens.
-    if (reason === 'wall') {
-        if (!wallVacant(clusterWallPresence(wallId))) return;
-    } else if (
         wallBindingSources.get(wallId) !== 'live' ||
         editorsByScope.get(scopeId)?.size ||
         remote?.some((p) => p.editors.includes(scopeLabel(scopeId)))

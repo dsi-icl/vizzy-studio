@@ -28,7 +28,6 @@ export {
     internScope,
     scopeLabel,
     // Peer counts
-    getWallNodeCount,
     // Telemetry
     markIncomingJson,
     markIncomingBinary,
@@ -63,13 +62,7 @@ export {
     runCommitPersistenceTask
 } from './busState.persistence';
 
-export {
-    bindWall,
-    unbindWall,
-    setSignageWallBlank,
-    scheduleWallUnbindGrace,
-    cancelWallUnbindGrace
-} from './busState.binding';
+export { bindWall, unbindWall, setSignageWallBlank } from './busState.binding';
 
 export {
     getOrCreateScope,

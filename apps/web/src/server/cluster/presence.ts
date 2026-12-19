@@ -137,11 +137,6 @@ export function wallScreenTotals(
     return new Map([...screens].map(([wall, list]) => [wall, distinctScreens(list).length]));
 }
 
-/** A wall is vacant only when every gateway has reported it has no screens. */
-export function wallVacant(presence: { screens: unknown[]; complete: boolean }) {
-    return presence.complete && presence.screens.length === 0;
-}
-
 /** A wall's screens and controllers on every gateway, from this gateway's live state. */
 export function clusterWallPresence(wallId: string) {
     const peers = getCluster()?.wallReports() ?? { reports: [], complete: true };

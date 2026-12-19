@@ -526,7 +526,7 @@ export function handleEditorScopeVacated(scopeId: number) {
 
         const revision = wallRevisions.get(wallId);
         if (revision === undefined) continue;
-        const release = () => releaseIfVacant(wallId, revision, 'editor');
+        const release = () => releaseIfVacant(wallId, revision);
         // Wait for a remote editor's presence heartbeat during a gateway change.
         if (getCluster()?.status().members.length === 1) release();
         else setTimeout(release, 5000);

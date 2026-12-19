@@ -13,7 +13,6 @@ import {
     reportingPeers,
     WALL_ID_LENGTH,
     WALL_PRESENCE_WALLS,
-    wallVacant,
     type WallPresence
 } from './presence';
 import type { Member } from './registry';
@@ -108,11 +107,7 @@ test('the wall page and Run counts see screens and controllers on every gateway'
     }
 });
 
-test('partial counts never make a wall vacant, so its binding is not released', () => {
-    expect(wallVacant({ screens: [], complete: false })).toBe(false);
-    expect(wallVacant({ screens: [{}], complete: true })).toBe(false);
-    expect(wallVacant({ screens: [], complete: true })).toBe(true);
-    // A stale registry is partial even when every link has reported.
+test('a stale registry is partial even when every link has reported', () => {
     const links = new Map([['b', { presence: {}, walls: new Map<string, WallPresence>() }]]);
     const registry = [{ _id: 'a' }, { _id: 'b' }];
     expect(reportingPeers('a', registry, links, false).complete).toBe(true);
