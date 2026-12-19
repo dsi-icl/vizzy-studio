@@ -12,7 +12,7 @@ import {
     DialogHeader,
     DialogTitle
 } from '@repo/ui/components/dialog';
-import { EmptyState } from '@repo/ui/components/feedback';
+import { EmptyState, ErrorNotice } from '@repo/ui/components/feedback';
 import { cn } from '@repo/ui/lib/utils';
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -21,9 +21,10 @@ import { toast } from 'sonner';
 import { canPublishProject } from '~/lib/authz';
 import { formatLabel } from '~/lib/projectRole';
 import { loadPublicationImpact } from '~/lib/publicationImpact';
-import { requiresPrograms } from '~/lib/releaseChecks';
+import { publishStep, requiresPrograms } from '~/lib/releaseChecks';
 import { useActingAs } from '~/lib/signOut';
 import { releaseName, versionName, versionsOf, type Version } from '~/lib/versions';
+import { workspace } from '~/lib/workspaceClient';
 import { $publishCommit, $publishCustomRenderProject } from '~/server/projects.fns';
 import { commitsQueryOptions, projectQueryOptions } from '~/server/projects.queries';
 
@@ -39,8 +40,8 @@ export function useMayPublish() {
 /**
  * Publish… from the Studio bar: choose the version the Gallery shows for one format (decisions 2,
  * 23, 41). Any saved version on any branch may be published; a working copy never is (decision
- * 91), so current edits are saved as a version first. Versions with programs open the release
- * review, which pins their code.
+ * 91), so current edits are saved as a version first. Versions with programs, or whose branch has
+ * pushed code, open the release review, which pins their code.
  */
 export function PublishDialog({
     projectId,
@@ -63,13 +64,28 @@ export function PublishDialog({
     const [review, setReview] = useState<Version>();
     const [unpublishing, setUnpublishing] = useState(false);
     const publish = usePublish(projectId, stageId);
-    if (!stage) return null;
-    const versions = commits ? versionsOf(commits, stage) : [];
-    const published = versions.find((v) => v.id === stage.publishedCommitId);
-    const candidates = versions.filter((v) => !v.working && v.id !== stage.publishedCommitId);
+    const versions = commits && stage ? versionsOf(commits, stage) : [];
+    const published = versions.find((v) => v.id === stage?.publishedCommitId);
+    const candidates = versions.filter((v) => !v.working && v.id !== stage?.publishedCommitId);
     const shown = showAll ? candidates : candidates.slice(0, 6);
     const selected = candidates.find((v) => v.id === chosen) ?? candidates[0];
     const custom = !!project.customRenderUrl;
+    // A version whose branch has pushed code is reviewed so the release pins that code: an
+    // application project's screens and controller run from it even when no slide names a program.
+    const branch = selected?.workspaceBranch
+        ? projectId + ':' + selected.workspaceBranch
+        : projectId;
+    const code = useQuery({
+        queryKey: ['workspace-tree', branch],
+        queryFn: () => workspace<{ commit?: string | null }>(branch, 'tree'),
+        enabled: !!selected && !selected.pinnedBuild && !requiresPrograms(selected.content),
+        retry: false
+    });
+    if (!stage) return null;
+    const step = selected
+        ? publishStep(selected, { status: code.status, commit: code.data?.commit })
+        : undefined;
+    const reviewed = step === 'review';
 
     if (review)
         return (
@@ -185,6 +201,13 @@ export function PublishDialog({
                                     )}
                                 </fieldset>
                             ))}
+                        {!custom && step === 'unchecked' && (
+                            <ErrorNotice
+                                title="Couldn't check this version's code. Try again."
+                                onRetry={() => void code.refetch()}
+                                retrying={code.isFetching}
+                            />
+                        )}
                     </DialogBody>
                     <DialogFooter>
                         <Button variant="outline" onClick={onClose}>
@@ -194,7 +217,9 @@ export function PublishDialog({
                             disabled={
                                 !mayPublish ||
                                 publish.isPending ||
-                                (custom ? !!stage.publishedCommitId : !selected)
+                                (custom
+                                    ? !!stage.publishedCommitId
+                                    : step !== 'review' && step !== 'publish')
                             }
                             onClick={() => {
                                 if (custom)
@@ -205,9 +230,8 @@ export function PublishDialog({
                                         },
                                         { onSuccess: onClose }
                                     );
-                                if (!selected) return;
-                                if (selected.pinnedBuild || requiresPrograms(selected.content))
-                                    return setReview(selected);
+                                if (!selected || (step !== 'review' && step !== 'publish')) return;
+                                if (reviewed) return setReview(selected);
                                 publish.mutate(
                                     {
                                         commitId: selected.id,
@@ -221,10 +245,7 @@ export function PublishDialog({
                             {publish.isPending ? (
                                 <CircleNotchIcon className="animate-spin" />
                             ) : null}
-                            {selected &&
-                            (selected.pinnedBuild || requiresPrograms(selected.content))
-                                ? 'Review and publish…'
-                                : 'Publish'}
+                            {reviewed ? 'Review and publish…' : 'Publish'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

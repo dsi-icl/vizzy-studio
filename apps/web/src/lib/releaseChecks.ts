@@ -18,6 +18,21 @@ export function requiresPrograms(content: StageContent) {
             )
     );
 }
+/**
+ * What Publish… does with a saved version. Programs or an existing pin open the release review;
+ * otherwise the version's branch tree decides, and an unread tree fails closed: an application
+ * project's screens run from pinned code even when no slide names a program.
+ */
+export type PublishStep = 'review' | 'publish' | 'checking' | 'unchecked';
+export function publishStep(
+    version: { pinnedBuild?: string; content: StageContent },
+    code: { status: 'pending' | 'error' | 'success'; commit?: string | null }
+): PublishStep {
+    if (version.pinnedBuild || requiresPrograms(version.content)) return 'review';
+    if (code.status === 'error') return 'unchecked';
+    if (code.status === 'pending') return 'checking';
+    return code.commit ? 'review' : 'publish';
+}
 export function checkPrograms(content: StageContent, entries: ProgramInfo[]) {
     const available = new Map(entries.map((e) => [e.kind + '/' + e.name, e]));
     const errors: string[] = [];
