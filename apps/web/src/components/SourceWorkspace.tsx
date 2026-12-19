@@ -11,7 +11,7 @@ import {
     CalendarBlankIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
-import { Button } from '@repo/ui/components/button';
+import { Button, buttonVariants } from '@repo/ui/components/button';
 import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import {
     Dialog,
@@ -708,22 +708,17 @@ function CodeWorkspace({
                                 Linked media
                             </Button>
                             {admin && (
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    nativeButton={false}
-                                    render={
-                                        <Link
-                                            to="/quarry/projects/$projectId/run"
-                                            params={{ projectId }}
-                                            search={{ branch: branch ?? undefined }}
-                                            hash="settings"
-                                        />
-                                    }
+                                // A real link: Run is in the project menu, so it opens in the same tab (decision 83).
+                                <Link
+                                    to="/quarry/projects/$projectId/run"
+                                    params={{ projectId }}
+                                    search={{ branch: branch ?? undefined }}
+                                    hash="settings"
+                                    className={buttonVariants({ variant: 'ghost', size: 'sm' })}
                                 >
                                     <CalendarBlankIcon />
                                     Task settings
-                                </Button>
+                                </Link>
                             )}
                         </div>
                     </>
