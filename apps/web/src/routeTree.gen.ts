@@ -26,6 +26,7 @@ import { Route as AdminDevicesRouteImport } from './routes/admin/devices'
 import { Route as AdminMediaRouteImport } from './routes/admin/media'
 import { Route as AdminProcessingRouteImport } from './routes/admin/processing'
 import { Route as AdminProjectsRouteImport } from './routes/admin/projects'
+import { Route as AdminPublishersRouteImport } from './routes/admin/publishers'
 import { Route as AdminRolesRouteImport } from './routes/admin/roles'
 import { Route as AdminSharedMediaRouteImport } from './routes/admin/shared-media'
 import { Route as AdminSignageRouteRouteImport } from './routes/admin/signage/route'
@@ -166,6 +167,11 @@ const AdminProcessingRoute = AdminProcessingRouteImport.update({
 const AdminProjectsRoute = AdminProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminPublishersRoute = AdminPublishersRouteImport.update({
+  id: '/publishers',
+  path: '/publishers',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminRolesRoute = AdminRolesRouteImport.update({
@@ -495,6 +501,7 @@ export interface FileRoutesByFullPath {
   '/admin/media': typeof AdminMediaRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
+  '/admin/publishers': typeof AdminPublishersRoute
   '/admin/roles': typeof AdminRolesRoute
   '/admin/shared-media': typeof AdminSharedMediaRoute
   '/admin/users': typeof AdminUsersRoute
@@ -569,6 +576,7 @@ export interface FileRoutesByTo {
   '/admin/media': typeof AdminMediaRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
+  '/admin/publishers': typeof AdminPublishersRoute
   '/admin/roles': typeof AdminRolesRoute
   '/admin/shared-media': typeof AdminSharedMediaRoute
   '/admin/users': typeof AdminUsersRoute
@@ -646,6 +654,7 @@ export interface FileRoutesById {
   '/admin/media': typeof AdminMediaRoute
   '/admin/processing': typeof AdminProcessingRoute
   '/admin/projects': typeof AdminProjectsRoute
+  '/admin/publishers': typeof AdminPublishersRoute
   '/admin/roles': typeof AdminRolesRoute
   '/admin/shared-media': typeof AdminSharedMediaRoute
   '/admin/users': typeof AdminUsersRoute
@@ -723,6 +732,7 @@ export interface FileRouteTypes {
     | '/admin/media'
     | '/admin/processing'
     | '/admin/projects'
+    | '/admin/publishers'
     | '/admin/roles'
     | '/admin/shared-media'
     | '/admin/users'
@@ -797,6 +807,7 @@ export interface FileRouteTypes {
     | '/admin/media'
     | '/admin/processing'
     | '/admin/projects'
+    | '/admin/publishers'
     | '/admin/roles'
     | '/admin/shared-media'
     | '/admin/users'
@@ -873,6 +884,7 @@ export interface FileRouteTypes {
     | '/admin/media'
     | '/admin/processing'
     | '/admin/projects'
+    | '/admin/publishers'
     | '/admin/roles'
     | '/admin/shared-media'
     | '/admin/users'
@@ -1091,6 +1103,13 @@ declare module '@tanstack/react-router' {
       path: '/projects'
       fullPath: '/admin/projects'
       preLoaderRoute: typeof AdminProjectsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/publishers': {
+      id: '/admin/publishers'
+      path: '/publishers'
+      fullPath: '/admin/publishers'
+      preLoaderRoute: typeof AdminPublishersRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/roles': {
@@ -1629,6 +1648,7 @@ interface AdminRouteRouteChildren {
   AdminMediaRoute: typeof AdminMediaRoute
   AdminProcessingRoute: typeof AdminProcessingRoute
   AdminProjectsRoute: typeof AdminProjectsRoute
+  AdminPublishersRoute: typeof AdminPublishersRoute
   AdminRolesRoute: typeof AdminRolesRoute
   AdminSharedMediaRoute: typeof AdminSharedMediaRoute
   AdminUsersRoute: typeof AdminUsersRoute
@@ -1646,6 +1666,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminMediaRoute: AdminMediaRoute,
   AdminProcessingRoute: AdminProcessingRoute,
   AdminProjectsRoute: AdminProjectsRoute,
+  AdminPublishersRoute: AdminPublishersRoute,
   AdminRolesRoute: AdminRolesRoute,
   AdminSharedMediaRoute: AdminSharedMediaRoute,
   AdminUsersRoute: AdminUsersRoute,

@@ -44,6 +44,8 @@ import {
     adminUnbindWall
 } from './admin';
 import { logAuditSuccess } from './audit';
+import { collections } from './collections';
+import { PEOPLE_QUERY_MIN, findPeople } from './people';
 
 function authContextFromServerFnContext(context: unknown): AuthContext {
     const c = context as
@@ -389,6 +391,12 @@ export const $adminSetUserTrustedPublisher = createServerFn({ method: 'POST' })
             actorEmail: context.user.email
         })
     );
+
+// Operators find the person to grant or revoke it, from Operations (decision 97).
+export const $operatorFindPeople = createServerFn({ method: 'GET' })
+    .middleware([operatorMiddleware])
+    .validator(z.object({ query: z.string().trim().min(PEOPLE_QUERY_MIN).max(120) }))
+    .handler(({ data, context }) => findPeople(context.user, data.query, collections.users));
 
 export const $adminImpersonateUser = createServerFn({ method: 'POST' })
     .middleware([adminMiddleware])

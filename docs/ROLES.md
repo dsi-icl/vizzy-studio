@@ -28,10 +28,11 @@ on **People**, under the same rule as any other role change.
 Signage belongs to Operators and Administrators; the old per-account signage flag is gone. The account grant
 `trustedPublisher` lets an Editor publish projects they own or edit (decision 40). A Viewer may hold it, but it has no effect until they are an Editor: publishing needs edit rights, and the server and Studio check both. The server lets Operators and
 Administrators give or remove it, as before the redesign (decision 48), and refuses everyone else
-(`$adminSetUserTrustedPublisher`). Studio sets it with **Trusted publisher** in the person's menu on **People → Users**.
-Only Administrators open that menu: the People group is shown to Administrators only and listing people needs
-Administrator, so an Operator has no Studio control for the grant. The change is recorded in Activity and applies on
-their next request. The grant is kept when a role changes.
+(`$adminSetUserTrustedPublisher`). Administrators set it with **Trusted publisher** in the person's menu on
+**People → Users**, which stays Administrators only. Operators and Administrators also set it on **Operations →
+Content → Trusted publishers** (decision 97): they find a person by at least two characters of a name or email
+(`$operatorFindPeople`, at most 20 people, each with only id, name, email, role and the grant) and grant or revoke it
+there. The change is recorded in Activity and applies on their next request. The grant is kept when a role changes.
 
 ## Changing a role
 
