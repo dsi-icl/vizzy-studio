@@ -234,7 +234,7 @@ function PlaygroundAnima() {
                             }
                             className="h-8 w-full rounded-md border border-line-2 bg-bg px-2 text-xs"
                         >
-                            <option value="i-pattern">I pattern</option>
+                            <option value="i-pattern">Noise</option>
                             <option value="waves">Waves</option>
                             <option value="particle">Particle</option>
                         </select>

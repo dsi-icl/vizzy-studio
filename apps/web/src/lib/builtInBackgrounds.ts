@@ -9,7 +9,7 @@ import type { BuiltInBackground, BuiltInStyle } from './types';
 export const BUILT_IN_LABELS: Record<Exclude<BuiltInStyle, 'solid'>, string> = {
     waves: 'Waves',
     particle: 'Particles',
-    'i-pattern': 'I pattern'
+    'i-pattern': 'Noise'
 };
 
 /** A new built-in background in the given style, with Vizzy's default colours. */
