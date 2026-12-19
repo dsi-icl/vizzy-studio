@@ -8,7 +8,12 @@ import { MongoClient, ObjectId } from 'mongodb';
 import { chromium, test, expect, type Browser, type Page } from 'playwright/test';
 import sharp from 'sharp';
 
-import { actorStorageState, installDeviceIdentity, readHarnessManifest } from '../support/harness';
+import {
+    actorStorageState,
+    installDeviceIdentity,
+    readHarnessManifest,
+    saveVersion
+} from '../support/harness';
 
 test.use({ storageState: actorStorageState('user_admin') });
 // Optional external contract, using a local checkout and a loopback-only disposable project.
@@ -130,6 +135,40 @@ if (app)
             );
             const restored = process.env.VIZZY_PORT_RESTORED === '1';
             if (!restored) await git('push', 'origin', 'FETCH_HEAD:refs/heads/main');
+            const chooser = page.getByRole('dialog', { name: /^Publish / });
+            const reviewing = page.getByRole('dialog', { name: /^Review and publish/ });
+            // Only saved versions are published (decision 91): save the canvas as the newest
+            // version. Its release review pins the code at the branch head.
+            const saveCanvasVersion = async () => {
+                await page.goto('/quarry/editor/' + project);
+                await page.waitForURL('**/editor/*/*/**');
+                await saveVersion(page);
+                await expect(page.getByRole('dialog', { name: 'Save version' })).toBeHidden();
+            };
+            // Publish… lists the saved versions that are not live, newest first. A version with
+            // programs opens the release review. The server-rendered button can precede
+            // hydration, so retry only opening these read-only dialogs.
+            const openReview = async () => {
+                await page.goto('/quarry/projects/' + project + '/versions');
+                await expect(async () => {
+                    if (!(await reviewing.isVisible())) {
+                        if (!(await chooser.isVisible()))
+                            await page
+                                .getByRole('region', { name: 'Releases' })
+                                .getByRole('button', { name: 'Publish…', exact: true })
+                                .first()
+                                .click({ timeout: 1500 });
+                        await chooser
+                            .getByRole('radio', { name: /^Version \d+/ })
+                            .first()
+                            .check({ timeout: 1500 });
+                        await chooser
+                            .getByRole('button', { name: 'Review and publish…' })
+                            .click({ timeout: 1500 });
+                    }
+                    await expect(reviewing).toBeVisible({ timeout: 1500 });
+                }).toPass({ timeout: 12000 });
+            };
             const tree = await (await page.request.get(base + 'tree')).json();
             expect(tree.commit).toBe(sha);
             const service = process.env.VIZZY_PORT_SERVICE;
@@ -151,36 +190,43 @@ if (app)
                 expect(service).toMatch(/^[A-Za-z][A-Za-z0-9_-]*$/);
                 expect(restored || !!background).toBe(false);
                 await page.reload();
-                const opened = page.waitForEvent('popup');
-                await page.getByRole('link', { name: /Task settings/ }).click();
-                const runtime = await opened;
-                await runtime.getByRole('button', { name: 'Tasks and feeds' }).click();
-                const mode = runtime.locator('select[name="mode:' + service + '"]');
-                await mode.selectOption('always');
-                await runtime.locator('input[name="warm:' + service + '"]').check();
-                for (const name of (process.env.VIZZY_PORT_INPUTS ?? '')
-                    .split(',')
-                    .filter(Boolean)) {
-                    const feed = runtime.getByLabel('Project input · ' + name, { exact: true });
+                // Task settings opens Run in this tab (decision 83). Modes… sets how each
+                // service runs from the next release; Feeds grants operator-approved inputs.
+                await page.getByRole('link', { name: 'Task settings', exact: true }).click();
+                await page.waitForURL('**/run**');
+                await page.getByRole('button', { name: 'Modes…', exact: true }).click();
+                const modes = page.getByRole('dialog', { name: 'Service modes' });
+                const own = modes.getByRole('group', { name: service, exact: true });
+                await own.getByRole('combobox', { name: 'Runs' }).click();
+                await page.getByRole('option', { name: 'Always', exact: true }).click();
+                await expect(own.getByRole('combobox', { name: 'Runs' })).toHaveText('Always');
+                await own.getByRole('checkbox', { name: /^Warm standby/ }).check();
+                await modes.getByRole('button', { name: 'Save', exact: true }).click();
+                await expect(modes).toBeHidden();
+                const saved = await (await page.request.get(base + 'settings')).json();
+                expect(saved.value.services[service]).toMatchObject({
+                    mode: 'always',
+                    warm: true
+                });
+                const inputs = (process.env.VIZZY_PORT_INPUTS ?? '').split(',').filter(Boolean);
+                if (inputs.length)
+                    await page.getByRole('tab', { name: 'Feeds', exact: true }).click();
+                for (const name of inputs) {
+                    const feed = page.getByRole('switch', { name: 'Feed ' + name, exact: true });
                     if (!(await feed.isChecked())) await feed.click();
                     await expect(feed).toBeEnabled();
                     await expect(feed).toBeChecked();
                 }
-                await runtime.getByRole('button', { name: 'Save schedules' }).click();
-                await expect(mode).toBeHidden();
-                await runtime.close();
                 expect(await serviceRow()).toBeNull();
             }
             if (!restored) {
                 if (background) {
                     const library: Record<string, string> = {};
                     const files = Object.entries(background.files);
-                    await page.goto('/quarry/projects/' + project + '/assets');
-                    await page
-                        .getByRole('button', { name: 'Upload assets', exact: true })
-                        .first()
-                        .click();
-                    const dialog = page.getByRole('dialog');
+                    // Project data files are uploaded from the project's Media page.
+                    await page.goto('/quarry/projects/' + project + '/media');
+                    await page.getByRole('button', { name: 'Upload', exact: true }).first().click();
+                    const dialog = page.getByRole('dialog', { name: 'Upload media' });
                     await expect(
                         dialog.getByAltText('Code for uploading from a phone')
                     ).toBeVisible();
@@ -220,16 +266,8 @@ if (app)
                         );
                 }
                 const pendingPeers = 'Unable to confirm edits on every gateway. Retry.';
-                await page.goto('/quarry/projects/' + project + '/versions');
-                // The server-rendered button can be visible before hydration finishes.
-                await expect(async () => {
-                    if (!(await page.getByRole('dialog').isVisible()))
-                        await page
-                            .getByRole('button', { name: /Review code|Review and publish/ })
-                            .first()
-                            .click();
-                    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 2000 });
-                }).toPass({ timeout: 12000 });
+                await saveCanvasVersion();
+                await openReview();
                 const preview = page
                     .frameLocator('iframe[title="' + entry + '"]')
                     .locator('canvas');
@@ -259,8 +297,8 @@ if (app)
                 await expect(
                     page.frameLocator('iframe[title="' + entry + '"]').locator('canvas')
                 ).toBeVisible();
-                await page.getByRole('button', { name: 'Pin and publish' }).click();
-                await expect(page.getByRole('dialog')).toBeHidden({ timeout: 20000 });
+                await reviewing.getByRole('button', { name: 'Pin and publish' }).click();
+                await expect(reviewing).toBeHidden({ timeout: 20000 });
             }
             const release = restored
                 ? String(
@@ -738,16 +776,12 @@ if (app)
                 await git('push', 'origin', 'main');
                 const second = await git('rev-parse', 'HEAD');
                 expect((await serviceRow())?.source).toBe(sha);
-                const dialog = page.getByRole('dialog');
-                await page.goto('/quarry/projects/' + project + '/versions');
-                await page
-                    .getByRole('button', { name: /Review code|Review and publish/ })
-                    .first()
-                    .click();
-                await dialog
+                await saveCanvasVersion();
+                await openReview();
+                await reviewing
                     .getByRole('button', { name: 'Pin and publish' })
                     .click({ timeout: 25000 });
-                await expect(dialog).toBeHidden({ timeout: 20000 });
+                await expect(reviewing).toBeHidden({ timeout: 20000 });
                 await expect
                     .poll(async () => (await serviceRow())?.source, { timeout: 15000 })
                     .toBe(second);
@@ -759,9 +793,11 @@ if (app)
                 await expect
                     .poll(async () => (await state())[counter], { timeout: 20000 })
                     .toBeGreaterThan(observed(moved));
-                await page.getByRole('button', { name: 'Compare and restore' }).first().click();
-                await dialog.getByRole('button', { name: 'Restore pinned release' }).click();
-                await expect(dialog).toBeHidden({ timeout: 20000 });
+                // Restoring publishes the earlier pinned version again: it is now the newest
+                // version not live, and its review compares it with the live release.
+                await openReview();
+                await reviewing.getByRole('button', { name: 'Restore pinned release' }).click();
+                await expect(reviewing).toBeHidden({ timeout: 20000 });
                 await expect
                     .poll(async () => (await serviceRow())?.source, { timeout: 15000 })
                     .toBe(sha);
