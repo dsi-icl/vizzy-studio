@@ -1,34 +1,38 @@
 import { afterEach, expect, jest, mock, spyOn, test } from 'bun:test';
 
+import { collectionsStub } from './serverStubs';
+
 // The planner's database. One slideshow is active. Its lease claim succeeds and its plan then
 // fails without a real database, which is all this test needs from it.
 const events: string[] = [];
 let reconciles = 0;
 let held: (() => void) | undefined;
 const show = { id: 'show-1', targetWallIds: [] };
-mock.module('../../src/server/collections', () => ({
-    dbCol: {
-        signageSlideshows: {
-            ensureIndexes: async () => {},
-            async findActive() {
-                reconciles++;
-                // The test can hold a reconcile in flight.
-                if (held === undefined) return [show];
-                await new Promise<void>((resolve) => (held = resolve));
-                return [show];
+mock.module('../../src/server/collections', () =>
+    collectionsStub({
+        dbCol: {
+            signageSlideshows: {
+                ensureIndexes: async () => {},
+                async findActive() {
+                    reconciles++;
+                    // The test can hold a reconcile in flight.
+                    if (held === undefined) return [show];
+                    await new Promise<void>((resolve) => (held = resolve));
+                    return [show];
+                },
+                async claimPlanner(_id: string, owner: string) {
+                    events.push('claim ' + owner);
+                    return { owner, epoch: 1, now: new Date(), until: new Date() };
+                },
+                async releasePlanner(id: string, owner: string) {
+                    events.push('release ' + owner);
+                },
+                findEnabledByTargetWall: async () => null
             },
-            async claimPlanner(_id: string, owner: string) {
-                events.push('claim ' + owner);
-                return { owner, epoch: 1, now: new Date(), until: new Date() };
-            },
-            async releasePlanner(id: string, owner: string) {
-                events.push('release ' + owner);
-            },
-            findEnabledByTargetWall: async () => null
-        },
-        walls: { find: async () => [] }
-    }
-}));
+            walls: { find: async () => [] }
+        }
+    })
+);
 
 const { processSlots } = await import('../../src/server/processSlot');
 const { startSignageRunner } = await import('../../src/server/signageRunner');

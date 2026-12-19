@@ -20,3 +20,12 @@ export const uploadTokensStub = () => ({
     uploadTransfers: {},
     uploadOwnerForRevocation: async () => null
 });
+
+/**
+ * A stand-in for `~/server/collections` with both of its exports, `dbCol` and `collections`. A file
+ * that replaces only one leaves later files of the run unable to import the other.
+ */
+export const collectionsStub = (parts: { dbCol?: object; collections?: object }) => ({
+    dbCol: parts.dbCol ?? {},
+    collections: parts.collections ?? {}
+});

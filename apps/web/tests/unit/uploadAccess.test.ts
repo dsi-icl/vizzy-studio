@@ -1,5 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test';
 
+import { collectionsStub } from './serverStubs';
+
 // One person, editor of p1, whose stored account changes between token issue and use.
 const account: { email: string; role: string; banned?: boolean } = {
     email: 'editor@example.test',
@@ -10,15 +12,17 @@ const project = {
     createdBy: 'owner@example.test',
     collaborators: [{ email: 'editor@example.test', role: 'editor' as const }]
 };
-mock.module('../../src/server/collections', () => ({
-    dbCol: { projects: { findById: async (id: string) => (id === 'p1' ? project : null) } },
-    collections: {
-        users: {
-            findOne: async ({ email }: { email: string }) =>
-                email === account.email ? { ...account } : null
+mock.module('../../src/server/collections', () =>
+    collectionsStub({
+        dbCol: { projects: { findById: async (id: string) => (id === 'p1' ? project : null) } },
+        collections: {
+            users: {
+                findOne: async ({ email }: { email: string }) =>
+                    email === account.email ? { ...account } : null
+            }
         }
-    }
-}));
+    })
+);
 mock.module('../../src/lib/uploadTokens', () => ({ uploadOwnerForRevocation: async () => null }));
 mock.module('../../src/server/wallMediaCookie', () => ({
     resolveWallMediaCookieAuthContext: async () => null

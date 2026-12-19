@@ -4,6 +4,7 @@ import { accountRole, accountRoles, hasPermission } from '@repo/db/permissions';
 
 import { canEditIn } from '../../src/lib/projectRole';
 import { canBindWall, canEditSlideshow, canManageSlideshow } from '../../src/lib/signageAccess';
+import { collectionsStub } from './serverStubs';
 
 // A project that lists both people as its editors: only the platform role differs.
 const project = {
@@ -15,10 +16,12 @@ const project = {
         { email: 'editor@example.test', role: 'editor' as const }
     ]
 };
-mock.module('../../src/server/collections', () => ({
-    dbCol: { projects: { findById: async (id: string) => (id === 'p1' ? project : null) } },
-    collections: {}
-}));
+mock.module('../../src/server/collections', () =>
+    collectionsStub({
+        dbCol: { projects: { findById: async (id: string) => (id === 'p1' ? project : null) } },
+        collections: {}
+    })
+);
 mock.module('../../src/lib/uploadTokens', () => ({ uploadOwnerForRevocation: async () => null }));
 mock.module('../../src/server/wallMediaCookie', () => ({
     resolveWallMediaCookieAuthContext: async () => null

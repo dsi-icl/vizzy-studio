@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
 
-mock.module('~/server/collections', () => ({ dbCol: {} }));
+import { collectionsStub } from '../../../../tests/unit/serverStubs';
+
+mock.module('~/server/collections', () => collectionsStub({ dbCol: {} }));
 
 const { createAssetNotFoundResponse } = await import('./$uri');
 

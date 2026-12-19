@@ -4,6 +4,7 @@ import { CommitsCollection } from '@repo/db/collections';
 import { DEFAULT_STAGE_LAYOUT } from '@repo/db/schema';
 import { BSON, ObjectId, type Db, type Document } from 'mongodb';
 
+import { collectionsStub } from '../../tests/unit/serverStubs';
 import { markScopeDirty } from './scopePersistence';
 import type { Layer, ScopeState } from './types';
 
@@ -43,7 +44,7 @@ const commits = new CommitsCollection({
             run({ withTransaction: (work: () => unknown) => work() })
     }
 } as unknown as Db);
-mock.module('~/server/collections', () => ({ dbCol: { commits } }));
+mock.module('~/server/collections', () => collectionsStub({ dbCol: { commits } }));
 
 const { saveScope, seedScopeFromDb } = await import('./busState.persistence');
 const { scopedState } = await import('./busState.state');

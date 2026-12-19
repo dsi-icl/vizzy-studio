@@ -1,6 +1,6 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
 
-import { auditStub, uploadTokensStub } from './serverStubs';
+import { auditStub, collectionsStub, uploadTokensStub } from './serverStubs';
 
 // A branch's working copy is made from the commits and heads given; the database stays out
 // (commits.workingCopy.db.test.ts checks the index itself).
@@ -11,34 +11,38 @@ const project = {
     stages: [{ id: 'main-format', headCommitId: 'main-head' }, { id: 'new-format' }]
 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
-mock.module('../../src/server/collections', () => ({
-    dbCol: {
-        projects: { findById: async () => project },
-        commits: {
-            findByProjectStage: async (projectId: string, stageId: string) => {
-                await tick();
-                return commits.filter((c) => c.projectId === projectId && c.stageId === stageId);
-            },
-            findById: async (id: string) => commits.find((c) => c.id === id) ?? null,
-            // As the unique working-copy index does: the second insert gets the first copy.
-            insertBranchWorkingCopy: async (doc: Record<string, unknown>) => {
-                await tick();
-                const existing = commits.find(
-                    (c) =>
-                        c.isMutableHead &&
-                        c.projectId === doc.projectId &&
-                        c.stageId === doc.stageId &&
-                        c.workspaceBranch === doc.workspaceBranch
-                );
-                if (existing) return { commit: existing, created: false };
-                const commit = { ...doc, id: 'commit-' + commits.length };
-                commits.push(commit);
-                return { commit, created: true };
+mock.module('../../src/server/collections', () =>
+    collectionsStub({
+        dbCol: {
+            projects: { findById: async () => project },
+            commits: {
+                findByProjectStage: async (projectId: string, stageId: string) => {
+                    await tick();
+                    return commits.filter(
+                        (c) => c.projectId === projectId && c.stageId === stageId
+                    );
+                },
+                findById: async (id: string) => commits.find((c) => c.id === id) ?? null,
+                // As the unique working-copy index does: the second insert gets the first copy.
+                insertBranchWorkingCopy: async (doc: Record<string, unknown>) => {
+                    await tick();
+                    const existing = commits.find(
+                        (c) =>
+                            c.isMutableHead &&
+                            c.projectId === doc.projectId &&
+                            c.stageId === doc.stageId &&
+                            c.workspaceBranch === doc.workspaceBranch
+                    );
+                    if (existing) return { commit: existing, created: false };
+                    const commit = { ...doc, id: 'commit-' + commits.length };
+                    commits.push(commit);
+                    return { commit, created: true };
+                }
             }
-        }
-    },
-    collections: { workspace: { heads: { findOne: async () => ({ _id: 'head' }) } } }
-}));
+        },
+        collections: { workspace: { heads: { findOne: async () => ({ _id: 'head' }) } } }
+    })
+);
 const audits: string[] = [];
 mock.module('../../src/server/audit', () => ({
     ...auditStub(),

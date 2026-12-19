@@ -1,23 +1,27 @@
 import { afterAll, afterEach, expect, jest, mock, test } from 'bun:test';
 
+import { collectionsStub } from './serverStubs';
+
 // The worker's database and job sources. The job signal stream reports when it opens and closes.
 const events: string[] = [];
 let sweeps = 0;
-mock.module('../../src/server/collections', () => ({
-    dbCol: {},
-    collections: {
-        jobs: {
-            watch() {
-                events.push('watch opened');
-                const stream = {
-                    on: () => stream,
-                    close: async () => void events.push('watch closed')
-                };
-                return stream;
+mock.module('../../src/server/collections', () =>
+    collectionsStub({
+        dbCol: {},
+        collections: {
+            jobs: {
+                watch() {
+                    events.push('watch opened');
+                    const stream = {
+                        on: () => stream,
+                        close: async () => void events.push('watch closed')
+                    };
+                    return stream;
+                }
             }
         }
-    }
-}));
+    })
+);
 /** Replace some exports of a module for this file, and put the real ones back afterwards. */
 async function fake(path: string, exports: Record<string, unknown>) {
     const real = { ...(await import(path)) };

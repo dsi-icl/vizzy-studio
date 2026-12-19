@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 
-import { uploadTokensStub } from './serverStubs';
+import { collectionsStub, uploadTokensStub } from './serverStubs';
 
 // The server checks the project given; the database and upload tokens stay out.
 const project = {
@@ -12,10 +12,12 @@ const project = {
         { email: 'viewer@test.local', role: 'viewer' }
     ]
 };
-mock.module('../../src/server/collections', () => ({
-    dbCol: { projects: { findById: async () => project } },
-    collections: {}
-}));
+mock.module('../../src/server/collections', () =>
+    collectionsStub({
+        dbCol: { projects: { findById: async () => project } },
+        collections: {}
+    })
+);
 mock.module('../../src/lib/uploadTokens', uploadTokensStub);
 
 const { canEditIn, projectRoleOf } = await import('../../src/lib/projectRole');

@@ -1,5 +1,7 @@
 import { afterEach, expect, jest, mock, spyOn, test } from 'bun:test';
 
+import { collectionsStub } from './serverStubs';
+
 // The runtime's database: index creation and the snapshot change stream are all it touches
 // while the gateway has no cluster.
 const events: string[] = [];
@@ -24,13 +26,15 @@ const runs = {
         return stream;
     }
 };
-mock.module('../../src/server/collections', () => ({
-    collections: {
-        workspace: { runs, journal: { createIndex: async () => '' } },
-        previewSessions: { createIndex: async () => '' }
-    },
-    dbCol: {}
-}));
+mock.module('../../src/server/collections', () =>
+    collectionsStub({
+        collections: {
+            workspace: { runs, journal: { createIndex: async () => '' } },
+            previewSessions: { createIndex: async () => '' }
+        },
+        dbCol: {}
+    })
+);
 // Studio's preview channel reaches project access, which needs the real database.
 mock.module('../../src/server/workspace/studioBus', () => ({
     announce: () => {},

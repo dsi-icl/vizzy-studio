@@ -5,6 +5,7 @@ import { ObjectId } from 'mongodb';
 import { imageTextFailure, imageTextUnknown } from '../../src/lib/jobs/imageTextFailure';
 import type { JobDocument } from '../../src/lib/jobs/types';
 import { tooLargeReason } from '../../src/server/imageTextPolicy';
+import { collectionsStub } from './serverStubs';
 
 const engineMissing = Object.assign(
     new Error(
@@ -14,7 +15,7 @@ const engineMissing = Object.assign(
 );
 
 // The job repository reads its collections at import. The fakes below replace every call.
-mock.module('../../src/server/collections', () => ({ dbCol: {}, collections: {} }));
+mock.module('../../src/server/collections', () => collectionsStub({ dbCol: {}, collections: {} }));
 async function fake(path: string, exports: Record<string, unknown>) {
     const real = { ...(await import(path)) };
     mock.module(path, () => ({ ...real, ...exports }));
