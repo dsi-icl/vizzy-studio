@@ -246,8 +246,10 @@ test('open files keep their tabs, cursor and edits across Source, Split, Slides 
             const content = document.querySelector('.cm-content') as unknown as {
                 cmTile?: { view: { state: { selection: { main: { head: number } } } } };
                 cmView?: { view: { state: { selection: { main: { head: number } } } } };
-            };
-            return (content.cmTile ?? content.cmView)!.view.state.selection.main.head;
+            } | null;
+            // Null while a mode switch or reload is still mounting the editor; the poll retries.
+            const view = content && (content.cmTile ?? content.cmView);
+            return view ? view.view.state.selection.main.head : null;
         });
 
     await page.getByText('TabOne.tsx', { exact: true }).click();
@@ -258,6 +260,7 @@ test('open files keep their tabs, cursor and edits across Source, Split, Slides 
     await page.keyboard.press('End');
     await page.keyboard.type(' // unsaved-edit');
     const head = await cursor();
+    expect(head).toBeGreaterThan(0);
     await expect(tabs.getByRole('img', { name: 'Unsaved edits' })).toHaveCount(1);
     // Leaving asks first while an edit has not reached Studio; switch once it has.
     await expect(page.getByText('Draft saved · not a version yet')).toBeVisible();
