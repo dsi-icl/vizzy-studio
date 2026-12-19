@@ -176,7 +176,11 @@
                 });
                 if (!response.ok) throw Error(await response.text());
                 q.delete('kind');
-                if (kind === 'gallery') q.set('enroll', '');
+                // A simulated Gallery screen is a kiosk: no site header, and it enrols like a real one.
+                if (kind === 'gallery') {
+                    q.set('l', 'gallery');
+                    q.set('enroll', '');
+                }
                 location.replace('/' + kind + '?' + q);
             }
             async function dashboard() {
