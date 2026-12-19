@@ -38,8 +38,11 @@ test.describe('project library pilot', () => {
         await page.goto('/admin/users');
         const email = page.getByPlaceholder('Search by name or email');
         await expect(email).toBeVisible({ timeout: 20000 });
-        await email.fill('editor@test.local');
-        await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 15000 });
+        // Text typed before hydration does not reach the filter; type again until it applies.
+        await expect(async () => {
+            await email.fill('editor@test.local');
+            await expect(page.locator('tbody tr')).toHaveCount(1, { timeout: 2000 });
+        }).toPass({ timeout: 15000 });
         const shell = page.locator('[data-admin-content]');
         const original = await shell.boundingBox();
         const rail = page.getByRole('navigation', { name: 'Operations' });
