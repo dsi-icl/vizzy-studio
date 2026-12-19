@@ -23,7 +23,7 @@ import {
     SelectValue
 } from '@repo/ui/components/select';
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle } from '@repo/ui/components/sheet';
-import { Skeleton, SkeletonRows } from '@repo/ui/components/skeleton';
+import { SkeletonRows } from '@repo/ui/components/skeleton';
 import { Status } from '@repo/ui/components/status';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@repo/ui/components/tabs';
 import { keepPreviousData, useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query';
@@ -111,8 +111,9 @@ function Runtime() {
     if (!data || (!tree.data && !tree.isError))
         return (
             <div className={STUDIO_PAGE}>
-                <Skeleton className="mb-8 h-12 w-64" />
-                <SkeletonRows rows={5} />
+                {/* The heading paints with the page; only what is running waits for its report. */}
+                <PageHead title="Run" />
+                <SkeletonRows className="mt-8" rows={5} />
             </div>
         );
     const taskRuns = data.recent.filter((r) => r.id.includes(':task:'));

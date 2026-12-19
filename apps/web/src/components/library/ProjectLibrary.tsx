@@ -200,7 +200,7 @@ export function ProjectLibrary<T extends ProjectRow>({
     columns.push(
         {
             id: 'name',
-            size: 246,
+            size: 230,
             minSize: 145,
             header: () => sort('Project', 'name'),
             cell: ({ row: { original: r } }) => (
@@ -221,7 +221,7 @@ export function ProjectLibrary<T extends ProjectRow>({
         },
         {
             id: 'owners',
-            size: 198,
+            size: 170,
             minSize: 96,
             header: 'Owners',
             cell: ({ row }) => (
@@ -232,7 +232,7 @@ export function ProjectLibrary<T extends ProjectRow>({
         },
         {
             id: 'publication',
-            size: 189,
+            size: 140,
             minSize: 119,
             header: 'Publication',
             cell: ({ row }) => <Publication row={row.original} />
@@ -246,7 +246,7 @@ export function ProjectLibrary<T extends ProjectRow>({
         });
     columns.push({
         id: 'updatedAt',
-        size: 145,
+        size: 130,
         minSize: 114,
         header: () => sort('Updated', 'updatedAt'),
         cell: ({ row }) => <DateDisplay className="text-text-2" value={row.original.updatedAt} />

@@ -63,7 +63,14 @@ function AdminProjects() {
     if (!user || (user.role !== 'admin' && user.role !== 'operator')) return null;
     // Display preferences are browser-local. Keep the shell rendered while they hydrate.
     return (
-        <ClientOnly fallback={<SkeletonRows rows={6} />}>
+        <ClientOnly
+            fallback={
+                <>
+                    <PageHead title="Projects" />
+                    <SkeletonRows rows={6} />
+                </>
+            }
+        >
             <StaffLibrary
                 initial={initial}
                 key={user.email + user.role + JSON.stringify(initial)}

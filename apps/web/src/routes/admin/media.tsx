@@ -5,7 +5,19 @@ import { Link, createFileRoute } from '@tanstack/react-router';
 import { Metric, bytes } from '~/components/operations/parts';
 import { ProjectReport, reportQuery } from '~/components/operations/Report';
 
+// Both reports arrive with the page, so its tiles and table are never blank while it hydrates.
+const reports = (account: unknown[]) => [
+    reportQuery(account, { section: 'health', group: 'project', page: 0, term: '' }),
+    reportQuery(account, { section: 'storage', group: 'project', page: 0, term: '' })
+];
+
 export const Route = createFileRoute('/admin/media')({
+    loader: ({ context: { queryClient, user } }) =>
+        Promise.all(
+            reports([user?.email, user?.role === 'admin']).map((query) =>
+                queryClient.ensureQueryData(query)
+            )
+        ),
     component: MediaAndStorage,
     head: () => ({ meta: [{ title: 'Media and storage · Operations · Vizzy Studio' }] })
 });
@@ -13,9 +25,7 @@ export const Route = createFileRoute('/admin/media')({
 function MediaAndStorage() {
     const { user } = Route.useRouteContext();
     const account = [user?.email, user?.role === 'admin'];
-    const report = useQuery(
-        reportQuery(account, { section: 'health', group: 'project', page: 0, term: '' })
-    );
+    const report = useQuery(reports(account)[0]);
     const summary = report.data?.summary;
     const tile = 'rounded-box outline-accent hover:bg-hover focus-visible:outline-2';
     return (
