@@ -648,10 +648,7 @@ export async function adminSetUserBanStatus(input: {
     const userId = input.userId.trim();
     if (!userId) throw new Error('User ID is required');
 
-    const user = await collections.users.findOne(
-        { id: userId },
-        { projection: { email: 1, id: 1 } }
-    );
+    const user = await resolveUserByBetterAuthId(userId);
     if (!user) throw new Error('User not found');
     if (user.email === input.actorEmail)
         throw new Error('You cannot modify your own account status');
@@ -696,16 +693,7 @@ export async function adminSetUserRole(input: {
 
     let user = null;
     if (userId) {
-        user = await collections.users.findOne(
-            { id: userId },
-            { projection: { _id: 1, email: 1, id: 1, role: 1 } }
-        );
-        if (!user && /^[0-9a-f]{24}$/i.test(userId)) {
-            user = await collections.users.findOne(
-                { _id: new ObjectId(userId) },
-                { projection: { _id: 1, email: 1, id: 1, role: 1 } }
-            );
-        }
+        user = await resolveUserByBetterAuthId(userId);
     }
     if (!user && userEmail) {
         user = await collections.users.findOne(

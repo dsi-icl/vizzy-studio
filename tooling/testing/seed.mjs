@@ -214,6 +214,17 @@ async function seed() {
         })
     };
 
+    // People suspends and reinstates this account; it has no session for other tests to lose.
+    await testHelpers.saveUser(
+        testHelpers.createUser({
+            id: 'usr_suspend',
+            email: 'suspend@test.local',
+            name: 'Suspend Test',
+            role: 'user',
+            emailVerified: true
+        })
+    );
+
     const now = Date.now();
     await markBootstrapComplete(db, now);
     // Compose starts the gateway before this reset, so replay startup policy setup.

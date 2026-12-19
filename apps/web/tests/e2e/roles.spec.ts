@@ -131,3 +131,24 @@ test('People grants and removes the trusted-publisher grant per person (OPS-P-62
     await page.reload();
     await expect(row().getByRole('cell').nth(1)).toHaveText('Viewer');
 });
+
+// Better Auth accounts keep their id in `_id` alone, so People must find them by it.
+test('People suspends and reinstates a person', async ({ page }) => {
+    const row = () => page.getByRole('row', { name: /suspend@test\.local/ });
+    const act = async (action: 'Suspend' | 'Reinstate') => {
+        await page.getByRole('searchbox').fill('suspend@test.local');
+        await row()
+            .getByRole('button', { name: /^Actions for / })
+            .click();
+        await page.getByRole('menuitem', { name: action, exact: true }).click();
+    };
+    await page.goto('/admin/users');
+    await act('Suspend');
+    await page.getByRole('button', { name: 'Suspend', exact: true }).click();
+    await expect(page.getByText('Suspend Test suspended')).toBeVisible();
+    await expect(page.getByText('User not found')).toHaveCount(0);
+    await expect(row()).toContainText('Suspended');
+    await act('Reinstate');
+    await expect(page.getByText('Suspend Test reinstated')).toBeVisible();
+    await expect(row()).not.toContainText('Suspended');
+});
