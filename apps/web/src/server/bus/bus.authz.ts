@@ -218,6 +218,9 @@ export function isWsMessageAuthorized(
                 boundProjectId && getCachedEditorPermission(entry, boundProjectId)?.canEdit
             );
         }
+        // Studio ends only the wall it is bound to; anyone else's presentation ends through the
+        // recorded stop, which names the presenter first (decision 102).
+        if (type === 'unbind_wall') return false;
         return isAdminUser(entry);
     }
 

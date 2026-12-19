@@ -12,7 +12,8 @@ mock.module('~/server/audit', () => ({
     logAuditFailure: noAudit,
     logAuditError: noAudit
 }));
-const { isWsMessageAuthorized } = await import('./bus.authz');
+const { editorProjectPermissions, isWsMessageAuthorized } = await import('./bus.authz');
+const { scopedState, wallBindings, wallBindingSources } = await import('~/lib/busState.state');
 
 const peer = (meta: Record<string, unknown>) =>
     ({ peer: { id: 'peer' }, meta }) as unknown as PeerEntry;
@@ -107,5 +108,30 @@ test('a standalone controller refreshes and ends its own wall only', () => {
             );
             expect(isWsMessageAuthorized(controller, { type }, null)).toBe(false);
         }
+    }
+});
+
+// Decision 102: Studio ends only the wall it is bound to. Anyone else's presentation ends through
+// the recorded stop, so no editor connection, an administrator's included, unbinds another wall.
+test('Studio ends the wall it is bound to, and no other, for an administrator too', () => {
+    const scopeId = 9_102;
+    scopedState.set(scopeId, { projectId: 'p' } as never);
+    wallBindings.set('lobby', scopeId);
+    wallBindingSources.set('lobby', 'live');
+    try {
+        for (const user of [admin.user, { role: 'user', email: 'editor@example.org' }]) {
+            const studio = peer({ specimen: 'editor', authContext: { user } });
+            editorProjectPermissions.set('peer', { projectId: 'p', canView: true, canEdit: true });
+            const unbind = (wallId: string, scope: number | null) =>
+                isWsMessageAuthorized(studio, { type: 'unbind_wall', wallId }, scope);
+            expect(unbind('lobby', scopeId)).toBe(true);
+            expect(unbind('observatory', scopeId)).toBe(false);
+            expect(unbind('lobby', null)).toBe(false);
+        }
+    } finally {
+        editorProjectPermissions.delete('peer');
+        wallBindings.delete('lobby');
+        wallBindingSources.delete('lobby');
+        scopedState.delete(scopeId);
     }
 });
