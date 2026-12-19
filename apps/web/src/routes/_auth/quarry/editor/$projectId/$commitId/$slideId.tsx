@@ -23,7 +23,6 @@ import { EditorBarActions } from '~/components/editor/EditorBarActions';
 import { EditorInspector } from '~/components/editor/EditorInspector';
 import { useInspectorPanel } from '~/components/editor/inspectorPanel';
 import { MainBoard } from '~/components/MainBoard';
-import { ProjectUnavailable } from '~/components/ProjectUnavailable';
 import { SlideList } from '~/components/SlideList';
 import { SourceWorkspace } from '~/components/SourceWorkspace';
 import { lastEditMode } from '~/components/StudioShell';
@@ -62,7 +61,6 @@ export const Route = createFileRoute('/_auth/quarry/editor/$projectId/$commitId/
             }
         ]
     }),
-    notFoundComponent: ProjectUnavailable,
     component: SlideEditor
 });
 

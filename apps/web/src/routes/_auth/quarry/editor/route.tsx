@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Outlet, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
+import { ProjectUnavailable } from '~/components/ProjectUnavailable';
 import { lastEditMode, rememberSlide, StudioShell } from '~/components/StudioShell';
 import { useEditorStore } from '~/lib/editorStore';
 import { sourceEntryOf, sourceSearch } from '~/lib/sourceRequest';
@@ -23,7 +24,9 @@ export const Route = createFileRoute('/_auth/quarry/editor')({
     head: () => ({
         meta: [{ title: 'Editor · Studio · Vizzy Studio' }]
     }),
-    component: EditorLayout
+    component: EditorLayout,
+    // A project the person may not open, or a missing one, reads as a refusal (finding 42).
+    notFoundComponent: ProjectUnavailable
 });
 
 /** The slide editor sits in the Studio shell, with the project menu as icons (decision 58). */
