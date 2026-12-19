@@ -22,10 +22,12 @@ const repo = new RolesCollection(database);
 // content and execution (decision 7); administrators also manage people, settings and the audit log.
 function baseline(row: Account) {
     const result: Permission[] = [];
-    const admin = row.role === 'admin';
-    const staff = admin || row.role === 'operator';
-    // Editors and up; a Viewer, or an account with no role, holds no Editor permission.
-    if (staff || row.role === 'user') result.push('projects.edit');
+    // An account with no stored role is an Editor (decision 48).
+    const role = row.role || 'user';
+    const admin = role === 'admin';
+    const staff = admin || role === 'operator';
+    // Editors and up; only a Viewer holds no Editor permission.
+    if (staff || role === 'user') result.push('projects.edit');
     if (staff || row.trustedPublisher) result.push('project.publish');
     if (staff)
         result.push(

@@ -17,8 +17,8 @@ export type Permission = keyof typeof catalogue;
 export const permissions = Object.keys(catalogue) as Permission[];
 /**
  * The account roles of the fixed ladder (decision 33), lowest first: Viewer, Editor (`user`),
- * Operator, Administrator. An account with no stored role holds the lowest rung, as Better Auth
- * gives new accounts (`packages/auth/src/auth.ts`).
+ * Operator, Administrator. New accounts start as Editors, Better Auth's default role, and an
+ * account with no stored role is an Editor too (decision 48).
  */
 export const ACCOUNT_ROLES = ['viewer', 'user', 'operator', 'admin'] as const;
 export type AccountRole = (typeof ACCOUNT_ROLES)[number];
