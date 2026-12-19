@@ -52,7 +52,7 @@ let others: Awaited<ReturnType<typeof isolate>>[] = [];
 beforeEach(() => {
     setContainerEngine({
         run: () => new Guest(),
-        call: async () => ({ code: 0, output: '' })
+        call: async () => ({ code: 0, stdout: '', stderr: '' })
     });
 });
 afterEach(() => {

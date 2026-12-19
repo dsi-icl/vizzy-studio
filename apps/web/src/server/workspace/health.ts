@@ -11,7 +11,7 @@ const unprojected: Record<string, string> = {
 
 /** Programs whose container starts stopped on this gateway, named for Operations. */
 async function stoppedPrograms() {
-    const { stopped, stranded } = engineStatus();
+    const { stopped, stranded, cannotStart } = engineStatus();
     const programs = await Promise.all(
         stopped.map(async ({ program, reason, since }) => {
             const preview = program.endsWith(':preview');
@@ -28,7 +28,7 @@ async function stoppedPrograms() {
             };
         })
     );
-    return { stopped: programs, stranded };
+    return { stopped: programs, stranded, cannotStart };
 }
 
 async function check() {

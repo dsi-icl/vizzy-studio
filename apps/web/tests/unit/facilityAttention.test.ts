@@ -65,4 +65,21 @@ describe('facility attention', () => {
             action: 'Investigate'
         });
     });
+
+    test('names an engine that answers its checks but cannot start guests', () => {
+        const health = answered({
+            state: 'ready',
+            mode: 'Development Docker',
+            stopped: [],
+            cannotStart: { since: 0, failedProbes: 4 }
+        }) as Args[2];
+        const [item] = facilityAttention(noWalls, noDevices, health).items;
+        expect(item).toMatchObject({
+            id: 'program-engine-start',
+            level: 'error',
+            title: 'Container engine answers but cannot start guests',
+            to: { to: '/admin/capacity' }
+        });
+        expect(item!.body).toStartWith('4 probe starts failed since ');
+    });
 });

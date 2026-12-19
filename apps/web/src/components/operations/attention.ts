@@ -77,6 +77,16 @@ export function facilityAttention(
             to: { to: '/admin/capacity' },
             action: 'Investigate'
         });
+    const cannotStart = health.data?.cannotStart;
+    if (cannotStart)
+        items.push({
+            id: 'program-engine-start',
+            level: 'error',
+            title: 'Container engine answers but cannot start guests',
+            body: `${cannotStart.failedProbes} ${cannotStart.failedProbes === 1 ? 'probe start' : 'probe starts'} failed since ${new Date(cannotStart.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. This server tries one guest at a time, waiting longer after each failure, and resumes once one starts. Check the container engine.`,
+            to: { to: '/admin/capacity' },
+            action: 'Investigate'
+        });
     const partial = partialCounts(walls.data ?? []);
     if (partial) items.push(partial);
     for (const wall of walls.data ?? []) {

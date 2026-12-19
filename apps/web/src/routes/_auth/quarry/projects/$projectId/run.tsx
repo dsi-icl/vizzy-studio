@@ -164,6 +164,17 @@ function Runtime() {
                     }
                 />
             )}
+            {data.engine?.state === 'cannot-start' && (
+                <ErrorNotice
+                    className="mt-6"
+                    title="Container engine answers but cannot start guests"
+                    body={
+                        data.engine.reason[0]!.toUpperCase() +
+                        data.engine.reason.slice(1) +
+                        '. Vizzy tries one guest at a time, waiting longer after each failure, and resumes once one starts.'
+                    }
+                />
+            )}
             {data.engine?.state === 'retrying' && (
                 <ErrorNotice
                     className="mt-6"

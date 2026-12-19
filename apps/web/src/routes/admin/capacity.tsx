@@ -183,6 +183,14 @@ function Capacity() {
                         ))}
                     </ul>
                 )}
+                {h?.cannotStart && (
+                    <p className="text-ui text-text-2">
+                        The container engine answers but cannot start guests:{' '}
+                        {h.cannotStart.failedProbes} failed probe{' '}
+                        {h.cannotStart.failedProbes === 1 ? 'start' : 'starts'}. Each next probe
+                        waits longer.
+                    </p>
+                )}
                 {!!h?.stranded && (
                     <p className="text-ui text-text-2">
                         {h.stranded} unstarted {h.stranded === 1 ? 'guest' : 'guests'} waiting for
