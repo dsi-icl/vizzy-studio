@@ -26,6 +26,7 @@ import { toast } from 'sonner';
 
 import { getAssetDragMimeType, type AssetLibraryAsset } from '~/components/AssetLibrary';
 import { BuiltInStill } from '~/components/BuiltInStill';
+import { useEditorReadOnly } from '~/components/editor/editorReadOnly';
 import { EditorRequests } from '~/components/editor/EditorRequests';
 import { EditorToolOptions } from '~/components/editor/EditorToolOptions';
 import { EditorToolRow } from '~/components/editor/EditorToolRow';
@@ -139,6 +140,7 @@ type EditorMapLayer = Extract<LayerWithEditorState, { type: 'map' }>;
 const LONG_PRESS_MS = 550;
 
 export function EditorSlate() {
+    const readOnly = useEditorReadOnly();
     const engine = useMemo(
         () => (typeof window !== 'undefined' ? EditorEngine.getInstance() : null),
         []
@@ -320,15 +322,20 @@ export function EditorSlate() {
         [engine]
     );
 
-    const handleStageDragOver = useCallback((e: DragEvent<HTMLDivElement>) => {
-        if (e.dataTransfer.types.includes(getAssetDragMimeType())) {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'copy';
-        }
-    }, []);
+    const handleStageDragOver = useCallback(
+        (e: DragEvent<HTMLDivElement>) => {
+            if (readOnly) return;
+            if (e.dataTransfer.types.includes(getAssetDragMimeType())) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+            }
+        },
+        [readOnly]
+    );
 
     const handleStageDrop = useCallback(
         async (e: DragEvent<HTMLDivElement>) => {
+            if (readOnly) return;
             const raw = e.dataTransfer.getData(getAssetDragMimeType());
             if (!raw) return;
             e.preventDefault();
@@ -351,7 +358,7 @@ export function EditorSlate() {
 
             await addDroppedAssetAsLayer(asset, { x, y });
         },
-        [addDroppedAssetAsLayer, stageScaleFactor]
+        [addDroppedAssetAsLayer, readOnly, stageScaleFactor]
     );
 
     const syncInsertionCenter = useCallback(() => {
@@ -623,7 +630,7 @@ export function EditorSlate() {
             if (isEditorArrowKey(e.key)) flush();
         }
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (isTypingTarget(e.target)) return;
+            if (readOnly || isTypingTarget(e.target)) return;
             if (editingTextLayerId !== null) return;
             const store = useEditorStore.getState();
             const shortcutKey = e.key.toLowerCase();
@@ -709,10 +716,11 @@ export function EditorSlate() {
             window.removeEventListener('blur', flush);
             flush();
         };
-    }, [editingTextLayerId, engine, isSnapping, openMenuAtSelection, snapStep]);
+    }, [editingTextLayerId, engine, isSnapping, openMenuAtSelection, readOnly, snapStep]);
 
     // ⌘V: the paste event can read the system clipboard without asking (decision 89).
     useEffect(() => {
+        if (readOnly) return;
         const onPaste = (e: ClipboardEvent) => {
             if (isTypingTarget(e.target) || useEditorStore.getState().editingTextLayerId !== null)
                 return;
@@ -721,7 +729,7 @@ export function EditorSlate() {
         };
         window.addEventListener('paste', onPaste);
         return () => window.removeEventListener('paste', onPaste);
-    }, []);
+    }, [readOnly]);
 
     const imagePlacementSessions = useRef(new Set<EditorPlacementSession>());
     useEffect(
@@ -2404,17 +2412,21 @@ export function EditorSlate() {
                     onImage={receiveImage}
                 />
             )}
-            <input
-                ref={fileInputRef}
-                type="file"
-                accept="video/mp4"
-                aria-label="Choose a video"
-                onChange={handleUpload}
-                className="hidden"
-            />
-            <EditorToolRow onChooseVideo={() => fileInputRef.current?.click()} />
-            <SlideMenu place={slideMenu} onClose={() => setSlideMenu(null)} />
-            {projectId && <EditorRequests projectId={projectId} />}
+            {readOnly ? null : (
+                <>
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="video/mp4"
+                        aria-label="Choose a video"
+                        onChange={handleUpload}
+                        className="hidden"
+                    />
+                    <EditorToolRow onChooseVideo={() => fileInputRef.current?.click()} />
+                    <SlideMenu place={slideMenu} onClose={() => setSlideMenu(null)} />
+                    {projectId && <EditorRequests projectId={projectId} />}
+                </>
+            )}
             <SlatePreview
                 stageSlot={stageSlot}
                 stageScaleFactor={stageScaleFactor}
@@ -2426,7 +2438,7 @@ export function EditorSlate() {
                 ref={stageWrapper}
                 className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
             >
-                <EditorToolOptions />
+                {readOnly ? null : <EditorToolOptions />}
                 <div
                     ref={stageSlot}
                     id="slate"
@@ -2434,7 +2446,8 @@ export function EditorSlate() {
                     onDrop={handleStageDrop}
                     onContextMenu={(e) => {
                         // Text editing keeps the browser's own menu (spelling, paste as text).
-                        if (isTypingTarget(e.target) || editingTextLayerId !== null) return;
+                        if (readOnly || isTypingTarget(e.target) || editingTextLayerId !== null)
+                            return;
                         e.preventDefault();
                         cancelLongPress();
                         openSlideMenu(e.clientX, e.clientY);
@@ -2442,7 +2455,7 @@ export function EditorSlate() {
                     onTouchStart={(e) => {
                         cancelLongPress();
                         const touch = e.touches[0];
-                        if (e.touches.length !== 1 || isTypingTarget(e.target)) return;
+                        if (readOnly || e.touches.length !== 1 || isTypingTarget(e.target)) return;
                         const { clientX: x, clientY: y } = touch;
                         longPress.current = {
                             x,
@@ -2563,7 +2576,8 @@ export function EditorSlate() {
                                     />
                                 ) : null}
                             </FastLayer>
-                            <KonvaLayer>
+                            {/* A Viewer's slide takes no selection, drag or text editing. */}
+                            <KonvaLayer listening={!readOnly}>
                                 {/* oxlint-disable-next-line react-hooks-js/refs */}
                                 {sortedLayers.map((layer) => {
                                     const isHidden = !layer.config.visible;

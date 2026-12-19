@@ -21,6 +21,7 @@ import { useEffect } from 'react';
 
 import { EditorBarActions } from '~/components/editor/EditorBarActions';
 import { EditorInspector } from '~/components/editor/EditorInspector';
+import { EditorReadOnly } from '~/components/editor/editorReadOnly';
 import { useInspectorPanel } from '~/components/editor/inspectorPanel';
 import { MainBoard } from '~/components/MainBoard';
 import { SlideList } from '~/components/SlideList';
@@ -155,10 +156,14 @@ function SlideEditorInner({
     slideId: string;
 }) {
     const search = useSearch({ from: '/_auth/quarry/editor' });
-    const mode = search.mode ?? (lastEditMode(projectId) === 'split' ? 'split' : 'slides');
     const { data: commit } = useSuspenseQuery(commitQueryOptions(commitId));
     const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
     const { data: user } = useSuspenseQuery(authQueryOptions());
+    // A Viewer looks at the slides only: no inspector, no code (decision 100).
+    const readOnly = !canEditIn(project, user);
+    const mode = readOnly
+        ? 'slides'
+        : (search.mode ?? (lastEditMode(projectId) === 'split' ? 'split' : 'slides'));
     const branch = commit.workspaceBranch ?? null;
     const loadProject = useEditorStore((s) => s.loadProject);
     const live = useEditorStore((s) => !!s.boundWallId);
@@ -204,7 +209,9 @@ function SlideEditorInner({
                 live && 'outline-2 -outline-offset-2 outline-signal-frame'
             )}
         >
-            {inspector.narrow ? (
+            {readOnly ? (
+                <MainBoard />
+            ) : inspector.narrow ? (
                 <div className="relative h-full min-h-0">
                     <MainBoard />
                     {!inspector.hidden && (
@@ -244,25 +251,31 @@ function SlideEditorInner({
     // Slides and Split share the Studio's one left panel (decision 72). In Split, the chosen file's
     // source opens under the slide.
     return (
-        <EditorColourPaletteProvider>
-            <EditorBarActions canEdit={canEditIn(project, user)} />
-            <StudioWorkspace mode={mode} slides={<SlideList />}>
-                {mode === 'split' ? (
-                    <ResizablePanelGroup orientation="vertical" remember="studio-split">
-                        <ResizablePanel id="split-slide" defaultSize="60%" minSize={160}>
-                            {panels}
-                        </ResizablePanel>
-                        <ResizableHandle aria-label="Resize slide and source" />
-                        <ResizablePanel id="split-source" minSize={160}>
-                            <div data-code-pane className="contents">
-                                <SourceWorkspace projectId={projectId} branch={branch} embedded />
-                            </div>
-                        </ResizablePanel>
-                    </ResizablePanelGroup>
-                ) : (
-                    panels
-                )}
-            </StudioWorkspace>
-        </EditorColourPaletteProvider>
+        <EditorReadOnly value={readOnly}>
+            <EditorColourPaletteProvider>
+                <EditorBarActions canEdit={!readOnly} />
+                <StudioWorkspace mode={mode} slides={<SlideList />}>
+                    {mode === 'split' ? (
+                        <ResizablePanelGroup orientation="vertical" remember="studio-split">
+                            <ResizablePanel id="split-slide" defaultSize="60%" minSize={160}>
+                                {panels}
+                            </ResizablePanel>
+                            <ResizableHandle aria-label="Resize slide and source" />
+                            <ResizablePanel id="split-source" minSize={160}>
+                                <div data-code-pane className="contents">
+                                    <SourceWorkspace
+                                        projectId={projectId}
+                                        branch={branch}
+                                        embedded
+                                    />
+                                </div>
+                            </ResizablePanel>
+                        </ResizablePanelGroup>
+                    ) : (
+                        panels
+                    )}
+                </StudioWorkspace>
+            </EditorColourPaletteProvider>
+        </EditorReadOnly>
     );
 }

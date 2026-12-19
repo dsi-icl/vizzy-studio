@@ -1,4 +1,4 @@
-import { CircleNotchIcon, WarningCircleIcon } from '@phosphor-icons/react';
+import { CircleNotchIcon, EyeIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { Button } from '@repo/ui/components/button';
 import {
     Dialog,
@@ -26,7 +26,8 @@ const time = (at: Date) => at.toLocaleTimeString([], { hour: '2-digit', minute: 
 /**
  * The editor's part of the Studio bar (prototype `VK.studioBar`): the save note ("Saved 14:02",
  * "Unsaved changes"), *Show on wall* or the LIVE state (S15, decision 8) and *Save version* with
- * its note, which ⌘S opens too (STU-P-46, decision 2).
+ * its note, which ⌘S opens too (STU-P-46, decision 2). A Viewer's editor says *View only* instead
+ * (decision 100), and shows no *Show on wall*: the server takes wall requests from editors only.
  */
 export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
     const { saveStatus, boundWallId } = useEditorStore(
@@ -77,10 +78,16 @@ export function EditorBarActions({ canEdit }: { canEdit: boolean }) {
 
     return (
         <StudioBarActions>
-            <StudioBarNote title={typeof note === 'string' ? note : undefined}>
-                {note}
-            </StudioBarNote>
-            <WallBindingBar engine={engine} boundWallId={boundWallId} />
+            {canEdit ? (
+                <StudioBarNote title={typeof note === 'string' ? note : undefined}>
+                    {note}
+                </StudioBarNote>
+            ) : (
+                <StudioBarNote title="You can look at these slides but not change them">
+                    <EyeIcon className="inline size-4 align-text-bottom" aria-hidden /> View only
+                </StudioBarNote>
+            )}
+            {canEdit && <WallBindingBar engine={engine} boundWallId={boundWallId} />}
             {canEdit && (
                 <StudioBarSave
                     primary={saveStatus === 'dirty' || saveStatus === 'error'}

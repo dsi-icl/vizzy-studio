@@ -46,3 +46,27 @@ export function editLink(
         search: { branch, format: place.format || undefined, mode: editorMode, ...code }
     } as const;
 }
+
+/**
+ * What a Viewer's editor opens (decision 100): the format's shared draft, else its release. A
+ * Viewer makes no working copy, so a format with neither has nothing to show.
+ */
+export function viewerCommit(
+    project: {
+        defaultStageId?: string | null;
+        stages: Array<{
+            id: string;
+            archivedAt?: unknown;
+            headCommitId?: string | null;
+            publishedCommitId?: string | null;
+        }>;
+    },
+    format: string | undefined
+) {
+    const stages = project.stages.filter((stage) => !stage.archivedAt);
+    const stage =
+        stages.find((s) => s.id === format) ??
+        stages.find((s) => s.id === project.defaultStageId) ??
+        stages[0];
+    return stage?.headCommitId ?? stage?.publishedCommitId ?? null;
+}

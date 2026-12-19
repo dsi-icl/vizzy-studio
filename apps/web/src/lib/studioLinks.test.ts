@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { editLink } from './studioLinks';
+import { editLink, viewerCommit } from './studioLinks';
 
 const branch = 'a'.repeat(32);
 
@@ -57,4 +57,23 @@ describe('editLink', () => {
         });
         expect(editLink('p', 'slides', place, entry).search).toEqual({ mode: 'slides' });
     });
+});
+
+// Decision 100: a Viewer's editor opens what exists and makes nothing.
+test('a Viewer opens the format’s shared draft, else its release, else nothing', () => {
+    const project = {
+        defaultStageId: 'main',
+        stages: [
+            { id: 'main', headCommitId: 'draft-main', publishedCommitId: 'release-main' },
+            { id: 'wide', headCommitId: null, publishedCommitId: 'release-wide' },
+            { id: 'new', headCommitId: null, publishedCommitId: null },
+            { id: 'old', archivedAt: 1, headCommitId: 'draft-old', publishedCommitId: null }
+        ]
+    };
+    expect(viewerCommit(project, undefined)).toBe('draft-main');
+    expect(viewerCommit(project, 'main')).toBe('draft-main');
+    expect(viewerCommit(project, 'wide')).toBe('release-wide');
+    expect(viewerCommit(project, 'new')).toBeNull();
+    // An archived format is not opened; the default one is.
+    expect(viewerCommit(project, 'old')).toBe('draft-main');
 });

@@ -99,6 +99,8 @@ function SortableItem<T extends DraggableItem>({
             ref={setNodeRef}
             style={style}
             {...attributes}
+            // A disabled item only refuses dragging: it is still picked by a click or a key.
+            aria-disabled={undefined}
             {...listeners}
             onClick={handleClick}
             onDoubleClick={handleDoubleClick}

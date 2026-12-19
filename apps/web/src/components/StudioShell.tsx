@@ -7,6 +7,7 @@ import {
     GearIcon,
     GitBranchIcon,
     PencilSimpleIcon,
+    PresentationIcon,
     PlusIcon,
     TerminalIcon
 } from '@phosphor-icons/react';
@@ -244,6 +245,7 @@ export function StudioShell({
     useEffect(() => {
         if (!mode) return;
         const onKey = (event: KeyboardEvent) => {
+            if (!editor) return;
             if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'e') return;
             event.preventDefault();
             const next = mode === 'source' ? 'slides' : mode === 'split' ? 'slides' : 'source';
@@ -268,7 +270,7 @@ export function StudioShell({
                     />
                 }
             />
-            {editor && (
+            {editor ? (
                 <SideRailItem
                     icon={PencilSimpleIcon}
                     label="Edit"
@@ -276,6 +278,14 @@ export function StudioShell({
                     render={
                         <Link {...editLink(projectId, mode ?? lastEditMode(projectId), place)} />
                     }
+                />
+            ) : (
+                // A Viewer looks at the slides in the editor, read-only (decision 100).
+                <SideRailItem
+                    icon={PresentationIcon}
+                    label="Slides"
+                    aria-current={current === 'edit' ? 'page' : undefined}
+                    render={<Link {...editLink(projectId, 'slides', place)} />}
                 />
             )}
             <SideRailItem
@@ -379,7 +389,7 @@ export function StudioShell({
                             }
                         />
                     </nav>
-                    {mode && (
+                    {mode && editor && (
                         <SegmentedControl
                             aria-label="Editing mode"
                             aria-keyshortcuts="Meta+E"

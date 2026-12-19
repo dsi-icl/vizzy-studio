@@ -87,8 +87,7 @@ function Overview() {
                     </>
                 }
                 actions={
-                    editor &&
-                    !project.customRenderUrl && (
+                    project.customRenderUrl ? null : editor ? (
                         <Button
                             size="lg"
                             nativeButton={false}
@@ -102,6 +101,18 @@ function Overview() {
                             }
                         >
                             {draft?.updatedAt ? 'Resume editing' : 'Open editor'}
+                        </Button>
+                    ) : (
+                        // A Viewer looks at the slides in a read-only editor (decision 100).
+                        <Button
+                            size="lg"
+                            variant="outline"
+                            nativeButton={false}
+                            render={
+                                <Link {...editLink(projectId, 'slides', { format: stageId })} />
+                            }
+                        >
+                            View slides
                         </Button>
                     )
                 }

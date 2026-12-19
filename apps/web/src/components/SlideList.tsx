@@ -14,6 +14,7 @@ import { commitQueryOptions } from '~/server/projects.queries';
 
 import { AddFromCode } from './AddFromCode';
 import { DraggableList } from './DraggableList';
+import { useEditorReadOnly } from './editor/editorReadOnly';
 import { SlideItem, slideRowLabel } from './SlideItem';
 
 /**
@@ -23,6 +24,7 @@ import { SlideItem, slideRowLabel } from './SlideItem';
  * earlier as it was left, and others from the saved copy.
  */
 export function SlideList() {
+    const readOnly = useEditorReadOnly();
     const slides = useEditorStore((s) => s.slides);
     const activeSlideId = useEditorStore((s) => s.activeSlideId);
     const selectedSlides = useEditorStore((s) => s.selectedSlides);
@@ -111,22 +113,30 @@ export function SlideList() {
                     <h2 className="flex-1 font-semibold">
                         Slides <span className="font-normal text-text-2">{slides.length}</span>
                     </h2>
-                    <TipButton
-                        tip="Undo slide change"
-                        aria-label="Undo slide change"
-                        onClick={() => history('undo')}
-                    >
-                        <ArrowCounterClockwiseIcon />
-                    </TipButton>
-                    <TipButton
-                        tip="Redo slide change"
-                        aria-label="Redo slide change"
-                        onClick={() => history('redo')}
-                    >
-                        <ArrowClockwiseIcon />
-                    </TipButton>
-                    {projectId && activeSlideId && (
-                        <AddFromCode key={activeSlideId} project={projectId} id={activeSlideId} />
+                    {readOnly ? null : (
+                        <>
+                            <TipButton
+                                tip="Undo slide change"
+                                aria-label="Undo slide change"
+                                onClick={() => history('undo')}
+                            >
+                                <ArrowCounterClockwiseIcon />
+                            </TipButton>
+                            <TipButton
+                                tip="Redo slide change"
+                                aria-label="Redo slide change"
+                                onClick={() => history('redo')}
+                            >
+                                <ArrowClockwiseIcon />
+                            </TipButton>
+                            {projectId && activeSlideId && (
+                                <AddFromCode
+                                    key={activeSlideId}
+                                    project={projectId}
+                                    id={activeSlideId}
+                                />
+                            )}
+                        </>
                     )}
                 </div>
                 <div
@@ -145,6 +155,7 @@ export function SlideList() {
                                 many && selectedSlides.includes(slide.id)
                             )
                         }
+                        isItemDisabled={readOnly ? () => true : undefined}
                         itemRenderer={(slide, { isSelected }) => (
                             <SlideItem
                                 slide={slide}
@@ -154,7 +165,7 @@ export function SlideList() {
                                 picked={many && isSelected}
                                 layout={stageLayout}
                                 layers={layersOf(slide)}
-                                editable
+                                editable={!readOnly}
                             />
                         )}
                         overlayRenderer={(slide) => (
@@ -173,13 +184,15 @@ export function SlideList() {
                             </div>
                         )}
                     />
-                    <Button
-                        variant="ghost"
-                        className="justify-start text-text-2"
-                        onClick={() => addSlide()}
-                    >
-                        <PlusIcon /> Add slide
-                    </Button>
+                    {readOnly ? null : (
+                        <Button
+                            variant="ghost"
+                            className="justify-start text-text-2"
+                            onClick={() => addSlide()}
+                        >
+                            <PlusIcon /> Add slide
+                        </Button>
+                    )}
                 </div>
             </nav>
         </TooltipProvider>
