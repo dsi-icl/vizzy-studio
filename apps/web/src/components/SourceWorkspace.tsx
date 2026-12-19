@@ -1272,6 +1272,12 @@ function CodeWorkspace({
                                                     : draft.hash
                                             }
                                             entry={preview.kind + '/' + preview.name}
+                                            waiting={
+                                                draft.error
+                                                    ? 'The preview could not be built: ' +
+                                                      draft.error.split('\n')[0]
+                                                    : undefined
+                                            }
                                         />
                                     </div>
                                 </ResizablePanel>

@@ -127,7 +127,10 @@ test.describe('Project management', () => {
         await expect(page.getByText('Saved as a version', { exact: true })).toBeVisible();
         const preview = page.locator('#code-preview');
         const ready = preview.getByText('Preview ready', { exact: true });
-        const unavailable = page.getByText('Preview compiler unavailable. You can keep editing.');
+        // The build error bar; the empty preview also gives the reason, in a longer sentence.
+        const unavailable = page.getByText('Preview compiler unavailable. You can keep editing.', {
+            exact: true
+        });
         // The standard Compose harness has no execution supervisor. The two-gateway
         // acceptance harness must always render the actual program.
         await expect(

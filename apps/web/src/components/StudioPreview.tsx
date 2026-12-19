@@ -15,7 +15,8 @@ export function StudioPreview({
     preview,
     session,
     continuous,
-    toolbar
+    toolbar,
+    waiting
 }: {
     continuous?: string;
     project: string;
@@ -24,6 +25,8 @@ export function StudioPreview({
     /** The panel's own header: build status, which presentation receives live edits, and hide. */
     toolbar?: { status: ReactNode; session?: ReactNode; hide: () => void };
     session?: Session;
+    /** What the panel says while there is no build to show, such as why it failed. */
+    waiting?: ReactNode;
 }) {
     const [simulated, simulate] = useState('');
     const { data: choices = [] } = useQuery({
@@ -107,7 +110,7 @@ export function StudioPreview({
     if (!toolbar && !wall && !controller) return frame;
     return (
         <section aria-label="Draft preview" className="flex h-full min-h-0 flex-col bg-raised/30">
-            <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-line bg-panel px-3 py-1.5 text-xs">
+            <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-panel px-3 py-1.5 text-xs">
                 {toolbar ? (
                     toolbar.status
                 ) : (
@@ -119,7 +122,7 @@ export function StudioPreview({
                               : 'Full screen'}
                     </strong>
                 )}
-                <div className="ml-auto flex min-w-0 items-center gap-2">
+                <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
                     {toolbar?.session}
                     {controller ? (
                         <span className="truncate text-text-2">
@@ -162,7 +165,11 @@ export function StudioPreview({
                 ref={box}
                 className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
             >
-                {!wall ? (
+                {!preview ? (
+                    <p className="max-w-sm px-4 text-center text-sm text-text-2">
+                        {waiting ?? 'Building the preview…'}
+                    </p>
+                ) : !wall ? (
                     frame
                 ) : (
                     <div
