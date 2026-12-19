@@ -29,7 +29,12 @@ import {
     editorsByScope,
     scopeLabel
 } from '~/lib/busState.state';
-import { makeScopeLabel, type GSMessage, type SlideProgram } from '~/lib/types';
+import {
+    makeScopeLabel,
+    type BindWallFailure,
+    type GSMessage,
+    type SlideProgram
+} from '~/lib/types';
 import { getCluster } from '~/server/cluster/access';
 import { clusterWallPresence, distinctScreens } from '~/server/cluster/presence';
 import { dbCol } from '~/server/collections';
@@ -268,6 +273,10 @@ export async function isWallTargetedBySignage(wallId: string): Promise<boolean> 
     return Boolean(await dbCol.signageSlideshows.findEnabledByTargetWall(wallId));
 }
 
+export type BindOutcome =
+    | { ok: true; resolvedSlideId: string; error?: undefined }
+    | { ok: false; error: Exclude<BindWallFailure, 'not_allowed'>; resolvedSlideId?: undefined };
+
 async function performLiveBindNow(
     wallId: string,
     projectId: string,
@@ -277,7 +286,7 @@ async function performLiveBindNow(
     signageLease = false,
     expectedRevision?: number,
     boundByEmail?: string
-): Promise<{ ok: boolean; resolvedSlideId?: string; error?: string }> {
+): Promise<BindOutcome> {
     try {
         if (await isWallTargetedBySignage(wallId)) {
             if (source !== 'live' || !signageLease) return { ok: false, error: 'signage_owned' };
@@ -302,8 +311,9 @@ async function performLiveBindNow(
         const revision = wallExists.bindingRevision ?? 0;
         if (expectedRevision !== undefined && expectedRevision !== revision)
             return { ok: false, error: 'stale_binding' };
+        // Every source, Gallery included, needs the wall's layout when it has one (GAL-23).
         const wallLayout = wallExists.layoutTemplate;
-        if (source === 'live' && wallLayout && !stageLayoutsEqual(stage.layout, wallLayout)) {
+        if (wallLayout && !stageLayoutsEqual(stage.layout, wallLayout)) {
             return { ok: false, error: 'layout_mismatch' };
         }
 
@@ -449,7 +459,7 @@ export async function performLiveBind(
     signageLease = false,
     expectedRevision?: number,
     boundByEmail?: string
-): Promise<{ ok: boolean; resolvedSlideId?: string; error?: string }> {
+): Promise<BindOutcome> {
     return queueWall(wallId, () =>
         performLiveBindNow(
             wallId,
@@ -615,7 +625,7 @@ export async function navigateBoundSlide(
     commit: string,
     slide: string,
     revision: number
-) {
+): Promise<BindOutcome> {
     const scope = scopedState.get(wallBindings.get(wall) ?? -1);
     if (
         !scope ||
@@ -624,8 +634,8 @@ export async function navigateBoundSlide(
         wallRevisions.get(wall) !== revision ||
         wallBindingSources.get(wall) !== 'gallery'
     )
-        return { ok: false, error: 'stale_binding', resolvedSlideId: undefined };
+        return { ok: false, error: 'stale_binding' };
     if (!(await getSlidesMetadata(commit)).some((s) => s.id === slide))
-        return { ok: false, error: 'invalid_slide', resolvedSlideId: undefined };
+        return { ok: false, error: 'invalid_slide' };
     return performLiveBind(wall, project, commit, slide, 'gallery', false, revision);
 }

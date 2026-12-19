@@ -347,6 +347,20 @@ export const slideIntent = z.object({
         .optional()
 });
 export type SlideIntent = z.infer<typeof slideIntent>;
+/** Why a bind_wall changed nothing (GAL-20, GAL-23). */
+export const BindWallFailureSchema = z.enum([
+    'not_allowed',
+    'signage_owned',
+    'unknown_wall',
+    'invalid_slide',
+    'invalid_commit',
+    'invalid_stage',
+    'stale_binding',
+    'layout_mismatch',
+    'bind_failed'
+]);
+export type BindWallFailure = z.infer<typeof BindWallFailureSchema>;
+
 export const GSMessageSchema = z.discriminatedUnion('type', [
     z.object({
         type: z.literal('server_hello'),
@@ -559,10 +573,20 @@ export const GSMessageSchema = z.discriminatedUnion('type', [
     }),
     z.object({
         type: z.literal('bind_wall'),
+        requestId: z.string(),
         wallId: z.string(),
         projectId: z.string(),
         commitId: z.string(),
         slideId: z.string()
+    }),
+    // GAL-20: the outcome of one bind_wall, to its sender only. wall_binding_changed still
+    // confirms the binding to everyone.
+    z.object({
+        type: z.literal('bind_wall_result'),
+        requestId: z.string(),
+        wallId: z.string(),
+        ok: z.boolean(),
+        reason: BindWallFailureSchema.optional()
     }),
     z.object({ type: z.literal('unbind_wall'), wallId: z.string() }),
     z.object({

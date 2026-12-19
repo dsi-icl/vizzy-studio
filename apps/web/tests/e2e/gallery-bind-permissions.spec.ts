@@ -339,7 +339,7 @@ test('a bind that never reaches the server is not reported as a successful load'
         // An unacknowledged bind is a failure that says nothing changed, never a presentation.
         const failure = page.getByRole('alert').filter({ hasText: 'Couldn’t show it on the wall' });
         await expect(failure).toBeVisible({ timeout: 20_000 });
-        await expect(failure).toContainText('Nothing changed.');
+        await expect(failure).toContainText('Nothing changed, because the wall did not respond.');
         await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
         await expect(page.getByText('Presenting', { exact: true })).toHaveCount(0);
     } finally {

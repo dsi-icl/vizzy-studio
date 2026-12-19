@@ -199,6 +199,7 @@ export class ControllerEngine {
         this.lastBindSignature = signature;
         this.sendJSON({
             type: 'bind_wall',
+            requestId: `bind_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
             wallId: this.wallId,
             projectId,
             commitId,

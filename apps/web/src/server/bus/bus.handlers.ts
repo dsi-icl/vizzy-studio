@@ -74,6 +74,7 @@ import { flushLocal, flushPeers } from '../yjs/canvasSave';
 import { editorProjectPermissions, enforceWsRateLimit } from './bus.authz';
 import {
     applyDecision,
+    type BindOutcome,
     performLiveBind,
     navigateBoundSlide,
     refreshBinding,
@@ -750,42 +751,52 @@ handlers.set('stage_save', ({ entry, data, scopeId }) => {
 });
 
 handlers.set('bind_wall', ({ entry, data }) => {
-    // Editors should route through request_bind_wall (approval gate).
-    // Keep bind_wall for controllers and system/internal callers.
+    // Controllers and the wall's own Gallery bind directly; Studio asks via request_bind_wall.
+    // The sender hears the outcome (GAL-20); wall_binding_changed confirms it to everyone.
+    const reply = (
+        outcome: Pick<BindOutcome, 'ok' | 'error'> | { ok: false; error: 'not_allowed' }
+    ) =>
+        sendJSON(entry.peer, {
+            type: 'bind_wall_result',
+            requestId: data.requestId,
+            wallId: data.wallId,
+            ok: outcome.ok,
+            ...(outcome.ok ? {} : { reason: outcome.error })
+        });
     void (async () => {
         if (
             entry.meta.authContext?.portal?.wallId &&
             data.wallId !== entry.meta.authContext.portal.wallId
-        ) {
-            return;
-        }
+        )
+            return reply({ ok: false, error: 'not_allowed' });
         if (
             entry.meta.specimen === 'controller' &&
             wallBindingSources.get(data.wallId) === 'gallery'
         ) {
             const auth = entry.meta.authContext;
-            if (entry.meta.wallId !== data.wallId) return;
-            await navigateBoundSlide(
+            if (entry.meta.wallId !== data.wallId)
+                return reply({ ok: false, error: 'not_allowed' });
+            return reply(
+                await navigateBoundSlide(
+                    data.wallId,
+                    data.projectId,
+                    data.commitId,
+                    data.slideId,
+                    auth?.portal?.revision ?? wallRevisions.get(data.wallId) ?? 0
+                )
+            );
+        }
+        const gallery = entry.meta.specimen === 'gallery';
+        reply(
+            await performLiveBind(
                 data.wallId,
                 data.projectId,
                 data.commitId,
                 data.slideId,
-                auth?.portal?.revision ?? wallRevisions.get(data.wallId) ?? 0
-            );
-            return;
-        }
-        const source = entry.meta.specimen === 'gallery' ? 'gallery' : 'live';
-        await performLiveBind(
-            data.wallId,
-            data.projectId,
-            data.commitId,
-            data.slideId,
-            source,
-            false,
-            entry.meta.specimen === 'controller'
-                ? (wallRevisions.get(data.wallId) ?? 0)
-                : undefined,
-            entry.meta.specimen === 'editor' ? entry.meta.authContext?.user?.email : undefined
+                gallery ? 'gallery' : 'live',
+                false,
+                gallery ? undefined : (wallRevisions.get(data.wallId) ?? 0)
+            )
         );
     })();
 });

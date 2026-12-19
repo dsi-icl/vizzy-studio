@@ -14,6 +14,7 @@ type WallUnbound = Extract<GSMessage, { type: 'wall_unbound' }>;
 type ProjectsChanged = Extract<GSMessage, { type: 'projects_changed' }>;
 type BindOverrideRequested = Extract<GSMessage, { type: 'bind_override_requested' }>;
 type BindOverrideResult = Extract<GSMessage, { type: 'bind_override_result' }>;
+type BindWallResult = Extract<GSMessage, { type: 'bind_wall_result' }>;
 type ServerMessageCallback = (data: GSMessage) => void;
 
 type WallBindingChangedCallback = (data: WallBindingChanged) => void;
@@ -21,6 +22,7 @@ type WallUnboundCallback = (data: WallUnbound) => void;
 type ProjectsChangedCallback = (data: ProjectsChanged) => void;
 type BindOverrideRequestedCallback = (data: BindOverrideRequested) => void;
 type BindOverrideResultCallback = (data: BindOverrideResult) => void;
+type BindWallResultCallback = (data: BindWallResult) => void;
 type GalleryStateCallback = (state: GalleryState) => void;
 
 export class GalleryEngine {
@@ -32,6 +34,7 @@ export class GalleryEngine {
     private projectsChangedCallbacks = new Set<ProjectsChangedCallback>();
     private bindOverrideRequestedCallbacks = new Set<BindOverrideRequestedCallback>();
     private bindOverrideResultCallbacks = new Set<BindOverrideResultCallback>();
+    private bindWallResultCallbacks = new Set<BindWallResultCallback>();
     private galleryStateCallbacks = new Set<GalleryStateCallback>();
 
     private constructor() {
@@ -107,6 +110,11 @@ export class GalleryEngine {
 
                 if (data.type === 'bind_override_result') {
                     this.bindOverrideResultCallbacks.forEach((cb) => cb(data));
+                    return;
+                }
+
+                if (data.type === 'bind_wall_result') {
+                    this.bindWallResultCallbacks.forEach((cb) => cb(data));
                 }
             }
         });
@@ -133,6 +141,7 @@ export class GalleryEngine {
         this.projectsChangedCallbacks.clear();
         this.bindOverrideRequestedCallbacks.clear();
         this.bindOverrideResultCallbacks.clear();
+        this.bindWallResultCallbacks.clear();
         this.galleryStateCallbacks.clear();
     }
 
@@ -194,6 +203,11 @@ export class GalleryEngine {
     public onBindOverrideResult(cb: BindOverrideResultCallback) {
         this.bindOverrideResultCallbacks.add(cb);
         return () => this.bindOverrideResultCallbacks.delete(cb);
+    }
+
+    public onBindWallResult(cb: BindWallResultCallback) {
+        this.bindWallResultCallbacks.add(cb);
+        return () => this.bindWallResultCallbacks.delete(cb);
     }
 
     public onMessage(cb: ServerMessageCallback) {

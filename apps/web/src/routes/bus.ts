@@ -22,6 +22,7 @@ import {
     resolveScopeId,
     saveScope,
     seedScopeFromDb,
+    sendJSON,
     scopeLabel,
     scopedState,
     touchPing,
@@ -385,6 +386,15 @@ function dispatchJsonMessage(
                     details: { specimen: entry.meta.specimen }
                 }
             });
+            // A refused Show on wall is still answered, so the Gallery can say why (GAL-20).
+            if (data.type === 'bind_wall' && typeof data.requestId === 'string')
+                sendJSON(peer, {
+                    type: 'bind_wall_result',
+                    requestId: data.requestId,
+                    wallId: String(data.wallId ?? ''),
+                    ok: false,
+                    reason: 'not_allowed'
+                });
             return;
         }
         void enforceWsRateLimit(peer, data.type, { entry }).then((allowed) => {

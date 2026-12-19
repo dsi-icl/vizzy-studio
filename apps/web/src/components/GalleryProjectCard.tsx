@@ -5,7 +5,7 @@ import type { WallGeometry } from '@repo/ui/components/wall-glyph';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
-import { bindGalleryWallAndWait } from '~/lib/galleryBindAck';
+import { BindWallRefused, bindFailureMessage, bindGalleryWallAndWait } from '~/lib/galleryBindAck';
 import { GalleryEngine } from '~/lib/galleryEngine';
 import { useGalleryStore } from '~/lib/galleryStore';
 import { createSignedServerFnFetch } from '~/lib/signedFetch';
@@ -74,11 +74,17 @@ export function GalleryProjectCard({
                     { wallId, projectId: project.id, commitId, slideId },
                     BIND_ACK_TIMEOUT_MS
                 );
-            } catch {
-                throw new Error('Nothing changed.');
+            } catch (error) {
+                // GAL-20: say why nothing changed, from the server's reason where it gave one.
+                throw new Error(
+                    bindFailureMessage(
+                        error instanceof BindWallRefused ? error.reason : null,
+                        layout
+                    )
+                );
             }
         },
-        [wallId, project.id]
+        [wallId, project.id, layout]
     );
 
     const handleShowOnWall = useCallback(
@@ -105,7 +111,11 @@ export function GalleryProjectCard({
             return;
         }
         const restore = (commit: string | null | undefined, slide?: string) =>
-            void show(commit, slide).catch(() => toast.error('Couldn’t show it on the wall'));
+            void show(commit, slide).catch((e: unknown) =>
+                toast.error('Couldn’t show it on the wall', {
+                    description: e instanceof Error ? e.message : undefined
+                })
+            );
         let undone = false;
         toast('Presentation ended', {
             duration: UNDO_END_MS,

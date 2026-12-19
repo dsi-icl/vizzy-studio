@@ -75,7 +75,8 @@ Editors may also leave scope explicitly:
 
 ### Wall binding and control
 
-- `bind_wall` (controller/gallery/admin paths)
+- `bind_wall` (controllers and the wall's own Gallery; carries a `requestId`)
+- `bind_wall_result` (to the sender of one `bind_wall`: `ok`, and a `reason` when nothing changed: `not_allowed`, `signage_owned`, `unknown_wall`, `invalid_slide`, `invalid_commit`, `invalid_stage`, `stale_binding`, `layout_mismatch` or `bind_failed`)
 - `request_bind_wall` (editor takeover-aware flow)
 - `bind_override_pending` (to the requester: the room was asked; `expiresAt` and the server's `now`)
 - `withdraw_bind_request` (requester's _Cancel_; only its own connection may withdraw)
@@ -95,12 +96,13 @@ Gallery clients receive and act on:
 - `projects_changed` (published project list changed)
 - `bind_override_requested` (editor takeover request)
 - `bind_override_result` (final override decision/result)
+- `bind_wall_result` (why its own Show on wall changed nothing; the Gallery reads "Nothing changed, because …")
 
 Gallery clients can send:
 
 - `bind_override_decision` (`allow: true|false`)
 - `unbind_wall`
-- `bind_wall` (gallery-sourced binding)
+- `bind_wall` (gallery-sourced binding; refused with `layout_mismatch` when the wall has a layout the presentation does not match)
 
 ### Playback
 
