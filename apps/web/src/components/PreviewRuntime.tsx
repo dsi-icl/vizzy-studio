@@ -299,8 +299,8 @@ export function PreviewRuntime({
                 )}
                 {data && !data.canControl && (
                     <p>
-                        Ask someone with publishing access to {running ? 'manage' : 'start'} this
-                        test.
+                        You are acting as someone else, so you cannot {running ? 'manage' : 'start'}{' '}
+                        this test.
                     </p>
                 )}
                 {error && (

@@ -33,6 +33,7 @@ import { inputSettings } from './inputs';
 import { parameters } from './parameters';
 import { program, pin } from './program';
 import { freeze, review } from './review';
+import { startsTestRuns } from './runAccess';
 import { controlTask } from './runs';
 import { openWorkspace, settings, updateSettings } from './settings';
 import { repository, WorkspaceError, conflict, digest, editorLimit, type Head } from './store';
@@ -402,12 +403,15 @@ async function handleRequest(
         if (path === 'preview-runtime') {
             const preview = await import('./previewSession');
             const source = repo.branch ? id + ':' + repo.branch : id;
-            const canControl = !auth.user?.impersonatedBy && canPublishProject(actor);
+            const canControl = startsTestRuns(auth);
             const canManageInputs = hasPermission(actor, 'inputs.manage');
             if (method === 'GET')
                 return json({ ...(await preview.status(source)), canControl, canManageInputs });
             if (method !== 'POST' || !canControl)
-                return json({ error: 'Publisher access required' }, 403);
+                return json(
+                    { error: 'Test runs cannot be started while acting as someone else' },
+                    403
+                );
             const body = preview.control.parse(
                 JSON.parse((await limitedBody(request, 32768)).toString())
             );
