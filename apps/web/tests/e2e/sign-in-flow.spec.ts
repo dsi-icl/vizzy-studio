@@ -17,7 +17,7 @@ async function refuseOrigin(page: Page, url: string) {
 
 async function requestCode(page: Page, email: string) {
     await page.goto('/login');
-    const field = page.getByLabel('Email');
+    const field = page.getByRole('textbox', { name: 'Email' });
     await expect(field).toBeEditable();
     await field.fill(email);
     await page.getByRole('button', { name: 'Send a sign-in code' }).click();

@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from 'playwright/test';
 
+import { stagePoint } from '../support/editorStage';
 import {
     actorStorageState,
     layerRow,
@@ -61,8 +62,8 @@ test('a newly created text layer hydrates without waiting for autosave', async (
     // Clicking the slide with the Text tool creates a layer and selects it,
     // so the toolbar acts on the new layer.
     await page.getByRole('button', { name: 'Text', exact: true }).click();
-    const box = (await page.locator('#slate canvas').first().boundingBox())!;
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const at = await stagePoint(page, 1600, 1200);
+    await page.mouse.click(at.x, at.y);
     await page.getByRole('button', { name: 'Edit text' }).click();
 
     const dialog = textEditorDialog(page);
