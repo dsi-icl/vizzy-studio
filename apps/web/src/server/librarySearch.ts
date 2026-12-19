@@ -327,9 +327,7 @@ export async function* revisionGroups(db: Db, actor: Actor, f: StaffFilters, ids
         {
             ...(ids ? { _id: { $in: ids.map((id) => new ObjectId(id)) } } : {}),
             deletedAt: f.archived ? { $ne: null } : null,
-            ...(admin
-                ? {}
-                : { $or: [{ createdBy: actor.email }, { 'collaborators.email': actor.email }] })
+            ...(admin ? {} : { 'collaborators.email': actor.email })
         },
         { projection: { stages: 1, headCommitId: 1, publishedCommitId: 1, collaborators: 1 } }
     );

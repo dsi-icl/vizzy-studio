@@ -6,25 +6,24 @@ import { hasPermission } from './permissions';
 type Member = { email: string; role: CollaboratorRole };
 type Person = { email?: string | null; role?: string | null } | null | undefined;
 
-/** The person's role in this project, or null when they are not a member. */
+/**
+ * The person's role in this project, or null when they are not a member. Roles come from the
+ * collaborators alone: whoever created the project holds no role unless listed. The server's
+ * checks (`server/projectAuthz.ts`) use this same rule.
+ */
 export function projectRoleOf(
-    project: { collaborators: Member[]; createdBy?: string | null },
+    project: { collaborators: Member[] },
     person: Person
 ): CollaboratorRole | null {
     if (!person?.email) return null;
-    const member = project.collaborators.find((c) => c.email === person.email);
-    if (member) return member.role;
-    return project.createdBy === person.email ? 'owner' : null;
+    return project.collaborators.find((c) => c?.email === person.email)?.role ?? null;
 }
 
 /**
  * Owners, editors and administrators may change the project, and only from the Editor rung up: a
  * Viewer only views (as `canEditProject` checks on the server).
  */
-export function canEditIn(
-    project: { collaborators: Member[]; createdBy?: string | null },
-    person: Person
-) {
+export function canEditIn(project: { collaborators: Member[] }, person: Person) {
     if (!hasPermission(person, 'projects.edit')) return false;
     if (isAdmin(person?.role)) return true;
     const role = projectRoleOf(project, person);

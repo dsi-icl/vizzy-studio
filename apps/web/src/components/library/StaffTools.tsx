@@ -649,7 +649,6 @@ export function ProjectDrawer({
                                 </Button>
                                 {!row.archived &&
                                     (admin ||
-                                        data.createdBy === email ||
                                         data.collaborators.some((c) => c.email === email)) && (
                                         <Button
                                             nativeButton={false}

@@ -189,9 +189,7 @@ async function validateStageLayout(
 }
 
 export async function listProjects(userEmail: string, includeArchived = false) {
-    const filter: Record<string, unknown> = {
-        $or: [{ createdBy: userEmail }, { 'collaborators.email': userEmail }]
-    };
+    const filter: Record<string, unknown> = { 'collaborators.email': userEmail };
     if (!includeArchived) {
         filter.deletedAt = { $exists: false };
     }
@@ -210,10 +208,7 @@ export async function listPublishedProjects(viewerEmail?: string | null) {
             return false;
         if (project.visibility === 'public') return true;
         if (!viewerEmail) return false;
-        return (
-            project.createdBy === viewerEmail ||
-            project.collaborators.some((collaborator) => collaborator.email === viewerEmail)
-        );
+        return project.collaborators.some((collaborator) => collaborator.email === viewerEmail);
     });
 
     const heroFilenames = Array.from(

@@ -3,6 +3,7 @@ import type { AuthContext, ProjectDocument } from '@repo/db/documents';
 
 import { isAdmin, evaluateAssetReadAccess } from '~/lib/authz';
 import { hasPermission } from '~/lib/permissions';
+import { canEditIn, projectRoleOf } from '~/lib/projectRole';
 import { publishedMediaLookup } from '~/lib/publishedMedia';
 import { uploadOwnerForRevocation } from '~/lib/uploadTokens';
 import { dbCol } from '~/server/collections';
@@ -15,28 +16,13 @@ type Actor = {
     trustedPublisher?: boolean;
 };
 
-function hasProjectMembership(
-    project: Pick<ProjectDocument, 'createdBy' | 'collaborators'>,
-    email: string
-): boolean {
-    if (project.createdBy === email) return true;
-    return project.collaborators.some((c) => c?.email === email);
-}
-
-function hasCollaboratorRole(
-    project: Pick<ProjectDocument, 'collaborators'>,
-    email: string,
-    roles: string[]
-): boolean {
-    return project.collaborators.some((c) => c?.email === email && roles.includes(c?.role));
-}
-
 export async function canViewProject(actor: Actor, projectId: string): Promise<boolean> {
     if (!projectId) return false;
     if (isAdmin(actor.role)) return true;
     const project = await dbCol.projects.findById(projectId);
     if (!project) return false;
-    return hasProjectMembership(project, actor.email);
+    // Any project role lets a person view; creating the project gives none on its own.
+    return projectRoleOf(project, actor) !== null;
 }
 
 /**
@@ -48,7 +34,7 @@ export async function canEditProject(actor: Actor, projectId: string): Promise<b
     if (isAdmin(actor.role)) return true;
     const project = await dbCol.projects.findById(projectId);
     if (!project) return false;
-    return hasCollaboratorRole(project, actor.email, ['owner', 'editor']);
+    return canEditIn(project, actor);
 }
 
 export async function ownsProject(actor: Actor, projectId: string): Promise<boolean> {
@@ -56,7 +42,7 @@ export async function ownsProject(actor: Actor, projectId: string): Promise<bool
     if (isAdmin(actor.role)) return true;
     const project = await dbCol.projects.findById(projectId);
     if (!project) return false;
-    return hasCollaboratorRole(project, actor.email, ['owner']);
+    return projectRoleOf(project, actor) === 'owner';
 }
 
 export { canPublishProject, canViewProjectAudits } from '~/lib/authz';

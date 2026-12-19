@@ -6,11 +6,10 @@ import { checks, inspections } from './libraryMaintenance';
 import type { Actor } from './librarySearch';
 
 type Flag = NonNullable<StaffFilters['review']>;
+// Members are the collaborators alone, as in `projectRoleOf`: creating a project grants nothing.
 function canInspect(actor: Actor, p: Document) {
     return (
-        actor.role === 'admin' ||
-        p.createdBy === actor.email ||
-        !!p.collaborators?.some((c: Document) => c.email === actor.email)
+        actor.role === 'admin' || !!p.collaborators?.some((c: Document) => c.email === actor.email)
     );
 }
 type ReportRow = {

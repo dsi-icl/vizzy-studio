@@ -71,15 +71,15 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
         };
     }
 
-    /** Projects the person owns: signage loops take slides only from these (decision 4). */
+    /**
+     * Projects the person owns, by the collaborators alone (as `projectRoleOf`): signage loops take
+     * slides only from these (decision 4).
+     */
     async findOwnedByUser(userEmail: string): Promise<PublicDoc<ProjectDocument>[]> {
         return this.find(
             {
                 deletedAt: { $exists: false },
-                $or: [
-                    { createdBy: userEmail },
-                    { collaborators: { $elemMatch: { email: userEmail, role: 'owner' } } }
-                ]
+                collaborators: { $elemMatch: { email: userEmail, role: 'owner' } }
             },
             { sort: { name: 1 } }
         );
@@ -107,7 +107,7 @@ export class ProjectsCollection extends BaseCollection<ProjectDocument> {
     async findTagsByUser(userEmail: string): Promise<(string[] | null | undefined)[]> {
         const projects = await this.raw
             .find<{ tags?: string[] | null }>(
-                { $or: [{ createdBy: userEmail }, { 'collaborators.email': userEmail }] },
+                { 'collaborators.email': userEmail },
                 { projection: { tags: 1 } }
             )
             .toArray();
