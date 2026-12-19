@@ -205,7 +205,10 @@ function Editor({
                             tools.extensions,
                             basicSetup,
                             javascript({ typescript: true, jsx: true }),
-                            yCollab(text, awareness)
+                            yCollab(text, awareness),
+                            EditorView.contentAttributes.of({
+                                'aria-label': 'Code editor, ' + path
+                            })
                         ]
                     });
                     tools.attach(view);
