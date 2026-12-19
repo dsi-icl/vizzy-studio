@@ -130,18 +130,15 @@ test('live code survives a bad edit and follows two gateways without publishing'
                 .getByText('Live controls')
         ).toBeVisible({ timeout: 15000 });
         // No explicit preview session. Prove a real controller command reaches both
-        // gateways and the application beneath the visual editor's native layers.
+        // gateways. The visual editor shows a still, never the running program (decision 13a).
         const controls = gallery.frameLocator('iframe[title="controller/Project"]:visible');
         await expect(controls.getByText('Votes 0')).toBeVisible({ timeout: 15000 });
         await controls.getByRole('button', { name: 'Vote', exact: true }).click();
-        for (const view of [...displays, visual]) {
-            await expect(
-                view
-                    .frameLocator(frame + ':visible')
-                    .first()
-                    .getByText('Votes 1')
-            ).toBeVisible({ timeout: 15000 });
-        }
+        for (const screen of displays)
+            await expect(screen.frameLocator(frame + ':visible').getByText('Votes 1')).toBeVisible({
+                timeout: 15000
+            });
+        await expect(visual.locator(frame)).toHaveCount(0);
         await gallery.close();
         // Inject one ordinary editor layer through the wall's layout callback. Then use its
         // real binary drag path, including interpolation, on both enrolled tiles.
@@ -361,12 +358,7 @@ test('live code survives a bad edit and follows two gateways without publishing'
             await expect(
                 screen.frameLocator(frame + ':visible').getByText('Green ocean')
             ).toBeVisible({ timeout: 18000 });
-        await expect(
-            visual
-                .frameLocator(frame + ':visible')
-                .first()
-                .getByText('Green ocean')
-        ).toBeVisible({ timeout: 10000 });
+        await expect(visual.locator(frame)).toHaveCount(0);
         await expect(second.frameLocator(frame).getByText('Green ocean')).toBeVisible();
         for (const screen of displays)
             if ((await screen.locator('body').getAttribute('data-activated')) === 'yes')
