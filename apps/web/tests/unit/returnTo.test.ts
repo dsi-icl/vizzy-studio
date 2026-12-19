@@ -19,7 +19,23 @@ test('only same-origin relative paths are followed', () => {
         '/\t/evil.example',
         'javascript:alert(1)',
         '/login?redirect=/admin',
-        '/bootstrap'
+        '/bootstrap',
+        // Normalising dot segments, percent-encoded dots and control characters must never
+        // produce a protocol-relative address.
+        '/.//evil.example',
+        '/..//evil.example',
+        '/%2e//evil.example',
+        '/%2E%2E//evil.example',
+        '/./\t/evil.example',
+        '/./\n/evil.example',
+        '/a/..//evil.example',
+        '/.\\evil.example',
+        // Encoded slashes or backslashes, which a router or proxy may decode into `//`.
+        '/%2F%2Fevil',
+        '/./%2f/evil',
+        '/\\evil',
+        '/%5c%5cevil',
+        '/quarry/%2F/evil'
     ])
         expect(returnTo(value)).toBe('/quarry');
 });
