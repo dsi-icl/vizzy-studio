@@ -33,6 +33,7 @@ import {
     adminListWalls,
     adminSetUserBanStatus,
     adminSetUserRole,
+    adminSetUserTrustedPublisher,
     adminImpersonateUser,
     adminStopImpersonation,
     adminSendSmtpTest,
@@ -376,6 +377,17 @@ export const $adminSetUserRole = createServerFn({ method: 'POST' })
             userId: data.userId,
             userEmail: data.userEmail,
             role: data.role,
+            actorEmail: context.user.email
+        })
+    );
+
+export const $adminSetUserTrustedPublisher = createServerFn({ method: 'POST' })
+    .middleware([adminMiddleware])
+    .validator(z.object({ userId: z.string(), trustedPublisher: z.boolean() }))
+    .handler(async ({ data, context }) =>
+        adminSetUserTrustedPublisher({
+            userId: data.userId,
+            trustedPublisher: data.trustedPublisher,
             actorEmail: context.user.email
         })
     );

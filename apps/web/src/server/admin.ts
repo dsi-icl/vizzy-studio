@@ -73,14 +73,15 @@ function forwardSetCookieHeaders(result: unknown) {
 async function resolveUserByBetterAuthId(userId: string) {
     const normalized = userId.trim();
     if (!normalized) return null;
+    // Better Auth keeps its id in `_id`: an ObjectId, or a string for accounts it was given ids for.
     let user = await collections.users.findOne(
-        { id: normalized },
-        { projection: { id: 1, email: 1, role: 1 } }
+        { $or: [{ id: normalized }, { _id: normalized as unknown as ObjectId }] },
+        { projection: { id: 1, email: 1, role: 1, trustedPublisher: 1 } }
     );
     if (!user && /^[0-9a-f]{24}$/i.test(normalized)) {
         user = await collections.users.findOne(
             { _id: new ObjectId(normalized) },
-            { projection: { id: 1, email: 1, role: 1 } }
+            { projection: { id: 1, email: 1, role: 1, trustedPublisher: 1 } }
         );
     }
     return user;
@@ -763,6 +764,38 @@ export async function adminSetUserRole(input: {
         resourceType: 'user',
         resourceId: betterAuthUserId ?? String(user._id),
         changes: { role: input.role }
+    });
+}
+
+/** The trusted-publisher grant: an Editor holding it publishes projects they own or edit (decision 40). */
+export async function adminSetUserTrustedPublisher(input: {
+    userId: string;
+    trustedPublisher: boolean;
+    actorEmail: string;
+}) {
+    const userId = input.userId.trim();
+    if (!userId) throw new Error('User ID is required');
+
+    const user = await resolveUserByBetterAuthId(userId);
+    if (!user) throw new Error('User not found');
+    if ((user.trustedPublisher === true) === input.trustedPublisher) return;
+
+    await auth.api.adminUpdateUser({
+        headers: getRequest().headers,
+        body: { userId, data: { trustedPublisher: input.trustedPublisher } }
+    });
+
+    if (typeof user.email === 'string' && user.email.length > 0) {
+        await new RolesCollection(roleDb).accountChanged(user.email);
+        await adminRecomputeBusAuthContext({ email: user.email });
+    }
+
+    await logAuditSuccess({
+        action: 'ADMIN_USER_TRUSTED_PUBLISHER_UPDATED',
+        actorId: input.actorEmail,
+        resourceType: 'user',
+        resourceId: userId,
+        changes: { trustedPublisher: input.trustedPublisher }
     });
 }
 

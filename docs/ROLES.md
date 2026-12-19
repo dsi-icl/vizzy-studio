@@ -15,9 +15,10 @@ ladder read-only under **People → Roles**.
 Project access (owner, editor, viewer) stays per project. Publishing still needs Operator, Administrator or the
 `trustedPublisher` flag (below).
 
-Signage belongs to Operators and Administrators; the old per-account signage flag is gone. The account flag
-`trustedPublisher` can no longer be granted from Operations, but existing values are still read: it is the only way an
-Editor publishes until owner publishing (decision 40) replaces it in Studio.
+Signage belongs to Operators and Administrators; the old per-account signage flag is gone. The account grant
+`trustedPublisher` lets an Editor publish projects they own or edit (decision 40). Administrators give or remove it per
+person with **Trusted publisher** in the person's menu on **People → Users**; the change is recorded in Activity and
+applies on their next request. The grant is kept when a role changes.
 
 ## Changing a role
 

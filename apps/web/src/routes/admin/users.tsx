@@ -3,6 +3,7 @@ import {
     EyeIcon,
     ProhibitIcon,
     ArrowCounterClockwiseIcon,
+    SealCheckIcon,
     UserGearIcon
 } from '@phosphor-icons/react';
 import { authQueryOptions } from '@repo/auth/tanstack/queries';
@@ -11,6 +12,7 @@ import { ConfirmDialog } from '@repo/ui/components/confirm-dialog';
 import { DateDisplay } from '@repo/ui/components/date-display';
 import {
     DropdownMenu,
+    DropdownMenuCheckboxItem,
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuRadioGroup,
@@ -37,6 +39,7 @@ import {
     $adminImpersonateUser,
     $adminSetUserBanStatus,
     $adminSetUserRole,
+    $adminSetUserTrustedPublisher,
     type $adminListUsers
 } from '~/server/admin.fns';
 import { adminUsersQueryOptions } from '~/server/admin.queries';
@@ -53,6 +56,7 @@ function People() {
     const { data: users } = useSuspenseQuery(adminUsersQueryOptions());
     const active = users.filter((u) => !u.banned).length;
     const suspended = users.length - active;
+    const trusted = users.filter((u) => u.trustedPublisher === true).length;
     const { rows, toolbar, reset } = useAdminRows(
         users,
         'Search by name or email',
@@ -103,6 +107,16 @@ function People() {
                             </li>
                         ))}
                     </ul>
+                    <p className="flex flex-col gap-0.5 border-t border-line py-3">
+                        <span className="flex justify-between font-semibold">
+                            Trusted publishers
+                            <span className="font-normal text-text-2">{trusted}</span>
+                        </span>
+                        <span className="text-text-2">
+                            A grant, not a role: an Editor holding it publishes projects they own or
+                            edit.
+                        </span>
+                    </p>
                     <Link to="/admin/roles" className="text-accent-text hover:underline">
                         What each role can do
                     </Link>
@@ -140,7 +154,18 @@ function PeopleTable({ rows, reset }: { rows: Person[]; reset?: () => void }) {
                         </span>
                     )
                 },
-                { id: 'role', header: 'Role', cell: ({ row }) => roleName(row.original.role) },
+                {
+                    id: 'role',
+                    header: 'Role',
+                    cell: ({ row: { original: u } }) => (
+                        <span className="flex flex-col">
+                            {roleName(u.role)}
+                            {u.trustedPublisher === true ? (
+                                <span className="text-text-2">Trusted publisher</span>
+                            ) : null}
+                        </span>
+                    )
+                },
                 {
                     id: 'created',
                     header: 'Created',
@@ -189,15 +214,32 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
     const queryClient = useQueryClient();
     const router = useRouter();
     const navigate = useNavigate();
-    const [confirm, setConfirm] = useState<'suspend' | 'act' | PlatformRole | null>(null);
+    const [confirm, setConfirm] = useState<
+        'suspend' | 'act' | 'grant' | 'revoke' | PlatformRole | null
+    >(null);
     const name = person.name || person.email;
     const role = roleOf(person.role);
+    const trusted = person.trustedPublisher === true;
     const changeRole = useMutation({
         mutationFn: (next: PlatformRole) =>
             $adminSetUserRole({ data: { userId: person.id, userEmail: person.email, role: next } }),
         onSuccess: (_, next) => {
             void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
             toast.success(`${name} is now ${roleName(next)}`);
+            setConfirm(null);
+        },
+        onError: (e: Error) => toast.error(e.message)
+    });
+    const grant = useMutation({
+        mutationFn: (trustedPublisher: boolean) =>
+            $adminSetUserTrustedPublisher({ data: { userId: person.id, trustedPublisher } }),
+        onSuccess: (_, trustedPublisher) => {
+            void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
+            toast.success(
+                trustedPublisher
+                    ? `${name} is a trusted publisher`
+                    : `${name} is no longer a trusted publisher`
+            );
             setConfirm(null);
         },
         onError: (e: Error) => toast.error(e.message)
@@ -229,7 +271,8 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
         },
         onError: (e: Error) => toast.error(e.message || 'Could not act as this person')
     });
-    const nextRole = confirm && confirm !== 'suspend' && confirm !== 'act' ? confirm : null;
+    const nextRole =
+        confirm === 'user' || confirm === 'operator' || confirm === 'admin' ? confirm : null;
     return (
         <>
             <DropdownMenu>
@@ -259,6 +302,21 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                             </DropdownMenuRadioGroup>
                         </DropdownMenuSubContent>
                     </DropdownMenuSub>
+                    <DropdownMenuCheckboxItem
+                        closeOnClick
+                        checked={trusted}
+                        onCheckedChange={(checked) => setConfirm(checked ? 'grant' : 'revoke')}
+                    >
+                        <SealCheckIcon />
+                        <span className="flex flex-col">
+                            Trusted publisher
+                            <span className="text-text-2">
+                                {role === 'user'
+                                    ? 'Publishes projects they own or edit.'
+                                    : `${roleName(role)}s already publish. Kept if the role becomes Editor.`}
+                            </span>
+                        </span>
+                    </DropdownMenuCheckboxItem>
                     <DropdownMenuItem
                         disabled={self || role === 'admin' || person.banned === true}
                         onClick={() => setConfirm('act')}
@@ -301,6 +359,25 @@ function PersonMenu({ person, self }: { person: Person; self: boolean }) {
                 confirmLabel="Change role"
                 pending={changeRole.isPending}
                 onConfirm={() => nextRole && changeRole.mutate(nextRole)}
+            />
+            <ConfirmDialog
+                open={confirm === 'grant' || confirm === 'revoke'}
+                onOpenChange={(open) => !open && setConfirm(null)}
+                title={
+                    confirm === 'grant'
+                        ? `Make ${name} a trusted publisher?`
+                        : `Remove ${name}’s trusted-publisher grant?`
+                }
+                description={
+                    confirm === 'grant'
+                        ? 'They can publish projects they own or edit, from the next request. Recorded in Activity.'
+                        : role === 'user'
+                          ? 'They keep editing but can no longer publish. Releases already published stay. Recorded in Activity.'
+                          : `Their ${roleName(role)} role still publishes. Recorded in Activity.`
+                }
+                confirmLabel={confirm === 'grant' ? 'Grant' : 'Remove grant'}
+                pending={grant.isPending}
+                onConfirm={() => grant.mutate(confirm === 'grant')}
             />
             <ConfirmDialog
                 open={confirm === 'suspend'}

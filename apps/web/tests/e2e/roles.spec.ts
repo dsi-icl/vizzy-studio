@@ -30,3 +30,33 @@ test('roles are a fixed ladder, shown read-only, and People changes a person’s
     await expect(page.getByRole('menuitemradio', { name: 'Editor', exact: true })).toBeChecked();
     await expect(page.getByRole('menuitemradio', { name: 'Operator', exact: true })).toBeVisible();
 });
+
+test('People grants and removes the trusted-publisher grant per person (OPS-P-62)', async ({
+    page
+}) => {
+    const row = () => page.getByRole('row', { name: /viewer@test\.local/ });
+    const menu = async () => {
+        await page.getByRole('searchbox').fill('viewer@test.local');
+        await row()
+            .getByRole('button', { name: /^Actions for / })
+            .click();
+        return page.getByRole('menuitemcheckbox', { name: /^Trusted publisher/ });
+    };
+    await page.goto('/admin/users');
+    await expect(row().getByRole('cell').nth(1)).toHaveText('Editor');
+    const grant = await menu();
+    await expect(grant).not.toBeChecked();
+    await grant.click();
+    await page.getByRole('button', { name: 'Grant', exact: true }).click();
+    await expect(page.getByText('Viewer Test is a trusted publisher')).toBeVisible();
+    // The grant is stored: it is still shown after a fresh load.
+    await page.reload();
+    await expect(row().getByRole('cell').nth(1)).toHaveText('EditorTrusted publisher');
+    const revoke = await menu();
+    await expect(revoke).toBeChecked();
+    await revoke.click();
+    await page.getByRole('button', { name: 'Remove grant', exact: true }).click();
+    await expect(page.getByText('Viewer Test is no longer a trusted publisher')).toBeVisible();
+    await page.reload();
+    await expect(row().getByRole('cell').nth(1)).toHaveText('Editor');
+});
