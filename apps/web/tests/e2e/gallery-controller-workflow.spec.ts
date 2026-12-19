@@ -86,6 +86,9 @@ test('gallery binding converges across the wall and enrolled controller while po
             timeout: 15_000
         });
         await waitForWallCleared(wallPage);
+        // An idle screen carries the logo at its foot (D08); a slide replaces it.
+        const idleMark = wallPage.getByRole('img', { name: 'Vizzy Studio' });
+        await expect(idleMark).toBeVisible();
 
         await galleryPage
             .locator('button[aria-haspopup="dialog"]')
@@ -98,6 +101,7 @@ test('gallery binding converges across the wall and enrolled controller while po
             foregroundLayerCount: 6
         });
         await expect(wallPage.getByText('Visual harness', { exact: false })).toBeVisible();
+        await expect(idleMark).toHaveCount(0);
 
         const firstSlide = controllerPage.getByRole('button', {
             name: 'Rendering baseline'

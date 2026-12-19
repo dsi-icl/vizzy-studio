@@ -2,6 +2,7 @@
 
 import { GridFourIcon } from '@phosphor-icons/react';
 import { DEFAULT_STAGE_LAYOUT, type StageLayout } from '@repo/db/schema';
+import { Logo } from '@repo/ui/components/logo';
 import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useState, useMemo, useRef, type CSSProperties } from 'react';
 
@@ -1055,6 +1056,12 @@ function WallApp() {
                 )}
                 <div className="absolute inset-0 isolate">{stageContent}</div>
             </div>
+            {/* An idle screen still reads as Vizzy's: the logo quietly at its foot (D08). */}
+            {!projectId && !customRenderUrl ? (
+                <div className="dark pointer-events-none absolute inset-x-0 bottom-[5.2vmin] flex justify-center">
+                    <Logo className="h-[4.1vmin] text-on-stage opacity-70" />
+                </div>
+            ) : null}
             <div
                 className="pointer-events-none absolute inset-0 z-1000001 bg-black"
                 style={{
