@@ -322,7 +322,7 @@ export function SourceWorkspace({
         return (
             <EmptyState
                 className="m-6"
-                title="The code editor is locked"
+                title="Code editor locked"
                 body="Reopen Studio to check your session before you carry on."
                 action={<Button onClick={() => location.reload()}>Reopen Studio</Button>}
             />
