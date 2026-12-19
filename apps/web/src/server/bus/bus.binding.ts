@@ -43,10 +43,27 @@ import {
     clearPendingBindOverride,
     pendingBindOverrides,
     sendBindOverrideResult,
+    takeoverHolderLive,
     type TakeoverApprover
 } from './bus.takeover';
 
 const wallBindQueues = new Map<string, Promise<unknown>>();
+
+/**
+ * How long a live session waits for its editors before it is released: an editor's reload, or a
+ * remote editor's presence heartbeat during a gateway change.
+ */
+export const LIVE_VACANCY_GRACE_MS = 5_000;
+
+/**
+ * While a peer's presence is unknown, a vacancy check asks again after 1 s, doubling to at most
+ * 30 s. After 10 attempts (a little over 3 minutes) the binding is flagged on Needs attention
+ * and checked every 30 s while it lasts, so the flag clears once presence is known.
+ */
+export const VACANCY_RETRY_LIMIT = 10;
+export function vacancyRetryDelay(attempt: number) {
+    return Math.min(1_000 * 2 ** attempt, 30_000);
+}
 
 export function clusterWallCount(wallId: string) {
     return distinctScreens(clusterWallPresence(wallId).screens).length;
@@ -193,6 +210,8 @@ export async function sendGalleryStateSnapshot(
 ) {
     const candidateWallIds = new Set<string>();
     if (wallId) {
+        // A Gallery joining is a binding read like any other: from the database, not memory.
+        await refreshBinding(wallId);
         candidateWallIds.add(wallId);
     } else {
         for (const remote of getCluster()?.remotePresence() ?? [])
@@ -512,7 +531,9 @@ export function refreshBinding(wallId: string, minRevision?: number) {
             boundCommitId: commitId,
             boundSlideId: slideId
         } = wall;
-        if (revision <= local) return;
+        // The database is the truth. Memory behind it catches up; memory ahead of it (a gateway
+        // that outlived its database's history) follows it too, rather than refusing every write.
+        if (revision === local && wallRevisions.has(wallId)) return;
 
         if (!source || !projectId || !commitId || !slideId) {
             applyUnbound(wallId, revision);
@@ -528,8 +549,11 @@ export function refreshBinding(wallId: string, minRevision?: number) {
             !stage ||
             commit?.projectId !== projectId ||
             !commit.content.slides.some((s) => s.id === slideId)
-        )
+        ) {
+            // Nothing to show, but the revision is still the database's.
+            applyUnbound(wallId, revision);
             return;
+        }
         const id = internScope(projectId, commitId, slideId);
         const state = getOrCreateScope(
             id,
@@ -554,30 +578,97 @@ export function refreshBinding(wallId: string, minRevision?: number) {
             effectiveAt: wall.bindingTime ?? wall.updatedAt ?? Date.now()
         });
         applyBinding(wallId, revision, id, source);
+        // A live session whose editors left before this gateway started has no release timer.
+        if (source === 'live' && !editorsByScope.get(id)?.size)
+            setTimeout(() => releaseIfVacant(wallId, revision), LIVE_VACANCY_GRACE_MS).unref?.();
     });
 }
 
+/**
+ * End what the wall shows (a Gallery's *End now*, `unbind_wall`). The database is the truth: the
+ * binding is loaded from it first, and a release refused for a stale revision reads it once more
+ * and decides against that, so a binding never sticks after a restart or a missed relay.
+ */
+export async function releaseWallBinding(wallId: string, liveOnly = false) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+        await refreshBinding(wallId);
+        if (liveOnly && wallBindingSources.get(wallId) !== 'live') return false;
+        if (await releaseBinding(wallId, wallRevisions.get(wallId))) return true;
+    }
+    return false;
+}
+
+/** Load every binding at startup, so each live session's vacancy is checked again. */
+export async function loadWallBindings() {
+    const walls = await dbCol.walls.find({ boundSource: { $ne: null } });
+    await Promise.all(walls.map((wall) => refreshBinding(wall.wallId)));
+}
+
 /** Release a live binding once no editor of its scope remains on any gateway. */
-export function releaseIfVacant(wallId: string, revision: number) {
+export function releaseIfVacant(wallId: string, revision: number, attempt = 0) {
     if (previewWalls.has(wallId)) return;
-    const cluster = getCluster();
-    const remote = cluster?.remotePresence();
-    if (cluster && !remote) return;
     const scopeId = wallBindings.get(wallId);
     if (
         scopeId === undefined ||
         wallRevisions.get(wallId) !== revision ||
-        wallBindingSources.get(wallId) !== 'live' ||
-        editorsByScope.get(scopeId)?.size ||
-        remote?.some((p) => p.editors.includes(scopeLabel(scopeId)))
+        wallBindingSources.get(wallId) !== 'live'
     )
         return;
+    // Flagged on Needs attention: once known again, the flag goes, whatever the answer.
+    const settle = () => {
+        if (attempt >= VACANCY_RETRY_LIMIT)
+            void dbCol.walls
+                .clearPresenceUnknown(wallId, revision)
+                .catch((e) => console.error('[Cluster] Could not clear the held flag', e));
+    };
+    if (editorsByScope.get(scopeId)?.size) return settle();
+    const cluster = getCluster();
+    const remote = cluster?.remotePresence();
+    // Unknown presence never releases; ask again, backing off, until every peer has reported.
+    // Past the retry limit the binding is flagged for an operator and checked every 30 s.
+    if (cluster && !remote) {
+        if (attempt + 1 === VACANCY_RETRY_LIMIT) {
+            console.warn(`[Cluster] Presence stayed unknown; ${wallId} keeps its live binding`);
+            void dbCol.walls
+                .markPresenceUnknown(wallId, revision, Date.now())
+                .catch((e) => console.error('[Cluster] Could not flag the held wall', e));
+        }
+        setTimeout(
+            () => releaseIfVacant(wallId, revision, attempt + 1),
+            vacancyRetryDelay(attempt)
+        ).unref?.();
+        return;
+    }
+    if (remote?.some((p) => p.editors.includes(scopeLabel(scopeId)))) return settle();
+    // Releasing changes the binding, which clears the flag with it.
     void releaseBinding(wallId, revision).catch((e) =>
         console.error('[Cluster] Release failed', e)
     );
 }
 /** The Gallery connection that started each Gallery presentation on this gateway. */
 export const galleryPresenters = new Map<string, string>();
+
+/**
+ * An operator answered a signage takeover over HTTP (GAL-66). The answer lands on the gateway
+ * holding the request; false when none holds it any more, so the operator is told it has ended.
+ */
+export function decideOperatorTakeover(input: {
+    wallId: string;
+    requestId: string;
+    allow: boolean;
+    gateway: string;
+}) {
+    if (!takeoverHolderLive(input.gateway, input.requestId)) return false;
+    const decision = {
+        wallId: input.wallId,
+        requestId: input.requestId,
+        allow: input.allow,
+        approver: 'operator' as const
+    };
+    getCluster()?.relay({ kind: 'decision', ...decision });
+    applyDecision(decision);
+    return true;
+}
 
 /**
  * Grant or refuse a waiting request. Only the approver it was routed to may answer: the room for

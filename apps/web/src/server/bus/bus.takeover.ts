@@ -72,6 +72,24 @@ export interface PendingBindOverride {
 }
 
 export const pendingBindOverrides = new Map<string, PendingBindOverride>();
+
+/** This gateway's identity for requests it holds in memory: its cluster boot. */
+const processBoot = crypto.randomUUID();
+export function gatewayBoot() {
+    return getCluster()?.status().boot ?? processBoot;
+}
+
+/**
+ * Whether the gateway holding a request can still apply its answer: this gateway while it holds
+ * the request, or a connected peer. A gateway that restarted lost the request with its memory.
+ */
+export function takeoverHolderLive(gateway: string, requestId: string) {
+    if (gateway === gatewayBoot()) return pendingBindOverrides.has(requestId);
+    const status = getCluster()?.status();
+    return (
+        !!status && !status.stale && status.members.some((m) => m.boot === gateway && m.connected)
+    );
+}
 export const pendingBindOverrideByWall = new Map<string, string>();
 
 export function clearPendingBindOverride(requestId: string): PendingBindOverride | null {

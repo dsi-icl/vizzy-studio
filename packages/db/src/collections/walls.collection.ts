@@ -14,6 +14,8 @@ export interface TakeoverRequest {
     loopName: string | null;
     requestedAt: number;
     expiresAt: number;
+    /** The gateway (cluster boot) holding the request; its answer only lands there. */
+    gateway: string;
 }
 
 export class WallsCollection extends BaseCollection<WallDocument> {
@@ -79,6 +81,21 @@ export class WallsCollection extends BaseCollection<WallDocument> {
      * A signage takeover waiting for an operator (GAL-66, GAL-88), persisted so any gateway's
      * Operations view lists it and an operator's answer is taken once. A newer request replaces it.
      */
+    /** Flag a live binding kept only because peer presence stayed unknown (Needs attention). */
+    async markPresenceUnknown(wallId: string, revision: number, since: number) {
+        await this.raw.updateOne(
+            { wallId, bindingRevision: revision, presenceUnknownSince: null },
+            { $set: { presenceUnknownSince: since } }
+        );
+    }
+
+    async clearPresenceUnknown(wallId: string, revision: number) {
+        await this.raw.updateOne(
+            { wallId, bindingRevision: revision },
+            { $set: { presenceUnknownSince: null } }
+        );
+    }
+
     async openTakeoverRequest(wallId: string, request: TakeoverRequest) {
         await this.raw.updateOne({ wallId }, { $set: { takeoverRequest: request } });
     }
@@ -199,6 +216,7 @@ export class WallsCollection extends BaseCollection<WallDocument> {
                     boundCommitId: next?.commitId ?? null,
                     boundSlideId: next?.slideId ?? null,
                     boundSource: next?.source ?? null,
+                    presenceUnknownSince: null,
                     updatedAt: Date.now()
                 },
                 ...(next?.launchId && next.source === 'gallery'

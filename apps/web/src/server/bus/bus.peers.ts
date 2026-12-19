@@ -38,6 +38,7 @@ import {
     broadcastWallNodeCountToEditors,
     sendGalleryStateSnapshot,
     clusterWallCount,
+    LIVE_VACANCY_GRACE_MS,
     releaseIfVacant,
     refreshBinding,
     sendSlidesSnapshotToControllerPeer
@@ -531,7 +532,7 @@ export function handleEditorScopeVacated(scopeId: number) {
         const release = () => releaseIfVacant(wallId, revision);
         // Wait for a remote editor's presence heartbeat during a gateway change.
         if (getCluster()?.status().members.length === 1) release();
-        else setTimeout(release, 5000);
+        else setTimeout(release, LIVE_VACANCY_GRACE_MS);
     }
 }
 

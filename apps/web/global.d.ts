@@ -35,11 +35,13 @@ declare global {
             __BROADCAST_PROJECTS_CHANGED__?: (projectId?: string) => void;
             __SIGNAGE_CONFIG_CHANGED__?: (slideshowId?: string) => void;
             __SIGNAGE_IS_TARGET_WALL__?: (wallId: string) => boolean;
+            /** False when no gateway holds the request any more. */
             __SIGNAGE_TAKEOVER_DECIDED__?: (decision: {
                 wallId: string;
                 requestId: string;
                 allow: boolean;
-            }) => void;
+                gateway: string;
+            }) => boolean;
             __BUS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
             __YJS_RECOMPUTE_AUTH_CONTEXT__?: (payload: { email?: string }) => Promise<unknown>;
             __DISCONNECT_DEVICE__?: (deviceId: string, local?: boolean) => number;

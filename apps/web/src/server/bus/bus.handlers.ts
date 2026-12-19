@@ -36,7 +36,6 @@ import {
     setEditorScope,
     unregisterActiveVideo,
     unregisterPeer,
-    galleriesByWallId,
     signageBlankWalls,
     wallBindings,
     wallBindingSources,
@@ -81,7 +80,7 @@ import {
     navigateBoundSlide,
     refreshBinding,
     refreshLivePrograms,
-    releaseBinding,
+    releaseWallBinding,
     findWallForBind,
     isWallTargetedBySignage,
     resolveBoundSlideId,
@@ -105,6 +104,7 @@ import {
     askTheRoom,
     bindRequestWithdrawn,
     closeBindRequest,
+    gatewayBoot,
     openBindRequest,
     pendingBindOverrides,
     roomPresence,
@@ -793,6 +793,8 @@ handlers.set('bind_wall', ({ entry, data }) => {
         }
         const gallery = entry.meta.specimen === 'gallery';
         if (gallery) {
+            // What the wall shows comes from the database: after a restart memory knows nothing.
+            await refreshBinding(data.wallId);
             // Another Gallery's presentation is the room's to give away (flow review #12).
             const boundScope = wallBindings.get(data.wallId);
             const current = scopedState.get(boundScope ?? -1);
@@ -999,7 +1001,8 @@ handlers.set('request_bind_wall', ({ entry, data }) => {
             slideId: resolvedSlideId,
             loopName,
             requestedAt: Date.now(),
-            expiresAt
+            expiresAt,
+            gateway: gatewayBoot()
         });
         // Settled while it was being written: take it out of the queue again.
         if (!pendingBindOverrides.has(data.requestId))
@@ -1030,15 +1033,13 @@ handlers.set('bind_override_decision', ({ entry, data }) => {
 });
 
 handlers.set('unbind_wall', ({ data }) => {
-    const revision = wallRevisions.get(data.wallId) ?? 0;
     void (async () => {
         if (await isWallTargetedBySignage(data.wallId)) {
-            if (wallBindingSources.get(data.wallId) === 'live')
-                await releaseBinding(data.wallId, revision);
+            await releaseWallBinding(data.wallId, true);
             process.__SIGNAGE_CONFIG_CHANGED__?.();
             return;
         }
-        await releaseBinding(data.wallId, revision);
+        await releaseWallBinding(data.wallId);
     })().catch((error) => console.warn('[WS] Unbind failed', error));
 });
 

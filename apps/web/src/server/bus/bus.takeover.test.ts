@@ -12,10 +12,12 @@ import {
     bindOverridePending,
     bindRequestWithdrawn,
     closeBindRequest,
+    gatewayBoot,
     openBindRequest,
     pendingBindOverrideByWall,
     pendingBindOverrides,
     promptJoiningGallery,
+    takeoverHolderLive,
     withdrawBindOverride,
     withdrawRequesterBindOverrides
 } from './bus.takeover';
@@ -285,4 +287,36 @@ test('a Gallery that returns while its room is asked is asked with the time left
     const late = entry('late', { specimen: 'gallery', wallId });
     promptJoiningGallery(late.entry.peer, wallId);
     expect(late.sent).toEqual([]);
+});
+
+// #18 b: an operator's answer lands only where the request is still held.
+test('a request is live only on the gateway that still holds it', () => {
+    ask('held', 'requester');
+    expect(takeoverHolderLive(gatewayBoot(), 'held')).toBe(true);
+    // This gateway restarted: the request is in the queue but not in memory.
+    expect(takeoverHolderLive(gatewayBoot(), 'forgotten')).toBe(false);
+    // Another gateway, with no cluster to vouch for it.
+    expect(takeoverHolderLive('other-boot', 'held')).toBe(false);
+    // A connected peer holds its own requests; a member it lost contact with cannot answer.
+    const cluster = process as { __vizzyCluster?: unknown };
+    cluster.__vizzyCluster = {
+        current: {
+            status: () => ({
+                boot: 'me',
+                stale: false,
+                members: [
+                    { boot: 'me', connected: true },
+                    { boot: 'peer', connected: true },
+                    { boot: 'gone', connected: false }
+                ]
+            })
+        }
+    };
+    try {
+        expect(takeoverHolderLive('peer', 'any')).toBe(true);
+        expect(takeoverHolderLive('gone', 'any')).toBe(false);
+        expect(takeoverHolderLive('me', 'held')).toBe(true);
+    } finally {
+        delete cluster.__vizzyCluster;
+    }
 });

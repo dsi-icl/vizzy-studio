@@ -352,6 +352,9 @@ export async function listSignageSources(actor: SignageActor, layout: StageLayou
     return sources;
 }
 
+/** The requester's gateway restarted or left: its request ended with it. */
+export const TAKEOVER_ENDED_MESSAGE = 'This request has ended';
+
 function assertOperator(actor: SignageActor) {
     if (!managesAllSignage(actor)) throw new Error('Only Operations answers signage takeovers');
 }
@@ -377,7 +380,9 @@ export async function decideSignageTakeover(
         Date.now()
     );
     if (!request) throw new Error('This request was withdrawn or has expired');
-    process.__SIGNAGE_TAKEOVER_DECIDED__?.(input);
+    // The request is off the queue either way; say so when nobody can act on the answer.
+    if (!process.__SIGNAGE_TAKEOVER_DECIDED__?.({ ...input, gateway: request.gateway }))
+        throw new Error(TAKEOVER_ENDED_MESSAGE);
     await logAuditSuccess({
         action: input.allow ? 'SIGNAGE_TAKEOVER_APPROVED' : 'SIGNAGE_TAKEOVER_DECLINED',
         actorId: actor.email,

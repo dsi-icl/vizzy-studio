@@ -11,6 +11,7 @@ import { objectStore } from '~/lib/assetStorage';
 import { startMediaWorker } from '~/lib/jobs/mediaWorker';
 import { UPLOAD_DIR, TMP_DIR, ASSET_DIR } from '~/lib/serverVariables';
 import { getBootstrapStatus } from '~/server/bootstrap';
+import { loadWallBindings } from '~/server/bus/bus.binding';
 import { getCluster, startGatewayCluster } from '~/server/cluster';
 import { startSignageRunner } from '~/server/signageRunner';
 import { flushLastSeen } from '~/server/user-last-seen';
@@ -235,6 +236,10 @@ async function runStartupChecksOnce(): Promise<void> {
             if (bootIssues.length > 0) return;
             await getBootstrapStatus();
             stopCluster = startGatewayCluster();
+            // Bindings outlive the process; their revisions and release timers come from MongoDB.
+            void loadWallBindings().catch((error) =>
+                console.error('[Boot] Could not load wall bindings', error)
+            );
             const media = await startMediaWorker();
             if (media) stops.push(media);
             const signage = startSignageRunner();

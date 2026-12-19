@@ -4,7 +4,7 @@ import type { $adminDevicesList, $adminListWalls } from '~/server/admin.fns';
 import { adminDevicesQueryOptions, adminWallsQueryOptions } from '~/server/admin.queries';
 import { $programHealth } from '~/server/operations.fns';
 
-import { partialCounts, wallAttention, type AttentionItem } from './wallAttention';
+import { heldAttention, partialCounts, wallAttention, type AttentionItem } from './wallAttention';
 
 export const programHealthQueryOptions = () =>
     queryOptions({
@@ -82,6 +82,8 @@ export function facilityAttention(
     for (const wall of walls.data ?? []) {
         const item = wallAttention(wall);
         if (item) items.push(item);
+        const held = heldAttention(wall);
+        if (held) items.push(held);
     }
     const pending = (devices.data ?? []).filter((d) => d.status === 'pending').length;
     if (pending)

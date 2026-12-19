@@ -183,6 +183,11 @@ export interface WallDocument {
     bindingRevision?: number;
     launchId?: string | null;
     bindingTime?: number;
+    /**
+     * A live binding kept because peer presence stayed unknown past the vacancy retries: when
+     * that was first noticed. Cleared when the binding changes or presence is known again.
+     */
+    presenceUnknownSince?: number | null;
     layoutTemplate?: (StageLayout & { configuredAt: number; configuredBy: string }) | null;
     allowLivePreview?: boolean;
     timingProbe?: { launch: string; until: number } | null;

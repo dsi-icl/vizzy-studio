@@ -47,4 +47,22 @@ describe('facility attention', () => {
         expect(attention.state).toBe('error');
         expect(attention.items.map((i) => i.title)).toEqual(['Lab: 1 screen not connected']);
     });
+
+    // #18 a: a binding kept while a gateway's presence is unknown reaches an operator.
+    test('lists a wall held because gateway presence stayed unknown', () => {
+        const walls = answered([
+            {
+                wallId: 'lab',
+                name: 'Lab',
+                presenceUnknownSince: 1,
+                screens: { total: 1, connected: 1, waiting: 0, complete: true }
+            }
+        ]) as Args[0];
+        const [item] = facilityAttention(walls, noDevices, ready).items;
+        expect(item).toMatchObject({
+            title: 'Wall Lab may be held: gateway presence unknown',
+            to: { to: '/admin/walls/$wallId', params: { wallId: 'lab' } },
+            action: 'Investigate'
+        });
+    });
 });

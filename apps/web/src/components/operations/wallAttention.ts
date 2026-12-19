@@ -16,6 +16,7 @@ type WallScreens = {
     wallId: string;
     name?: string | null;
     boundProjectId?: string | null;
+    presenceUnknownSince?: number | null;
     screens: WallScreenCounts;
 };
 
@@ -51,6 +52,23 @@ export function partialCounts(walls: readonly WallScreens[]): AttentionItem | nu
         title: 'Screen counts are incomplete',
         body: 'A server has not reported its screens yet, so walls may have more connected than shown.',
         to: { to: '/admin/capacity' },
+        action: 'Investigate'
+    };
+}
+
+/**
+ * A live binding kept only because a gateway's presence stayed unknown past the vacancy retries:
+ * nobody may be using the wall. An operator checks it and releases it from the wall's page.
+ */
+export function heldAttention(wall: WallScreens): AttentionItem | null {
+    if (!wall.presenceUnknownSince) return null;
+    const name = wall.name || wall.wallId;
+    return {
+        id: 'wall-held:' + wall.wallId,
+        level: 'warn',
+        title: `Wall ${name} may be held: gateway presence unknown`,
+        body: 'Its editors may have left, but a server has not reported since, so the wall was not released.',
+        to: { to: '/admin/walls/$wallId', params: { wallId: wall.wallId } },
         action: 'Investigate'
     };
 }
