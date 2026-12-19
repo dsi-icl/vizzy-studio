@@ -16,6 +16,13 @@ test('a phone shows the whole wall instead of a cropped strip', () => {
     );
 });
 
+test('a tablet shows the whole of a wall that fits without shrinking it much', () => {
+    const tablet = { width: 720, height: 690 };
+    const { scale, whole } = controllerStageScale(tablet, wall2x2);
+    expect(whole).toBe(true);
+    expect(wall2x2.width * scale).toBeLessThanOrEqual(tablet.width);
+});
+
 test('a desk fills the height and scrolls along a wide wall', () => {
     const desk = { width: 1100, height: 600 };
     const { scale, whole } = controllerStageScale(desk, wall16x4);
