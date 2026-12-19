@@ -189,6 +189,8 @@ test('Edit code opens a live element’s file in Split (decision 89)', async ({ 
 test('text editing keeps the browser’s own menu (decision 89)', async ({ page }) => {
     await openInteractionEditor(page);
     await page.keyboard.press('t');
+    const at = await stagePoint(page, 2400, 1200);
+    await page.mouse.click(at.x, at.y);
     const editor = page.locator('[contenteditable="true"]').first();
     await page.evaluate(() => {
         const store = (
@@ -274,4 +276,25 @@ test('right-clicking a slide row opens its menu at the pointer (decision 89)', a
     const placed = (await menu.boundingBox())!;
     expect(Math.abs(placed.x - pointer.x)).toBeLessThan(8);
     expect(Math.abs(placed.y - pointer.y)).toBeLessThan(8);
+});
+
+test('a new shape lands where the slide is clicked', async ({ page }) => {
+    await openInteractionEditor(page);
+    const before = Object.keys(await projected(page));
+    await page.keyboard.press('r');
+    // Arming the tool adds nothing until the slide is clicked.
+    await expect(page.locator('#slate canvas').first()).toBeVisible();
+    expect(Object.keys(await projected(page))).toEqual(before);
+
+    const at = await stagePoint(page, 1600, 1000);
+    await page.mouse.click(at.x, at.y);
+    await expect.poll(async () => (await selection(page)).length).toBe(1);
+    const [id] = await selection(page);
+    expect(before).not.toContain(id);
+    await expect
+        .poll(async () => {
+            const layer = (await projected(page))[id];
+            return layer && [Math.round(layer.config.cx / 20), Math.round(layer.config.cy / 20)];
+        })
+        .toEqual([80, 50]);
 });

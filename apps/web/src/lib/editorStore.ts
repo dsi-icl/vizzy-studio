@@ -165,6 +165,7 @@ export const useEditorStore =
                   showGrid: true,
                   isDrawing: false,
                   isErasing: false,
+                  placing: null,
                   eraserWidth: ERASER_DEFAULT_WIDTH,
                   isSnapping: false,
                   strokeColor: '#ff0000',

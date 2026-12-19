@@ -62,7 +62,7 @@ import { isTypingTarget } from './keys';
 export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) {
     const { user } = useAuth();
     const engine = typeof window === 'undefined' ? null : EditorEngine.getInstance();
-    const { projectId, isDrawing, isErasing, isSnapping, showGrid, canErase, branch } =
+    const { projectId, isDrawing, isErasing, placing, isSnapping, showGrid, canErase, branch } =
         useEditorStore(
             useShallow((s) => {
                 const id = s.selectedLayerIds.length === 1 ? s.selectedLayerIds[0] : null;
@@ -72,6 +72,7 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
                     branch: s.workspaceBranch,
                     isDrawing: s.isDrawing,
                     isErasing: s.isErasing,
+                    placing: s.placing,
                     isSnapping: s.isSnapping,
                     showGrid: s.showGrid,
                     canErase: layer?.type === 'line' && !layer.config.locked
@@ -170,8 +171,8 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
                     <Divider />
                     <TipButton
                         size="icon"
-                        variant={tool(!isDrawing && !isErasing)}
-                        aria-pressed={!isDrawing && !isErasing}
+                        variant={tool(!isDrawing && !isErasing && !placing)}
+                        aria-pressed={!isDrawing && !isErasing && !placing}
                         tip={tipOf('select')}
                         aria-label="Select"
                         aria-keyshortcuts="V"
@@ -181,6 +182,8 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
                     </TipButton>
                     <TipButton
                         size="icon"
+                        variant={tool(placing === 'text')}
+                        aria-pressed={placing === 'text'}
                         tip={tipOf('add-text')}
                         aria-label="Text"
                         aria-keyshortcuts="T"
@@ -193,6 +196,7 @@ export function EditorToolRow({ onChooseVideo }: { onChooseVideo: () => void }) 
                             render={
                                 <TipButton
                                     size="icon"
+                                    variant={tool(placing === 'rectangle' || placing === 'oval')}
                                     tip="Shapes · R"
                                     aria-label="Shapes"
                                     className="relative"

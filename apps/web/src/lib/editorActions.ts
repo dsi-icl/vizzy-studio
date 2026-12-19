@@ -208,21 +208,23 @@ export const editorActions = {
         keys: ['t'],
         shortcut: 'T',
         icon: TextTIcon,
-        run: (s, { at }) => placeAt(s, at, () => s.addTextLayer())
+        run: (s, { at }) => (at ? placeAt(s, at, () => s.addTextLayer()) : s.armPlacement('text'))
     },
     'add-rectangle': {
         label: 'Rectangle',
         keys: ['r'],
         shortcut: 'R',
         icon: RectangleIcon,
-        run: (s, { at }) => placeAt(s, at, () => s.addShapeLayer('rectangle'))
+        run: (s, { at }) =>
+            at ? placeAt(s, at, () => s.addShapeLayer('rectangle')) : s.armPlacement('rectangle')
     },
     'add-oval': {
         label: 'Oval',
         keys: ['o'],
         shortcut: 'O',
         icon: CircleIcon,
-        run: (s, { at }) => placeAt(s, at, () => s.addShapeLayer('oval'))
+        run: (s, { at }) =>
+            at ? placeAt(s, at, () => s.addShapeLayer('oval')) : s.armPlacement('oval')
     },
     draw: {
         label: 'Draw',

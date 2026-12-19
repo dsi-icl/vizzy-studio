@@ -1,5 +1,5 @@
 import { EditorEngine } from './editorEngine';
-import type { EditorState, InspectorTab, SliceHelpers } from './editorStore.types';
+import type { EditorState, InspectorTab, PlaceKind, SliceHelpers } from './editorStore.types';
 import { clampEraserWidth } from './eraser';
 
 type SliceSet = (
@@ -96,13 +96,15 @@ export function createUiSlice(set: SliceSet, get: SliceGet, helpers: SliceHelper
             set((s) => ({
                 isDrawing: !s.isDrawing,
                 isErasing: false,
+                placing: null,
                 selectedLayerIds: !s.isDrawing ? [] : s.selectedLayerIds
             })),
 
         setErasing: (isErasing: boolean) =>
             set((s) => ({
                 isErasing,
-                isDrawing: isErasing ? false : s.isDrawing
+                isDrawing: isErasing ? false : s.isDrawing,
+                placing: isErasing ? null : s.placing
             })),
 
         setEraserWidth: (width: number) => set({ eraserWidth: clampEraserWidth(width) }),
@@ -119,6 +121,13 @@ export function createUiSlice(set: SliceSet, get: SliceGet, helpers: SliceHelper
 
         setInspectorTab: (inspectorTab: InspectorTab) => set({ inspectorTab }),
 
-        selectTool: () => set({ isDrawing: false, isErasing: false })
+        selectTool: () => set({ isDrawing: false, isErasing: false, placing: null }),
+
+        armPlacement: (kind: PlaceKind) =>
+            set((s) => ({
+                isDrawing: false,
+                isErasing: false,
+                placing: s.placing === kind ? null : kind
+            }))
     };
 }

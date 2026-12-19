@@ -24,6 +24,9 @@ export type LayerStyle = Partial<{
     strokeDash: number[];
 }>;
 
+/** Elements placed by clicking the slide after choosing their tool. */
+export type PlaceKind = 'text' | 'rectangle' | 'oval';
+
 export interface EditorState {
     // ── State ──
     projectId: string | null;
@@ -48,6 +51,8 @@ export interface EditorState {
     showGrid: boolean;
     isDrawing: boolean;
     isErasing: boolean;
+    /** A chosen insert tool waiting for a click on the slide, which places it there. */
+    placing: PlaceKind | null;
     eraserWidth: number;
     isSnapping: boolean;
     strokeColor: string;
@@ -157,6 +162,8 @@ export interface EditorState {
     setInspectorTab: (tab: InspectorTab) => void;
     /** The select tool: neither drawing nor erasing. */
     selectTool: () => void;
+    /** Arms an insert tool: the next click on the slide places the element there. */
+    armPlacement: (kind: PlaceKind) => void;
 }
 
 /** Helpers threaded from editorStore.ts into each slice factory. */

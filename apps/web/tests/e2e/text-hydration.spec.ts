@@ -58,8 +58,11 @@ test('a newly created text layer hydrates without waiting for autosave', async (
     const { editorProjectId, editorCommitId, editorSlideId } = readHarnessManifest().fixtures;
     await openSlide(page, `/quarry/editor/${editorProjectId}/${editorCommitId}/${editorSlideId}`);
 
-    // Creating a layer selects it, so the toolbar acts on the new layer.
+    // Clicking the slide with the Text tool creates a layer and selects it,
+    // so the toolbar acts on the new layer.
     await page.getByRole('button', { name: 'Text', exact: true }).click();
+    const box = (await page.locator('#slate canvas').first().boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await page.getByRole('button', { name: 'Edit text' }).click();
 
     const dialog = textEditorDialog(page);

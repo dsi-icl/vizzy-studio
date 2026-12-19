@@ -39,7 +39,13 @@ import { KonvaTextLayer } from '~/components/KonvaTextLayer';
 import { KonvaVideo } from '~/components/KonvaVideo';
 import { KonvaWebLayer } from '~/components/KonvaWebLayer';
 import { PeerCursors } from '~/components/PeerCursors';
-import { actionForKey, pasteInto, runAction, selectionCentre } from '~/lib/editorActions';
+import {
+    actionForKey,
+    pasteInto,
+    runAction,
+    selectionCentre,
+    type ActionId
+} from '~/lib/editorActions';
 import { EditorEngine } from '~/lib/editorEngine';
 import { getStageGridLines } from '~/lib/editorHelpers';
 import {
@@ -61,6 +67,7 @@ import {
 } from '~/lib/editorPlacementSession';
 import { getCanvasSelectionModifiers } from '~/lib/editorSelection';
 import { useEditorStore } from '~/lib/editorStore';
+import type { PlaceKind } from '~/lib/editorStore.types';
 import { adjustEraserWidth } from '~/lib/eraser';
 import { fitSizeToViewport, MIN_LAYER_DIMENSION } from '~/lib/fitSizeToViewport';
 import {
@@ -100,6 +107,13 @@ import { SelectionTag } from './editor/SelectionTag';
 import { SnapGridLines } from './editor/SnapGridLines';
 import { SlatePreview } from './SlatePreview';
 import { useImagePinch } from './useImagePinch';
+
+/** The action each armed insert tool runs at the pressed point. */
+const PLACE_ACTIONS: Record<PlaceKind, ActionId> = {
+    text: 'add-text',
+    rectangle: 'add-rectangle',
+    oval: 'add-oval'
+};
 
 /**
  * `cx`/`cy` always address a layer's centre. Konva draws an Ellipse from its own
@@ -155,6 +169,7 @@ export function EditorSlate() {
     const strokeDash = useEditorStore((s) => s.strokeDash);
     const strokeWidth = useEditorStore((s) => s.strokeWidth);
     const isErasing = useEditorStore((s) => s.isErasing);
+    const placing = useEditorStore((s) => s.placing);
     const eraserWidth = useEditorStore((s) => s.eraserWidth);
     const setEraserWidth = useEditorStore((s) => s.setEraserWidth);
     const commitLineErase = useEditorStore((s) => s.commitLineErase);
@@ -649,7 +664,7 @@ export function EditorSlate() {
                 return;
             }
 
-            if (e.key === 'Escape' && (store.isDrawing || store.isErasing)) {
+            if (e.key === 'Escape' && (store.isDrawing || store.isErasing || store.placing)) {
                 store.selectTool();
                 return;
             }
@@ -1782,6 +1797,18 @@ export function EditorSlate() {
             ? useEditorStore.getState().layers.get(Number.parseInt(currentSelectedIds[0], 10))
             : undefined;
         const isTwoFingerTouch = isTouchEvent(e.evt) && e.evt.touches?.length === 2;
+        if (placing) {
+            // An armed insert tool places its element where the slide was pressed, selected.
+            const primary =
+                (isTouchEvent(e.evt) && e.evt.touches.length === 1) ||
+                (e.evt instanceof MouseEvent && e.evt.button === 0);
+            const point = e.target.getStage()?.getPointerPosition();
+            if (!primary || !point) return;
+            const scale = Math.max(stageScaleFactor, 0.001);
+            useEditorStore.getState().selectTool();
+            runAction(PLACE_ACTIONS[placing], { at: { x: point.x / scale, y: point.y / scale } });
+            return;
+        }
         if (isDrawing && isTwoFingerTouch) {
             setCurrentLine([]);
         }
@@ -2510,7 +2537,8 @@ export function EditorSlate() {
                             style={{
                                 position: 'absolute',
                                 inset: 0,
-                                zIndex: 2
+                                zIndex: 2,
+                                ...(placing ? { cursor: 'crosshair' } : {})
                             }}
                         >
                             <FastLayer listening={false}>
