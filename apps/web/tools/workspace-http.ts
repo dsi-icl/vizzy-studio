@@ -533,7 +533,10 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             page.on('pageerror', (e) => console.error(e.message.slice(0, 170)));
             await page.goto(origin + '/quarry/projects/' + project + '/source');
             await page.locator('button[data-node="elements/Clock.tsx"]').click({ timeout: 10000 });
-            await page.locator('.cm-content').waitFor({ timeout: 6000 });
+            // The open file's editor by its name; review panes keep their own CodeMirror content.
+            const sourceEditor = (p: typeof page) =>
+                p.getByRole('textbox', { name: /^Code editor, / });
+            await sourceEditor(page).waitFor({ timeout: 6000 });
             if (eligible) {
                 await page.getByText('Preview ready', { exact: true }).waitFor();
                 await page
@@ -543,8 +546,11 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             }
 
             const codeUrl = page.url();
-            // Task settings stays inside Studio: the Run page opens in the same tab.
-            await page.getByRole('button', { name: 'Task settings' }).click();
+            // Task settings is a link that stays inside Studio: Run opens in the same tab (decision 83).
+            const settings = page.getByRole('link', { name: 'Task settings', exact: true });
+            assert.match((await settings.getAttribute('href')) ?? '', /\/run.*#settings$/);
+            assert.equal(await settings.getAttribute('target'), null);
+            await settings.click();
             await page.waitForURL('**/run**', { timeout: 10000 });
             const runtimeTab = page;
             await runtimeTab.getByRole('tab', { name: 'Feeds' }).click();
@@ -602,9 +608,9 @@ await writeFile('.preview-url',server.resolvedUrls.local[0]);
             const peer = await page.context().newPage();
             await peer.goto(page.url());
             await peer.locator('button[data-node="elements/Clock.tsx"]').click({ timeout: 10000 });
-            const remote = peer.locator('.cm-content');
+            const remote = sourceEditor(peer);
             await remote.waitFor({ timeout: 6000 });
-            const first = page.locator('.cm-content');
+            const first = sourceEditor(page);
             await first.press('Control+End');
             await first.press('Enter');
             await first.pressSequentially('// client A');
