@@ -62,6 +62,32 @@ export class SignageSlideshowsCollection extends BaseCollection<SignageSlideshow
         };
     }
 
+    /**
+     * Write a loop edit only if the loop is still at the version the editor holds (`updatedAt`).
+     * The new version is always later, so two writes in one millisecond stay distinct. Returns
+     * null when the loop changed or is gone.
+     */
+    async updateIfUnchanged(
+        id: string,
+        expectedUpdatedAt: number,
+        $set: Partial<
+            Omit<SignageSlideshowDocument, '_id' | '_version' | 'createdAt' | 'updatedAt'>
+        >
+    ): Promise<PublicDoc<SignageSlideshowDocument> | null> {
+        const result = await this.raw.findOneAndUpdate(
+            { _id: new ObjectId(id), updatedAt: expectedUpdatedAt, deletedAt: null },
+            {
+                $set: {
+                    ...$set,
+                    updatedAt: Math.max(Date.now(), expectedUpdatedAt + 1),
+                    _version: this.currentVersion
+                }
+            },
+            { returnDocument: 'after' }
+        );
+        return result ? this.expose(this.fromDB(result)) : null;
+    }
+
     // The lease lives on the configuration record so a disable or edit fences
     // in-flight transitions without relying on the delivery of notifications.
     async claimPlanner(id: string, owner: string, ttlMs: number) {

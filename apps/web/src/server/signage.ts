@@ -4,6 +4,7 @@ import type { AuthContext, SignageSlideEntry, SignageSlideshowDocument } from '@
 import { stageLayoutsEqual, type StageLayout } from '@repo/db/schema';
 
 import { canEditSlideshow, canManageSlideshow, managesAllSignage } from '~/lib/signageAccess';
+import { STALE_LOOP_MESSAGE } from '~/lib/signageAutosave';
 import { logAuditSuccess } from '~/server/audit';
 import { collections, dbCol } from '~/server/collections';
 import { getStageLayoutLimits } from '~/server/projects';
@@ -176,10 +177,13 @@ export async function updateSignageSlideshow(
         targetWallIds: string[];
         enabled: boolean;
         collaborators: Slideshow['collaborators'];
+        /** The version the editor holds; a write from an older copy is refused (GAL-63). */
+        expectedUpdatedAt: number;
     }
 ): Promise<Slideshow> {
     const current = await getSignageSlideshow(actor, id);
     if (!canEditSlideshow(actor, current)) throw new Error('Forbidden');
+    if (current.updatedAt !== input.expectedUpdatedAt) throw new Error(STALE_LOOP_MESSAGE);
     const changesTargets =
         current.enabled !== input.enabled ||
         current.targetWallIds.join('\0') !== input.targetWallIds.join('\0');
@@ -206,7 +210,7 @@ export async function updateSignageSlideshow(
         : Array.from(new Set(input.targetWallIds.map((wallId) => wallId.trim()).filter(Boolean)));
     let updated;
     try {
-        updated = await dbCol.signageSlideshows.update(id, {
+        updated = await dbCol.signageSlideshows.updateIfUnchanged(id, input.expectedUpdatedAt, {
             name: input.name.trim(),
             layout: input.layout,
             defaultDisplayDurationMs: input.defaultDisplayDurationMs,
@@ -223,7 +227,8 @@ export async function updateSignageSlideshow(
         }
         throw error;
     }
-    if (!updated) throw new Error('Slideshow not found');
+    // Changed (or deleted) between the read above and this write.
+    if (!updated) throw new Error(STALE_LOOP_MESSAGE);
     process.__SIGNAGE_CONFIG_CHANGED__?.(updated.id);
     await logAuditSuccess({
         action: 'SIGNAGE_SLIDESHOW_UPDATED',

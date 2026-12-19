@@ -97,7 +97,8 @@ function SignageEditor({
                     enabled: draft.enabled,
                     collaborators: draft.collaborators.filter(
                         ({ email }) => email.trim().length > 0
-                    )
+                    ),
+                    expectedUpdatedAt: initial.updatedAt
                 }
             }),
         onSuccess: async () => {

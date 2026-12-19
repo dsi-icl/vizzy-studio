@@ -53,6 +53,7 @@ import { ReadOnlySlide } from '~/components/ReadOnlySlide';
 import { entrySeconds, formatSeconds, loopStatus } from '~/components/signage/loop';
 import { useFonts } from '~/hooks/useFonts';
 import { canEditSlideshow, canManageSlideshow } from '~/lib/signageAccess';
+import { createAutosave, STALE_LOOP_MESSAGE, type AutosaveState } from '~/lib/signageAutosave';
 import { commitQueryOptions } from '~/server/projects.queries';
 import {
     $deleteSignageSlideshow,
@@ -164,9 +165,7 @@ function LoopEditor({ saved }: { saved: Loop }) {
     const canEdit = canEditSlideshow(user, saved);
     const canManage = canManageSlideshow(user, saved);
     const [loop, setLoop] = useState(saved);
-    const [dirty, setDirty] = useState(false);
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const [savedAt, setSavedAt] = useState<number | null>(null);
+    const [saving, setSaving] = useState<AutosaveState>({ kind: 'idle' });
     const [selected, setSelected] = useState<string | null>(null);
     const [dialog, setDialog] = useState<'rename' | 'share' | 'delete' | null>(null);
 
@@ -192,43 +191,57 @@ function LoopEditor({ saved }: { saved: Loop }) {
         title: titles.get(`${entry.projectId}:${entry.slideId}`) ?? 'Slide no longer released'
     });
 
-    const save = useMutation({
-        mutationFn: (next: Loop) =>
-            $updateSignageSlideshow({
-                data: {
-                    id: next.id,
-                    name: next.name,
-                    layout: next.layout,
-                    defaultDisplayDurationMs: next.defaultDisplayDurationMs,
-                    defaultGapDurationMs: next.defaultGapDurationMs,
-                    gapMode: next.gapMode,
-                    entries: next.entries,
-                    targetWallIds: saved.targetWallIds,
-                    enabled: saved.enabled,
-                    collaborators: next.collaborators
-                }
-            }),
-        onSuccess: async () => {
-            setDirty(false);
-            setSavedAt(Date.now());
-            await queryClient.invalidateQueries({ queryKey: ['signage', 'slideshows'] });
-        },
-        onError: (e: Error) => toast.error('Could not save the loop', { description: e.message })
-    });
-    // Changes save on their own, a moment after the last one (S16 "Draft · saved").
-    useEffect(
-        () => () => {
-            if (timer.current) clearTimeout(timer.current);
-        },
-        []
+    // Changes save on their own, a moment after the last one (S16 "Draft · saved"), one at a time
+    // against the version the last save returned; leaving saves what is still waiting.
+    const [autosave] = useState(() =>
+        createAutosave<Loop>({
+            version: saved.updatedAt,
+            delayMs: 700,
+            write: async (next, expected, request) => {
+                const updated = await $updateSignageSlideshow({
+                    signal: request.signal,
+                    // The save on leaving outlives the page (keepalive), like a beacon.
+                    ...(request.keepalive
+                        ? { fetch: (input, init) => fetch(input, { ...init, keepalive: true }) }
+                        : {}),
+                    data: {
+                        id: next.id,
+                        name: next.name,
+                        layout: next.layout,
+                        defaultDisplayDurationMs: next.defaultDisplayDurationMs,
+                        defaultGapDurationMs: next.defaultGapDurationMs,
+                        gapMode: next.gapMode,
+                        entries: next.entries,
+                        targetWallIds: saved.targetWallIds,
+                        enabled: saved.enabled,
+                        collaborators: next.collaborators,
+                        expectedUpdatedAt: expected
+                    }
+                });
+                void queryClient.invalidateQueries({ queryKey: ['signage', 'slideshows'] });
+                return updated.updatedAt;
+            },
+            onState: (state) => {
+                setSaving(state);
+                // Also heard after the editor has closed, when a save on leaving fails.
+                if (state.kind === 'failed')
+                    toast.error('Could not save the loop', { description: state.message });
+                if (state.kind === 'stale') toast.error(STALE_LOOP_MESSAGE);
+            }
+        })
     );
+    useEffect(() => {
+        window.addEventListener('pagehide', autosave.leave);
+        return () => {
+            window.removeEventListener('pagehide', autosave.leave);
+            autosave.flush();
+        };
+    }, [autosave]);
     const change = (update: (current: Loop) => Loop) => {
-        if (!canEdit) return;
+        if (!canEdit || saving.kind === 'stale') return;
         const next = update(loop);
         setLoop(next);
-        setDirty(true);
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => save.mutate(next), 700);
+        autosave.change(next);
     };
 
     const entries = loop.entries;
@@ -290,13 +303,15 @@ function LoopEditor({ saved }: { saved: Loop }) {
     const status = loopStatus(saved);
     const note = !canEdit
         ? 'You can see this loop but not change it'
-        : save.isPending || dirty
+        : saving.kind === 'saving'
           ? 'Saving…'
-          : save.isError
+          : saving.kind === 'failed'
             ? 'Not saved'
-            : savedAt
-              ? `Saved ${new Date(savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
-              : 'Changes save as you go';
+            : saving.kind === 'stale'
+              ? 'Not saved: changed elsewhere'
+              : saving.kind === 'saved'
+                ? `Saved ${new Date(saving.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+                : 'Changes save as you go';
     const projects = [...new Set(entries.map((e) => e.projectId))];
 
     return (
@@ -330,6 +345,15 @@ function LoopEditor({ saved }: { saved: Loop }) {
                 <span className="text-ui text-text-2" aria-live="polite">
                     {note}
                 </span>
+                {saving.kind === 'failed' ? (
+                    <Button size="xs" variant="outline" onClick={autosave.retry}>
+                        Try again
+                    </Button>
+                ) : saving.kind === 'stale' ? (
+                    <Button size="xs" variant="outline" onClick={() => window.location.reload()}>
+                        Reload
+                    </Button>
+                ) : null}
                 <Status tone={status.tone}>{status.label}</Status>
                 {canEdit ? (
                     <DropdownMenu>

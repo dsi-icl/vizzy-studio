@@ -27,7 +27,10 @@ People, Activity (audit) and Settings. Screens A02–A11 of the prototype.
 
 New routes `/quarry/signage` (your loops, then loops shared with you; "Other people's loops" for
 Operators) and `/quarry/signage/$slideshowId` (released slides, preview, loop tiles, timebar).
-Changes save as you go. Signage server functions are open to signed-in accounts; `signageAccess`
+Changes save as you go (`lib/signageAutosave.ts`): one save at a time, each carrying the
+`updatedAt` it was made from, which the server checks before writing, so a save from an older copy
+is refused with "Someone else changed this loop"; leaving the editor saves what is still waiting,
+and a failed save shows _Not saved_ with _Try again_. Signage server functions are open to signed-in accounts; `signageAccess`
 decides per loop (owner, collaborator editor, or `signage.manage`), and only `signage.manage` may
 change walls or activation. Existing Studio files touched: `quarry/index.tsx` (a "Signage loops"
 link) and `quarry/view/$projectId/$commitId.tsx` (its read-only slide drawing moved to the shared

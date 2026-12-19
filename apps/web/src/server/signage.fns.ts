@@ -31,7 +31,8 @@ const SlideshowUpdate = z.object({
     entries: z.array(SignageSlideEntry).max(1_000),
     targetWallIds: z.array(z.string().min(1)).max(100),
     enabled: z.boolean(),
-    collaborators: z.array(SignageCollaborator).max(100)
+    collaborators: z.array(SignageCollaborator).max(100),
+    expectedUpdatedAt: z.int().nonnegative()
 });
 
 export const $listSignageSlideshows = createServerFn({ method: 'GET' })
