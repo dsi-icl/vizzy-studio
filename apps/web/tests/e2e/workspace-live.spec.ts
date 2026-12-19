@@ -270,10 +270,10 @@ test('live code survives a bad edit and follows two gateways without publishing'
         expect(motion[0][0].length).toBe(69);
         expect(motion[0][0].readFloatLE(41)).toBe(1920);
         expect(motion[0][0].readFloatLE(5)).toBe(1930);
-        await expect(page.getByRole('link', { name: /Task settings/ })).toHaveAttribute(
-            'target',
-            '_blank'
-        );
+        // Run is in the project menu, so Task settings stays in this tab (decision 83).
+        const settings = page.getByRole('link', { name: 'Task settings', exact: true });
+        await expect(settings).toHaveAttribute('href', /\/quarry\/projects\/\w+\/run.*#settings$/);
+        await expect(settings).not.toHaveAttribute('target', /./);
         const keyword = page.locator('.cm-line span').first();
         const color = () => keyword.evaluate((node) => getComputedStyle(node).color);
         let light = '';
